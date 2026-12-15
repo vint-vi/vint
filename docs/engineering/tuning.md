@@ -23,7 +23,7 @@ The opt-in profile supplements the ordinary usage history. Existing usage and op
 
 ## Texture experiment
 
-For a direct run, set switches on the child environment. For normal launcher play, use the [Extra field](../../release/vint.ps1#L667). The launcher [clears inherited switches](../../release/vint.ps1#L1736) before rebuilding the game environment. The fixed [benchmark preset](../../release/vint.ps1#L1596) replaces Extra on its private copy. Verify resolved settings in the log. Neither option requires a global environment change.
+For a direct run, set switches on the child environment. For normal launcher play, use the [Extra field](../../release/vint.ps1#L668). The launcher [clears inherited switches](../../release/vint.ps1#L1737) before rebuilding the game environment. The fixed [benchmark preset](../../release/vint.ps1#L1597) replaces Extra on its private copy. Verify resolved settings in the log. Neither option requires a global environment change.
 
 `VINT_MIP_READ_COMBINED=1` lets [streamed mip handles](../../crates/vint-gpu/src/texevents.rs#L590) rest in the same shader-read plus copy-source state as loaded handles. A previously populated source can [keep that state](../../crates/vint-gpu/src/host.rs#L9055) while supplying retained levels to a new texture. Writes still transition through COPY_DEST, and an earlier write in the batch still causes a flush. Copy regions, ordering, publication and descriptor remakes are preserved. Unset the flag to use the default state. See the [CPU span definitions](trace.md).
 

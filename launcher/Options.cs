@@ -88,7 +88,7 @@ namespace Vint.Launcher
             Add("Hdr", "HDR", "Auto follows Windows HDR.", "Auto|Off|On");
 
             group = "Reconstruction";
-            Add("Upscaler", "Upscaler", "Game uses the title’s own renderer.", "Profile|Game|FSR|XeSS|Off");
+            Add("Upscaler", "Upscaler", "Game uses the title’s renderer. With frame generation on, Game and Off use FSR.", "Profile|Game|FSR|XeSS|Off");
             Add("FsrVersion", "FSR version", "Auto requests FSR 4.1 on the FSR path.", "Auto|4.1 (FSR 4)|3.1 (FSR 3)");
             Add("UpscaleQuality", "Render quality", "Native AA keeps the full output resolution.", "Profile|Native|Ultra Quality|Quality|Balanced|Performance|Ultra Performance");
 
@@ -158,7 +158,6 @@ namespace Vint.Launcher
             group = "Diagnostics";
             Add("CrashData", "GPU crash details", "Collect D3D12 device removal data locally.");
             Add("DebugMode", "Debug logging", "Collect extra timing and stack data. This can slow down play.");
-            Add("CrashReports", "Classic crash reports", "Applies in Classic only. This app never uploads reports.", "Ask|Always|Never");
             return all;
         }
     }

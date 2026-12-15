@@ -6,7 +6,15 @@
 
 On the RX 9070 XT, the tested settings were **2560 × 1440**, **FSR 4.1 Quality** and **frame generation off**. The frame limit is a cap. Native AA uses more GPU time.
 
-The Windows frame now follows desktop settings for corners, borders, shadows and caption controls. The runner defaults to bounded graphics uploads, local upload staging on supported GPUs and separate job and recording workers on compatible CPUs. Existing advanced switches take precedence. Choose **Profiles → 1440p Quality** to apply the indoor test's picture settings. This leaves mods, folders and advanced switches alone.
+**Overview → Quick settings**, **Display** and search all edit the same choices. Auto follows the active profile. The summary explains when frame generation requires FSR. Custom window controls use the native Windows frame, corners and shadow.
+
+The runner defaults to bounded graphics uploads, local upload staging on supported GPUs and separate job and recording workers on compatible CPUs. Existing advanced switches take precedence. Choose **Profiles → 1440p Quality** to apply the indoor test's picture settings. This leaves mods, folders and advanced switches alone.
+
+## Updates
+
+The desktop launcher checks [public GitHub releases](https://github.com/vint-vi/vint/releases/latest) in the background on startup. No sign-in is needed. **Tools → Runner updates** shows the result, turns automatic updates off and offers **Check and update**. To opt out before first launch, set `AutoUpdate=Off` in `vint.ini`. Play works offline. Starting a session during a download cancels the update.
+
+Only `bin\vint.exe` is replaced after verification. Your saves, settings, add-ons and pipeline cache stay in place. The launcher shows the current runner version. The original `version.txt` and `SHA256SUMS.txt` still describe the extracted package. Download the complete ZIP for launcher, shader or runtime changes. Keep your existing cache folder selected.
 
 ## Record a performance profile
 

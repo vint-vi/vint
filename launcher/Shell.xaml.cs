@@ -78,6 +78,7 @@ namespace Vint.Launcher
             Search.LostKeyboardFocus += (_, _) => Shortcut.Visibility = Shown(Search.Text.Length == 0 && !mini);
             PreviewKeyDown += OnShortcut;
             Closing += OnClosing;
+            Closed += (_, _) => { closed = true; CancelRunnerCheck(); };
             Activated += (_, _) =>
             {
                 if (!firstLoad && !Busy && !Running && answer == null && revision == persisted) RefreshGame();
@@ -116,6 +117,9 @@ namespace Vint.Launcher
 
         internal async void Initialise(string root)
         {
+            bool startup = firstLoad;
+            CancelRunnerCheck();
+            runnerStatus = null;
             rootFolder = root;
             saving.Stop(); HideNotice(); SetBusy(true);
             try
@@ -128,6 +132,8 @@ namespace Vint.Launcher
                 });
                 var machine = await hw;
                 await LoadState(storage.store, storage.settings, machine);
+                if (startup && EnginePresent && AutomaticUpdates && !closed)
+                    _ = CheckRunnerAsync(true);
             }
             catch (Exception e)
             {
@@ -167,9 +173,7 @@ namespace Vint.Launcher
             HasDenoiser = state.denoiser; EnginePresent = state.hasEngine;
             gameError = state.error; slots = state.saved; slotsError = state.profileError;
             revision = persisted = 0;
-            BuildLabel.Text = string.IsNullOrWhiteSpace(store.Version) ? "VINT Launcher" : "VINT  " + store.Version;
-            BuildLabel.ToolTip = BuildLabel.Text;
-            BuildLabel.TextTrimming = TextTrimming.CharacterEllipsis;
+            ShowVersion();
             Status.Text = "Settings loaded";
             SetBusy(false);
             if (firstLoad) Navigate(Section.Overview);

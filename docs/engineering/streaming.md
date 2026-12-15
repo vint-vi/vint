@@ -26,7 +26,7 @@ Two attribution traps matter for the [observed slowdown](observations.md).
 
 [Store::trim](../../crates/vint-gpu/src/mips.rs#L1988) removes the oldest kept textures under pressure and considers pending releases. The [default kept ceiling](../../crates/vint-gpu/src/mips.rs#L3201) is target/24 clamped to 128–512 MiB. `VINT_KEPT_MIPS_MB=0` removes this ceiling only. It does not disable caching. Correlate free space, nonlocal growth, evictions, re-creations, reuse distance and visible mip changes. Shared usage alone is insufficient to establish paging. Validate paging with a residency trace. Check the [kept texture diagnostic](../../crates/vint-gpu/src/mips.rs#L2095) in a separate diagnostics build when changing reuse.
 
-For traversal spikes, compare the same path after warm-up and after sustained streaming. More misses and upload bursts despite ample headroom favour cache churn. Falling headroom plus paging and long GPU gaps favour residency pressure. If the card is idle while storage queues build up, measure worker scheduling and decompression against [launcher settings](../../release/vint.ps1#L595) before changing pool sizes.
+For traversal spikes, compare the same path after warm-up and after sustained streaming. More misses and upload bursts despite ample headroom favour cache churn. Falling headroom plus paging and long GPU gaps favour residency pressure. If the card is idle while storage queues build up, measure worker scheduling and decompression against [launcher settings](../../release/vint.ps1#L596) before changing pool sizes.
 
 ## Pipeline and rendering controls
 
@@ -60,7 +60,7 @@ For a bounded workload profile that supplements the usage filter, see the [compu
 
 For `VINT_KEPT_MIPS_ADAPTIVE=1`, see [adaptive sizing](adaptive.md). An explicit `VINT_KEPT_MIPS_MB` overrides adaptation. Use [cache samples](trace.md) to distinguish released textures reused, live hits and misses.
 
-Resolve the actual directory from the launch log and [launcher](../../release/vint.ps1#L124). On this Windows installation the default is `%LOCALAPPDATA%\vint\cache`. Copy the complete tree once to an empty directory outside the checkout with the installed instance closed. Set `VINT_CACHE_DIR` only on the test child. Keep the same test directory across warm repeats. Do not mirror the installation back over new entries.
+Resolve the actual directory from the launch log and [launcher](../../release/vint.ps1#L125). On this Windows installation the default is `%LOCALAPPDATA%\vint\cache`. Copy the complete tree once to an empty directory outside the checkout with the installed instance closed. Set `VINT_CACHE_DIR` only on the test child. Keep the same test directory across warm repeats. Do not mirror the installation back over new entries.
 
 1. The [shader key](../../crates/vint-gpu/src/shader_cache.rs#L64) includes translator sources, version, host settings and translation switches. Compiled [pipeline blobs](../../crates/vint-gpu/src/pipeline/blobs.rs#L3) depend on translated code, root signature and state. A driver can also refuse a matching blob. Preserve the original keys.
 2. The [usage list](../../crates/vint-gpu/src/pipeline/created.rs#L62) controls [compute preloading](../../crates/vint-gpu/src/pipeline/make.rs#L1309). With [no history](../../crates/vint-gpu/src/pipeline/make.rs#L1336), even unused compute pipelines qualify. Check the count of previously used pipelines on relaunch. A listed creation does not guarantee a worker compiled it.

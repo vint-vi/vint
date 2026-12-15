@@ -10,10 +10,16 @@ dependencies and release tags.
 
 ## Playing a packaged build
 
-Extract the entire ZIP into a new writable folder outside the source tree. Run
+Download the full ZIP from [VINT releases](https://github.com/vint-vi/vint/releases/latest).
+Extract it into a new writable folder outside the source tree. Run
 `vint-launcher.exe` or `Vint Launcher.cmd` and select the game folder containing
 `MicrosoftGame.Config`. Keep the launcher beside `bin`. A fresh extraction has its own
 `data` folder. Back up existing saves before migrating any data.
+
+**Tools → Runner updates** controls the automatic startup check. It uses public
+GitHub releases without a sign-in and replaces only `bin\vint.exe`. You can play
+offline. Use a complete ZIP for launcher, shader or DLL changes.
+See [how updates are verified](docs/engineering/releases.md).
 
 For the tested RX 9070 XT picture settings, choose **2560 × 1440**, **FSR 4.1**,
 **Quality** and **frame generation off**. F10 opens Picture in game. Ray Regeneration

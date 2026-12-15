@@ -82,7 +82,7 @@ Keep routing unchanged. The only new variable is `VINT_LOCAL_UPLOAD_MIB=128`. On
 
 All three clean trials were faster than both valid routing runs over both populations. Draw counts were 8,539, 8,513 and 8,699, with lower mean GPU clocks of 3,004, 2,919 and 2,957 MHz. No flagged buckets or visible lost room features at either endpoint. **Promote 35.49 FPS, 28.175 ms per frame, matched 35.62 FPS.** Median FPS improved by 1.03 over baseline 1 and 2.51 over the original control. The matched deltas are 1.15 and 1.74 FPS. The 60 FPS target still requires 11.51 ms.
 
-For regular play the launcher now accepts the two [approved variables](../../release/vint.ps1#L415) through Extra. Use `VINT_COPY_ON_GRAPHICS=0;VINT_GRAPHICS_UPLOAD_KIB=16384;VINT_LOCAL_UPLOAD_MIB=128` to select these two changes on this host. The fixed launcher benchmark has its own Native AA preset. It does not reproduce this scripted Quality comparison. Since 2026.12.14.2 use explicit zeros for both VINT variables to restore the earlier routing and staging.
+For regular play the launcher now accepts the two [approved variables](../../release/vint.ps1#L416) through Extra. Use `VINT_COPY_ON_GRAPHICS=0;VINT_GRAPHICS_UPLOAD_KIB=16384;VINT_LOCAL_UPLOAD_MIB=128` to select these two changes on this host. The fixed launcher benchmark has its own Native AA preset. It does not reproduce this scripted Quality comparison. Since 2026.12.14.2 use explicit zeros for both VINT variables to restore the earlier routing and staging.
 
 ## Profile 2
 
@@ -198,7 +198,7 @@ Baseline 4 used a 16,384 KiB threshold for routing eligible objects to graphics.
 
 ## Reproduce the measured performance options
 
-Use a warm, isolated [indoor run](walking.md) on this two-domain CPU and mapped-upload capable GPU. For the four accepted changes, the [launcher extra variables](../../release/vint.ps1#L415) accept this line. Since 2026.12.14.2 the [runner routing policy](../../crates/vint-gpu/src/host/copy_route.rs#L37), [staging cap](../../crates/vint-gpu/src/staging/local.rs#L15) and [CPU placement](../../crates/vint-hle/src/modules/placement/domains.rs#L115) default to these values. Both [desktop](../../launcher/LaunchPlan.cs#L107) and [Classic](../../release/vint.ps1#L573) apply them before advanced switches. Use explicit zeros for all four VINT controls to reconstruct baseline 0. Preserve the original image, texture, compute, cache and worker settings for comparisons. Earlier trials in this article describe defaults at measurement time.
+Use a warm, isolated [indoor run](walking.md) on this two-domain CPU and mapped-upload capable GPU. For the four accepted changes, the [launcher extra variables](../../release/vint.ps1#L416) accept this line. Since 2026.12.14.2 the [runner routing policy](../../crates/vint-gpu/src/host/copy_route.rs#L37), [staging cap](../../crates/vint-gpu/src/staging/local.rs#L15) and [CPU placement](../../crates/vint-hle/src/modules/placement/domains.rs#L115) default to these values. Both [desktop](../../launcher/LaunchPlan.cs#L107) and [Classic](../../release/vint.ps1#L574) apply them before advanced switches. Use explicit zeros for all four VINT controls to reconstruct baseline 0. Preserve the original image, texture, compute, cache and worker settings for comparisons. Earlier trials in this article describe defaults at measurement time.
 
 ```text
 VINT_COPY_ON_GRAPHICS=0;VINT_GRAPHICS_UPLOAD_KIB=16384;VINT_LOCAL_UPLOAD_MIB=128;VINT_SPLIT_RECORDERS=1;VINT_PRIMARY_RECORDERS=1

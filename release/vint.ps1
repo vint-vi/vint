@@ -111,6 +111,7 @@ function Get-Hardware {
 }
 
 $Defaults = [ordered]@{
+    AutoUpdate = 'On'
     GameDir = ''; Profile = 'Auto'; Console = 'Profile'; Resolution = 'Profile'; Upscaler = 'Profile'; UpscaleQuality = 'Profile'
     FrameRate = 'Profile'; FrameGen = 'Off'; AntiLag = 'On'; CrashFix = 'Auto'; Compile = 'Smooth'; ModMenu = 'Off'; Window = 'Borderless'
     CrashReports = 'Ask'; FixOwnOpti = 'On'; TesterKey = ''; AutoHideHelp = 'Off'; ShowUltraPill = 'Off'; Controls = 'Auto'; Overlay = 'Off'; Intro = 'Skip'; Ultrawide = 'Off'; Prompts = 'Auto'; FirstPerson = 'Off'; Hdr = 'Auto'; FsrVersion = 'Auto'; RayTracing = 'Profile'; CrashData = 'Off'; Extra = ''; Shortcut = ''; CacheDir = ''; SmoothOnce = ''; Theme = 'Purple'; Language = 'English'; UiScale = 'Auto'; CrashSeen = ''; StreamBudget = 'Auto'; Vignette = 'Off'; RayRegeneration = 'Off'; RayScope = 'Auto'; CompileThreads = 'Auto'; WaveWidth = 'Auto'; Multiplayer = 'Off'; DepthOfField = 'On'; Ultimate = 'On'; Mods = 'On'; ShaderOptSeen = ''; Kerosene = 'Off'; DebugMode = 'Off'
@@ -639,7 +640,7 @@ function Get-Launch($hw, $s) {
     $e.VINT_THEME_ACCENT = $thx.Accent; $e.VINT_THEME_BG = $thx.Bg
     if ($s.Theme -eq 'Purple') { $e.VINT_THEME_ACCENT = '#CBA6F7'; $e.VINT_THEME_BG = '#151515' }
     # Two-player co-op (experimental): loaded and waiting; host or join from its own menu in game (F6), LAN or a VPN.
-    $e.VINT_RELEASE = "$(Get-Content -LiteralPath (Join-Path $Root 'version.txt') -Raw -ErrorAction SilentlyContinue)".Trim()
+    $e.VINT_RELEASE = $Version
     # The darkened screen edges are off by default (the final pass's replacement draws none); On brings the game's back.
     if ($s.Vignette -eq 'On') { $e.VINT_VIGNETTE = 'on' }
     if ($s.RayRegeneration -eq 'On') { $e.VINT_RAY_REGENERATION = 1 }

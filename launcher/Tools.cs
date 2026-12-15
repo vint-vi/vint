@@ -161,6 +161,7 @@ namespace Vint.Launcher
             Row("Saves and backups", "Open this game’s data and automatic backups.", ButtonFor("Open folder", () => Open("data"), icon:"Open", trail:true));
             Row("Logs", "Inspect local launch logs and settings summaries.", ButtonFor("Open folder", () => Open("logs"), icon:"Open", trail:true));
             Row("Performance captures", "Use F10 → HUD or Shift+F9 to record. Press Ctrl+F9 to mark a hitch.", ButtonFor("Open folder", () => Open("profiles"), icon:"Open", trail:true));
+            RunnerControls();
             Heading("VISE");
             Line();
             Row("ASI plugins", @"Place trusted .asi files in bin\plugins. Enable VISE in System.", ButtonFor("Open folder", () => Open("plugins"), icon:"Open", trail:true));

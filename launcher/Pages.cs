@@ -151,6 +151,7 @@ namespace Vint.Launcher
             DockPanel.SetDock(picture, Dock.Right);
             summary.Children.Add(picture);
             launchSummary = LabelText("",13.5,"Muted",null,true);
+            AutomationProperties.SetAutomationId(launchSummary, "LaunchSummary");
             UpdateSummary();
             summary.Children.Add(launchSummary);
             ContentStack.Children.Add(summary);
@@ -224,16 +225,17 @@ namespace Vint.Launcher
             }
         }
 
-        void Row(string label, string description, FrameworkElement control, bool warning = false)
+        TextBlock Row(string label, string description, FrameworkElement control, bool warning = false)
         {
             var panel = new Grid { MinHeight = 64 };
             panel.ColumnDefinitions.Add(new ColumnDefinition());
             panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0,10,22,10) };
             text.Children.Add(LabelText(label,15,"Ink",FontWeights.SemiBold,true));
+            TextBlock muted = null;
             if (!string.IsNullOrWhiteSpace(description))
             {
-                var muted = LabelText(description,13.5,warning ? "Error" : "Muted",null,true);
+                muted = LabelText(description,13.5,warning ? "Error" : "Muted",null,true);
                 muted.LineHeight = 18;
                 muted.Margin = new Thickness(0,4,0,0);
                 text.Children.Add(muted);
@@ -243,6 +245,7 @@ namespace Vint.Launcher
             AddTo(panel, control,1);
             ContentStack.Children.Add(panel);
             Line();
+            return muted;
         }
 
         void Setting(Option opt)
@@ -339,6 +342,8 @@ namespace Vint.Launcher
                 _ => plan.Upscaler
             };
             string generation = plan.Generation == "Off" ? "Frame generation off" : plan.Generation + " frame generation";
+            if (plan.Upscaler == "FSR" && (Settings["Upscaler"] == "Off" || Settings["Upscaler"] == "Game"))
+                up += " required by frame generation";
             string ray = plan.Env["VINT_RAY_REGENERATION"] == "1" ? "Ray Regeneration " +
                 (plan.Env["VINT_RAY_SCOPE"] == "" ? "on" : "on (" + plan.Env["VINT_RAY_SCOPE"] + ")") : "Ray Regeneration off";
             launchSummary.Text = up + "   ·   " + generation + "   ·   " + ray;

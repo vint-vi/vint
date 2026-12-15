@@ -94,7 +94,7 @@ namespace Vint.Launcher
                 ["RayRegeneration"] = "Off", ["RayScope"] = "Auto", ["CompileThreads"] = "Auto",
                 ["WaveWidth"] = "Auto", ["Multiplayer"] = "Off", ["DepthOfField"] = "On", ["Ultimate"] = "On",
                 ["Mods"] = "On", ["ShaderOptSeen"] = "", ["Kerosene"] = "Off", ["DebugMode"] = "Off",
-                ["RayTracing"] = "Profile"
+                ["RayTracing"] = "Profile", ["AutoUpdate"] = "On"
             };
             foreach (var opt in Option.All)
                 if (!result.ContainsKey(opt.Key)) result[opt.Key] = "Profile";
@@ -213,7 +213,8 @@ namespace Vint.Launcher
 
     internal sealed class Store
     {
-        internal readonly string Root, Bin, Engine, Ini, Profiles, Classic, Data, Logs, Version;
+        internal readonly string Root, Bin, Engine, Ini, Profiles, Classic, Data, Logs, PackageVersion;
+        internal string Version { get; private set; }
         readonly object gate = new object();
         string original, slotsText;
 
@@ -227,8 +228,11 @@ namespace Vint.Launcher
             Classic = Path.Combine(Root, "vint.ps1");
             Data = Path.Combine(Root, "data");
             Logs = Path.Combine(Root, "logs");
-            Version = ReadOptional(Path.Combine(Root, "version.txt")).Trim();
+            PackageVersion = ReadOptional(Path.Combine(Root, "version.txt")).Trim();
+            RefreshVersion();
         }
+
+        internal void RefreshVersion() => Version = RunnerUpdate.ReadVersion(Engine) ?? PackageVersion;
 
         internal static string ReadOptional(string file) => File.Exists(file) ? File.ReadAllText(file) : "";
 

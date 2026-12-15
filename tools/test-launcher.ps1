@@ -16,6 +16,7 @@ if ($LASTEXITCODE) { throw "Launcher checks failed with exit code $LASTEXITCODE.
 $path = ($lines | Where-Object { $_.StartsWith('Plans: ') } | Select-Object -Last 1).Substring(7)
 $fixture = Get-Content -LiteralPath $path -Encoding UTF8 -Raw | ConvertFrom-Json
 $Root = $fixture.root
+$Version = (Get-Content -LiteralPath (Join-Path $Root 'version.txt') -Raw).Trim()
 Copy-Item -LiteralPath (Join-Path $repo 'release\launch-variables.txt') -Destination $Root
 $UwDll = Join-Path $Root 'ultrawide\ultrawide-mod.dll'
 $null = [IO.Directory]::CreateDirectory((Join-Path $Root 'logs'))

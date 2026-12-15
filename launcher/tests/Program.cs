@@ -52,6 +52,7 @@ namespace Vint.Launcher.Tests
                 {
                     await VerifyUi();
                     await VerifyCore();
+                    await VerifyUpdater();
                     Console.WriteLine("Plans: " + Path.Combine(scratch, "plans.json"));
                     status = 0;
                     Console.WriteLine("PASS, " + checks + " checks. " + Elapsed.ElapsedMilliseconds + " ms");
@@ -116,6 +117,13 @@ namespace Vint.Launcher.Tests
             await Shot(shell, "profiles",1110,768,1);
             shell.Navigate(Section.Tools);
             await Shot(shell, "tools",1110,768,1);
+            var updateSwitch = Find<ToggleButton>(shell, "AutoUpdate");
+            Assert(updateSwitch.IsChecked == true && Find<Button>(shell, "CheckRunner").IsEnabled, "Default automatic and manual runner controls.");
+            updateSwitch.IsChecked = false;
+            updateSwitch.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Assert(!shell.AutomaticUpdates && await shell.Flush() && store.Load()["AutoUpdate"] == "Off", "Opt out across launcher restarts.");
+            Assert(!Preferences.Export(s).ContainsKey("AutoUpdate") && !Preferences.Import("AutoUpdate=On").ContainsKey("AutoUpdate")
+                && !Slot.From(s, true).Settings.ContainsKey("AutoUpdate"), "Profiles cannot override local update preferences.");
             shell.Scroll.ScrollToBottom();
             await Shot(shell, "tools-end",1110,768,1);
             Assert(shell.Scroll.VerticalOffset > 0, "Tools content can scroll.");
@@ -230,9 +238,39 @@ namespace Vint.Launcher.Tests
                 quick = Find<ComboBox>(shell, key);
                 Assert(quick.SelectedItem.Equals(full.SelectedItem) && quick.SelectedIndex == full.SelectedIndex,
                     key + " synchronises from its full page.");
+                Assert(labels.Distinct().Count() == opt.Values.Length, key + " has no duplicate labels.");
+                for (int i = 0; i < opt.Values.Length; i++)
+                {
+                    quick.SelectedIndex = i;
+                    shell.Navigate(opt.Page);
+                    full = Find<ComboBox>(shell, key);
+                    Assert(full.SelectedIndex == i && shell.Settings[key] == opt.Values[i],
+                        key + " shares " + labels[i] + " with Display.");
+                    full.SelectedIndex = (i + 1) % opt.Values.Length;
+                    shell.Navigate(Section.Overview);
+                    quick = Find<ComboBox>(shell, key);
+                    Assert(quick.SelectedItem.Equals(full.SelectedItem), key + " reflects Display after " + labels[i] + ".");
+                }
+                shell.Search.Text = opt.Label;
+                shell.Navigate(Section.Search);
+                var search = Find<ComboBox>(shell, key);
+                Assert(search.SelectedItem.Equals(quick.SelectedItem), key + " matches search.");
+                search.SelectedIndex = 1;
+                shell.Navigate(Section.Overview);
+                quick = Find<ComboBox>(shell, key);
+                Assert(quick.SelectedIndex == 1 && shell.Settings[key] == opt.Values[1], key + " reflects search edits.");
                 quick.SelectedIndex = Array.IndexOf(opt.Values, original);
                 Assert(await shell.Flush() && store.Load()[key] == original, key + " persists the shared choice.");
             }
+            shell.Settings["FrameGen"] = "FSR 2x";
+            var upscaler = Find<ComboBox>(shell, "Upscaler");
+            upscaler.SelectedIndex = Array.IndexOf(Option.ByKey["Upscaler"].Values, "Off");
+            Assert(upscaler.SelectedItem.Equals("Off") &&
+                Find<TextBlock>(shell, "LaunchSummary").Text.Contains("required by frame generation"),
+                "Explain the launch override without changing the requested upscaler.");
+            shell.Settings["FrameGen"] = "Off";
+            upscaler.SelectedIndex = Array.IndexOf(Option.ByKey["Upscaler"].Values, "FSR");
+            Assert(await shell.Flush(), "Restore the test preset.");
         }
 
         static IEnumerable<DependencyObject> Tree(DependencyObject root)

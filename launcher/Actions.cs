@@ -82,14 +82,19 @@ namespace Vint.Launcher
             if (kind == ActionKind.Benchmark && !await Ask("Run an isolated benchmark?",
                 @"Classic tools will run their benchmark route using a fresh copy of bench\save. They can prepare missing runtime files online. The normal save directory is excluded.", "Run benchmark")) return;
             if (kind == ActionKind.Classic && !await Ask("Open Classic tools?",
-                "VINT will save these settings and close this window. Classic uses PowerShell and may check for updates, download add-ons and use your existing crash report preferences.", "Open Classic")) return;
+                "VINT will save these settings and close this window. Classic uses PowerShell and can download add-ons.", "Open Classic")) return;
+            CancelRunnerCheck();
             SetBusy(true);
             Status.Text = "Preparing…";
             HideNotice();
             try
             {
                 if (!await Flush()) return;
-                if (kind != ActionKind.Classic) await Task.Run(() => Runtime.CheckReady(Files));
+                if (kind != ActionKind.Classic)
+                {
+                    await Task.Run(() => { Runtime.CheckReady(Files); Files.RefreshVersion(); });
+                    ShowVersion();
+                }
                 var snapshot = new Values(Settings);
                 Runtime runtime = null;
                 if (kind == ActionKind.Play || kind == ActionKind.Precompile)

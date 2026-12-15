@@ -36,7 +36,7 @@ This path changed since the [historical run](observations.md). `git log -S'fn co
 
 ## Two controls that are easy to conflate
 
-- [Launcher RDNA4 logic](../../release/vint.ps1#L587) sets `VINT_ASYNC_COMPUTE=0`. Despite the comment, [compute_type and for_kind](../../crates/vint-gpu/src/queues.rs#L84) retain a second direct queue unless `VINT_ONE_QUEUE=1` routes compute submissions to graphics. The copy queue is separate.
+- [Launcher RDNA4 logic](../../release/vint.ps1#L588) sets `VINT_ASYNC_COMPUTE=0`. Despite the comment, [compute_type and for_kind](../../crates/vint-gpu/src/queues.rs#L84) retain a second direct queue unless `VINT_ONE_QUEUE=1` routes compute submissions to graphics. The copy queue is separate.
 - [Recording workers](../../apps/vint/src/subrender.rs#L746) default to the title's five on ≤12 available logical processors and can expand up to eight otherwise. A successful expansion reports [async compute off](../../apps/vint/src/subrender.rs#L837). Host queue type alone says nothing about actual title compute traffic. Keep workers fixed when comparing queue types. Skip a comparison if neither run submits compute lists.
 
 ## Did native asynchronous compute hide rendering time?

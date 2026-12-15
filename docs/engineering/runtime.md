@@ -30,7 +30,7 @@ The [translator inputs](../../crates/vint-shader/src/key_sources.rs) and [cache 
 
 Use [build-launcher.ps1](../../tools/build-launcher.ps1) and a standard release CLI build for the [offline ZIP packager](../../tools/package_vint.py). Its `--runtime` input is a trusted runtime bin directory with the reviewed DLLs. It takes the launcher, runner and shader replacements from the current build, pins the [AMD bundle](ray-regeneration.md) and includes the [font notices](osd-typography.md). It excludes cache, data, launch preferences and logs. Verify the exported `SHA256SUMS.txt` after extraction.
 
-[Toolchain](../../rust-toolchain.toml) pins Rust 1.98.1 and `x86_64-pc-windows-msvc`. Verify the compiler actually selected by PATH. [Cargo profiles](../../Cargo.toml#L75) set code generation. [Application features](../../apps/vint/Cargo.toml#L30) select instrumentation separately. Commands below run from the checkout root in PowerShell.
+[Toolchain](../../rust-toolchain.toml) pins Rust 1.100.0 and `x86_64-pc-windows-msvc`. Verify the compiler actually selected by PATH. [Cargo profiles](../../Cargo.toml#L75) set code generation. [Application features](../../apps/vint/Cargo.toml#L30) select instrumentation separately. Commands below run from the checkout root in PowerShell. Use the [release checks](releases.md) when producing a public build.
 
 ```powershell
 git rev-parse HEAD

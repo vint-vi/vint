@@ -1764,6 +1764,50 @@
       ]
     },
     {
+      "id": "releases",
+      "title": "Windows releases",
+      "kind": "runbook",
+      "revision": "dfc7657b6a4744187a3961c3034f2dbaa1824cb9fcab7044887a9db9cf117ab6",
+      "tags": [
+        "GitHub Actions",
+        "Windows",
+        "releases",
+        "packaging",
+        "SHA-256",
+        "CI"
+      ],
+      "symbols": [
+        "VINT_BUILD_VERSION",
+        "release_date",
+        "release_assets",
+        "version_resource",
+        "RUNTIME",
+        "VENDORED"
+      ],
+      "path": "docs/engineering/releases.md",
+      "sections": [
+        "Reproduce a package",
+        "Check and publish"
+      ],
+      "switches": [
+        "VINT_BUILD_VERSION"
+      ],
+      "related": [
+        "runtime",
+        "launcher"
+      ],
+      "sources": {
+        "tools/fetch_runtime.py": "",
+        "tools/package_vint.py": "",
+        "apps/vint/build.rs": "",
+        ".github/workflows/windows.yml": "",
+        "tools/kb.py": ""
+      },
+      "references": [
+        "https://github.com/vint-vi/vint/releases"
+      ]
+    },
+    {
       "id": "runtime",
       "title": "From title startup to a presented frame",
       "kind": "source",
@@ -1809,6 +1853,7 @@
         "launcher",
         "ray-regeneration",
         "osd-typography",
+        "releases",
         "capture"
       ],
       "sources": {

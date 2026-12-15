@@ -101,10 +101,17 @@ def release_files(src, runtime):
         raise ValueError('No replacement shaders found')
 
 
-def package(src, runtime, output, version):
-    if not re.fullmatch(r'[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{1,5}', version):
+def release_date(version):
+    if not re.fullmatch(r'[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[1-9][0-9]{0,4}', version):
         raise ValueError('Expected YYYY.MM.DD.N')
     date = datetime.strptime(version.rsplit('.', 1)[0], '%Y.%m.%d')
+    if not 1980 <= date.year <= 2107 or int(version.rsplit('.', 1)[1]) > 65535:
+        raise ValueError('Version outside ZIP date or Windows revision range')
+    return date
+
+
+def package(src, runtime, output, version):
+    date = release_date(version)
     dest = output / f'vint-v{version}.zip'
     if dest.exists():
         raise FileExistsError(dest)
@@ -135,11 +142,32 @@ def package(src, runtime, output, version):
     return dest
 
 
+def release_assets(zip_path):
+    """Publish the exact runner in the checked ZIP. Never read a second build."""
+    runner = zip_path.with_name(zip_path.stem + '-windows-x64.exe')
+    sums = zip_path.with_name('SHA256SUMS.txt')
+    if runner.exists() or sums.exists():
+        raise FileExistsError('Use a clean release directory')
+    with ZipFile(zip_path) as archive:
+        data = archive.read('bin/vint.exe')
+        runner_hash = hashlib.sha256(data).hexdigest()
+        if f'{runner_hash}  bin/vint.exe' not in archive.read('SHA256SUMS.txt').decode().splitlines():
+            raise ValueError('Packaged runner checksum mismatch')
+    with runner.open('xb') as stream:
+        stream.write(data)
+    with sums.open('x', encoding='ascii', newline='\n') as stream:
+        stream.write(f'{hashlib.sha256(zip_path.read_bytes()).hexdigest()}  {zip_path.name}\n')
+        stream.write(f'{runner_hash}  {runner.name}\n')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--runtime', type=Path, required=True, help='Approved bin directory containing fsr, D3D12 and SDL3')
     parser.add_argument('--output', type=Path, required=True, help='Destination directory for a new archive')
-    parser.add_argument('--version', required=True, help='Internal release number YYYY.MM.DD.N')
+    parser.add_argument('--version', required=True, help='Release number YYYY.MM.DD.N')
+    parser.add_argument('--release-assets', action='store_true', help='Also export runner and SHA256SUMS.txt')
     args = parser.parse_args()
     path = package(ROOT, args.runtime, args.output, args.version)
+    if args.release_assets:
+        release_assets(path)
     print(f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}')

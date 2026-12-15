@@ -1,0 +1,146 @@
+name: Windows build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out the exact public revision
+        run: |
+          # This repository uses SHA-256 objects. Never persist write credentials.
+          $format = if ($env:GITHUB_SHA.Length -eq 64) { 'sha256' } else { 'sha1' }
+          git init --object-format=$format --initial-branch=ci .
+          if ($LASTEXITCODE) { throw 'Cannot initialise Git' }
+          git config core.autocrlf false
+          git config core.longpaths true
+          $repository = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY.git"
+          git fetch --no-tags --depth=1 $repository $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'Cannot fetch revision' }
+          git checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -or (git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Unexpected revision' }
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -cnotmatch '^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[1-9][0-9]{0,4}$') {
+              throw 'Release tags must use vYYYY.MM.DD.N'
+            }
+            $version = $env:GITHUB_REF_NAME.Substring(1)
+            git fetch --no-tags $repository +refs/heads/main:refs/remotes/origin/main --unshallow
+            if ($LASTEXITCODE) { throw 'Cannot check source branch' }
+            git merge-base --is-ancestor HEAD refs/remotes/origin/main
+            if ($LASTEXITCODE) { throw 'Release tags must be on main' }
+          } else { $version = '2000.01.01.1' }
+          python -c "import sys; sys.path.insert(0, 'tools'); import package_vint as p; p.release_date(sys.argv[1])" $version
+          if ($LASTEXITCODE) { throw 'Invalid build version' }
+          "BUILD_VERSION=$version" >> $env:GITHUB_ENV
+      - name: Select the MSVC toolchain and Windows SDK
+        run: |
+          $version = (Select-String -Path rust-toolchain.toml -Pattern '^channel = "([0-9.]+)"$').Matches.Groups[1].Value
+          rustup toolchain install "$version-x86_64-pc-windows-msvc" --profile minimal --component rustfmt,clippy
+          if ($LASTEXITCODE) { throw 'Rust toolchain install failed' }
+          rustc -Vv
+          $sdk = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\dxc.exe' |
+            Where-Object { Test-Path (Join-Path $_.DirectoryName 'rc.exe') } |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$sdk) { throw 'Missing DXC or resource compiler' }
+          "DXC=$($sdk.FullName)" >> $env:GITHUB_ENV
+          "RUSTFLAGS=--remap-path-prefix=$env:GITHUB_WORKSPACE=/vint --remap-path-prefix=$env:USERPROFILE=/builder" >> $env:GITHUB_ENV
+      - name: Verify engineering references and Python tools
+        run: |
+          python tools/kb.py --check
+          if ($LASTEXITCODE) { throw 'Outdated engineering index' }
+          python -m unittest discover -s tools
+      - name: Test and build the desktop launcher
+        shell: powershell
+        run: |
+          ./tools/test-launcher.ps1
+          ./tools/build-launcher.ps1
+          ./tools/test-vint-launcher.ps1
+          ./tools/test-vise.ps1
+          ./tools/test-inspect-fsr-package.ps1
+      - name: Test the workspace and isolated profile controls
+        run: |
+          cargo test --locked --workspace --lib --bins -- --test-threads=4
+          if ($LASTEXITCODE) { throw 'Workspace tests failed' }
+          $outputs = cargo test --locked --no-run --message-format=json -p vint-gpu -p vint-hle --lib
+          if ($LASTEXITCODE) { throw 'Cannot locate test binaries' }
+          $tests = @($outputs | ForEach-Object { $_ | ConvertFrom-Json } |
+            Where-Object { $_.reason -eq 'compiler-artifact' -and $_.executable -and $_.profile.test })
+          if ($tests.Count -ne 2) { throw 'Missing isolated test binaries' }
+          Set-Location (New-Item -ItemType Directory "$env:RUNNER_TEMP\profile-checks")
+          foreach ($test in $tests) {
+            & $test.executable --ignored --test-threads=1 pipeline_panel_languages play_profile picture_menu_languages_fit_the_overlay
+            if ($LASTEXITCODE) { throw 'Isolated profile or menu checks failed' }
+          }
+      - name: Build the versioned runner
+        run: |
+          $env:VINT_BUILD_VERSION = $env:BUILD_VERSION
+          cargo build --locked --release -p vint
+          if ($LASTEXITCODE) { throw 'Runner build failed' }
+          $stamp = (Get-Item target/release/vint.exe).VersionInfo
+          if ($stamp.ProductName -cne 'VINT' -or $stamp.InternalName -cne 'vint.windows-x64.1' -or
+              $stamp.OriginalFilename -cne 'vint.exe' -or $stamp.ProductVersion -cne $env:BUILD_VERSION -or
+              $stamp.FileVersion -cne $env:BUILD_VERSION) { throw 'Unexpected runner identity' }
+          ./target/release/vint.exe --help
+      - name: Verify dependencies and assemble the release
+        run: |
+          python tools/fetch_runtime.py --output "$env:RUNNER_TEMP\approved-bin"
+          if ($LASTEXITCODE) { throw 'Runtime verification failed' }
+          python tools/package_vint.py --runtime "$env:RUNNER_TEMP\approved-bin" --output dist --version $env:BUILD_VERSION --release-assets
+          if ($LASTEXITCODE) { throw 'Package verification failed' }
+          Get-Content dist/SHA256SUMS.txt
+      - name: Transfer release files
+        if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'vint-vi/vint'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x64
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: windows
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'vint-vi/vint'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency: publish-windows
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-x64
+      - name: Check release assets and publish a complete stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[1-9][0-9]{0,4}$ ]]
+          zip="vint-$tag.zip"
+          runner="vint-$tag-windows-x64.exe"
+          sha256sum "$zip" "$runner" | diff -u SHA256SUMS.txt -
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" == "$GITHUB_SHA" ]]
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "VINT $tag" --notes "For a new installation, extract the full ZIP into a writable folder. The separate Windows x64 executable is the runner for compatible launcher updates. Keep your data directory and pipeline cache. No game files are included." \
+            "$zip" "$runner" SHA256SUMS.txt
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false

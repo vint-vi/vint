@@ -18,6 +18,7 @@ Start with the [indoor frame budget](indoor.md) and the [five-step investigation
 | Reproduce the AMD reflection checks or diagnose native fallback | [FSR Ray Regeneration](ray-regeneration.md) |
 | Review design decisions, safety checks and deferred effects | [Independent picture controls and Ray Regeneration integration](picture-design.md) |
 | Build the desktop launcher and check profile compatibility | [VINT launcher](launcher.md) |
+| Verify runtime dependencies, build the ZIP or publish a runner | [Windows releases](releases.md) |
 | Review embedded Kumbh Sans, glyph fallback and OSD layout | [Overlay typography](osd-typography.md) |
 | Reconcile launch progress, learned states and the pipeline HUD | [Pipeline counts and warm starts](pipeline-counts.md) |
 | Train a compute profile and compare mip state changes | [Selective prewarming and texture submission](tuning.md) |

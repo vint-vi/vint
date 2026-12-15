@@ -151,3 +151,21 @@ class Release(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             self.build()
         self.assertEqual(list(self.out.glob('*.zip')), [])
+
+    def test_version_must_round_trip_in_windows_and_zip(self):
+        for bad in ['2026.02.29.1', '2026.01.01.0', '2026.01.01.01', '2026.01.01.65536',
+                    '1979.01.01.1', '2108.01.01.1', '2026.1.1.1', '2026.12.15.1-rc']:
+            with self.subTest(version=bad), self.assertRaises(ValueError):
+                pack.release_date(bad)
+        self.assertEqual(pack.release_date('2028.02.29.65535').day, 29)
+
+    def test_external_update_assets_match_the_exact_release_zip(self):
+        package = self.build()
+        write(self.src / 'target/release/vint.exe', b'second build')
+        pack.release_assets(package)
+        runner = self.out / 'vint-v2026.12.14.1-windows-x64.exe'
+        self.assertEqual(runner.read_bytes(), b'target/release/vint.exe')
+        self.assertEqual((self.out / 'SHA256SUMS.txt').read_text().splitlines(), [
+            f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}' for p in [package, runner]])
+        with self.assertRaises(FileExistsError):
+            pack.release_assets(package)

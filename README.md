@@ -4,6 +4,10 @@ An Xbox Series compatibility layer for Windows, tuned for AMD Radeon cards (RX 6
 
 See the [engineering guide](docs/engineering/README.md) for the source map, profiling counters and five-step performance investigation.
 
+The [Windows workflow](.github/workflows/windows.yml) checks changes to main and prepares the
+ZIP and standalone runner. See [release instructions](docs/engineering/releases.md) for pinned
+dependencies and release tags.
+
 ## Playing a packaged build
 
 Extract the entire ZIP into a new writable folder outside the source tree. Run

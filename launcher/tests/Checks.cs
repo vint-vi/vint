@@ -94,6 +94,9 @@ namespace Vint.Launcher.Tests
             s["RayScope"] = "Water";
             s["Extra"] = "VINT_LOG=vint=debug;VINT_GRAPHICS_UPLOAD_KIB=16384;PATH=evil;VINT_HOUSE_WALK=1;VINT_COOP=1;VINT_INPUT_SCRIPT=unsafe;VINT_CARD_BUDGET_MB=2048";
             var hw = Radeon();
+            Assert(!defaults.ContainsKey("Multiplayer") && !Option.ByKey.ContainsKey("Multiplayer")
+                && !LaunchPlan.Allowed("VINT_COOP") && !LaunchPlan.Allowed("VINT_COOP_DLL")
+                && !LaunchPlan.Allowed("VINT_COOP_PORT"), "Removed multiplayer options remain unavailable.");
             Assert(defaults["RayScope"] == "Auto" && !new LaunchPlan(store, defaults, hw).Env.ContainsKey("VINT_RAY_SCOPE"),
                 "Automatic scope leaves the runtime's opaque-and-glass policy intact.");
             Assert(new LaunchPlan(store, new Values(defaults) { ["RayScope"] = "All" }, hw).Env["VINT_RAY_SCOPE"] == "all",

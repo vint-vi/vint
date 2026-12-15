@@ -456,9 +456,9 @@ fn with_keys(pad: PadState, keys: &PadState) -> PadState {
 }
 
 /// F9 cycles the performance panel. Shift+F9 starts/stops gameplay profiling.
-/// Ctrl+F9 marks a capture and preserves the original bench shortcut. F3 is left to
-/// the title and to mods (the multiplayer mod uses F3 and F4). Shift+2 copies the frame shown, panels included, to the
-/// clipboard (`vint_gpu::screenshot`). The title is given none of these keys.
+/// Ctrl+F9 marks a capture and preserves the original bench shortcut. Shift+2
+/// copies the visible frame and panels to the clipboard (`vint_gpu::screenshot`).
+/// F3 and F4 stay available to the title and mods.
 fn perf_key(mut keys: Vec<KeyState>) -> Vec<KeyState> {
     const F9: u8 = 0x78;
     const TWO: u8 = b'2';

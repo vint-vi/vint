@@ -588,8 +588,6 @@ dependencies = [
  "memchr",
  "mimalloc",
  "tracing",
- "vint-coop",
- "vint-coop-shell",
  "vint-core",
  "vint-game",
  "vint-gpu",
@@ -599,32 +597,6 @@ dependencies = [
  "vint-shader",
  "vint-tracy",
  "walkdir",
- "windows-sys",
-]
-
-[[package]]
-name = "vint-abi"
-version = "0.1.0"
-
-[[package]]
-name = "vint-coop"
-version = "0.1.0"
-dependencies = [
- "tracing",
- "vint-abi",
- "vint-osd",
- "windows-sys",
-]
-
-[[package]]
-name = "vint-coop-shell"
-version = "0.1.0"
-dependencies = [
- "tracing",
- "vint-abi",
- "vint-coop",
- "vint-hle",
- "vint-loader",
  "windows-sys",
 ]
 
@@ -682,7 +654,6 @@ dependencies = [
  "blake3",
  "opus-pure",
  "tracing",
- "vint-abi",
  "vint-core",
  "vint-formats",
  "vint-game",
@@ -704,7 +675,6 @@ dependencies = [
  "iced-x86",
  "thiserror",
  "tracing",
- "vint-abi",
  "vint-core",
  "vint-pe",
  "vint-tracy",

@@ -1,6 +1,6 @@
 [package]
 name = "vint-osd"
-description = "Shared VINT overlay typography for GPU and co-op panels."
+description = "Typography and colour palette for VINT overlays."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

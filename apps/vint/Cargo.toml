@@ -8,8 +8,6 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-vint-coop.workspace = true
-vint-coop-shell.workspace = true
 vint-core.workspace = true
 vint-pe.workspace = true
 vint-loader.workspace = true

@@ -8,7 +8,6 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-vint-abi.workspace = true
 vint-core.workspace = true
 vint-gpu.workspace = true
 vint-loader.workspace = true

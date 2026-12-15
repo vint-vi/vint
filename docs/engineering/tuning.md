@@ -2,7 +2,7 @@
 id: "tuning"
 title: "Selective compute prewarming and texture submission results"
 kind: "observation"
-revision: "7f9a30373fc712ffde3bdec0cd7f7dc26ae4c5e5"
+revision: "ca22c250266723a9f9a19901e5e6a71368d00e81d420cf5181e477da5bc30a6f"
 tags: ["streaming","compute","prewarm","profiling","mip","flight","sustained","throughput"]
 symbols: ["VINT_COMPUTE_PREWARM","VINT_MIP_READ_COMBINED","mip_source_state","selected_compute","VINT_QUAD_PREWARM","ready_50ms"]
 ---
@@ -23,7 +23,7 @@ The opt-in profile supplements the ordinary usage history. Existing usage and op
 
 ## Texture experiment
 
-For a direct run, set switches on the child environment. For normal launcher play, use the [Extra field](../../release/vint.ps1#L657). The launcher [clears inherited switches](../../release/vint.ps1#L1726) before rebuilding the game environment. The fixed [benchmark preset](../../release/vint.ps1#L1586) replaces Extra on its private copy. Verify resolved settings in the log. Neither option requires a global environment change.
+For a direct run, set switches on the child environment. For normal launcher play, use the [Extra field](../../release/vint.ps1#L656). The launcher [clears inherited switches](../../release/vint.ps1#L1619) before rebuilding the game environment. The fixed [benchmark preset](../../release/vint.ps1#L1486) replaces Extra on its private copy. Verify resolved settings in the log. Neither option requires a global environment change.
 
 `VINT_MIP_READ_COMBINED=1` lets [streamed mip handles](../../crates/vint-gpu/src/texevents.rs#L590) rest in the same shader-read plus copy-source state as loaded handles. A previously populated source can [keep that state](../../crates/vint-gpu/src/host.rs#L9055) while supplying retained levels to a new texture. Writes still transition through COPY_DEST, and an earlier write in the batch still causes a flush. Copy regions, ordering, publication and descriptor remakes are preserved. Unset the flag to use the default state. See the [CPU span definitions](trace.md).
 

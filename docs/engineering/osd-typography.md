@@ -2,14 +2,14 @@
 id: "osd-typography"
 title: "VINT overlay typography"
 kind: "source"
-revision: "7f9a30373fc712ffde3bdec0cd7f7dc26ae4c5e5"
-tags: ["OSD","HUD","Kumbh Sans","font","DPI","localisation","themes","Mocha","startup","co-op"]
-symbols: ["Grid","Text","Cache","text_grid","raster","raster_bare","pick_palette","VINT_THEME","VINT_THEME_ACCENT","VINT_THEME_BG"]
+revision: "ca22c250266723a9f9a19901e5e6a71368d00e81d420cf5181e477da5bc30a6f"
+tags: ["OSD","HUD","Kumbh Sans","font","DPI","localisation","themes","Mocha","startup"]
+symbols: ["Grid","Text","Cache","text_grid","raster","pick_palette","VINT_THEME","VINT_THEME_ACCENT","VINT_THEME_BG"]
 ---
 
 # VINT overlay typography
 
-VINT draws its own panels with Kumbh Sans. The title still draws its own interface. The [GPU overlay](../../crates/vint-gpu/src/overlay.rs#L461) handles startup progress, notifications, the performance HUD and settings. [Co-op windows](../../crates/vint-coop/src/screen/window/raster.rs#L131) use the same glyphs and keep their own transparent name tags centred above players.
+VINT draws its own panels with Kumbh Sans. The title still draws its own interface. The [GPU overlay](../../crates/vint-gpu/src/overlay.rs#L461) handles startup progress, notifications, the performance HUD and settings.
 
 ## Source and distribution
 
@@ -33,7 +33,7 @@ The [per-thread cache](../../crates/vint-osd/src/lib.rs#L128) reuses greyscale m
 
 ## Mocha accents
 
-The [shared palette](../../crates/vint-osd/src/mocha.rs) uses [Catppuccin Mocha](https://catppuccin.com/palette/) for accents. Keep `#151515` panels, `#101010` title bands, `#F8F8F8` body text, `#393939` selected rows and `#444444` separators. Use mauve headings, sky values, peach fixed settings, green immediate changes and yellow restart labels. The wordmark is shaded after glyph placement. F9 counters, the compilation meter and co-op panels retain the same geometry.
+The [shared palette](../../crates/vint-osd/src/mocha.rs) uses [Catppuccin Mocha](https://catppuccin.com/palette/) for accents. Keep `#151515` panels, `#101010` title bands, `#F8F8F8` body text, `#393939` selected rows and `#444444` separators. Use mauve headings, sky values, peach fixed settings, green immediate changes and yellow restart labels. The wordmark is shaded after glyph placement. F9 counters and the compilation meter retain the same geometry.
 
 [Theme selection](../../crates/vint-gpu/src/overlay.rs#L336) recognises `VINT_THEME_ACCENT=#CBA6F7` and `VINT_THEME_BG=#151515`. Explicit pairs take precedence over a named `VINT_THEME`. The default works without a launcher. The original INI token Purple selects VINT · Mocha in the desktop launcher.
 
@@ -43,7 +43,6 @@ Run the language tests separately because they select a process-wide locale. The
 
 ```powershell
 cargo test --offline --locked -p vint-osd
-cargo test --offline --locked -p vint-coop --lib -- screen::window::raster
 cargo test --offline --locked -p vint-gpu --lib --features bench -- pipeline_osd osd_typography
 cargo test --offline --locked -p vint-gpu --lib --features bench -- pipeline_panel_languages --ignored --test-threads=1
 ```

@@ -1,6 +1,5 @@
-//! Ported from another GPL-3.0 project (GPL-3.0)
-//! GPL-3.0) for the native mouse camera
-//! (`vint_hle::mousehook`). Unchanged but for this note.
+//! Ported from another GPL-3.0 project for the native mouse camera
+//! (`vint_hle::mousehook`). VINT keeps the saved-register layout here.
 //!
 //! Small hooks in the title's code: a `call rel32` redirected to a thunk
 //! (call-site redirect), or a function entry turned into a jump to one
@@ -30,9 +29,30 @@ use windows_sys::Win32::System::Memory::{
 };
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
-// The saved registers and the routine's type are the shared ones (`vint_abi::regs`): co-op, built apart,
-// hands its routines to [`hook_entry`].
-pub use vint_abi::regs::{Before, Regs};
+/// Stack layout at the callback, lowest address first. Keep this in sync
+/// with the thunk's push order. A callback can replace `ret` for [`after_stub`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct Regs {
+    pub r11: u64,
+    pub r10: u64,
+    pub r9: u64,
+    pub r8: u64,
+    pub rdx: u64,
+    pub rcx: u64,
+    pub rax: u64,
+    pub flags: u64,
+    pub ret: u64,
+}
+
+const _: () = {
+    assert!(std::mem::size_of::<Regs>() == 9 * 8);
+    assert!(std::mem::offset_of!(Regs, ret) == 8 * 8);
+};
+
+/// Called before the hooked code, with the saved registers.
+pub type Before = unsafe extern "C" fn(*mut Regs);
+
 /// Called when a function whose return an [`after_stub`] took returns:
 /// its `rax`, and the slot to write the real return address into.
 pub type After = unsafe extern "C" fn(u64, *mut u64);

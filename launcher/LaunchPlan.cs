@@ -213,7 +213,7 @@ namespace Vint.Launcher
                 int separator = token.IndexOf('=');
                 if (separator <= 0) continue;
                 string key = token.Substring(0, separator).ToUpperInvariant();
-                if (Allowed(key) && key != "VINT_COOP") env[key] = token.Substring(separator + 1).Trim();
+                if (Allowed(key)) env[key] = token.Substring(separator + 1).Trim();
             }
         }
     }

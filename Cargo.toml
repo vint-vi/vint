@@ -22,10 +22,6 @@ vint-formats = { path = "crates/vint-formats" }
 vint-pipeline = { path = "crates/vint-pipeline" }
 vint-game = { path = "crates/vint-game" }
 vint-tracy = { path = "crates/vint-tracy" }
-# Co-op (two players, VINT_COOP): plain shared types, co-op itself, and the part of it the program keeps.
-vint-abi = { path = "crates/vint-abi" }
-vint-coop = { path = "crates/vint-coop" }
-vint-coop-shell = { path = "crates/vint-coop-shell" }
 
 # External crates
 anyhow = "1.0.104"

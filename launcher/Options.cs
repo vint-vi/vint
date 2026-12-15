@@ -156,7 +156,6 @@ namespace Vint.Launcher
             Add("Ultimate", "Ultimate edition", "Use the configured edition settings.");
             Add("ModMenu", "VISE menu", "F4 or Insert opens VISE. Loads ASI plugins, Luau scripts and No Filter offline on Play.");
             Add("Kerosene", "Kerosene menu", "F12 opens the menu. Requires mods and Classic tools.");
-            Add("Multiplayer", "Multiplayer", "F7 opens sixm. Requires mods and Classic tools.");
             Add("FixOwnOpti", "Repair OptiScaler", "Allow Classic tools to repair your XeSS integration.", "On|Off");
             group = "Diagnostics";
             Add("CrashData", "GPU crash details", "Collect D3D12 device removal data locally.");

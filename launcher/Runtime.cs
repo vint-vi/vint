@@ -58,7 +58,6 @@ namespace Vint.Launcher
             if ((Plan.Env["VINT_UPSCALER"] == "xess" || Plan.Env.ContainsKey("VINT_XESS_FG"))
                 && new[] { "libxess.dll", "libxess_fg.dll", "libxell.dll" }.Any(x => !Has(@"bin\xess\" + x)))
                 return "Intel XeSS components are missing.";
-            if (Enabled("Multiplayer") || Has(@"mods\sixm_host.dll")) return "Multiplayer needs Classic tools to prepare the mod folder.";
             if (Enabled("Kerosene") || Has(@"mods\Kerosene.asi")) return "Kerosene needs Classic tools to prepare the mod folder.";
             if (Has(@"bin\menyooStuff\vint-copy.txt") && Has(@"bin\dxgi.dll")) return "An older mod needs to be restored by Classic tools.";
             if (Vise.Bundled(Store.Root)) return null;

@@ -17,6 +17,11 @@ foreach ($name in 'Test-VintLaunchVariable', 'Set-VintExtraVariables') {
     . ([scriptblock]::Create($node.Extent.Text))
 }
 $envMap = @{ VINT_COPY_ON_GRAPHICS = 1 }
+if ($ast.Extent.Text -match '(?i)\b(?:sixm\w*|VINT_COOP\w*|Multiplayer)\b') {
+    throw 'A removed multiplayer control or download remains in Classic'
+}
+Set-VintExtraVariables $envMap 'VINT_COOP=1;VINT_COOP_PORT=1234;VINT_COOP_LIVE=1;VINT_COOP_DLL=unused'
+if ($envMap.Count -ne 1) { throw 'A retired launch switch has reached the running environment' }
 Set-VintExtraVariables $envMap 'VINT_COPY_ON_GRAPHICS=0;VINT_GRAPHICS_UPLOAD_KIB=16384; VINT_LOCAL_UPLOAD_MIB=128 ;VINT_SPLIT_RECORDERS=1;VINT_PRIMARY_RECORDERS=1;VINT_SKIP_UNUSED_COMPUTE_WAIT=0;VINT_LOG=info,one=debug;VINT_UNKNOWN=0;PATH=ignore;VINT_HOUSE_WALK=1;VINT_RAY_REGENERATION=1;VINT_PICTURE_CAPTURES=1;VINT_RAY_REGENERATION_BAD=1;VINT_RAY_SCOPE=water;VINT_TEMPORAL_AA=off;VINT_HEAT_HAZE=on;VINT_HEAT_HAZE_INVALID=1'
 foreach ($expectedPair in 'VINT_COPY_ON_GRAPHICS=0','VINT_GRAPHICS_UPLOAD_KIB=16384','VINT_LOCAL_UPLOAD_MIB=128','VINT_SPLIT_RECORDERS=1','VINT_PRIMARY_RECORDERS=1','VINT_SKIP_UNUSED_COMPUTE_WAIT=0','VINT_LOG=info,one=debug','VINT_RAY_REGENERATION=1','VINT_RAY_SCOPE=water','VINT_TEMPORAL_AA=off','VINT_HEAT_HAZE=on') {
     $key, $value = $expectedPair -split '=', 2

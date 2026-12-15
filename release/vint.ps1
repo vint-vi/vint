@@ -114,7 +114,7 @@ $Defaults = [ordered]@{
     AutoUpdate = 'On'
     GameDir = ''; Profile = 'Auto'; Console = 'Profile'; Resolution = 'Profile'; Upscaler = 'Profile'; UpscaleQuality = 'Profile'
     FrameRate = 'Profile'; FrameGen = 'Off'; AntiLag = 'On'; CrashFix = 'Auto'; Compile = 'Smooth'; ModMenu = 'Off'; Window = 'Borderless'
-    CrashReports = 'Ask'; FixOwnOpti = 'On'; TesterKey = ''; AutoHideHelp = 'Off'; ShowUltraPill = 'Off'; Controls = 'Auto'; Overlay = 'Off'; Intro = 'Skip'; Ultrawide = 'Off'; Prompts = 'Auto'; FirstPerson = 'Off'; Hdr = 'Auto'; FsrVersion = 'Auto'; RayTracing = 'Profile'; CrashData = 'Off'; Extra = ''; Shortcut = ''; CacheDir = ''; SmoothOnce = ''; Theme = 'Purple'; Language = 'English'; UiScale = 'Auto'; CrashSeen = ''; StreamBudget = 'Auto'; Vignette = 'Off'; RayRegeneration = 'Off'; RayScope = 'Auto'; CompileThreads = 'Auto'; WaveWidth = 'Auto'; Multiplayer = 'Off'; DepthOfField = 'On'; Ultimate = 'On'; Mods = 'On'; ShaderOptSeen = ''; Kerosene = 'Off'; DebugMode = 'Off'
+    CrashReports = 'Ask'; FixOwnOpti = 'On'; TesterKey = ''; AutoHideHelp = 'Off'; ShowUltraPill = 'Off'; Controls = 'Auto'; Overlay = 'Off'; Intro = 'Skip'; Ultrawide = 'Off'; Prompts = 'Auto'; FirstPerson = 'Off'; Hdr = 'Auto'; FsrVersion = 'Auto'; RayTracing = 'Profile'; CrashData = 'Off'; Extra = ''; Shortcut = ''; CacheDir = ''; SmoothOnce = ''; Theme = 'Purple'; Language = 'English'; UiScale = 'Auto'; CrashSeen = ''; StreamBudget = 'Auto'; Vignette = 'Off'; RayRegeneration = 'Off'; RayScope = 'Auto'; CompileThreads = 'Auto'; WaveWidth = 'Auto'; DepthOfField = 'On'; Ultimate = 'On'; Mods = 'On'; ShaderOptSeen = ''; Kerosene = 'Off'; DebugMode = 'Off'
     D_texture_detail = 'Profile'; D_texture_streaming_quality = 'Profile'; D_lod_scale = 'Profile'; D_grass_lod = 'Profile'; D_small_cull_threshold = 'Profile'; D_directional_shadow_quality = 'Profile'; D_reflection_quality = 'Profile'; D_global_illumination_quality = 'Profile'; D_volumetrics_quality = 'Profile'; D_particle_quality = 'Profile'; D_hair_gpu_memory_budget = 'Profile'; D_rt_directional_shadows = 'Profile'; D_rt_dynamic_shadows = 'Profile'; D_motion_blur = 'Profile'; D_upscaler_sharpening = 'Profile'; D_exposure = 'Profile'
 }
 
@@ -627,12 +627,11 @@ function Get-Launch($hw, $s) {
     if ($s.Ultimate -eq 'Off') { $e.VINT_OWNED_ADDONS = '0' }
     # Mods: every .dll / .asi in mods\ is loaded at the game's start (apps/vint mods.rs); Off loads none.
     if ($s.Mods -eq 'Off') { $e.VINT_NO_MODS = '1' }
-    # Match the native launcher's monochrome OSD for the legacy default token.
+    # Match the native launcher's Mocha accents for the default theme.
     $thx = Get-ThemeHex $s.Theme
     if ($s.Theme -in 'Red', 'Santos', 'Gold') { $e.VINT_THEME = 'red' }
     $e.VINT_THEME_ACCENT = $thx.Accent; $e.VINT_THEME_BG = $thx.Bg
     if ($s.Theme -eq 'Purple') { $e.VINT_THEME_ACCENT = '#CBA6F7'; $e.VINT_THEME_BG = '#151515' }
-    # Two-player co-op (experimental): loaded and waiting; host or join from its own menu in game (F6), LAN or a VPN.
     $e.VINT_RELEASE = $Version
     # The darkened screen edges are off by default (the final pass's replacement draws none); On brings the game's back.
     if ($s.Vignette -eq 'On') { $e.VINT_VIGNETTE = 'on' }
@@ -655,7 +654,6 @@ function Get-Launch($hw, $s) {
     if ($s.WaveWidth -in '32', '64') { $e.VINT_HOST_MAX_WAVE = $s.WaveWidth }
     # Advanced switches: KEY=value pairs separated by ';' (values may contain spaces).
     Set-VintExtraVariables $e $s.Extra
-    $e.Remove('VINT_COOP')
     $cmd = @('--console', $(if ($console -eq 'Series S') { 'series-s' } else { 'series-x' }))
     # Streamed-memory pool, fixed by the card's size. The title's own pool (Series X 6236 MB, Series S 3977 MB) is
     # sized for a console that has all its memory to itself: on a 16 GB card it filled the card and spilled into
@@ -680,8 +678,7 @@ function Get-Launch($hw, $s) {
     if ($fgPick -ne 'Off') { $sum += " + $($fgPick) frame gen" }
     if ($s.Compile -eq 'Smooth') { $sum += ', smooth compiles' }
     if ($s.DebugMode -eq 'On') { $sum += ', DEBUG MODE (slower)' }
-    # Multiplayer leaves both mod menus out (Start-Game): say so here, or F4/F12 silently do nothing.
-    if ($s.Multiplayer -eq 'On' -and ($s.ModMenu -eq 'On' -or $s.Kerosene -eq 'On')) { $sum += ', mod menus OFF (multiplayer is on)' }
+
     else {
         if ($s.ModMenu -eq 'On') { $sum += ', mod menu' }
         if ($s.Kerosene -eq 'On') { $sum += $(if ($s.Mods -eq 'Off') { ', Kerosene OFF (Mods is off)' } else { ', Kerosene' }) }
@@ -1087,9 +1084,7 @@ function Set-Vise($on) {
             # The menu rebuilt for vint (vise-patched\, MIT): opens on F5 only, no controller open combo (the pad still
             # navigates while it is open). It replaces the release's own after every update.
             if ($c[0] -eq 'vise-menu.asi' -and (Test-Path -LiteralPath (Join-Path $Root 'vise-patched\vise-menu.asi'))) { $from = Join-Path $Root 'vise-patched\vise-menu.asi' }
-            # The core rebuilt for vint (vise-patched\vise-core.patch, MIT): its DirectX 12 hooks no longer recurse when
-            # the multiplayer mod hooks the same calls (the game crashed at start with both). Only for the release it is
-            # built from: another release's plugins would not match it.
+            # Only use the optional overlay compatibility patch with the matching VISE core.
             if ($c[0] -eq 'vise_core.dll' -and (Test-Path -LiteralPath (Join-Path $Root 'vise-patched\vise_core.dll'))) {
                 $bv = try { (Get-Content -LiteralPath (Join-Path $ViseDir 'vise-bundle.json') -Raw | ConvertFrom-Json).version } catch { '' }
                 if ($bv -eq '0.4.0') { $from = Join-Path $Root 'vise-patched\vise_core.dll' }
@@ -1153,101 +1148,6 @@ function Get-ViseInfo {
     # made while the game is being started)
     $h = { param($p) try { $x = Get-Sha256 $p; if ($x) { $x.Substring(0, 12) } else { 'missing' } } catch { 'unreadable' } }
     "vise: $($script:viseNote); in bin\: vise_core.dll $(& $h (Join-Path $Bin 'vise_core.dll')), vise-menu.asi $(& $h (Join-Path $Bin 'plugins\vise-menu.asi')); its own log is bin\vise.log"
-}
-
-# sixm (GPL-3.0; github.com/traidy2222/sixm): online multiplayer with servers and a server browser (F7). It replaces
-# the old built-in co-op. Fetched on first use into sixm\, not shipped: its standalone package's mods tree (a host DLL
-# the mods folder loader loads, which loads mods\sixm\*.dll), with sixm.dll from its newest release. In mods\ only
-# while the option is on. sixm updates itself in game (F8, update now); Tools > Update Multiplayer fetches the newest.
-$SixmRepo = 'traidy2222/sixm'
-$SixmDir = Join-Path $Root 'sixm'
-$SixmNeed = @('sixm_host.dll', 'sixm\sixm.dll')
-function Get-Sixm([bool]$fresh = $false) {
-    $have = -not @($SixmNeed | Where-Object { -not (Test-Path -LiteralPath (Join-Path $SixmDir "mods\$_")) })
-    if ($have -and -not $fresh -and $script:sixmChecked) { return $true }
-    $script:sixmChecked = $true
-    $tmp = Join-Path $env:TEMP "vint-sixm-$(Get-Random)"
-    try {
-        $haveTag = "$(Get-Content -LiteralPath (Join-Path $SixmDir 'version.txt') -Raw -ErrorAction SilentlyContinue)".Trim()
-        # The release lookup and downloads run off the window's thread (done on it, every Play with multiplayer on
-        # froze the launcher until they ended). The result: 'current', the new release's tag, or an error text.
-        $got = Invoke-Background {
-            param($SixmRepo, $have, $haveTag, $tmp)
-            $ErrorActionPreference = 'Stop'
-            $ProgressPreference = 'SilentlyContinue'
-            try {
-                New-Item -ItemType Directory -Force $tmp | Out-Null
-                [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-                $h = @{ 'User-Agent' = 'vint-launcher' }
-                # Windows PowerShell sends a JSON array down the pipe as one object: kept in a variable first.
-                $all = Invoke-RestMethod "https://api.github.com/repos/$SixmRepo/releases?per_page=40" -Headers $h -TimeoutSec 20
-                $rels = @($all | Where-Object { -not $_.prerelease -and -not $_.draft })
-                # Since p11.35 a release carries sixm_host.dll and sixm.dll as files of their own (the standalone zip is
-                # gone), with SHA256SUMS.txt: both come from the newest release that has them, each checked.
-                $client = $rels | Where-Object { ($_.assets.name -contains 'sixm.dll') -and ($_.assets.name -contains 'sixm_host.dll') } | Select-Object -First 1
-                if (-not $client) { return 'error: no sixm release found' }
-                if ($have -and $haveTag -eq $client.tag_name) { return 'current' }
-                $sums = @{}
-                $s = $client.assets | Where-Object { $_.name -eq 'SHA256SUMS.txt' } | Select-Object -First 1
-                if ($s) {
-                    $f = Join-Path $tmp 'sums.txt'
-                    Invoke-WebRequest $s.browser_download_url -OutFile $f -UseBasicParsing -Headers $h -TimeoutSec 60
-                    foreach ($l in Get-Content -LiteralPath $f) { if ($l -match '^([0-9a-fA-F]{64})\s+\*?(\S+)$') { $sums[$Matches[2]] = $Matches[1] } }
-                }
-                $x = Join-Path $tmp 'mods'
-                New-Item -ItemType Directory -Force (Join-Path $x 'sixm') | Out-Null
-                foreach ($name in 'sixm_host.dll', 'sixm.dll') {
-                    $a = $client.assets | Where-Object { $_.name -eq $name } | Select-Object -First 1
-                    $out = if ($name -eq 'sixm.dll') { Join-Path $x 'sixm\sixm.dll' } else { Join-Path $x $name }
-                    Invoke-WebRequest $a.browser_download_url -OutFile $out -UseBasicParsing -Headers $h -TimeoutSec 300
-                    # A file with a sum must match it; GitHub's own digest is the check when the release lists none for it.
-                    $want = if ($sums[$name]) { $sums[$name] } elseif ("$($a.digest)" -like 'sha256:*') { "$($a.digest)".Substring(7) } else { '' }
-                    if ($want -and (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash -ne $want.ToUpperInvariant()) { return "error: $name does not match its checksum" }
-                }
-                $client.tag_name
-            } catch { "error: $($_.Exception.Message)" }
-        } @($SixmRepo, $have, $haveTag, $tmp) 360
-        if ($got -eq 'current') { return $true }
-        if (-not $got -or "$got".StartsWith('error:')) { return $have }
-        $x = Join-Path $tmp 'mods'
-        foreach ($f in $SixmNeed) { if (-not (Test-Path -LiteralPath (Join-Path $x $f))) { throw "the download has no $f" } }
-        $to = Join-Path $SixmDir 'mods'
-        if (Test-Path -LiteralPath $to) { Remove-Item -LiteralPath $to -Recurse -Force }
-        New-Item -ItemType Directory -Force $SixmDir | Out-Null
-        Copy-Item -LiteralPath $x $to -Recurse -Force
-        Set-Content -LiteralPath (Join-Path $SixmDir 'version.txt') $got
-        Get-ChildItem -LiteralPath $SixmDir -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
-        $true
-    } catch { $have }
-    finally { if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue } }
-}
-function Set-Sixm($on) {
-    $mods = Join-Path $Root 'mods'
-    if ($on -and (Get-Sixm)) {
-        $from = Join-Path $SixmDir 'mods'
-        # sixm's own in-game update writes a newer sixm.dll into mods\sixm: that copy is kept, not put back.
-        foreach ($f in @(Get-ChildItem -LiteralPath $from -Recurse -File)) {
-            $rel = $f.FullName.Substring($from.Length).TrimStart('\')
-            $to = Join-Path $mods $rel
-            if ($rel -eq 'sixm\sixm.dll' -and (Test-Path -LiteralPath $to) -and (Get-Item -LiteralPath $to).LastWriteTime -gt $f.LastWriteTime) { continue }
-            New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
-            Copy-Item -LiteralPath $f.FullName $to -Force -ErrorAction SilentlyContinue
-        }
-        return $true
-    }
-    # Off (or not available): its host goes, so nothing of it loads; its settings and logs in mods\ stay.
-    $hostDll = Join-Path $mods 'sixm_host.dll'
-    if (Test-Path -LiteralPath $hostDll) { Remove-Item -LiteralPath $hostDll -Force -ErrorAction SilentlyContinue }
-    $false
-}
-function Update-Sixm {
-    if (Get-Process -Name vint -ErrorAction SilentlyContinue) { Show-Msg 'Close the game first, then update multiplayer.' 'OK' 'Warning' | Out-Null; return }
-    if (-not (Get-Sixm $true)) { Show-Msg 'sixm could not be downloaded (offline?). Try again later.' 'OK' 'Warning' | Out-Null; return }
-    $v = "$(Get-Content -LiteralPath (Join-Path $SixmDir 'version.txt') -Raw -ErrorAction SilentlyContinue)".Trim()
-    $live = Join-Path $Root 'mods\sixm\sixm.dll'
-    if (Test-Path -LiteralPath $live) { Copy-Item -LiteralPath (Join-Path $SixmDir 'mods\sixm\sixm.dll') $live -Force -ErrorAction SilentlyContinue }
-    if ($s.Multiplayer -eq 'On') { [void](Set-Sixm $true) }
-    Show-Msg "Multiplayer (sixm) updated to $v." | Out-Null
 }
 
 # Kerosene (MIT; github.com/ACDevkit/Kerosene): a second mod menu (F12), Off by default. Its host ViceHook.dll and data come
@@ -1581,12 +1481,12 @@ function Get-Radio {
 
 # Vint benchmark preset for Series X graphics as the profile has them, 1440p, FSR native,
 # FSR 4, 60 fps cap (uncapped, the menus ran ~1000 fps and the driver removed the device), no frame generation, no Anti-Lag 2, retain the user's vignette and depth of field,
-# no mod menus or multiplayer. Every Detail pick stays the profile's.
+# no mod menus. Every Detail pick stays the profile's.
 # It only overrides this launch: vint.ini keeps the player's own settings.
 $BenchPreset = [ordered]@{
     Extra = 'VINT_KEPT_MIPS_ADAPTIVE=1;VINT_FRAME_GENERATION=off'; Profile = 'High end'; Console = 'Series X'; Resolution = '1440p'; Upscaler = 'FSR'; UpscaleQuality = 'Native'; FsrVersion = '4.1 (FSR 4)'
     FrameRate = '60'; FrameGen = 'Off'; AntiLag = 'Off'; Hdr = 'Off'; Ultrawide = 'Off'; Window = 'Borderless'; RayTracing = 'Profile'; RayRegeneration = 'Off'
-    StreamBudget = 'Auto'; Mods = 'Off'; ModMenu = 'Off'; Kerosene = 'Off'; Multiplayer = 'Off'; Overlay = 'Off'
+    StreamBudget = 'Auto'; Mods = 'Off'; ModMenu = 'Off'; Kerosene = 'Off'; Overlay = 'Off'
     D_texture_detail = 'Profile'; D_texture_streaming_quality = 'Profile'; D_lod_scale = 'Profile'; D_grass_lod = 'Profile'; D_small_cull_threshold = 'Profile'
     D_directional_shadow_quality = 'Profile'; D_reflection_quality = 'Profile'; D_global_illumination_quality = 'Profile'; D_volumetrics_quality = 'Profile'
     D_particle_quality = 'Profile'; D_hair_gpu_memory_budget = 'Profile'; D_rt_directional_shadows = 'Profile'; D_rt_dynamic_shadows = 'Profile'
@@ -1634,10 +1534,7 @@ function Start-Game($s, $hw) {
     if (-not (Test-Ready $s)) { return }
     # A newer build put beside the exe while the game ran (it cannot be replaced then) takes its place now.
     Remove-OldMods
-    # The mod menu (VISE) and multiplayer (sixm) together crashed at start until VISE's core was rebuilt
-    # (vise-patched\vise_core.dll); without that file the mod menu still stays out while multiplayer is on.
-    $viseFixed = Test-Path -LiteralPath (Join-Path $Root 'vise-patched\vise_core.dll')
-    $viseOn = $s.ModMenu -eq 'On' -and ($s.Multiplayer -ne 'On' -or $viseFixed)
+    $viseOn = $s.ModMenu -eq 'On'
     $script:viseWhy = 'it is not available (offline?).'
     # (the window closed while it waited for the mod menu's download: nothing is said, and below no game is started)
     try {
@@ -1649,11 +1546,7 @@ function Start-Game($s, $hw) {
     }
     # The window was closed while it waited for the mod menu's download: no game is started from a closed launcher.
     if ($script:closing) { return }
-    if ($s.Multiplayer -eq 'On' -and $s.Mods -eq 'Off') { Show-Msg 'Multiplayer needs System > Mods (mods folder) On. The game starts without it.' | Out-Null }
-    elseif ($s.Multiplayer -eq 'On' -and -not (Set-Sixm $true)) { Show-Msg 'Multiplayer (sixm) could not be downloaded (offline?). The game starts without it.' | Out-Null }
-    if ($s.Multiplayer -ne 'On') { [void](Set-Sixm $false) }
-    # Kerosene loads through the mods folder; tested with multiplayer and the mod menu together (12-11).
-    $keroOn = $s.Kerosene -eq 'On' -and $s.Mods -ne 'Off' -and ($s.Multiplayer -ne 'On' -or $viseFixed)
+    $keroOn = $s.Kerosene -eq 'On' -and $s.Mods -ne 'Off'
     if ($keroOn -and -not (Set-Kerosene $true)) { Show-Msg 'Kerosene could not be downloaded (offline?). The game starts without it.' | Out-Null }
     if (-not $keroOn) { [void](Set-Kerosene $false) }
     if (-not (Get-Agility)) { Show-Msg "bin\D3D12 is not the DirectX 12 Agility SDK $AgilityVer this build runs with, and it could not be downloaded (offline?). The game may not start: try Tools > Update DirectX when online." 'OK' 'Warning' | Out-Null }
@@ -1734,7 +1627,7 @@ function Start-Game($s, $hw) {
     @("$($hw.Cpu) | $($hw.Threads) threads | $($hw.RamGB) GB RAM | $($hw.Gpu) $($hw.Gen) $($hw.VramGB) GB", $l.Summary, "command: $($l.Cmd -join ' ')") +
         ($l.Game.GetEnumerator() | Sort-Object Name | ForEach-Object { "game: $($_.Name) = $($_.Value)" }) +
         (Get-ChildItem env: | Where-Object { Test-VintLaunchVariable $_.Name } | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) +
-        @($(if ($viseOn) { Get-ViseInfo } elseif ($s.ModMenu -eq 'On') { 'vise: left out (multiplayer is on)' } else { 'vise: off' })) |
+        @($(if ($viseOn) { Get-ViseInfo } else { 'vise: off' })) |
         Set-Content "$Root\logs\settings-$stamp.txt"
     $a = @('run', "`"$(Join-Path $s.GameDir $GameExeName)`"", '--execute') + $l.Cmd + @('--')
     if ($s.Intro -eq 'Skip') { $a += '-skipToIIS' }
@@ -2118,7 +2011,6 @@ lbl.Overlay|Panel F9 al iniciar
 lbl.Compile|Compilar shaders al jugar
 lbl.CompileThreads|Hilos de compilaci\u00f3n
 lbl.ModMenu|Men\u00fa de mods (VISE, F4)
-lbl.Coop|Cooperativo (F6)
 lbl.Intro|V\u00eddeos de intro
 lbl.Ultimate|Edici\u00f3n Ultimate
 lbl.Mods|Mods (carpeta mods)
@@ -2134,7 +2026,6 @@ help.FrameGen|FSR 2x elige autom\u00e1ticamente. Puedes elegir FSR 4 o 3.1. F10 
 help.AntiLag|AMD Radeon Anti-Lag 2: menos retardo entre tu entrada y la imagen.\nSolo tarjetas AMD con controlador de 2024 o posterior (RX 6000 en adelante). Funciona con Frame generation Off o FSR 2x (para 60 estables: frame rate '30 game, 60 shown' con Frame generation FSR 2x); no con XeSS, ANR ni la generaci\u00f3n de fotogramas de OptiScaler.
 help.CrashFix|Correcci\u00f3n para tarjetas AMD que se cierran con 'device removed' unos segundos despu\u00e9s de entrar al mundo (sobre todo RX 6000; tambi\u00e9n ayud\u00f3 a una RX 9000 en la tienda de armas).\nAuto: activada en RX 6000. On: en toda tarjeta AMD: el\u00edgela si el juego se cierra en la tienda de armas, al bucear o en el campo de tiro (puede hacer parpadear las sombras en RX 9000). El primer inicio tras un cambio reconstruye los shaders. Off: solo si da problemas. Sin efecto en NVIDIA o Intel.
 help.CompileThreads|Cu\u00e1ntos hilos de CPU construyen los shaders (en el primer inicio y mientras juegas). Auto: 3/4 de la CPU (la mitad en CPU peque\u00f1as con Low end). Max: toda (primer inicio m\u00e1s r\u00e1pido). Fewer: la mitad. Few: un cuarto.\nSi el juego se cierra mientras se construyen los shaders (amdxc64 en el registro): prueba Fewer.
-help.Coop|Cooperativo para dos jugadores, experimental. On: en el juego pulsa F6 para el men\u00fa cooperativo: un jugador aloja y el otro se une con la direcci\u00f3n del anfitri\u00f3n (misma red, o una VPN como Hamachi o ZeroTier; puerto UDP 7790 abierto en el anfitri\u00f3n).\nAmbos jugadores necesitan esta misma versi\u00f3n. Sus paneles se ven sobre el juego en Borderless o Windowed, no en Fullscreen. Las misiones a\u00fan no se sincronizan.
 help.DepthOfField|La profundidad de campo del juego (el fondo o el primer plano se desenfocan alrededor de lo enfocado, al apuntar, en escenas y en la c\u00e1mara del tel\u00e9fono). Desactivada por defecto: todo n\u00edtido. Cambiarla reconstruye unos pocos shaders una vez (segundos).
 help.Window|Borderless: llena la pantalla sin cambiar el modo de pantalla (lo mejor con Alt+Tab). Fullscreen: toma la pantalla. Windowed: una ventana normal.\nBorderless (No Signal fix): solo para monitores de 240Hz+ que se quedan en negro ('No Signal') en el juego: hace que Windows siga componiendo la imagen (algo menos fluido).
 help.Controls|Auto: rat\u00f3n y teclado con apuntado 1:1 hasta que se use un mando. Mouse and keyboard: siempre. Controller only: rat\u00f3n y teclado desactivados.\nF10 > Controls reasigna teclas en el juego.
@@ -2281,9 +2172,8 @@ g.Right stick by keys|Stick derecho con teclas
 g.In-game settings and key rebinding|Ajustes del juego y reasignaci\u00f3n de teclas
 g.Performance panel (Full -> FPS only -> Off)|Panel de rendimiento (Completo -> Solo FPS -> Off)
 g.Copy the current frame (panel included) to the clipboard|Copia el fotograma actual (con el panel) al portapapeles
-g.First-person toggle (also the mod menu when enabled)|Alterna primera persona (tambi\u00e9n el men\u00fa de mods si est\u00e1 activado)
+g.First-person toggle|Alterna primera persona (tambi\u00e9n el men\u00fa de mods si est\u00e1 activado)
 g.Mouse capture toggle|Alterna la captura del rat\u00f3n
-g.Co-op menu (when enabled)|Men\u00fa cooperativo (si est\u00e1 activado)
 g.Fullscreen / Window|Pantalla completa / Ventana
 g.Switch tabs|Cambiar de pesta\u00f1a
 g.Cycle tabs|Recorrer pesta\u00f1as
@@ -2326,7 +2216,6 @@ sw.VINT_D3D12_DRED|Datos de cierres: registra detalles de los cierres de la GPU.
 sw.VINT_PERF_OVERLAY|Panel de rendimiento F9 activado al inicio.
 sw.VINT_NO_MODS|1 no carga ning\u00fan mod de la carpeta mods.
 sw.VINT_OWNED_ADDONS|0 = edici\u00f3n Standard: sin contenido de la mejora Ultimate ni del paquete adicional.
-sw.VINT_COOP|Cooperativo para dos jugadores (experimental) cargado y en espera; aloja o \u00fanete con F6, LAN o VPN.
 sw.VINT_VIGNETTE|Devuelve los bordes oscurecidos de la pantalla del juego (desactivados por defecto).
 sw.VINT_DOF|Mantiene la profundidad de campo del t\u00edtulo (desactivada por defecto); unos pocos programas se traducen de nuevo una vez.
 sw.VINT_THEME|Aspecto oscuro para las superposiciones F9 / F10 del juego (lo fijan los temas Red, Santos y Gold).
@@ -2431,7 +2320,6 @@ lbl.Overlay|Panneau F9 au lancement
 lbl.Compile|Compiler shaders en jeu
 lbl.CompileThreads|Threads de compilation
 lbl.ModMenu|Menu de mods (VISE, F4)
-lbl.Coop|Coop\u00e9ration (F6)
 lbl.Intro|Vid\u00e9os d'intro
 lbl.Ultimate|\u00c9dition Ultimate
 lbl.Mods|Mods (dossier mods)
@@ -2447,7 +2335,6 @@ help.FrameGen|FSR 2x est automatique. Vous pouvez choisir FSR 4 ou 3.1. F10 affi
 help.AntiLag|AMD Radeon Anti-Lag 2 : moins de d\u00e9lai entre votre commande et l'image.\nCartes AMD avec pilote 2024 ou plus r\u00e9cent uniquement (RX 6000 et plus). Fonctionne avec Frame generation Off ou FSR 2x (pour 60 affich\u00e9s stables : cadence '30 game, 60 shown' avec Frame generation FSR 2x) ; pas avec XeSS, ANR ni la g\u00e9n\u00e9ration d'images d'OptiScaler.
 help.CrashFix|Correctif pour les cartes AMD qui plantent avec 'device removed' quelques secondes apr\u00e8s l'entr\u00e9e dans le monde (surtout RX 6000 ; a aussi aid\u00e9 une RX 9000 \u00e0 l'armurerie).\nAuto : activ\u00e9 sur RX 6000. On : toute carte AMD : \u00e0 choisir si le jeu plante \u00e0 l'armurerie, en plong\u00e9e ou au stand de tir (peut faire scintiller les ombres sur RX 9000). Le premier lancement apr\u00e8s un changement reconstruit les shaders. Off : seulement en cas de probl\u00e8me. Sans effet sur NVIDIA ou Intel.
 help.CompileThreads|Combien de threads CPU construisent les shaders (au premier lancement et en jouant). Auto : 3/4 du CPU (la moiti\u00e9 sur petits CPU en Low end). Max : tout le CPU (premier lancement le plus rapide). Fewer : la moiti\u00e9. Few : un quart.\nSi le jeu plante pendant la construction des shaders (amdxc64 dans le journal) : essayez Fewer.
-help.Coop|Coop\u00e9ration \u00e0 deux joueurs, exp\u00e9rimental. On : en jeu, F6 ouvre le menu coop : un joueur h\u00e9berge, l'autre rejoint avec l'adresse de l'h\u00f4te (m\u00eame r\u00e9seau, ou un VPN comme Hamachi ou ZeroTier ; port UDP 7790 ouvert chez l'h\u00f4te).\nLes deux joueurs doivent avoir cette m\u00eame version. Ses panneaux s'affichent sur le jeu en Borderless ou Windowed, pas en Fullscreen. Les missions ne sont pas encore synchronis\u00e9es.
 help.DepthOfField|La profondeur de champ du jeu (l'arri\u00e8re-plan ou le premier plan flous autour de ce qui est net, en vis\u00e9e, en cin\u00e9matique et avec l'appareil photo du t\u00e9l\u00e9phone). D\u00e9sactiv\u00e9e par d\u00e9faut : tout est net. La changer reconstruit quelques shaders une fois (quelques secondes).
 help.Window|Borderless : remplit l'\u00e9cran sans changer le mode d'affichage (id\u00e9al avec Alt+Tab). Fullscreen : prend l'affichage. Windowed : une fen\u00eatre normale.\nBorderless (No Signal fix) : seulement pour les \u00e9crans 240Hz+ qui passent au noir ('No Signal') en jeu : Windows continue de composer l'image (un peu moins fluide).
 help.Controls|Auto : souris et clavier avec vis\u00e9e 1:1 jusqu'\u00e0 l'usage d'une manette. Mouse and keyboard : toujours. Controller only : souris et clavier d\u00e9sactiv\u00e9s.\nF10 > Controls r\u00e9assigne les touches en jeu.
@@ -2594,9 +2481,8 @@ g.Right stick by keys|Stick droit au clavier
 g.In-game settings and key rebinding|R\u00e9glages du jeu et r\u00e9assignation des touches
 g.Performance panel (Full -> FPS only -> Off)|Panneau de performance (Complet -> FPS seul -> Off)
 g.Copy the current frame (panel included) to the clipboard|Copie l'image actuelle (panneau inclus) dans le presse-papiers
-g.First-person toggle (also the mod menu when enabled)|Bascule la premi\u00e8re personne (aussi le menu de mods s'il est activ\u00e9)
+g.First-person toggle|Bascule la premi\u00e8re personne (aussi le menu de mods s'il est activ\u00e9)
 g.Mouse capture toggle|Bascule la capture de la souris
-g.Co-op menu (when enabled)|Menu coop (s'il est activ\u00e9)
 g.Fullscreen / Window|Plein \u00e9cran / Fen\u00eatr\u00e9
 g.Switch tabs|Changer d'onglet
 g.Cycle tabs|Parcourir les onglets
@@ -2638,7 +2524,6 @@ sw.VINT_D3D12_DRED|Donn\u00e9es de plantage : enregistre les d\u00e9tails des pl
 sw.VINT_PERF_OVERLAY|Panneau de performance F9 activ\u00e9 au d\u00e9marrage.
 sw.VINT_NO_MODS|1 ne charge aucun mod du dossier mods.
 sw.VINT_OWNED_ADDONS|0 = \u00e9dition Standard : sans le contenu de la mise \u00e0 niveau Ultimate ni du pack additionnel.
-sw.VINT_COOP|Coop\u00e9ration \u00e0 deux joueurs (exp\u00e9rimental) charg\u00e9e et en attente ; h\u00e9bergez ou rejoignez avec F6, LAN ou VPN.
 sw.VINT_VIGNETTE|R\u00e9tablit les bords assombris de l'\u00e9cran du jeu (d\u00e9sactiv\u00e9s par d\u00e9faut).
 sw.VINT_DOF|Garde la profondeur de champ du titre (d\u00e9sactiv\u00e9e par d\u00e9faut) ; quelques programmes sont retraduits une fois.
 sw.VINT_THEME|Aspect sombre pour les surcouches F9 / F10 du jeu (d\u00e9fini par les th\u00e8mes Red, Santos et Gold).
@@ -2743,7 +2628,6 @@ lbl.Overlay|Painel F9 ao iniciar
 lbl.Compile|Compila\u00e7\u00e3o de shaders
 lbl.CompileThreads|Threads de shaders
 lbl.ModMenu|Menu de mods (VISE, F4)
-lbl.Coop|Cooperativo (F6)
 lbl.Intro|V\u00eddeos de abertura
 lbl.Ultimate|Edi\u00e7\u00e3o Ultimate
 lbl.Mods|Mods (pasta mods)
@@ -2759,7 +2643,6 @@ help.FrameGen|FSR 2x \u00e9 autom\u00e1tico. Escolha FSR 4 ou 3.1 se preferir. F
 help.AntiLag|AMD Radeon Anti-Lag 2: menos atraso entre o seu comando e a imagem.\nS\u00f3 placas AMD com driver de 2024 ou mais novo (RX 6000 em diante). Funciona com Frame generation Off ou FSR 2x (para 60 est\u00e1veis: frame rate '30 game, 60 shown' com Frame generation FSR 2x); n\u00e3o funciona com XeSS, ANR nem com a gera\u00e7\u00e3o de quadros do OptiScaler.
 help.CrashFix|Corre\u00e7\u00e3o para placas AMD que fecham com 'device removed' alguns segundos depois de entrar no mundo (principalmente RX 6000; tamb\u00e9m ajudou uma RX 9000 na loja de armas).\nAuto: ligada nas RX 6000. On: em toda placa AMD: escolha se o jogo fecha na loja de armas, ao mergulhar ou no estande de tiro (pode fazer sombras piscarem na RX 9000). A primeira inicializa\u00e7\u00e3o ap\u00f3s a troca refaz os shaders. Off: s\u00f3 se der problema. Sem efeito em NVIDIA ou Intel.
 help.CompileThreads|Quantas threads da CPU constroem os shaders (na primeira inicializa\u00e7\u00e3o e durante o jogo). Auto: 3/4 da CPU (metade em CPUs pequenas com Low end). Max: toda (primeira inicializa\u00e7\u00e3o mais r\u00e1pida). Fewer: metade. Few: um quarto.\nSe o jogo fecha enquanto os shaders s\u00e3o constru\u00eddos (amdxc64 no log): tente Fewer.
-help.Coop|Cooperativo para dois jogadores, experimental. On: no jogo, F6 abre o menu co-op: um jogador hospeda e o outro entra com o endere\u00e7o do anfitri\u00e3o (mesma rede, ou uma VPN como Hamachi ou ZeroTier; porta UDP 7790 aberta no anfitri\u00e3o).\nOs dois jogadores precisam desta mesma vers\u00e3o. Os pain\u00e9is aparecem sobre o jogo em Borderless ou Windowed, n\u00e3o em Fullscreen. As miss\u00f5es ainda n\u00e3o s\u00e3o sincronizadas.
 help.DepthOfField|A profundidade de campo do jogo (o fundo ou o primeiro plano ficam desfocados ao redor do que est\u00e1 em foco, ao mirar, em cenas e na c\u00e2mera do celular). Desligada por padr\u00e3o: tudo n\u00edtido. Mudar isso refaz alguns shaders uma vez (segundos).
 help.Window|Borderless: preenche a tela sem trocar o modo de v\u00eddeo (melhor com Alt+Tab). Fullscreen: assume a tela. Windowed: uma janela normal.\nBorderless (No Signal fix): s\u00f3 para monitores de 240Hz+ que ficam pretos ('No Signal') no jogo: mant\u00e9m o Windows compondo a imagem (um pouco menos fluido).
 help.Controls|Auto: mouse e teclado com mira 1:1 at\u00e9 usar um controle. Mouse and keyboard: sempre. Controller only: mouse e teclado desligados.\nF10 > Controls reatribui as teclas no jogo.
@@ -2906,9 +2789,8 @@ g.Right stick by keys|Anal\u00f3gico direito pelas teclas
 g.In-game settings and key rebinding|Ajustes do jogo e reatribui\u00e7\u00e3o de teclas
 g.Performance panel (Full -> FPS only -> Off)|Painel de desempenho (Completo -> S\u00f3 FPS -> Off)
 g.Copy the current frame (panel included) to the clipboard|Copia o quadro atual (com o painel) para a \u00e1rea de transfer\u00eancia
-g.First-person toggle (also the mod menu when enabled)|Alterna a primeira pessoa (tamb\u00e9m o menu de mods, se ativado)
+g.First-person toggle|Alterna a primeira pessoa (tamb\u00e9m o menu de mods, se ativado)
 g.Mouse capture toggle|Alterna a captura do mouse
-g.Co-op menu (when enabled)|Menu co-op (se ativado)
 g.Fullscreen / Window|Tela cheia / Janela
 g.Switch tabs|Trocar de aba
 g.Cycle tabs|Percorrer abas
@@ -2950,7 +2832,6 @@ sw.VINT_D3D12_DRED|Dados de falhas: registra detalhes das falhas da GPU. Custa F
 sw.VINT_PERF_OVERLAY|Painel de desempenho F9 ligado ao iniciar.
 sw.VINT_NO_MODS|1 n\u00e3o carrega nenhum mod da pasta mods.
 sw.VINT_OWNED_ADDONS|0 = edi\u00e7\u00e3o Standard: sem conte\u00fado do upgrade Ultimate nem do pacote adicional.
-sw.VINT_COOP|Cooperativo para dois jogadores (experimental) carregado e em espera; hospede ou entre com F6, LAN ou VPN.
 sw.VINT_VIGNETTE|Traz de volta as bordas escurecidas da tela do jogo (desligadas por padr\u00e3o).
 sw.VINT_DOF|Mant\u00e9m a profundidade de campo do t\u00edtulo (desligada por padr\u00e3o); alguns programas s\u00e3o traduzidos de novo uma vez.
 sw.VINT_THEME|Visual escuro para os overlays F9 / F10 do jogo (definido pelos temas Red, Santos e Gold).
@@ -3054,7 +2935,6 @@ lbl.Overlay|\u542f\u52a8\u65f6\u663e\u793a F9 \u9762\u677f
 lbl.Compile|\u6e38\u620f\u4e2d\u7f16\u8bd1\u7740\u8272\u5668
 lbl.CompileThreads|\u7740\u8272\u5668\u7f16\u8bd1\u7ebf\u7a0b\u6570
 lbl.ModMenu|Mod \u83dc\u5355 (VISE, F4)
-lbl.Coop|\u5408\u4f5c\u8054\u673a (F6)
 lbl.Intro|\u5f00\u573a\u89c6\u9891
 lbl.Ultimate|\u7ec8\u6781\u7248
 lbl.Mods|Mods\uff08mods \u6587\u4ef6\u5939\uff09
@@ -3084,7 +2964,6 @@ help.FrameGen|FSR 2x \u81ea\u52a8\u9009\u62e9\u7248\u672c\u3002\u4e5f\u53ef\u630
 help.AntiLag|AMD Radeon Anti-Lag 2\uff1a\u964d\u4f4e\u8f93\u5165\u5230\u753b\u9762\u4e4b\u95f4\u7684\u5ef6\u8fdf\u3002\n\u4ec5\u9650\u9a71\u52a8\u4e3a 2024 \u5e74\u6216\u66f4\u65b0\u7248\u672c\u7684 AMD \u663e\u5361\uff08RX 6000 \u53ca\u4ee5\u4e0a\uff09\u3002\u53ef\u4e0e\u5e27\u751f\u6210 Off \u6216 FSR 2x \u642d\u914d\uff08\u8981\u7a33\u5b9a\u663e\u793a 60\uff1a\u5e27\u7387\u9009 '30 game, 60 shown' \u5e76\u642d\u914d\u5e27\u751f\u6210 FSR 2x\uff09\uff1b\u4e0d\u9002\u7528\u4e8e XeSS\u3001ANR \u6216 OptiScaler \u5e27\u751f\u6210\u3002
 help.CrashFix|\u4fee\u590d\u90e8\u5206 AMD \u663e\u5361\u8fdb\u5165\u6e38\u620f\u4e16\u754c\u51e0\u79d2\u540e\u51fa\u73b0 'device removed' \u5d29\u6e83\u7684\u95ee\u9898\uff08\u4e3b\u8981\u662f RX 6000\uff1bRX 9000 \u5728\u67aa\u5e97\u5904\u4e5f\u6709\u6539\u5584\uff09\u3002\nAuto\uff1aRX 6000 \u5f00\u542f\u3002On\uff1a\u6240\u6709 AMD \u663e\u5361\uff1a\u5982\u679c\u6e38\u620f\u5728\u67aa\u5e97\u3001\u6f5c\u6c34\u6216\u9776\u573a\u5d29\u6e83\u5c31\u9009\u5b83\uff08\u5728 RX 9000 \u4e0a\u53ef\u80fd\u5bfc\u81f4\u9634\u5f71\u95ea\u70c1\uff09\u3002\u66f4\u6539\u540e\u7684\u9996\u6b21\u542f\u52a8\u4f1a\u91cd\u65b0\u6784\u5efa\u7740\u8272\u5668\u3002Off\uff1a\u4ec5\u5728\u5b83\u5f15\u53d1\u95ee\u9898\u65f6\u4f7f\u7528\u3002\u5bf9 NVIDIA \u548c Intel \u65e0\u6548\u3002
 help.CompileThreads|\u7528\u591a\u5c11\u4e2a CPU \u7ebf\u7a0b\u6784\u5efa\u7740\u8272\u5668\uff08\u9996\u6b21\u542f\u52a8\u548c\u6e38\u620f\u8fc7\u7a0b\u4e2d\uff09\u3002Auto\uff1aCPU \u7684 3/4\uff08\u5c0f CPU \u914d Low end \u65f6\u4e3a\u4e00\u534a\uff09\u3002Max\uff1a\u5168\u90e8\uff08\u9996\u6b21\u542f\u52a8\u6700\u5feb\uff09\u3002Fewer\uff1a\u4e00\u534a\u3002Few\uff1a\u56db\u5206\u4e4b\u4e00\u3002\n\u5982\u679c\u5728\u6784\u5efa\u7740\u8272\u5668\u65f6\u5d29\u6e83\uff08\u65e5\u5fd7\u4e2d\u51fa\u73b0 amdxc64\uff09\uff1a\u8bd5\u8bd5 Fewer\u3002
-help.Coop|\u53cc\u4eba\u5408\u4f5c\uff0c\u5b9e\u9a8c\u6027\u529f\u80fd\u3002On\uff1a\u6e38\u620f\u4e2d\u6309 F6 \u6253\u5f00\u5408\u4f5c\u83dc\u5355\uff1a\u4e00\u540d\u73a9\u5bb6\u505a\u4e3b\u673a\uff0c\u53e6\u4e00\u540d\u7528\u4e3b\u673a\u5730\u5740\u52a0\u5165\uff08\u540c\u4e00\u7f51\u7edc\uff0c\u6216 Hamachi\u3001ZeroTier \u7b49 VPN\uff1b\u4e3b\u673a\u9700\u5f00\u653e UDP \u7aef\u53e3 7790\uff09\u3002\n\u4e24\u4f4d\u73a9\u5bb6\u9700\u4f7f\u7528\u540c\u4e00\u7248\u672c\u3002\u5176\u9762\u677f\u5728 Borderless \u6216 Windowed \u4e0b\u663e\u793a\u5728\u6e38\u620f\u4e0a\u65b9\uff0cFullscreen \u4e0b\u4e0d\u663e\u793a\u3002\u4efb\u52a1\u6682\u4e0d\u540c\u6b65\u3002
 help.DepthOfField|\u6e38\u620f\u7684\u666f\u6df1\u6548\u679c\uff08\u5728\u7784\u51c6\u3001\u8fc7\u573a\u52a8\u753b\u548c\u624b\u673a\u76f8\u673a\u4e2d\uff0c\u5bf9\u7126\u7269\u4f53\u5468\u56f4\u7684\u80cc\u666f\u6216\u524d\u666f\u4f1a\u88ab\u865a\u5316\uff09\u3002\u9ed8\u8ba4 Off\uff1a\u4e00\u5207\u90fd\u6e05\u6670\u3002\u66f4\u6539\u4f1a\u4e00\u6b21\u6027\u91cd\u65b0\u6784\u5efa\u5c11\u91cf\u7740\u8272\u5668\uff08\u51e0\u79d2\u949f\uff09\u3002
 help.Window|Borderless\uff1a\u94fa\u6ee1\u5c4f\u5e55\u4e14\u4e0d\u6539\u53d8\u663e\u793a\u6a21\u5f0f\uff08\u6700\u9002\u5408 Alt+Tab\uff09\u3002Fullscreen\uff1a\u72ec\u5360\u663e\u793a\u5668\u3002Windowed\uff1a\u666e\u901a\u7a97\u53e3\u3002\nBorderless (No Signal fix)\uff1a\u4ec5\u7528\u4e8e\u5728\u6e38\u620f\u4e2d\u4f1a\u9ed1\u5c4f\uff08'No Signal'\uff09\u7684 240Hz+ \u663e\u793a\u5668\uff1a\u8ba9 Windows \u6301\u7eed\u5408\u6210\u753b\u9762\uff08\u7565\u4e0d\u6d41\u7545\uff09\u3002
 help.Controls|Auto\uff1a\u9f20\u6807\u952e\u76d8 1:1 \u7784\u51c6\uff0c\u76f4\u5230\u4f7f\u7528\u624b\u67c4\u4e3a\u6b62\u3002Mouse and keyboard\uff1a\u59cb\u7ec8\u4f7f\u7528\u9f20\u6807\u952e\u76d8\u3002Controller only\uff1a\u5173\u95ed\u9f20\u6807\u952e\u76d8\u3002\nF10 > Controls \u53ef\u5728\u6e38\u620f\u4e2d\u91cd\u65b0\u7ed1\u5b9a\u6309\u952e\u3002
@@ -3203,9 +3082,8 @@ g.Right stick by keys|\u7528\u6309\u952e\u4ee3\u66ff\u53f3\u6447\u6746
 g.In-game settings and key rebinding|\u6e38\u620f\u5185\u8bbe\u7f6e\u4e0e\u6309\u952e\u91cd\u7ed1\u5b9a
 g.Performance panel (Full -> FPS only -> Off)|\u6027\u80fd\u9762\u677f\uff08\u5b8c\u6574 -> \u4ec5 FPS -> \u5173\u95ed\uff09
 g.Copy the current frame (panel included) to the clipboard|\u628a\u5f53\u524d\u753b\u9762\uff08\u542b\u9762\u677f\uff09\u590d\u5236\u5230\u526a\u8d34\u677f
-g.First-person toggle (also the mod menu when enabled)|\u5207\u6362\u7b2c\u4e00\u4eba\u79f0\uff08\u542f\u7528\u65f6\u4e5f\u662f Mod \u83dc\u5355\uff09
+g.First-person toggle|\u5207\u6362\u7b2c\u4e00\u4eba\u79f0\uff08\u542f\u7528\u65f6\u4e5f\u662f Mod \u83dc\u5355\uff09
 g.Mouse capture toggle|\u5207\u6362\u9f20\u6807\u6355\u83b7
-g.Co-op menu (when enabled)|\u5408\u4f5c\u83dc\u5355\uff08\u542f\u7528\u65f6\uff09
 g.Fullscreen / Window|\u5168\u5c4f / \u7a97\u53e3
 g.Switch tabs|\u5207\u6362\u6807\u7b7e\u9875
 g.Cycle tabs|\u5faa\u73af\u5207\u6362\u6807\u7b7e\u9875
@@ -3247,7 +3125,6 @@ sw.VINT_D3D12_DRED|\u5d29\u6e83\u6570\u636e\uff1a\u8bb0\u5f55 GPU \u5d29\u6e83\u
 sw.VINT_PERF_OVERLAY|\u542f\u52a8\u65f6\u5f00\u542f F9 \u6027\u80fd\u9762\u677f\u3002
 sw.VINT_NO_MODS|1 \u4e0d\u4ece mods \u6587\u4ef6\u5939\u52a0\u8f7d\u4efb\u4f55\u6a21\u7ec4\u3002
 sw.VINT_OWNED_ADDONS|0 = \u6807\u51c6\u7248\uff1a\u6ca1\u6709 Ultimate \u5347\u7ea7\u6216\u9644\u52a0\u5305\u5185\u5bb9\u3002
-sw.VINT_COOP|\u53cc\u4eba\u5408\u4f5c\uff08\u5b9e\u9a8c\u6027\uff09\u5df2\u52a0\u8f7d\u5e76\u7b49\u5f85\uff1b\u7528 F6 \u521b\u5efa\u6216\u52a0\u5165\uff0c\u652f\u6301 LAN \u6216 VPN\u3002
 sw.VINT_VIGNETTE|\u6062\u590d\u6e38\u620f\u7684\u5c4f\u5e55\u8fb9\u7f18\u53d8\u6697\u6548\u679c\uff08\u9ed8\u8ba4\u5173\u95ed\uff09\u3002
 sw.VINT_DOF|\u4fdd\u7559\u6e38\u620f\u7684\u666f\u6df1\uff08\u9ed8\u8ba4\u5173\u95ed\uff09\uff1b\u5c11\u6570\u7740\u8272\u5668\u7a0b\u5e8f\u4f1a\u91cd\u65b0\u8f6c\u6362\u4e00\u6b21\u3002
 sw.VINT_THEME|\u6e38\u620f F9 / F10 \u8986\u76d6\u5c42\u7684\u6df1\u8272\u5916\u89c2\uff08\u7531 Red\u3001Santos \u548c Gold \u4e3b\u9898\u8bbe\u7f6e\uff09\u3002
@@ -3369,7 +3246,6 @@ lbl.Overlay|\u555f\u52d5\u6642\u986f\u793a F9 \u9762\u677f
 lbl.Compile|\u904a\u6232\u4e2d\u7de8\u8b6f\u8457\u8272\u5668
 lbl.CompileThreads|\u8457\u8272\u5668\u7de8\u8b6f\u57f7\u884c\u7dd2\u6578
 lbl.ModMenu|Mod \u9078\u55ae (VISE, F4)
-lbl.Coop|\u5408\u4f5c\u9023\u7dda (F6)
 lbl.Intro|\u958b\u5834\u5f71\u7247
 lbl.Ultimate|\u7d42\u6975\u7248
 lbl.Mods|Mods\uff08mods \u8cc7\u6599\u593e\uff09
@@ -3399,7 +3275,6 @@ help.FrameGen|FSR 2x \u81ea\u52d5\u9078\u64c7\u7248\u672c\u3002\u4e5f\u53ef\u630
 help.AntiLag|AMD Radeon Anti-Lag 2\uff1a\u964d\u4f4e\u8f38\u5165\u5230\u756b\u9762\u4e4b\u9593\u7684\u5ef6\u9072\u3002\n\u50c5\u9650\u9a45\u52d5\u7a0b\u5f0f\u70ba 2024 \u5e74\u6216\u66f4\u65b0\u7248\u672c\u7684 AMD \u986f\u793a\u5361\uff08RX 6000 \u53ca\u4ee5\u4e0a\uff09\u3002\u53ef\u8207\u5e40\u751f\u6210 Off \u6216 FSR 2x \u642d\u914d\uff08\u8981\u7a69\u5b9a\u986f\u793a 60\uff1a\u5e40\u7387\u9078 '30 game, 60 shown' \u4e26\u642d\u914d\u5e40\u751f\u6210 FSR 2x\uff09\uff1b\u4e0d\u9069\u7528\u65bc XeSS\u3001ANR \u6216 OptiScaler \u5e40\u751f\u6210\u3002
 help.CrashFix|\u4fee\u5fa9\u90e8\u5206 AMD \u986f\u793a\u5361\u9032\u5165\u904a\u6232\u4e16\u754c\u5e7e\u79d2\u5f8c\u51fa\u73fe 'device removed' \u5d29\u6f70\u7684\u554f\u984c\uff08\u4e3b\u8981\u662f RX 6000\uff1bRX 9000 \u5728\u69cd\u5e97\u8655\u4e5f\u6709\u6539\u5584\uff09\u3002\nAuto\uff1aRX 6000 \u958b\u555f\u3002On\uff1a\u6240\u6709 AMD \u986f\u793a\u5361\uff1a\u5982\u679c\u904a\u6232\u5728\u69cd\u5e97\u3001\u6f5b\u6c34\u6216\u9776\u5834\u5d29\u6f70\u5c31\u9078\u5b83\uff08\u5728 RX 9000 \u4e0a\u53ef\u80fd\u5c0e\u81f4\u9670\u5f71\u9583\u720d\uff09\u3002\u8b8a\u66f4\u5f8c\u7684\u9996\u6b21\u555f\u52d5\u6703\u91cd\u65b0\u7de8\u8b6f\u8457\u8272\u5668\u3002Off\uff1a\u50c5\u5728\u5b83\u5f15\u767c\u554f\u984c\u6642\u4f7f\u7528\u3002\u5c0d NVIDIA \u548c Intel \u7121\u6548\u3002
 help.CompileThreads|\u7528\u591a\u5c11\u500b CPU \u57f7\u884c\u7dd2\u7de8\u8b6f\u8457\u8272\u5668\uff08\u9996\u6b21\u555f\u52d5\u548c\u904a\u6232\u904e\u7a0b\u4e2d\uff09\u3002Auto\uff1aCPU \u7684 3/4\uff08\u5c0f CPU \u914d Low end \u6642\u70ba\u4e00\u534a\uff09\u3002Max\uff1a\u5168\u90e8\uff08\u9996\u6b21\u555f\u52d5\u6700\u5feb\uff09\u3002Fewer\uff1a\u4e00\u534a\u3002Few\uff1a\u56db\u5206\u4e4b\u4e00\u3002\n\u5982\u679c\u5728\u7de8\u8b6f\u8457\u8272\u5668\u6642\u5d29\u6f70\uff08\u8a18\u9304\u6a94\u4e2d\u51fa\u73fe amdxc64\uff09\uff1a\u8a66\u8a66 Fewer\u3002
-help.Coop|\u96d9\u4eba\u5408\u4f5c\uff0c\u5be6\u9a57\u6027\u529f\u80fd\u3002On\uff1a\u904a\u6232\u4e2d\u6309 F6 \u958b\u555f\u5408\u4f5c\u9078\u55ae\uff1a\u4e00\u540d\u73a9\u5bb6\u505a\u4e3b\u6a5f\uff0c\u53e6\u4e00\u540d\u7528\u4e3b\u6a5f\u4f4d\u5740\u52a0\u5165\uff08\u540c\u4e00\u7db2\u8def\uff0c\u6216 Hamachi\u3001ZeroTier \u7b49 VPN\uff1b\u4e3b\u6a5f\u9700\u958b\u653e UDP \u57e0 7790\uff09\u3002\n\u5169\u4f4d\u73a9\u5bb6\u9700\u4f7f\u7528\u540c\u4e00\u7248\u672c\u3002\u5176\u9762\u677f\u5728 Borderless \u6216 Windowed \u4e0b\u986f\u793a\u5728\u904a\u6232\u4e0a\u65b9\uff0cFullscreen \u4e0b\u4e0d\u986f\u793a\u3002\u4efb\u52d9\u66ab\u4e0d\u540c\u6b65\u3002
 help.DepthOfField|\u904a\u6232\u7684\u666f\u6df1\u6548\u679c\uff08\u5728\u7784\u6e96\u3001\u904e\u5834\u52d5\u756b\u548c\u624b\u6a5f\u76f8\u6a5f\u4e2d\uff0c\u5c0d\u7126\u7269\u4ef6\u5468\u570d\u7684\u80cc\u666f\u6216\u524d\u666f\u6703\u88ab\u865b\u5316\uff09\u3002\u9810\u8a2d Off\uff1a\u4e00\u5207\u90fd\u6e05\u6670\u3002\u8b8a\u66f4\u6703\u4e00\u6b21\u6027\u91cd\u65b0\u7de8\u8b6f\u5c11\u91cf\u8457\u8272\u5668\uff08\u5e7e\u79d2\u9418\uff09\u3002
 help.Window|Borderless\uff1a\u92ea\u6eff\u87a2\u5e55\u4e14\u4e0d\u6539\u8b8a\u986f\u793a\u6a21\u5f0f\uff08\u6700\u9069\u5408 Alt+Tab\uff09\u3002Fullscreen\uff1a\u7368\u4f54\u87a2\u5e55\u3002Windowed\uff1a\u666e\u901a\u8996\u7a97\u3002\nBorderless (No Signal fix)\uff1a\u50c5\u7528\u65bc\u5728\u904a\u6232\u4e2d\u6703\u9ed1\u756b\u9762\uff08'No Signal'\uff09\u7684 240Hz+ \u87a2\u5e55\uff1a\u8b93 Windows \u6301\u7e8c\u5408\u6210\u756b\u9762\uff08\u7565\u4e0d\u6d41\u66a2\uff09\u3002
 help.Controls|Auto\uff1a\u6ed1\u9f20\u9375\u76e4 1:1 \u7784\u6e96\uff0c\u76f4\u5230\u4f7f\u7528\u63a7\u5236\u5668\u70ba\u6b62\u3002Mouse and keyboard\uff1a\u59cb\u7d42\u4f7f\u7528\u6ed1\u9f20\u9375\u76e4\u3002Controller only\uff1a\u95dc\u9589\u6ed1\u9f20\u9375\u76e4\u3002\nF10 > Controls \u53ef\u5728\u904a\u6232\u4e2d\u91cd\u65b0\u7d81\u5b9a\u6309\u9375\u3002
@@ -3518,9 +3393,8 @@ g.Right stick by keys|\u7528\u6309\u9375\u4ee3\u66ff\u53f3\u6416\u687f
 g.In-game settings and key rebinding|\u904a\u6232\u5167\u8a2d\u5b9a\u8207\u6309\u9375\u91cd\u7d81\u5b9a
 g.Performance panel (Full -> FPS only -> Off)|\u6548\u80fd\u9762\u677f\uff08\u5b8c\u6574 -> \u50c5 FPS -> \u95dc\u9589\uff09
 g.Copy the current frame (panel included) to the clipboard|\u628a\u76ee\u524d\u756b\u9762\uff08\u542b\u9762\u677f\uff09\u8907\u88fd\u5230\u526a\u8cbc\u7c3f
-g.First-person toggle (also the mod menu when enabled)|\u5207\u63db\u7b2c\u4e00\u4eba\u7a31\uff08\u555f\u7528\u6642\u4e5f\u662f Mod \u9078\u55ae\uff09
+g.First-person toggle|\u5207\u63db\u7b2c\u4e00\u4eba\u7a31\uff08\u555f\u7528\u6642\u4e5f\u662f Mod \u9078\u55ae\uff09
 g.Mouse capture toggle|\u5207\u63db\u6ed1\u9f20\u9396\u5b9a
-g.Co-op menu (when enabled)|\u5408\u4f5c\u9078\u55ae\uff08\u555f\u7528\u6642\uff09
 g.Fullscreen / Window|\u5168\u87a2\u5e55 / \u8996\u7a97
 g.Switch tabs|\u5207\u63db\u6a19\u7c64\u9801
 g.Cycle tabs|\u5faa\u74b0\u5207\u63db\u6a19\u7c64\u9801
@@ -3562,7 +3436,6 @@ sw.VINT_D3D12_DRED|\u5d29\u6f70\u8cc7\u6599\uff1a\u8a18\u9304 GPU \u5d29\u6f70\u
 sw.VINT_PERF_OVERLAY|\u555f\u52d5\u6642\u958b\u555f F9 \u6548\u80fd\u9762\u677f\u3002
 sw.VINT_NO_MODS|1 \u4e0d\u5f9e mods \u8cc7\u6599\u593e\u8f09\u5165\u4efb\u4f55\u6a21\u7d44\u3002
 sw.VINT_OWNED_ADDONS|0 = \u6a19\u6e96\u7248\uff1a\u6c92\u6709 Ultimate \u5347\u7d1a\u6216\u9644\u52a0\u5305\u5167\u5bb9\u3002
-sw.VINT_COOP|\u96d9\u4eba\u5408\u4f5c\uff08\u5be6\u9a57\u6027\uff09\u5df2\u8f09\u5165\u4e26\u7b49\u5f85\uff1b\u7528 F6 \u5efa\u7acb\u6216\u52a0\u5165\uff0c\u652f\u63f4 LAN \u6216 VPN\u3002
 sw.VINT_VIGNETTE|\u6062\u5fa9\u904a\u6232\u7684\u87a2\u5e55\u908a\u7de3\u8b8a\u6697\u6548\u679c\uff08\u9810\u8a2d\u95dc\u9589\uff09\u3002
 sw.VINT_DOF|\u4fdd\u7559\u904a\u6232\u7684\u666f\u6df1\uff08\u9810\u8a2d\u95dc\u9589\uff09\uff1b\u5c11\u6578\u8457\u8272\u5668\u7a0b\u5f0f\u6703\u91cd\u65b0\u8f49\u63db\u4e00\u6b21\u3002
 sw.VINT_THEME|\u904a\u6232 F9 / F10 \u8986\u84cb\u5c64\u7684\u6df1\u8272\u5916\u89c0\uff08\u7531 Red\u3001Santos \u548c Gold \u4e3b\u984c\u8a2d\u5b9a\uff09\u3002
@@ -3685,7 +3558,6 @@ lbl.Overlay|\uc2dc\uc791 \uc2dc F9 \uc624\ubc84\ub808\uc774
 lbl.Compile|\ud50c\ub808\uc774 \uc911 \uc170\uc774\ub354 \ucef4\ud30c\uc77c
 lbl.CompileThreads|\uc170\uc774\ub354 \ube4c\ub4dc \uc2a4\ub808\ub4dc
 lbl.ModMenu|\ubaa8\ub4dc \uba54\ub274 (VISE, F4)
-lbl.Coop|\ud611\ub3d9 \uba40\ud2f0 (F6)
 lbl.Intro|\uc778\ud2b8\ub85c \uc601\uc0c1
 lbl.Ultimate|\uc5bc\ud2f0\ubc0b \uc5d0\ub514\uc158
 lbl.Mods|\ubaa8\ub4dc (mods \ud3f4\ub354)
@@ -3715,7 +3587,6 @@ help.FrameGen|FSR 2x\ub294 \uc790\ub3d9 \ubaa8\ub4dc\uc785\ub2c8\ub2e4. FSR 4 \u
 help.AntiLag|AMD Radeon Anti-Lag 2: \uc785\ub825\ubd80\ud130 \ud654\uba74\uc5d0 \ubc18\uc601\ub418\uae30\uae4c\uc9c0\uc758 \uc9c0\uc5f0\uc744 \uc904\uc785\ub2c8\ub2e4.\n2024\ub144 \uc774\ud6c4 \ub4dc\ub77c\uc774\ubc84\ub97c \uc4f0\ub294 AMD \uadf8\ub798\ud53d\uce74\ub4dc(RX 6000 \uc774\uc0c1)\uc5d0\uc11c\ub9cc \ub3d9\uc791\ud569\ub2c8\ub2e4. \ud504\ub808\uc784 \uc0dd\uc131 Off \ub610\ub294 FSR 2x\uc640 \ud568\uaed8 \uc4f8 \uc218 \uc788\uc2b5\ub2c8\ub2e4(60\uc744 \uc548\uc815\uc801\uc73c\ub85c \ud45c\uc2dc\ud558\ub824\uba74 \ud504\ub808\uc784 \ub808\uc774\ud2b8\ub97c '30 game, 60 shown', \ud504\ub808\uc784 \uc0dd\uc131\uc744 FSR 2x\ub85c \uc124\uc815). XeSS, ANR, OptiScaler \ud504\ub808\uc784 \uc0dd\uc131\uacfc\ub294 \ud568\uaed8 \uc4f8 \uc218 \uc5c6\uc2b5\ub2c8\ub2e4.
 help.CrashFix|\uc6d4\ub4dc\uc5d0 \ub4e4\uc5b4\uac00\uace0 \uba87 \ucd08 \ub4a4 'device removed'\ub85c \ud06c\ub798\uc2dc\ud558\ub294 AMD \uadf8\ub798\ud53d\uce74\ub4dc\ub97c \uc704\ud55c \uc218\uc815\uc785\ub2c8\ub2e4(\uc8fc\ub85c RX 6000. RX 9000\uc5d0\uc11c\ub3c4 \ucd1d\ud3ec\uc0c1\uc5d0\uc11c \ub3c4\uc6c0\uc774 \ub41c \uc0ac\ub840\uac00 \uc788\uc2b5\ub2c8\ub2e4).\nAuto: RX 6000\uc5d0\uc11c \ucf1c\uc9d0. On: \ubaa8\ub4e0 AMD \uadf8\ub798\ud53d\uce74\ub4dc. \ucd1d\ud3ec\uc0c1, \ub2e4\uc774\ube59, \uc0ac\uaca9\uc7a5\uc5d0\uc11c \ud06c\ub798\uc2dc\uac00 \ub098\uba74 \uc120\ud0dd\ud558\uc138\uc694(RX 9000\uc5d0\uc11c\ub294 \uadf8\ub9bc\uc790\uac00 \uae5c\ube61\uc77c \uc218 \uc788\uc74c). \ubcc0\uacbd \ud6c4 \uccab \uc2e4\ud589\uc5d0\uc11c \uc170\uc774\ub354\ub97c \ub2e4\uc2dc \ube4c\ub4dc\ud569\ub2c8\ub2e4. Off: \uc774 \uc635\uc158 \ub54c\ubb38\uc5d0 \ubb38\uc81c\uac00 \uc0dd\uae38 \ub54c\ub9cc. NVIDIA\uc640 Intel\uc5d0\ub294 \uc601\ud5a5\uc774 \uc5c6\uc2b5\ub2c8\ub2e4.
 help.CompileThreads|\uc170\uc774\ub354\ub97c \ube4c\ub4dc\ud558\ub294 \ub370 \uc0ac\uc6a9\ud560 CPU \uc2a4\ub808\ub4dc \uc218\uc785\ub2c8\ub2e4(\uccab \uc2e4\ud589 \uc2dc\uc640 \ud50c\ub808\uc774 \uc911). Auto: CPU\uc758 3/4(\uc18c\ud615 CPU\uc5d0\uc11c \ub85c\uc6b0\uc5d4\ub4dc\uc774\uba74 \uc808\ubc18). Max: \uc804\ubd80(\uccab \uc2e4\ud589\uc774 \uac00\uc7a5 \ube60\ub984). Fewer: \uc808\ubc18. Few: 1/4.\n\uc170\uc774\ub354\ub97c \ube4c\ub4dc\ud558\ub294 \uc911 \ud06c\ub798\uc2dc\uac00 \ub098\uba74(\ub85c\uadf8\uc5d0 amdxc64\uac00 \ubcf4\uc774\ub294 \uacbd\uc6b0) Fewer\ub97c \uc2dc\ub3c4\ud574 \ubcf4\uc138\uc694.
-help.Coop|2\uc778 \ud611\ub3d9 \ud50c\ub808\uc774(\uc2e4\ud5d8\uc801 \uae30\ub2a5)\uc785\ub2c8\ub2e4. On: \uac8c\uc784 \uc911 F6\uc744 \ub204\ub974\uba74 \ud611\ub3d9 \uba54\ub274\uac00 \uc5f4\ub9bd\ub2c8\ub2e4. \ud55c \uba85\uc774 \ud638\uc2a4\ud2b8\uac00 \ub418\uace0 \ub2e4\ub978 \ud55c \uba85\uc774 \ud638\uc2a4\ud2b8 \uc8fc\uc18c\ub85c \ucc38\uac00\ud569\ub2c8\ub2e4(\uac19\uc740 \ub124\ud2b8\uc6cc\ud06c \ub610\ub294 Hamachi, ZeroTier \uac19\uc740 VPN. \ud638\uc2a4\ud2b8\ub294 UDP \ud3ec\ud2b8 7790\uc744 \uc5f4\uc5b4\uc57c \ud568).\n\ub450 \ud50c\ub808\uc774\uc5b4 \ubaa8\ub450 \uac19\uc740 \ubc84\uc804\uc774 \ud544\uc694\ud569\ub2c8\ub2e4. \ud328\ub110\uc740 Borderless \ub610\ub294 Windowed\uc5d0\uc11c\ub294 \uac8c\uc784 \uc704\uc5d0 \ud45c\uc2dc\ub418\uace0, Fullscreen\uc5d0\uc11c\ub294 \ud45c\uc2dc\ub418\uc9c0 \uc54a\uc2b5\ub2c8\ub2e4. \ubbf8\uc158\uc740 \uc544\uc9c1 \ub3d9\uae30\ud654\ub418\uc9c0 \uc54a\uc2b5\ub2c8\ub2e4.
 help.DepthOfField|\uac8c\uc784\uc758 \ud53c\uc0ac\uacc4 \uc2ec\ub3c4\uc785\ub2c8\ub2e4(\uc870\uc900, \ucef7\uc2e0, \ud3f0 \uce74\uba54\ub77c\uc5d0\uc11c \ucd08\uc810\uc774 \ub9de\uc740 \ub300\uc0c1 \uc8fc\ubcc0\uc758 \ubc30\uacbd\uc774\ub098 \uc804\uacbd\uc774 \ud750\ub824\uc9c0\ub294 \ud6a8\uacfc). \uae30\ubcf8\uac12\uc740 Off\ub85c, \ubaa8\ub4e0 \uac83\uc774 \ub610\ub837\ud558\uac8c \ubcf4\uc785\ub2c8\ub2e4. \ubcc0\uacbd\ud558\uba74 \uc170\uc774\ub354 \uba87 \uac1c\ub97c \ud55c \ubc88 \ub2e4\uc2dc \ube4c\ub4dc\ud569\ub2c8\ub2e4(\uba87 \ucd08).
 help.Window|Borderless: \ub514\uc2a4\ud50c\ub808\uc774 \ubaa8\ub4dc\ub97c \ubc14\uafb8\uc9c0 \uc54a\uace0 \ud654\uba74\uc744 \uac00\ub4dd \ucc44\uc6c1\ub2c8\ub2e4(Alt+Tab\uc5d0 \uac00\uc7a5 \uc801\ud569). Fullscreen: \ub514\uc2a4\ud50c\ub808\uc774\ub97c \ub3c5\uc810\ud569\ub2c8\ub2e4. Windowed: \uc77c\ubc18 \ucc3d.\nBorderless (No Signal fix): \uac8c\uc784\uc5d0\uc11c \ud654\uba74\uc774 \uae4c\ub9e3\uac8c \ub418\ub294('No Signal') 240Hz+ \ubaa8\ub2c8\ud130 \uc804\uc6a9\uc785\ub2c8\ub2e4. Windows\uac00 \uacc4\uc18d \ud654\uba74\uc744 \ud569\uc131\ud558\uac8c \ud569\ub2c8\ub2e4(\uc57d\uac04 \ub35c \ubd80\ub4dc\ub7ec\uc6c0).
 help.Controls|Auto: \ucee8\ud2b8\ub864\ub7ec\ub97c \uc0ac\uc6a9\ud558\uae30 \uc804\uae4c\uc9c0\ub294 \ub9c8\uc6b0\uc2a4\uc640 \ud0a4\ubcf4\ub4dc\ub85c 1:1 \uc870\uc900\ud569\ub2c8\ub2e4. Mouse and keyboard: \ud56d\uc0c1 \ub9c8\uc6b0\uc2a4\uc640 \ud0a4\ubcf4\ub4dc. Controller only: \ub9c8\uc6b0\uc2a4\uc640 \ud0a4\ubcf4\ub4dc \ub054.\n\uac8c\uc784\uc5d0\uc11c F10 > Controls\ub85c \ud0a4\ub97c \ub2e4\uc2dc \uc9c0\uc815\ud560 \uc218 \uc788\uc2b5\ub2c8\ub2e4.
@@ -3826,7 +3697,6 @@ sw.VINT_D3D12_DRED|\ud06c\ub798\uc2dc \ub370\uc774\ud130: GPU \ud06c\ub798\uc2dc
 sw.VINT_PERF_OVERLAY|\uc2dc\uc791\ud560 \ub54c F9 \uc131\ub2a5 \ud328\ub110\uc744 \ucf2d\ub2c8\ub2e4.
 sw.VINT_NO_MODS|1\uc740 mods \ud3f4\ub354\uc758 \ubaa8\ub4dc\ub97c \ud558\ub098\ub3c4 \ub85c\ub4dc\ud558\uc9c0 \uc54a\uc2b5\ub2c8\ub2e4.
 sw.VINT_OWNED_ADDONS|0 = \uc2a4\ud0e0\ub354\ub4dc \uc5d0\ub514\uc158: \uc5bc\ud2f0\ubc0b \uc5c5\uadf8\ub808\uc774\ub4dc\uc640 \ucd94\uac00 \ud329 \ucf58\ud150\uce20 \uc5c6\uc74c.
-sw.VINT_COOP|2\uc778 \ud611\ub3d9(\uc2e4\ud5d8\uc801 \uae30\ub2a5)\uc774 \ub85c\ub4dc\ub418\uc5b4 \ub300\uae30 \uc911\uc785\ub2c8\ub2e4. F6\uc73c\ub85c \ud638\uc2a4\ud2b8\ud558\uac70\ub098 \ucc38\uac00\ud558\uba70, LAN \ub610\ub294 VPN\uc744 \uc9c0\uc6d0\ud569\ub2c8\ub2e4.
 sw.VINT_VIGNETTE|\uac8c\uc784\uc758 \uc5b4\ub450\uc6b4 \ud654\uba74 \uac00\uc7a5\uc790\ub9ac \ud6a8\uacfc\ub97c \ub418\uc0b4\ub9bd\ub2c8\ub2e4(\uae30\ubcf8\uac12\uc740 \uaebc\uc9d0).
 sw.VINT_DOF|\ud0c0\uc774\ud2c0\uc758 \ud53c\uc0ac\uacc4 \uc2ec\ub3c4\ub97c \uc720\uc9c0\ud569\ub2c8\ub2e4(\uae30\ubcf8\uac12\uc740 \uaebc\uc9d0). \uc77c\ubd80 \ud504\ub85c\uadf8\ub7a8\uc774 \ud55c \ubc88 \ub2e4\uc2dc \ubcc0\ud658\ub429\ub2c8\ub2e4.
 sw.VINT_THEME|\uac8c\uc784 F9 / F10 \uc624\ubc84\ub808\uc774\uc758 \uc5b4\ub450\uc6b4 \ubaa8\uc2b5(Red, Santos, Gold \ud14c\ub9c8\uac00 \uc124\uc815).
@@ -3893,9 +3763,8 @@ g.Right stick by keys|\ud0a4\ub85c \uc624\ub978\ucabd \uc2a4\ud2f1 \uc870\uc791
 g.In-game settings and key rebinding|\uac8c\uc784 \ub0b4 \uc124\uc815 \ubc0f \ud0a4 \uc7ac\uc9c0\uc815
 g.Performance panel (Full -> FPS only -> Off)|\uc131\ub2a5 \ud328\ub110 (\uc804\uccb4 -> FPS\ub9cc -> \ub054)
 g.Copy the current frame (panel included) to the clipboard|\ud604\uc7ac \ud654\uba74(\ud328\ub110 \ud3ec\ud568)\uc744 \ud074\ub9bd\ubcf4\ub4dc\uc5d0 \ubcf5\uc0ac
-g.First-person toggle (also the mod menu when enabled)|1\uc778\uce6d \uc804\ud658 (\ud65c\uc131\ud654 \uc2dc \ubaa8\ub4dc \uba54\ub274 \uacb8\uc6a9)
+g.First-person toggle|1\uc778\uce6d \uc804\ud658 (\ud65c\uc131\ud654 \uc2dc \ubaa8\ub4dc \uba54\ub274 \uacb8\uc6a9)
 g.Mouse capture toggle|\ub9c8\uc6b0\uc2a4 \ucea1\ucc98 \uc804\ud658
-g.Co-op menu (when enabled)|\ud611\ub3d9 \uba54\ub274 (\ud65c\uc131\ud654 \uc2dc)
 g.Fullscreen / Window|\uc804\uccb4 \ud654\uba74 / \ucc3d \ubaa8\ub4dc
 g.Switch tabs|\ud0ed \uc804\ud658
 g.Cycle tabs|\ud0ed \uc21c\ud658
@@ -4000,7 +3869,6 @@ lbl.Overlay|\u8d77\u52d5\u6642\u306eF9\u30aa\u30fc\u30d0\u30fc\u30ec\u30a4
 lbl.Compile|\u30d7\u30ec\u30a4\u4e2d\u306e\u30b7\u30a7\u30fc\u30c0\u30fc\u30b3\u30f3\u30d1\u30a4\u30eb
 lbl.CompileThreads|\u30b7\u30a7\u30fc\u30c0\u30fc\u30d3\u30eb\u30c9\u30b9\u30ec\u30c3\u30c9
 lbl.ModMenu|Mod\u30e1\u30cb\u30e5\u30fc (VISE, F4)
-lbl.Coop|\u5354\u529b\u30de\u30eb\u30c1 (F6)
 lbl.Intro|\u30a4\u30f3\u30c8\u30ed\u52d5\u753b
 lbl.Ultimate|\u30a2\u30eb\u30c6\u30a3\u30e1\u30c3\u30c8\u7248
 lbl.Mods|Mod\uff08mods\u30d5\u30a9\u30eb\u30c0\uff09
@@ -4030,7 +3898,6 @@ help.FrameGen|FSR 2x \u306f\u81ea\u52d5\u3067\u3059\u3002FSR 4 \u307e\u305f\u306
 help.AntiLag|AMD Radeon Anti-Lag 2: \u5165\u529b\u304b\u3089\u6620\u50cf\u306b\u53cd\u6620\u3055\u308c\u308b\u307e\u3067\u306e\u9045\u5ef6\u3092\u6e1b\u3089\u3057\u307e\u3059\u3002\n2024\u5e74\u4ee5\u964d\u306e\u30c9\u30e9\u30a4\u30d0\u30fc\u3092\u4f7f\u3046 AMD \u30ab\u30fc\u30c9\uff08RX 6000 \u4ee5\u4e0a\uff09\u306e\u307f\u5bfe\u5fdc\u3002\u30d5\u30ec\u30fc\u30e0\u751f\u6210 Off \u307e\u305f\u306f FSR 2x \u3068\u4f75\u7528\u3067\u304d\u307e\u3059\uff0860\u3092\u5b89\u5b9a\u3057\u3066\u8868\u793a\u3059\u308b\u306b\u306f\u3001\u30d5\u30ec\u30fc\u30e0\u30ec\u30fc\u30c8\u3092 '30 game, 60 shown'\u3001\u30d5\u30ec\u30fc\u30e0\u751f\u6210\u3092 FSR 2x \u306b\u8a2d\u5b9a\uff09\u3002XeSS\u3001ANR\u3001OptiScaler \u306e\u30d5\u30ec\u30fc\u30e0\u751f\u6210\u3068\u306f\u4f75\u7528\u3067\u304d\u307e\u305b\u3093\u3002
 help.CrashFix|\u30ef\u30fc\u30eb\u30c9\u306b\u5165\u3063\u3066\u6570\u79d2\u5f8c\u306b 'device removed' \u3067\u30af\u30e9\u30c3\u30b7\u30e5\u3059\u308b AMD \u30ab\u30fc\u30c9\u5411\u3051\u306e\u4fee\u6b63\u3067\u3059\uff08\u4e3b\u306b RX 6000\u3002RX 9000 \u3067\u3082\u9283\u7832\u5e97\u3067\u6539\u5584\u3057\u305f\u4f8b\u304c\u3042\u308a\u307e\u3059\uff09\u3002\nAuto: RX 6000 \u3067\u30aa\u30f3\u3002On: \u3059\u3079\u3066\u306e AMD \u30ab\u30fc\u30c9\u3002\u9283\u7832\u5e97\u3001\u30c0\u30a4\u30d3\u30f3\u30b0\u3001\u5c04\u6483\u5834\u3067\u30af\u30e9\u30c3\u30b7\u30e5\u3059\u308b\u5834\u5408\u306b\u9078\u3093\u3067\u304f\u3060\u3055\u3044\uff08RX 9000 \u3067\u306f\u5f71\u304c\u3061\u3089\u3064\u304f\u3053\u3068\u304c\u3042\u308a\u307e\u3059\uff09\u3002\u5909\u66f4\u5f8c\u306e\u521d\u56de\u8d77\u52d5\u3067\u30b7\u30a7\u30fc\u30c0\u30fc\u3092\u518d\u30d3\u30eb\u30c9\u3057\u307e\u3059\u3002Off: \u3053\u306e\u8a2d\u5b9a\u304c\u554f\u984c\u3092\u8d77\u3053\u3059\u5834\u5408\u306e\u307f\u3002NVIDIA \u3068 Intel \u306b\u306f\u5f71\u97ff\u3057\u307e\u305b\u3093\u3002
 help.CompileThreads|\u30b7\u30a7\u30fc\u30c0\u30fc\u306e\u30d3\u30eb\u30c9\u306b\u4f7f\u3046 CPU \u30b9\u30ec\u30c3\u30c9\u6570\u3067\u3059\uff08\u521d\u56de\u8d77\u52d5\u6642\u3068\u30d7\u30ec\u30a4\u4e2d\uff09\u3002Auto: CPU \u306e 3/4\uff08\u5c0f\u578b CPU \u3067\u30ed\u30fc\u30a8\u30f3\u30c9\u306a\u3089\u534a\u5206\uff09\u3002Max: \u5168\u90e8\uff08\u521d\u56de\u8d77\u52d5\u304c\u6700\u901f\uff09\u3002Fewer: \u534a\u5206\u3002Few: 1/4\u3002\n\u30b7\u30a7\u30fc\u30c0\u30fc\u306e\u30d3\u30eb\u30c9\u4e2d\u306b\u30af\u30e9\u30c3\u30b7\u30e5\u3059\u308b\u5834\u5408\uff08\u30ed\u30b0\u306b amdxc64 \u304c\u51fa\u308b\u5834\u5408\uff09\u306f Fewer \u3092\u8a66\u3057\u3066\u304f\u3060\u3055\u3044\u3002
-help.Coop|2\u4eba\u5354\u529b\u30d7\u30ec\u30a4\uff08\u5b9f\u9a13\u7684\u6a5f\u80fd\uff09\u3067\u3059\u3002On: \u30b2\u30fc\u30e0\u4e2d\u306b F6 \u3067\u5354\u529b\u30e1\u30cb\u30e5\u30fc\u3092\u958b\u304d\u307e\u3059\u30021\u4eba\u304c\u30db\u30b9\u30c8\u306b\u306a\u308a\u3001\u3082\u30461\u4eba\u304c\u30db\u30b9\u30c8\u306e\u30a2\u30c9\u30ec\u30b9\u3067\u53c2\u52a0\u3057\u307e\u3059\uff08\u540c\u3058\u30cd\u30c3\u30c8\u30ef\u30fc\u30af\u3001\u307e\u305f\u306f Hamachi \u3084 ZeroTier \u306a\u3069\u306e VPN\u3002\u30db\u30b9\u30c8\u306f UDP \u30dd\u30fc\u30c8 7790 \u3092\u958b\u653e\uff09\u3002\n\u4e21\u30d7\u30ec\u30a4\u30e4\u30fc\u3068\u3082\u540c\u3058\u30d0\u30fc\u30b8\u30e7\u30f3\u304c\u5fc5\u8981\u3067\u3059\u3002\u30d1\u30cd\u30eb\u306f Borderless \u307e\u305f\u306f Windowed \u3067\u306f\u30b2\u30fc\u30e0\u4e0a\u306b\u8868\u793a\u3055\u308c\u3001Fullscreen \u3067\u306f\u8868\u793a\u3055\u308c\u307e\u305b\u3093\u3002\u30df\u30c3\u30b7\u30e7\u30f3\u306f\u307e\u3060\u540c\u671f\u3055\u308c\u307e\u305b\u3093\u3002
 help.DepthOfField|\u30b2\u30fc\u30e0\u306e\u88ab\u5199\u754c\u6df1\u5ea6\u3067\u3059\uff08\u7167\u6e96\u3001\u30ab\u30c3\u30c8\u30b7\u30fc\u30f3\u3001\u30b9\u30de\u30db\u30ab\u30e1\u30e9\u3067\u3001\u30d4\u30f3\u30c8\u306e\u5408\u3063\u305f\u5bfe\u8c61\u306e\u524d\u5f8c\u304c\u307c\u3051\u308b\u52b9\u679c\uff09\u3002\u65e2\u5b9a\u306f Off \u3067\u3001\u3059\u3079\u3066\u304c\u304f\u3063\u304d\u308a\u898b\u3048\u307e\u3059\u3002\u5909\u66f4\u3059\u308b\u3068\u4e00\u90e8\u306e\u30b7\u30a7\u30fc\u30c0\u30fc\u3092\u4e00\u5ea6\u3060\u3051\u518d\u30d3\u30eb\u30c9\u3057\u307e\u3059\uff08\u6570\u79d2\uff09\u3002
 help.Window|Borderless: \u30c7\u30a3\u30b9\u30d7\u30ec\u30a4\u30e2\u30fc\u30c9\u3092\u5909\u3048\u305a\u306b\u753b\u9762\u5168\u4f53\u306b\u8868\u793a\u3057\u307e\u3059\uff08Alt+Tab \u306b\u6700\u9069\uff09\u3002Fullscreen: \u30c7\u30a3\u30b9\u30d7\u30ec\u30a4\u3092\u5360\u6709\u3057\u307e\u3059\u3002Windowed: \u901a\u5e38\u306e\u30a6\u30a3\u30f3\u30c9\u30a6\u3002\nBorderless (No Signal fix): \u30b2\u30fc\u30e0\u4e2d\u306b\u753b\u9762\u304c\u771f\u3063\u6697\u306b\u306a\u308b\uff08'No Signal'\uff09240Hz+ \u30e2\u30cb\u30bf\u30fc\u5c02\u7528\u3067\u3059\u3002Windows \u306b\u5408\u6210\u3092\u7d9a\u3051\u3055\u305b\u307e\u3059\uff08\u5c11\u3057\u6ed1\u3089\u304b\u3055\u304c\u843d\u3061\u307e\u3059\uff09\u3002
 help.Controls|Auto: \u30b3\u30f3\u30c8\u30ed\u30fc\u30e9\u30fc\u3092\u4f7f\u3046\u307e\u3067\u306f\u3001\u30de\u30a6\u30b9\u3068\u30ad\u30fc\u30dc\u30fc\u30c9\u3067 1:1 \u30a8\u30a4\u30e0\u3002Mouse and keyboard: \u5e38\u306b\u30de\u30a6\u30b9\u3068\u30ad\u30fc\u30dc\u30fc\u30c9\u3002Controller only: \u30de\u30a6\u30b9\u3068\u30ad\u30fc\u30dc\u30fc\u30c9\u3092\u30aa\u30d5\u3002\n\u30b2\u30fc\u30e0\u5185\u306e F10 > Controls \u3067\u30ad\u30fc\u5272\u308a\u5f53\u3066\u3092\u5909\u66f4\u3067\u304d\u307e\u3059\u3002
@@ -4141,7 +4008,6 @@ sw.VINT_D3D12_DRED|\u30af\u30e9\u30c3\u30b7\u30e5\u30c7\u30fc\u30bf: GPU \u30af\
 sw.VINT_PERF_OVERLAY|\u8d77\u52d5\u6642\u306b F9 \u30d1\u30d5\u30a9\u30fc\u30de\u30f3\u30b9\u30d1\u30cd\u30eb\u3092\u30aa\u30f3\u306b\u3057\u307e\u3059\u3002
 sw.VINT_NO_MODS|1 \u306f mods \u30d5\u30a9\u30eb\u30c0\u306e Mod \u3092\u4f55\u3082\u8aad\u307f\u8fbc\u307f\u307e\u305b\u3093\u3002
 sw.VINT_OWNED_ADDONS|0 = \u30b9\u30bf\u30f3\u30c0\u30fc\u30c9\u7248: \u30a2\u30eb\u30c6\u30a3\u30e1\u30c3\u30c8\u30a2\u30c3\u30d7\u30b0\u30ec\u30fc\u30c9\u3068\u8ffd\u52a0\u30d1\u30c3\u30af\u306e\u30b3\u30f3\u30c6\u30f3\u30c4\u306a\u3057\u3002
-sw.VINT_COOP|2\u4eba\u5354\u529b\uff08\u5b9f\u9a13\u7684\uff09\u304c\u8aad\u307f\u8fbc\u307e\u308c\u3066\u5f85\u6a5f\u4e2d\u3067\u3059\u3002F6 \u3067\u30db\u30b9\u30c8\u307e\u305f\u306f\u53c2\u52a0\u3057\u3001LAN \u307e\u305f\u306f VPN \u306b\u5bfe\u5fdc\u3057\u307e\u3059\u3002
 sw.VINT_VIGNETTE|\u30b2\u30fc\u30e0\u306e\u753b\u9762\u56db\u9685\u3092\u6697\u304f\u3059\u308b\u52b9\u679c\u3092\u5fa9\u6d3b\u3055\u305b\u307e\u3059\uff08\u65e2\u5b9a\u306f\u30aa\u30d5\uff09\u3002
 sw.VINT_DOF|\u30bf\u30a4\u30c8\u30eb\u306e\u88ab\u5199\u754c\u6df1\u5ea6\u3092\u7dad\u6301\u3057\u307e\u3059\uff08\u65e2\u5b9a\u306f\u30aa\u30d5\uff09\u3002\u4e00\u90e8\u306e\u30d7\u30ed\u30b0\u30e9\u30e0\u304c\u4e00\u5ea6\u3060\u3051\u518d\u5909\u63db\u3055\u308c\u307e\u3059\u3002
 sw.VINT_THEME|\u30b2\u30fc\u30e0\u306e F9 / F10 \u30aa\u30fc\u30d0\u30fc\u30ec\u30a4\u306e\u30c0\u30fc\u30af\u306a\u898b\u305f\u76ee\uff08Red\u3001Santos\u3001Gold \u30c6\u30fc\u30de\u3067\u8a2d\u5b9a\uff09\u3002
@@ -4208,9 +4074,8 @@ g.Right stick by keys|\u30ad\u30fc\u3067\u53f3\u30b9\u30c6\u30a3\u30c3\u30af\u64
 g.In-game settings and key rebinding|\u30b2\u30fc\u30e0\u5185\u8a2d\u5b9a\u3068\u30ad\u30fc\u5272\u308a\u5f53\u3066\u5909\u66f4
 g.Performance panel (Full -> FPS only -> Off)|\u30d1\u30d5\u30a9\u30fc\u30de\u30f3\u30b9\u30d1\u30cd\u30eb\uff08\u30d5\u30eb -> FPS\u306e\u307f -> \u30aa\u30d5\uff09
 g.Copy the current frame (panel included) to the clipboard|\u73fe\u5728\u306e\u753b\u9762\uff08\u30d1\u30cd\u30eb\u8fbc\u307f\uff09\u3092\u30af\u30ea\u30c3\u30d7\u30dc\u30fc\u30c9\u306b\u30b3\u30d4\u30fc
-g.First-person toggle (also the mod menu when enabled)|\u4e00\u4eba\u79f0\u5207\u308a\u66ff\u3048\uff08\u6709\u52b9\u6642\u306f Mod\u30e1\u30cb\u30e5\u30fc\u3082\u517c\u306d\u308b\uff09
+g.First-person toggle|\u4e00\u4eba\u79f0\u5207\u308a\u66ff\u3048\uff08\u6709\u52b9\u6642\u306f Mod\u30e1\u30cb\u30e5\u30fc\u3082\u517c\u306d\u308b\uff09
 g.Mouse capture toggle|\u30de\u30a6\u30b9\u30ad\u30e3\u30d7\u30c1\u30e3\u306e\u5207\u308a\u66ff\u3048
-g.Co-op menu (when enabled)|\u5354\u529b\u30e1\u30cb\u30e5\u30fc\uff08\u6709\u52b9\u6642\uff09
 g.Fullscreen / Window|\u30d5\u30eb\u30b9\u30af\u30ea\u30fc\u30f3 / \u30a6\u30a3\u30f3\u30c9\u30a6
 g.Switch tabs|\u30bf\u30d6\u5207\u308a\u66ff\u3048
 g.Cycle tabs|\u30bf\u30d6\u3092\u9806\u306b\u5207\u308a\u66ff\u3048
@@ -4316,7 +4181,6 @@ lbl.Overlay|\u041e\u0432\u0435\u0440\u043b\u0435\u0439 F9 \u043f\u0440\u0438 \u0
 lbl.Compile|\u0428\u0435\u0439\u0434\u0435\u0440\u044b \u0432 \u0438\u0433\u0440\u0435
 lbl.CompileThreads|\u041f\u043e\u0442\u043e\u043a\u0438 \u0441\u0431\u043e\u0440\u043a\u0438 \u0448\u0435\u0439\u0434\u0435\u0440\u043e\u0432
 lbl.ModMenu|\u041c\u043e\u0434-\u043c\u0435\u043d\u044e (VISE, F4)
-lbl.Coop|\u041a\u043e\u043e\u043f\u0435\u0440\u0430\u0442\u0438\u0432 (F6)
 lbl.Intro|\u0412\u0441\u0442\u0443\u043f\u0438\u0442\u0435\u043b\u044c\u043d\u044b\u0435 \u0440\u043e\u043b\u0438\u043a\u0438
 lbl.Ultimate|Ultimate-\u0438\u0437\u0434\u0430\u043d\u0438\u0435
 lbl.Mods|\u041c\u043e\u0434\u044b (\u043f\u0430\u043f\u043a\u0430 mods)
@@ -4347,7 +4211,6 @@ help.FrameGen|FSR 2x \u0432\u044b\u0431\u0438\u0440\u0430\u0435\u0442 \u0432\u04
 help.AntiLag|AMD Radeon Anti-Lag 2: \u043c\u0435\u043d\u044c\u0448\u0435 \u0437\u0430\u0434\u0435\u0440\u0436\u043a\u0430 \u043c\u0435\u0436\u0434\u0443 \u0432\u0430\u0448\u0438\u043c \u0432\u0432\u043e\u0434\u043e\u043c \u0438 \u043a\u0430\u0440\u0442\u0438\u043d\u043a\u043e\u0439.\n\u0422\u043e\u043b\u044c\u043a\u043e \u043a\u0430\u0440\u0442\u044b AMD \u0441 \u0434\u0440\u0430\u0439\u0432\u0435\u0440\u043e\u043c 2024 \u0433\u043e\u0434\u0430 \u0438\u043b\u0438 \u043d\u043e\u0432\u0435\u0435 (RX 6000 \u0438 \u0432\u044b\u0448\u0435). \u0420\u0430\u0431\u043e\u0442\u0430\u0435\u0442 \u043f\u0440\u0438 Frame generation Off \u0438\u043b\u0438 FSR 2x (\u0434\u043b\u044f \u0441\u0442\u0430\u0431\u0438\u043b\u044c\u043d\u044b\u0445 60 \u043d\u0430 \u044d\u043a\u0440\u0430\u043d\u0435: \u0447\u0430\u0441\u0442\u043e\u0442\u0430 '30 game, 60 shown' \u0441 Frame generation FSR 2x); \u043d\u0435 \u0440\u0430\u0431\u043e\u0442\u0430\u0435\u0442 \u0441 XeSS, ANR \u0438 \u0433\u0435\u043d\u0435\u0440\u0430\u0446\u0438\u0435\u0439 \u043a\u0430\u0434\u0440\u043e\u0432 OptiScaler.
 help.CrashFix|\u0418\u0441\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u0435 \u0434\u043b\u044f \u043a\u0430\u0440\u0442 AMD, \u043a\u043e\u0442\u043e\u0440\u044b\u0435 \u0432\u044b\u043b\u0435\u0442\u0430\u044e\u0442 \u0441 'device removed' \u0447\u0435\u0440\u0435\u0437 \u043d\u0435\u0441\u043a\u043e\u043b\u044c\u043a\u043e \u0441\u0435\u043a\u0443\u043d\u0434 \u043f\u043e\u0441\u043b\u0435 \u0432\u0445\u043e\u0434\u0430 \u0432 \u043c\u0438\u0440 (\u0432 \u043e\u0441\u043d\u043e\u0432\u043d\u043e\u043c RX 6000; \u043f\u043e\u043c\u043e\u0433\u043b\u043e \u0438 RX 9000 \u0432 \u043e\u0440\u0443\u0436\u0435\u0439\u043d\u043e\u043c \u043c\u0430\u0433\u0430\u0437\u0438\u043d\u0435).\nAuto: \u0432\u043a\u043b\u044e\u0447\u0435\u043d\u043e \u0434\u043b\u044f RX 6000. On: \u0434\u043b\u044f \u0432\u0441\u0435\u0445 \u043a\u0430\u0440\u0442 AMD \u2014 \u0432\u044b\u0431\u0438\u0440\u0430\u0439\u0442\u0435, \u0435\u0441\u043b\u0438 \u0438\u0433\u0440\u0430 \u0432\u044b\u043b\u0435\u0442\u0430\u0435\u0442 \u0432 \u043e\u0440\u0443\u0436\u0435\u0439\u043d\u043e\u043c \u043c\u0430\u0433\u0430\u0437\u0438\u043d\u0435, \u043f\u0440\u0438 \u043d\u044b\u0440\u044f\u043d\u0438\u0438 \u0438\u043b\u0438 \u0432 \u0442\u0438\u0440\u0435 (\u043d\u0430 RX 9000 \u043c\u043e\u0436\u0435\u0442 \u0432\u044b\u0437\u044b\u0432\u0430\u0442\u044c \u043c\u0435\u0440\u0446\u0430\u043d\u0438\u0435 \u0442\u0435\u043d\u0435\u0439). \u041f\u0435\u0440\u0432\u044b\u0439 \u0437\u0430\u043f\u0443\u0441\u043a \u043f\u043e\u0441\u043b\u0435 \u0441\u043c\u0435\u043d\u044b \u043f\u0435\u0440\u0435\u0441\u043e\u0431\u0438\u0440\u0430\u0435\u0442 \u0448\u0435\u0439\u0434\u0435\u0440\u044b. Off: \u0442\u043e\u043b\u044c\u043a\u043e \u0435\u0441\u043b\u0438 \u0432\u044b\u0437\u044b\u0432\u0430\u0435\u0442 \u043f\u0440\u043e\u0431\u043b\u0435\u043c\u044b. \u041d\u0435 \u0432\u043b\u0438\u044f\u0435\u0442 \u043d\u0430 NVIDIA \u0438 Intel.
 help.CompileThreads|\u0421\u043a\u043e\u043b\u044c\u043a\u043e \u043f\u043e\u0442\u043e\u043a\u043e\u0432 CPU \u0441\u043e\u0431\u0438\u0440\u0430\u044e\u0442 \u0448\u0435\u0439\u0434\u0435\u0440\u044b (\u043f\u0440\u0438 \u043f\u0435\u0440\u0432\u043e\u043c \u0437\u0430\u043f\u0443\u0441\u043a\u0435 \u0438 \u0432\u043e \u0432\u0440\u0435\u043c\u044f \u0438\u0433\u0440\u044b). Auto: 3/4 CPU (\u043f\u043e\u043b\u043e\u0432\u0438\u043d\u0430 \u043d\u0430 \u0441\u043b\u0430\u0431\u044b\u0445 CPU \u043f\u0440\u0438 Low end). Max: \u0432\u0441\u0435 (\u0441\u0430\u043c\u044b\u0439 \u0431\u044b\u0441\u0442\u0440\u044b\u0439 \u043f\u0435\u0440\u0432\u044b\u0439 \u0437\u0430\u043f\u0443\u0441\u043a). Fewer: \u043f\u043e\u043b\u043e\u0432\u0438\u043d\u0430. Few: \u0447\u0435\u0442\u0432\u0435\u0440\u0442\u044c.\n\u0415\u0441\u043b\u0438 \u0432\u044b\u043b\u0435\u0442 \u043f\u0440\u043e\u0438\u0441\u0445\u043e\u0434\u0438\u0442 \u043f\u0440\u0438 \u0441\u0431\u043e\u0440\u043a\u0435 \u0448\u0435\u0439\u0434\u0435\u0440\u043e\u0432 (amdxc64 \u0432 \u043b\u043e\u0433\u0435), \u043f\u043e\u043f\u0440\u043e\u0431\u0443\u0439\u0442\u0435 Fewer.
-help.Coop|\u041a\u043e\u043e\u043f\u0435\u0440\u0430\u0442\u0438\u0432 \u043d\u0430 \u0434\u0432\u043e\u0438\u0445, \u044d\u043a\u0441\u043f\u0435\u0440\u0438\u043c\u0435\u043d\u0442\u0430\u043b\u044c\u043d\u043e. On: \u0432 \u0438\u0433\u0440\u0435 \u043d\u0430\u0436\u043c\u0438\u0442\u0435 F6 \u0434\u043b\u044f \u043c\u0435\u043d\u044e \u043a\u043e\u043e\u043f\u0435\u0440\u0430\u0442\u0438\u0432\u0430: \u043e\u0434\u0438\u043d \u0438\u0433\u0440\u043e\u043a \u0441\u043e\u0437\u0434\u0430\u0451\u0442 \u0438\u0433\u0440\u0443, \u0434\u0440\u0443\u0433\u043e\u0439 \u043f\u043e\u0434\u043a\u043b\u044e\u0447\u0430\u0435\u0442\u0441\u044f \u043f\u043e \u0430\u0434\u0440\u0435\u0441\u0443 \u0445\u043e\u0441\u0442\u0430 (\u0442\u0430 \u0436\u0435 \u0441\u0435\u0442\u044c \u0438\u043b\u0438 VPN \u0432\u0440\u043e\u0434\u0435 Hamachi \u0438\u043b\u0438 ZeroTier; \u043d\u0430 \u0445\u043e\u0441\u0442\u0435 \u043e\u0442\u043a\u0440\u044b\u0442 UDP-\u043f\u043e\u0440\u0442 7790).\n\u0423 \u043e\u0431\u043e\u0438\u0445 \u0438\u0433\u0440\u043e\u043a\u043e\u0432 \u0434\u043e\u043b\u0436\u043d\u0430 \u0431\u044b\u0442\u044c \u043e\u0434\u043d\u0430 \u0438 \u0442\u0430 \u0436\u0435 \u0432\u0435\u0440\u0441\u0438\u044f. \u0415\u0433\u043e \u043f\u0430\u043d\u0435\u043b\u0438 \u043e\u0442\u043e\u0431\u0440\u0430\u0436\u0430\u044e\u0442\u0441\u044f \u043f\u043e\u0432\u0435\u0440\u0445 \u0438\u0433\u0440\u044b \u0432 Borderless \u0438\u043b\u0438 Windowed, \u043d\u043e \u043d\u0435 \u0432 Fullscreen. \u041c\u0438\u0441\u0441\u0438\u0438 \u043f\u043e\u043a\u0430 \u043d\u0435 \u0441\u0438\u043d\u0445\u0440\u043e\u043d\u0438\u0437\u0438\u0440\u0443\u044e\u0442\u0441\u044f.
 help.DepthOfField|\u0413\u043b\u0443\u0431\u0438\u043d\u0430 \u0440\u0435\u0437\u043a\u043e\u0441\u0442\u0438 \u0438\u0433\u0440\u044b (\u0444\u043e\u043d \u0438\u043b\u0438 \u043f\u0435\u0440\u0435\u0434\u043d\u0438\u0439 \u043f\u043b\u0430\u043d \u0440\u0430\u0437\u043c\u044b\u0432\u0430\u044e\u0442\u0441\u044f \u0432\u043e\u043a\u0440\u0443\u0433 \u043f\u0440\u0435\u0434\u043c\u0435\u0442\u0430 \u0432 \u0444\u043e\u043a\u0443\u0441\u0435: \u043f\u0440\u0438 \u043f\u0440\u0438\u0446\u0435\u043b\u0438\u0432\u0430\u043d\u0438\u0438, \u0432 \u043a\u0430\u0442\u0441\u0446\u0435\u043d\u0430\u0445 \u0438 \u0432 \u043a\u0430\u043c\u0435\u0440\u0435 \u0442\u0435\u043b\u0435\u0444\u043e\u043d\u0430). \u041f\u043e \u0443\u043c\u043e\u043b\u0447\u0430\u043d\u0438\u044e Off: \u0432\u0441\u0451 \u0447\u0451\u0442\u043a\u043e. \u0421\u043c\u0435\u043d\u0430 \u043e\u0434\u0438\u043d \u0440\u0430\u0437 \u043f\u0435\u0440\u0435\u0441\u043e\u0431\u0438\u0440\u0430\u0435\u0442 \u043d\u0435\u0441\u043a\u043e\u043b\u044c\u043a\u043e \u0448\u0435\u0439\u0434\u0435\u0440\u043e\u0432 (\u0441\u0435\u043a\u0443\u043d\u0434\u044b).
 help.Window|Borderless: \u0437\u0430\u043f\u043e\u043b\u043d\u044f\u0435\u0442 \u044d\u043a\u0440\u0430\u043d \u0431\u0435\u0437 \u0441\u043c\u0435\u043d\u044b \u0440\u0435\u0436\u0438\u043c\u0430 \u0434\u0438\u0441\u043f\u043b\u0435\u044f (\u043b\u0443\u0447\u0448\u0435 \u0432\u0441\u0435\u0433\u043e \u0434\u043b\u044f Alt+Tab). Fullscreen: \u0437\u0430\u043d\u0438\u043c\u0430\u0435\u0442 \u0434\u0438\u0441\u043f\u043b\u0435\u0439. Windowed: \u043e\u0431\u044b\u0447\u043d\u043e\u0435 \u043e\u043a\u043d\u043e.\nBorderless (No Signal fix): \u0442\u043e\u043b\u044c\u043a\u043e \u0434\u043b\u044f \u043c\u043e\u043d\u0438\u0442\u043e\u0440\u043e\u0432 240 \u0413\u0446+, \u0443 \u043a\u043e\u0442\u043e\u0440\u044b\u0445 \u0432 \u0438\u0433\u0440\u0435 \u043f\u0440\u043e\u043f\u0430\u0434\u0430\u0435\u0442 \u043a\u0430\u0440\u0442\u0438\u043d\u043a\u0430 ('No Signal'): Windows \u043f\u0440\u043e\u0434\u043e\u043b\u0436\u0430\u0435\u0442 \u043a\u043e\u043c\u043f\u043e\u043d\u043e\u0432\u0430\u0442\u044c \u0438\u0437\u043e\u0431\u0440\u0430\u0436\u0435\u043d\u0438\u0435 (\u0447\u0443\u0442\u044c \u043c\u0435\u043d\u0435\u0435 \u043f\u043b\u0430\u0432\u043d\u043e).
 help.Controls|Auto: \u043c\u044b\u0448\u044c \u0438 \u043a\u043b\u0430\u0432\u0438\u0430\u0442\u0443\u0440\u0430 \u0441 \u043f\u0440\u0438\u0446\u0435\u043b\u043e\u043c 1:1, \u043f\u043e\u043a\u0430 \u043d\u0435 \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0435\u0442\u0441\u044f \u0433\u0435\u0439\u043c\u043f\u0430\u0434. Mouse and keyboard: \u0432\u0441\u0435\u0433\u0434\u0430. Controller only: \u043c\u044b\u0448\u044c \u0438 \u043a\u043b\u0430\u0432\u0438\u0430\u0442\u0443\u0440\u0430 \u043e\u0442\u043a\u043b\u044e\u0447\u0435\u043d\u044b.\nF10 > Controls \u043f\u0435\u0440\u0435\u043d\u0430\u0437\u043d\u0430\u0447\u0430\u0435\u0442 \u043a\u043b\u0430\u0432\u0438\u0448\u0438 \u0432 \u0438\u0433\u0440\u0435.
@@ -4484,9 +4347,8 @@ g.Right stick by keys|\u041f\u0440\u0430\u0432\u044b\u0439 \u0441\u0442\u0438\u0
 g.In-game settings and key rebinding|\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438 \u0438\u0433\u0440\u044b \u0438 \u043f\u0435\u0440\u0435\u043d\u0430\u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u043a\u043b\u0430\u0432\u0438\u0448
 g.Performance panel (Full -> FPS only -> Off)|\u041f\u0430\u043d\u0435\u043b\u044c \u043f\u0440\u043e\u0438\u0437\u0432\u043e\u0434\u0438\u0442\u0435\u043b\u044c\u043d\u043e\u0441\u0442\u0438 (\u041f\u043e\u043b\u043d\u0430\u044f -> \u0422\u043e\u043b\u044c\u043a\u043e FPS -> \u0412\u044b\u043a\u043b.)
 g.Copy the current frame (panel included) to the clipboard|\u041a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u0442\u0435\u043a\u0443\u0449\u0438\u0439 \u043a\u0430\u0434\u0440 (\u0432\u043c\u0435\u0441\u0442\u0435 \u0441 \u043f\u0430\u043d\u0435\u043b\u044c\u044e) \u0432 \u0431\u0443\u0444\u0435\u0440 \u043e\u0431\u043c\u0435\u043d\u0430
-g.First-person toggle (also the mod menu when enabled)|\u0412\u0438\u0434 \u043e\u0442 \u043f\u0435\u0440\u0432\u043e\u0433\u043e \u043b\u0438\u0446\u0430 (\u0430 \u0442\u0430\u043a\u0436\u0435 \u043c\u043e\u0434-\u043c\u0435\u043d\u044e, \u0435\u0441\u043b\u0438 \u0432\u043a\u043b\u044e\u0447\u0435\u043d\u043e)
+g.First-person toggle|\u0412\u0438\u0434 \u043e\u0442 \u043f\u0435\u0440\u0432\u043e\u0433\u043e \u043b\u0438\u0446\u0430 (\u0430 \u0442\u0430\u043a\u0436\u0435 \u043c\u043e\u0434-\u043c\u0435\u043d\u044e, \u0435\u0441\u043b\u0438 \u0432\u043a\u043b\u044e\u0447\u0435\u043d\u043e)
 g.Mouse capture toggle|\u0417\u0430\u0445\u0432\u0430\u0442 \u043c\u044b\u0448\u0438 \u0432\u043a\u043b/\u0432\u044b\u043a\u043b
-g.Co-op menu (when enabled)|\u041c\u0435\u043d\u044e \u043a\u043e\u043e\u043f\u0435\u0440\u0430\u0442\u0438\u0432\u0430 (\u0435\u0441\u043b\u0438 \u0432\u043a\u043b\u044e\u0447\u0435\u043d\u043e)
 g.Fullscreen / Window|\u041f\u043e\u043b\u043d\u044b\u0439 \u044d\u043a\u0440\u0430\u043d / \u041e\u043a\u043d\u043e
 g.Switch tabs|\u041f\u0435\u0440\u0435\u043a\u043b\u044e\u0447\u0435\u043d\u0438\u0435 \u0432\u043a\u043b\u0430\u0434\u043e\u043a
 g.Cycle tabs|\u041f\u0435\u0440\u0435\u0431\u043e\u0440 \u0432\u043a\u043b\u0430\u0434\u043e\u043a
@@ -4528,7 +4390,6 @@ sw.VINT_D3D12_DRED|\u0414\u0430\u043d\u043d\u044b\u0435 \u0441\u0431\u043e\u0435
 sw.VINT_PERF_OVERLAY|\u041f\u0430\u043d\u0435\u043b\u044c \u043f\u0440\u043e\u0438\u0437\u0432\u043e\u0434\u0438\u0442\u0435\u043b\u044c\u043d\u043e\u0441\u0442\u0438 F9 \u0432\u043a\u043b\u044e\u0447\u0435\u043d\u0430 \u043f\u0440\u0438 \u0441\u0442\u0430\u0440\u0442\u0435.
 sw.VINT_NO_MODS|1 \u043d\u0435 \u0437\u0430\u0433\u0440\u0443\u0436\u0430\u0435\u0442 \u043c\u043e\u0434\u044b \u0438\u0437 \u043f\u0430\u043f\u043a\u0438 mods.
 sw.VINT_OWNED_ADDONS|0 = \u0441\u0442\u0430\u043d\u0434\u0430\u0440\u0442\u043d\u043e\u0435 \u0438\u0437\u0434\u0430\u043d\u0438\u0435: \u0431\u0435\u0437 \u043a\u043e\u043d\u0442\u0435\u043d\u0442\u0430 \u0443\u043b\u0443\u0447\u0448\u0435\u043d\u0438\u044f Ultimate \u0438 \u0434\u043e\u043f\u043e\u043b\u043d\u0438\u0442\u0435\u043b\u044c\u043d\u043e\u0433\u043e \u043f\u0430\u043a\u0435\u0442\u0430.
-sw.VINT_COOP|\u041a\u043e\u043e\u043f\u0435\u0440\u0430\u0442\u0438\u0432 \u043d\u0430 \u0434\u0432\u043e\u0438\u0445 (\u044d\u043a\u0441\u043f\u0435\u0440\u0438\u043c\u0435\u043d\u0442\u0430\u043b\u044c\u043d\u043e) \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043d \u0438 \u043e\u0436\u0438\u0434\u0430\u0435\u0442; \u0441\u043e\u0437\u0434\u0430\u0439\u0442\u0435 \u0438\u0433\u0440\u0443 \u0438\u043b\u0438 \u043f\u043e\u0434\u043a\u043b\u044e\u0447\u0438\u0442\u0435\u0441\u044c \u0447\u0435\u0440\u0435\u0437 F6, LAN \u0438\u043b\u0438 VPN.
 sw.VINT_VIGNETTE|\u0412\u043e\u0437\u0432\u0440\u0430\u0449\u0430\u0435\u0442 \u0437\u0430\u0442\u0435\u043c\u043d\u0451\u043d\u043d\u044b\u0435 \u043a\u0440\u0430\u044f \u044d\u043a\u0440\u0430\u043d\u0430 \u0438\u0433\u0440\u044b (\u043f\u043e \u0443\u043c\u043e\u043b\u0447\u0430\u043d\u0438\u044e \u0432\u044b\u043a\u043b\u044e\u0447\u0435\u043d\u043e).
 sw.VINT_DOF|\u0421\u043e\u0445\u0440\u0430\u043d\u044f\u0435\u0442 \u0433\u043b\u0443\u0431\u0438\u043d\u0443 \u0440\u0435\u0437\u043a\u043e\u0441\u0442\u0438 \u0442\u0430\u0439\u0442\u043b\u0430 (\u043f\u043e \u0443\u043c\u043e\u043b\u0447\u0430\u043d\u0438\u044e \u0432\u044b\u043a\u043b\u044e\u0447\u0435\u043d\u043e); \u043d\u0435\u0441\u043a\u043e\u043b\u044c\u043a\u043e \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c \u043e\u0434\u0438\u043d \u0440\u0430\u0437 \u0442\u0440\u0430\u043d\u0441\u043b\u0438\u0440\u0443\u044e\u0442\u0441\u044f \u0437\u0430\u043d\u043e\u0432\u043e.
 sw.VINT_THEME|\u0422\u0451\u043c\u043d\u044b\u0439 \u0432\u0438\u0434 \u043e\u0432\u0435\u0440\u043b\u0435\u0435\u0432 \u0438\u0433\u0440\u044b F9 / F10 (\u0437\u0430\u0434\u0430\u0451\u0442\u0441\u044f \u0442\u0435\u043c\u0430\u043c\u0438 Red, Santos \u0438 Gold).
@@ -4631,7 +4492,6 @@ lbl.Overlay|F9-Overlay beim Start
 lbl.Compile|Shader live kompilieren
 lbl.CompileThreads|Shader-Build-Threads
 lbl.ModMenu|Mod-Men\u00fc (VISE, F4)
-lbl.Coop|Koop-Multiplayer (F6)
 lbl.Intro|Intro-Videos
 lbl.Ultimate|Ultimate Edition
 lbl.Mods|Mods (Ordner mods)
@@ -4662,7 +4522,6 @@ help.FrameGen|FSR 2x w\u00e4hlt automatisch. FSR 4 und 3.1 sind separat w\u00e4h
 help.AntiLag|AMD Radeon Anti-Lag 2: weniger Verz\u00f6gerung zwischen deiner Eingabe und dem Bild.\nNur AMD-Karten mit Treiber von 2024 oder neuer (RX 6000 und h\u00f6her). Funktioniert mit Frame Generation Off oder FSR 2x (f\u00fcr stabile 60 angezeigte: Bildrate '30 game, 60 shown' mit Frame Generation FSR 2x); nicht mit XeSS, ANR oder der Frame Generation von OptiScaler.
 help.CrashFix|Fix f\u00fcr AMD-Karten, die wenige Sekunden nach dem Betreten der Welt mit 'device removed' abst\u00fcrzen (meist RX 6000; half auch einer RX 9000 im Waffenladen).\nAuto: an f\u00fcr RX 6000. On: jede AMD-Karte \u2014 w\u00e4hle es, wenn das Spiel im Waffenladen, beim Tauchen oder auf dem Schie\u00dfstand abst\u00fcrzt (auf RX 9000 kann es Schatten flackern lassen). Der erste Start nach einer \u00c4nderung baut die Shader neu. Off: nur, wenn es Probleme macht. Keine Wirkung auf NVIDIA oder Intel.
 help.CompileThreads|Wie viele CPU-Threads die Shader bauen (beim ersten Start und w\u00e4hrend des Spielens). Auto: 3/4 der CPU (die H\u00e4lfte bei kleinen CPUs mit Low end). Max: alle (schnellster erster Start). Fewer: die H\u00e4lfte. Few: ein Viertel.\nBei einem Absturz w\u00e4hrend des Shader-Baus (amdxc64 im Log): probier Fewer.
-help.Coop|Koop f\u00fcr zwei Spieler, experimentell. On: Im Spiel \u00f6ffnet F6 das Koop-Men\u00fc: Ein Spieler hostet, der andere tritt mit der Adresse des Hosts bei (gleiches Netzwerk oder ein VPN wie Hamachi oder ZeroTier; UDP-Port 7790 beim Host offen).\nBeide Spieler brauchen dieselbe Version. Die Panels erscheinen \u00fcber dem Spiel in Borderless oder Windowed, nicht in Fullscreen. Missionen werden noch nicht synchronisiert.
 help.DepthOfField|Die Tiefensch\u00e4rfe des Spiels (Hintergrund oder Vordergrund werden um das Fokussierte unscharf, beim Zielen, in Zwischensequenzen und in der Handykamera). Standardm\u00e4\u00dfig Off: alles scharf. Eine \u00c4nderung baut einmalig ein paar Shader neu (Sekunden).
 help.Window|Borderless: f\u00fcllt den Bildschirm, ohne den Anzeigemodus zu \u00e4ndern (am besten mit Alt+Tab). Fullscreen: \u00fcbernimmt die Anzeige. Windowed: ein normales Fenster.\nBorderless (No Signal fix): nur f\u00fcr 240-Hz+-Monitore, die im Spiel schwarz werden ('No Signal'): Windows setzt das Bild weiter zusammen (etwas weniger fl\u00fcssig).
 help.Controls|Auto: Maus und Tastatur mit 1:1-Zielen, bis ein Controller benutzt wird. Mouse and keyboard: immer. Controller only: Maus und Tastatur aus.\nF10 > Controls belegt Tasten im Spiel neu.
@@ -4799,9 +4658,8 @@ g.Right stick by keys|Rechter Stick per Tasten
 g.In-game settings and key rebinding|Spieleinstellungen und Tastenbelegung
 g.Performance panel (Full -> FPS only -> Off)|Leistungspanel (Voll -> Nur FPS -> Aus)
 g.Copy the current frame (panel included) to the clipboard|Aktuelles Bild (samt Panel) in die Zwischenablage kopieren
-g.First-person toggle (also the mod menu when enabled)|Ego-Perspektive umschalten (auch das Mod-Men\u00fc, wenn aktiv)
+g.First-person toggle|Ego-Perspektive umschalten (auch das Mod-Men\u00fc, wenn aktiv)
 g.Mouse capture toggle|Mausfang umschalten
-g.Co-op menu (when enabled)|Koop-Men\u00fc (wenn aktiv)
 g.Fullscreen / Window|Vollbild / Fenster
 g.Switch tabs|Tabs wechseln
 g.Cycle tabs|Durch Tabs wechseln
@@ -4843,7 +4701,6 @@ sw.VINT_D3D12_DRED|Absturzdaten: zeichnet Details zu GPU-Abst\u00fcrzen auf. Kos
 sw.VINT_PERF_OVERLAY|F9-Leistungspanel beim Start an.
 sw.VINT_NO_MODS|1 l\u00e4dt keine Mods aus dem Ordner mods.
 sw.VINT_OWNED_ADDONS|0 = Standard Edition: keine Inhalte des Ultimate-Upgrades oder Zusatzpakets.
-sw.VINT_COOP|Koop f\u00fcr zwei Spieler (experimentell) geladen und wartend; hosten oder beitreten mit F6, LAN oder VPN.
 sw.VINT_VIGNETTE|Bringt die abgedunkelten Bildschirmr\u00e4nder des Spiels zur\u00fcck (standardm\u00e4\u00dfig aus).
 sw.VINT_DOF|Beh\u00e4lt die Tiefensch\u00e4rfe des Titels (standardm\u00e4\u00dfig aus); ein paar Programme werden einmal neu \u00fcbersetzt.
 sw.VINT_THEME|Dunkler Look f\u00fcr die F9-/F10-Overlays des Spiels (gesetzt von den Designs Red, Santos und Gold).
@@ -4948,7 +4805,6 @@ lbl.Overlay|Ba\u015flang\u0131\u00e7ta F9 paneli
 lbl.Compile|Oynarken shader derle
 lbl.CompileThreads|Derleme i\u015f par\u00e7ac\u0131klar\u0131
 lbl.ModMenu|Mod men\u00fcs\u00fc (VISE, F4)
-lbl.Coop|Co-op (F6)
 lbl.Intro|Giri\u015f videolar\u0131
 lbl.Ultimate|Ultimate s\u00fcr\u00fcm
 lbl.Mods|Modlar (mods klas\u00f6r\u00fc)
@@ -4968,7 +4824,6 @@ help.FrameGen|FSR 2x otomatik se\u00e7er. FSR 4 veya 3.1 de se\u00e7ebilirsiniz.
 help.AntiLag|AMD Radeon Anti-Lag 2: girdin ile g\u00f6r\u00fcnt\u00fc aras\u0131ndaki gecikmeyi azalt\u0131r.\nYaln\u0131zca 2024 veya daha yeni s\u00fcr\u00fcc\u00fcl\u00fc AMD kartlar (RX 6000 ve \u00fczeri). Kare \u00fcretimi Off veya FSR 2x ile \u00e7al\u0131\u015f\u0131r (sabit 60 g\u00f6rmek i\u00e7in: kare h\u0131z\u0131 '30 game, 60 shown' ve kare \u00fcretimi FSR 2x); XeSS, ANR veya OptiScaler kare \u00fcretimiyle \u00e7al\u0131\u015fmaz.
 help.CrashFix|D\u00fcnyaya girdikten birka\u00e7 saniye sonra 'device removed' ile \u00e7\u00f6ken AMD kartlar i\u00e7in d\u00fczeltme (\u00e7o\u011funlukla RX 6000; silah d\u00fckk\u00e2n\u0131nda bir RX 9000'e de yard\u0131mc\u0131 oldu).\nAuto: RX 6000'de a\u00e7\u0131k. On: her AMD kart: oyun silah d\u00fckk\u00e2n\u0131nda, dal\u0131\u015fta veya at\u0131\u015f poligonunda \u00e7\u00f6k\u00fcyorsa bunu se\u00e7 (RX 9000'de g\u00f6lgelerin titremesine yol a\u00e7abilir). De\u011fi\u015fiklikten sonraki ilk a\u00e7\u0131l\u0131\u015f shader'lar\u0131 yeniden derler. Off: yaln\u0131zca sorun \u00e7\u0131kar\u0131rsa. NVIDIA veya Intel'de etkisi yoktur.
 help.CompileThreads|Shader'lar\u0131 ka\u00e7 CPU i\u015f par\u00e7ac\u0131\u011f\u0131n\u0131n derledi\u011fi (ilk a\u00e7\u0131l\u0131\u015fta ve oynarken). Auto: CPU'nun 3/4'\u00fc (Low end'de k\u00fc\u00e7\u00fck CPU'larda yar\u0131s\u0131). Max: tamam\u0131 (en h\u0131zl\u0131 ilk a\u00e7\u0131l\u0131\u015f). Fewer: yar\u0131s\u0131. Few: d\u00f6rtte biri.\nShader'lar derlenirken \u00e7\u00f6kme olursa (g\u00fcnl\u00fckte amdxc64): Fewer'\u0131 dene.
-help.Coop|\u0130ki oyunculu co-op, deneysel. On: oyunda co-op men\u00fcs\u00fc i\u00e7in F6'ya bas: bir oyuncu sunucu olur, di\u011feri sunucunun adresiyle kat\u0131l\u0131r (ayn\u0131 a\u011f veya Hamachi ya da ZeroTier gibi bir VPN; sunucuda UDP 7790 portu a\u00e7\u0131k olmal\u0131).\n\u0130ki oyuncunun da ayn\u0131 s\u00fcr\u00fcme ihtiyac\u0131 var. Panelleri Borderless veya Windowed modunda oyunun \u00fczerinde g\u00f6r\u00fcn\u00fcr, Fullscreen'de g\u00f6r\u00fcnmez. G\u00f6revler hen\u00fcz e\u015fitlenmiyor.
 help.DepthOfField|Oyunun alan derinli\u011fi (odaktaki \u015feyin \u00e7evresinde bulan\u0131kla\u015fan arka veya \u00f6n plan; ni\u015fan al\u0131rken, ara sahnelerde ve telefon kameras\u0131nda). Varsay\u0131lan olarak kapal\u0131: her \u015fey net. De\u011fi\u015ftirmek birka\u00e7 shader'\u0131 bir kez yeniden derler (saniyeler).
 help.Window|Borderless: g\u00f6r\u00fcnt\u00fc modunu de\u011fi\u015ftirmeden ekran\u0131 doldurur (Alt+Tab i\u00e7in en iyisi). Fullscreen: ekran\u0131 devral\u0131r. Windowed: normal pencere.\nBorderless (No Signal fix): yaln\u0131zca oyunda kararan ('No Signal') 240Hz+ monit\u00f6rler i\u00e7in: Windows'un g\u00f6r\u00fcnt\u00fcy\u00fc birle\u015ftirmesini s\u00fcrd\u00fcr\u00fcr (biraz daha az ak\u0131c\u0131).
 help.Controls|Auto: bir kumanda kullan\u0131lana kadar 1:1 ni\u015fanl\u0131 fare ve klavye. Mouse and keyboard: her zaman. Controller only: fare ve klavye kapal\u0131.\nF10 > Controls oyunda tu\u015flar\u0131 yeniden atar.
@@ -5115,9 +4970,8 @@ g.Right stick by keys|Sa\u011f \u00e7ubuk tu\u015flarla
 g.In-game settings and key rebinding|Oyun i\u00e7i ayarlar ve tu\u015f atama
 g.Performance panel (Full -> FPS only -> Off)|Performans paneli (Tam -> Yaln\u0131zca FPS -> Kapal\u0131)
 g.Copy the current frame (panel included) to the clipboard|Ge\u00e7erli kareyi (panel dahil) panoya kopyala
-g.First-person toggle (also the mod menu when enabled)|Birinci \u015fah\u0131s ge\u00e7i\u015fi (etkinse mod men\u00fcs\u00fc de)
+g.First-person toggle|Birinci \u015fah\u0131s ge\u00e7i\u015fi (etkinse mod men\u00fcs\u00fc de)
 g.Mouse capture toggle|Fare yakalama ge\u00e7i\u015fi
-g.Co-op menu (when enabled)|Co-op men\u00fcs\u00fc (etkinse)
 g.Fullscreen / Window|Tam ekran / Pencere
 g.Switch tabs|Sekme de\u011fi\u015ftir
 g.Cycle tabs|Sekmeler aras\u0131nda dola\u015f
@@ -5159,7 +5013,6 @@ sw.VINT_D3D12_DRED|\u00c7\u00f6kme verisi: GPU \u00e7\u00f6kme ayr\u0131nt\u0131
 sw.VINT_PERF_OVERLAY|Ba\u015flang\u0131\u00e7ta F9 performans paneli a\u00e7\u0131k.
 sw.VINT_NO_MODS|1 mods klas\u00f6r\u00fcnden hi\u00e7 mod y\u00fcklemez.
 sw.VINT_OWNED_ADDONS|0 = Standart s\u00fcr\u00fcm: Ultimate y\u00fckseltmesi veya eklenti paketi i\u00e7eri\u011fi yok.
-sw.VINT_COOP|\u0130ki oyunculu co-op (deneysel) y\u00fcklenmi\u015f ve bekliyor; F6, LAN veya VPN ile sunucu ol ya da kat\u0131l.
 sw.VINT_VIGNETTE|Oyunun kararan ekran kenarlar\u0131n\u0131 geri getirir (varsay\u0131lan olarak kapal\u0131).
 sw.VINT_DOF|Oyunun alan derinli\u011fini korur (varsay\u0131lan olarak kapal\u0131); birka\u00e7 program bir kez yeniden \u00e7evrilir.
 sw.VINT_THEME|Oyunun F9 / F10 katmanlar\u0131 i\u00e7in koyu g\u00f6r\u00fcn\u00fcm (Red, Santos ve Gold temalar\u0131nca ayarlan\u0131r).
@@ -5200,7 +5053,6 @@ $help = @{
     CrashFix       = "Fix for AMD cards that crash with 'device removed' a few seconds into the world (RX 6000 mostly; also helped an RX 9000 at the gun shop).`nAuto: on for RX 6000. On: every AMD card: pick it if the game crashes at the gun shop, diving or the shooting range (it can make shadows flicker on RX 9000). The first start after a change rebuilds shaders. Off: only if it causes problems. No effect on NVIDIA or Intel."
     CompileThreads = "How many CPU threads build the shaders (at the first start and while playing). Auto: 3/4 of the CPU (half on small CPUs with Low end). Max: all of it (fastest first start). Fewer: half. Few: a quarter.`nFor a crash while the shaders are built (amdxc64 in the log): try Fewer."
     WaveWidth      = "Advanced. How many lanes each shader wave uses on your card (Radeon runs 32 or 64, NVIDIA and Intel only 32).`nAuto: the widest your card runs (64 on Radeon), what every build has used so far. 32: shaders translated for 32-lane waves; on some Radeon cards and drivers this changes speed or fixes shader glitches (flicker, blocky reflections), on others it is slower.`nWARNING: changing this rebuilds every shader once (the first start after it takes as long as a fresh install), and again when you change it back. Leave it on Auto unless you are testing a shader problem."
-    Multiplayer    = "sixm online multiplayer (third-party, GPL-3.0; downloaded once). On: in free roam its server browser opens by itself, or press F7 (controller: RB + d-pad up). Up/Down choose, Enter joins, R refreshes. F8 opens its console (it also toggles the car camera's auto-center). Story missions are off while it is on (console: story on). The mod menu (VISE) is not loaded while it is on (the two together crash at start).`nTools > Update Multiplayer gets its newest version. Needs System > Mods On. Off: not loaded."
     DepthOfField   = "Keeps the game's focus blur when aiming, in cutscenes and when using the phone camera. Switch it live in F10 under Picture."
     Window         = "Borderless: fills the screen without changing the display mode (best with Alt+Tab). Fullscreen: takes the display. Windowed: a normal window.`nBorderless (No Signal fix): only for 240Hz+ monitors that go black ('No Signal') in the game: keeps Windows composing the picture (a little less smooth)."
     Controls       = "Auto: mouse and keyboard with 1:1 aim until a controller is used. Mouse and keyboard: always. Controller only: mouse and keyboard off.`nF10 > Controls rebinds keys in the game."
@@ -5212,7 +5064,7 @@ $help = @{
     Language       = "The language of the launcher's own text: tabs, titles, labels, help and buttons. It changes at once, without restarting. Texts that have no translation yet stay in English."
     UiScale        = "Scales the entire launcher UI (fonts, row heights, sidebar, cards, and buttons) for 1080p, 1440p, or 4K displays. Auto scales smoothly with window width."
     ModMenu        = "F4 or Insert opens VISE for offline single player. Play installs the bundled runtime and No Filter. Put trusted ASI plugins in bin\plugins and Luau scripts in bin\scripts."
-    Kerosene       = "Kerosene mod menu (third-party, MIT; downloaded once). F12 opens it; on a pad it is navigated once open (no pad combo opens it). Its quick actions have no key unless you pick one in its own settings. Needs System > Mods On; stays off while Multiplayer is on."
+    Kerosene       = "Kerosene mod menu (third-party, MIT; downloaded once). F12 opens it; on a pad it is navigated once open (no pad combo opens it). Its quick actions have no key unless you pick one in its own settings. Needs System > Mods On."
     Ultrawide      = "Renders at an ultrawide size with the right field of view and HUD (a free community mod, downloaded once from its author).`nAuto: this monitor's own size (only if wider than 16:9). Off: 16:9 with black bars at the sides. Heavier than 16:9: pair with FSR or XeSS.`nCan break the pause map; turn Off if something looks wrong."
     D_texture_detail = "Texture sharpness. Lower saves video memory (8 GB cards: 1 level down)."
     D_texture_streaming_quality = "How fast and how much the game streams textures in. Higher needs more video memory and disk speed."
@@ -6157,8 +6009,8 @@ function Show-ControlsGuide {
         @('Enter / Backspace', 'Accept / Back'), @('Alt (hold)', 'Mouse moves the right stick (lockpicking, carjacking, fishing)'), @('I J K L', 'Right stick by keys'))
     $jk = @(
         @('F10', 'In-game settings and key rebinding'), @('F9', 'Performance panel (Full -> FPS only -> Off)'),
-        @('Shift + 2', 'Copy the current frame (panel included) to the clipboard'), @('F7', 'First-person toggle (also the mod menu when enabled)'),
-        @('F11', 'Mouse capture toggle'), @('F6', 'Co-op menu (when enabled)'), @('Alt + Enter', 'Fullscreen / Window'))
+        @('Shift + 2', 'Copy the current frame (panel included) to the clipboard'), @('F7', 'First-person toggle'),
+        @('F11', 'Mouse capture toggle'), @('Alt + Enter', 'Fullscreen / Window'))
     $lk = @(
         @('1-7', 'Switch tabs'), @('Ctrl + Tab', 'Cycle tabs'), @('F5 / Ctrl + Enter', 'Launch (PLAY - F5)'), @('Ctrl + F', 'Search settings'), @('Esc', 'Clear search / Close'))
     $outer = New-Grid @('*') @('Auto', '*')
@@ -6282,9 +6134,8 @@ function Show-SwitchesGuide {
         ,@('VINT_PERF_OVERLAY', '1', 'F9 performance panel on at start.')
         ,@('VINT_NO_MODS', '1', '1 loads no mods from the mods folder.')
         ,@('VINT_OWNED_ADDONS', '0', '0 = Standard edition: no Ultimate upgrade or add-on pack content.')
-        ,@('VINT_COOP', 'standby', 'Two-player co-op (experimental) loaded and waiting; host or join with F6, LAN or VPN.')
         ,@('VINT_VIGNETTE', 'on', 'Brings back the game''s darkened screen edges (off by default).')
-        ,@('VINT_DOF', 'on', 'Keeps the title''s depth of field (off by default); a few programs translate again once.')
+        ,@('VINT_DOF', 'on', 'Keeps the title''s depth of field (on by default).')
         ,@('VINT_THEME', 'red', 'Dark look for the game''s F9 / F10 overlays (set by the Red, Santos and Gold themes).')
     )
     $dlg = New-UiDialog (TL 'sw.title' 'Switches - VINT_ reference') 1120 800 -Resizable
@@ -7400,7 +7251,6 @@ Add-Choice $sec 'Shader wave width' 'WaveWidth' @('Auto', '32', '64')
 $sec = New-UiSection $pSy 'Mods and content'
 Add-Choice $sec 'Mod menu (VISE, F4)' 'ModMenu' @('Off', 'On')
 Add-Choice $sec 'Kerosene menu (F12)' 'Kerosene' @('Off', 'On')
-Add-Choice $sec 'Multiplayer (sixm, F7)' 'Multiplayer' @('Off', 'On')
 Add-Choice $sec 'Mods (mods folder)' 'Mods' @('Off', 'On')
 Add-Choice $sec 'Ultimate edition' 'Ultimate' @('Off', 'On')
 Add-Choice $sec 'Repair own OptiScaler (XeSS)' 'FixOwnOpti' @('On', 'Off')
@@ -7562,7 +7412,6 @@ Add-Tool 'Mods and add-ons' 'E943' 'Open VISE Scripts Folder' "VISE Luau mods (.
 Add-Tool 'Mods and add-ons' 'E896' 'Get XeSS' "Download and set up Intel XeSS (upscaler and frame generation) from Intel's own release, about 60 MB. Also happens by itself the first time XeSS is picked." { if (Get-Xess) { Show-Msg "Intel XeSS is set up in bin\xess. Pick XeSS under Graphics > Upscaler or Frame generation." | Out-Null } else { Show-Msg "XeSS could not be downloaded (offline?). Try again later." 'OK' 'Warning' | Out-Null } }
 Add-Tool 'Mods and add-ons' 'E896' 'Get ANR FG' "Download and set up Apex Neural Rendering FG (V.B20) from its GitHub release into bin\OptiScaler\custom. Also happens by itself the first time ANR is picked." { if (Get-Anr) { Show-Msg "Apex ANR FG (V.B20) is set up in bin\OptiScaler\custom. Pick ANR 2x/3x/4x (OptiScaler) under Graphics > Frame generation." | Out-Null } else { Show-Msg "Apex ANR FG could not be downloaded (offline?). Try again later." 'OK' 'Warning' | Out-Null } }
 Add-Tool 'Mods and add-ons' 'EC05' 'Get Custom Radio' "Download Custom Radio Station (a community mod by kunaiss) from its GitHub release: your own music on a radio station (play, pause, next, volume, your station's name). Needs the mod menu on (System > Mod menu). Music goes in the music folder it opens; run it again to update (your music and settings stay)." { if (Get-Radio) { Show-Msg "Custom Radio Station is installed.`n`nPut your music in the folder that opens now, then start the game with the mod menu on (System > Mod menu)." | Out-Null; Start-Process (Join-Path $script:radioDir 'music') } else { Show-Msg 'Custom Radio Station could not be downloaded (offline, or the download changed). Try again later.' 'OK' 'Warning' | Out-Null } }
-Add-Tool 'Mods and add-ons' 'E716' 'Update Multiplayer' "Get the newest sixm (online multiplayer, System > Multiplayer). It also updates by itself at every launch." { Update-Sixm }
 Add-Tool 'Mods and add-ons' 'E777' 'Update Kerosene' "Check and repair Kerosene (System > Kerosene menu); tells you when a newer one is out." { Update-Kerosene }
 Add-Tool 'Mods and add-ons' 'E7F8' 'Update DirectX' "Check and repair the DirectX 12 Agility SDK in bin\D3D12 (it is also checked at every start)." { Update-Agility }
 Add-Tool 'Mods and add-ons' 'E7FC' 'AMD Fluid Motion Frames' "AMD Fluid Motion Frames is the graphics driver's own frame generation: only AMD Software (Adrenalin) turns it on (Gaming > Graphics > AMD Fluid Motion Frames). This opens AMD Software. Set Frame generation Off here while it is on (two generators at once smear)." { $a = @("$env:ProgramFiles\AMD\CNext\CNext\RadeonSoftware.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1; if ($a) { Start-Process $a } else { Show-Msg 'AMD Software (Adrenalin) was not found. Install it from amd.com to use AMD Fluid Motion Frames.' 'OK' 'Information' | Out-Null } }

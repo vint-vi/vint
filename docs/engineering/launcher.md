@@ -2,7 +2,7 @@
 id: "launcher"
 title: "VINT desktop launcher"
 kind: "source"
-revision: "e85cce67c6f06a273961fc61a66f14807c87d52225e3b60fa1eff0c3e499a40d"
+revision: "ca22c250266723a9f9a19901e5e6a71368d00e81d420cf5181e477da5bc30a6f"
 tags: ["launcher","Windows","WPF","Kumbh Sans","profiles","F10","graphics","save isolation","VISE","No Filter","ASI","Luau","window frame"]
 symbols: ["Vint.Launcher.Shell","LaunchPlan","GameSettings","Runtime","ChildProcess","Get-Launch","VINT_RAY_REGENERATION","VINT_RAY_SCOPE","Vise.Configure","Set-Vise","ModMenu","IndoorQuality"]
 ---
@@ -25,6 +25,8 @@ The [settings catalogue](../../launcher/Options.cs#L75) supplies the controls an
 
 ## Performance and picture preset
 
+The desktop and Classic launchers support single-player sessions. Neither installs, updates or configures multiplayer components. The [generic mod loader](../../apps/vint/src/mods.rs) still loads user-provided libraries when Mods is enabled. Disabling Mods prevents loading those files. VISE has a separate control. Existing user add-ons stay in place when updating. The [shared allowlist](../../release/launch-variables.txt) has 290 switches. Both launch paths ignore retired switches in old profiles.
+
 Both launchers default to Smooth. A saved Complete selection remains valid. They use the same [learned pipeline history](pipeline-counts.md) at startup. The in-game policy controls how long a repeat draw can wait. Complete waits for a missing state and can produce a hitch. Smooth gives repeat draws a limited wait budget and can defer them. Neither policy guarantees that unseen states exist at launch. `VINT_PREWARM_SEEN_QUADS=0` opts out of replaying all recorded masks. Consult the pipeline guide for learned and explicitly profiled keys.
 
 The [FSR preset and generation provider](frame-generation.md) are shared with F10. An explicit preset always wins over automatic selection. Monitor matching affects the output size in the launcher. The runner resolves Auto from that output at the time it allocates the input. The [README wordmark](../../release/vint-wordmark.svg) embeds the Kumbh Sans outlines and the two launcher wing colours, so it renders without a font download.
@@ -33,7 +35,7 @@ The [FSR preset and generation provider](frame-generation.md) are shared with F1
 
 ## VISE, ASI and No Filter
 
-[Desktop Play](../../launcher/Runtime.cs#L99) and [Classic Set-Vise](../../release/vint.ps1#L1064) call the same [offline setup](../../launcher/Vise.cs#L64). The [packager](../../tools/package_vint.py) pins the original [VISE v0.5.0 runner archive](https://github.com/letilav0/VISE/releases/tag/v0.5.0), [No Filter](https://github.com/keiranross/nofilter) and its GPL text. Keep the seed separate from the upstream archive. The reviewed No Filter blob is `93ecf56d3ddd23493ca9d2b3c06898d6ab156b03`. The runtime loads native extensions from `bin/plugins`, Luau scripts from `bin/scripts` and loose files from `bin/mods`. The existing [generic mod loader](../../apps/vint/src/mods.rs#L98) has its own switch and search paths. Avoid installing one plugin twice.
+[Desktop Play](../../launcher/Runtime.cs#L98) and [Classic Set-Vise](../../release/vint.ps1#L1061) call the same [offline setup](../../launcher/Vise.cs#L64). The [packager](../../tools/package_vint.py) pins the original [VISE v0.5.0 runner archive](https://github.com/letilav0/VISE/releases/tag/v0.5.0), [No Filter](https://github.com/keiranross/nofilter) and its GPL text. Keep the seed separate from the upstream archive. The reviewed No Filter blob is `93ecf56d3ddd23493ca9d2b3c06898d6ab156b03`. The runtime loads native extensions from `bin/plugins`, Luau scripts from `bin/scripts` and loose files from `bin/mods`. The existing [generic mod loader](../../apps/vint/src/mods.rs#L98) has its own switch and search paths. Avoid installing one plugin twice.
 
 A previous VISE installer cache reproduced the installer error `SHA256SUMS.txt has no checksum for plugins/hello.asi`. All 133 checksummed files matched the published ZIP. Four additional files were present in managed paths. The sample plugin belongs in `plugins/.disabled/`. The active sample, `profiles/natives.example.json`, `scripts/reminder.luau` and `scripts/vise_trainer.luau` came from the older layout. Preserve extras outside the source bundle. Never invent a checksum. A clean source and the repaired source both passed the original installer against an isolated runner directory. An explicit manual target is the folder containing `vint.exe`. The 0.5.0 installer does not auto-detect this executable name.
 
@@ -51,9 +53,9 @@ Ray Regeneration starts off. On sets `VINT_RAY_REGENERATION=1`. Auto leaves `VIN
 
 ## Files, launches and isolation
 
-[Play and Precompile](../../launcher/Actions.cs#L78) run locally with a per-child environment. [Direct log handles](../../launcher/ChildProcess.cs#L79) let the child continue if the launcher closes. The [runtime](../../launcher/Runtime.cs#L24) uses `VINT_DATA_DIR`, `VINT_CACHE_DIR` and `VINT_FSR_PATH` with the existing folder layout. Prefer the configured cache, then a warm shared cache or an existing local cache. The launcher never moves those trees. [Output checks](../../launcher/Platform.cs#L23) reject source-tree destinations. [Play backups](../../launcher/Runtime.cs#L144) retain three timestamped ZIP files under the title’s auto-backups folder.
+[Play and Precompile](../../launcher/Actions.cs#L78) run locally with a per-child environment. [Direct log handles](../../launcher/ChildProcess.cs#L79) let the child continue if the launcher closes. The [runtime](../../launcher/Runtime.cs#L24) uses `VINT_DATA_DIR`, `VINT_CACHE_DIR` and `VINT_FSR_PATH` with the existing folder layout. Prefer the configured cache, then a warm shared cache or an existing local cache. The launcher never moves those trees. [Output checks](../../launcher/Platform.cs#L23) reject source-tree destinations. [Play backups](../../launcher/Runtime.cs#L143) retain three timestamped ZIP files under the title’s auto-backups folder.
 
-The desktop launcher downloads [verified runner updates](releases.md) from GitHub. It never uploads gameplay data or reports. Missing managed components require an explicit handoff to Classic, which can access the network. The [Classic benchmark handoff](../../launcher/Runtime.cs#L179) requires a prepared `bench\save` copy and watcher. Classic runs `-NoGui -Benchmark` using a separate data tree. For routine performance experiments follow the [indoor test budget](walking.md) with independent save copies.
+The desktop launcher downloads [verified runner updates](releases.md) from GitHub. It never uploads gameplay data or reports. Missing managed components require an explicit handoff to Classic, which can access the network. The [Classic benchmark handoff](../../launcher/Runtime.cs#L178) requires a prepared `bench\save` copy and watcher. Classic runs `-NoGui -Benchmark` using a separate data tree. For routine performance experiments follow the [indoor test budget](walking.md) with independent save copies.
 
 ## Verification
 

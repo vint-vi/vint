@@ -36,8 +36,6 @@ pub fn run(
     vint_hle::modules::d3d12x::shader_replace::open().map_err(anyhow::Error::msg)?;
     // DirectStorage's decoded results, beside the translations.
     vint_hle::modules::dstorage::use_cache(cfg.cache_subdir("dstorage")?);
-    // Co-op (VINT_COOP, launcher Multiplayer): its settings read before the title runs; off, nothing of it runs.
-    vint_coop_shell::start();
     let image = vint_loader::load(&prepared, &images)?;
     // The title's watchdog is fed while a draw or dispatch waits for its
     // pipeline (`vint_gpu::pipeline`, "wait for every pipeline").
@@ -303,9 +301,6 @@ pub fn run(
     // Waking the title's job workers at its main thread's joins (`VINT_JOIN_WAKE`, off by default).
     // SAFETY: as above.
     unsafe { vint_hle::joinwake::install(&hash, image.base()) };
-    // Co-op: its natives found in the title's code and its one hook, after every patch of ours (a native entry of
-    // ours it meets is refused cleanly by its prologue check). Off, it returns at once.
-    vint_coop_shell::title_mapped(image.base(), &hash);
     // SAFETY: imports are bound; from here on we run title code.
     let main =
         unsafe { Arc::new(image).spawn_main(dlls, vint_hle::modules::placement::title_thread)? };

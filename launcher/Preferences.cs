@@ -92,7 +92,7 @@ namespace Vint.Launcher
                 ["CacheDir"] = "", ["SmoothOnce"] = "6", ["Theme"] = "Purple", ["Language"] = "English",
                 ["UiScale"] = "Auto", ["CrashSeen"] = "", ["StreamBudget"] = "Auto", ["Vignette"] = "Off",
                 ["RayRegeneration"] = "Off", ["RayScope"] = "Auto", ["CompileThreads"] = "Auto",
-                ["WaveWidth"] = "Auto", ["Multiplayer"] = "Off", ["DepthOfField"] = "On", ["Ultimate"] = "On",
+                ["WaveWidth"] = "Auto", ["DepthOfField"] = "On", ["Ultimate"] = "On",
                 ["Mods"] = "On", ["ShaderOptSeen"] = "", ["Kerosene"] = "Off", ["DebugMode"] = "Off",
                 ["RayTracing"] = "Profile", ["AutoUpdate"] = "On"
             };

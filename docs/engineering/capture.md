@@ -2,7 +2,7 @@
 id: "capture"
 title: "Capture guide and counter dictionary"
 kind: "runbook"
-revision: "7f9a30373fc712ffde3bdec0cd7f7dc26ae4c5e5"
+revision: "ca22c250266723a9f9a19901e5e6a71368d00e81d420cf5181e477da5bc30a6f"
 tags: ["bench","tracy","diagnostics","csv","performance","gpu-time","percentiles","clocks"]
 symbols: ["perflog::second","card_clock_line","Host::card_clock","SUBMISSION_US","PREPARING","COPY_BACK","framewaits"]
 ---
@@ -46,9 +46,9 @@ The [header and writer](../../crates/vint-gpu/src/perflog.rs#L158) and [meter](.
 
 ## Repeatable motion
 
-[benchfly](../../crates/vint-hle/src/benchfly.rs#L1) describes a scripted route. [Launcher benchmark mode](../../release/vint.ps1#L696) configures one lap at 45 m/s, 3 m above the route with a 35 s settle. Its [fixed preset](../../release/vint.ps1#L1586) selects Series X, 1440p, FSR 4 Native AA, no generated frames and adaptive caching. This differs from the Quality runs in the [private lab](lighting.md). Record route completion, speed, loading and respawns.
+[benchfly](../../crates/vint-hle/src/benchfly.rs#L1) describes a scripted route. [Launcher benchmark mode](../../release/vint.ps1#L693) configures one lap at 45 m/s, 3 m above the route with a 35 s settle. Its [fixed preset](../../release/vint.ps1#L1486) selects Series X, 1440p, FSR 4 Native AA, no generated frames and adaptive caching. This differs from the Quality runs in the [private lab](lighting.md). Record route completion, speed, loading and respawns.
 
-Stage a plain copy of the desired save under `bench/save` outside the checkout. The [save helper](../../release/vint.ps1#L1596) requires a title ID and nonempty seed, prepares a unique data root under `bench-data` and copies existing settings before applying the preset. These copies persist. [bench-watch.ps1](../../release/bench-watch.ps1#L6) checks PID, process name and start time before waiting on that child. It expects a single new performance log. Its lows are percentiles of **per-second FPS rows**. Use the raw frame series for acceptance. Run the [synthetic launcher checks](../../tools/test-vint-launcher.ps1) without starting the game.
+Stage a plain copy of the desired save under `bench/save` outside the checkout. The [save helper](../../release/vint.ps1#L1496) requires a title ID and nonempty seed, prepares a unique data root under `bench-data` and copies existing settings before applying the preset. These copies persist. [bench-watch.ps1](../../release/bench-watch.ps1#L6) checks PID, process name and start time before waiting on that child. It expects a single new performance log. Its lows are percentiles of **per-second FPS rows**. Use the raw frame series for acceptance. Run the [synthetic launcher checks](../../tools/test-vint-launcher.ps1) without starting the game.
 
 ## Raw frame and texture timing
 

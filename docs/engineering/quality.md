@@ -40,6 +40,8 @@ Run the device tests separately on D3D12 hardware. Compare the registered APIs, 
 - The catalog replay resolved all 93,801 recipes with 602 known mask variants. The OSD counted 94,403 known pipelines for that history. The performance fixture below used a different history and must be compared only with itself.
 - Check [write tracking](memory.md), [controller and language loading](runtime.md), [descriptor lifetime](descriptors.md) and [Ray Regeneration](ray-regeneration.md) when narrowing regressions. The historical output of a compiler or cache fixture cannot replace validation of a rendered frame.
 
+The [VRAM snapshot test](../../crates/vint-gpu/src/cardmem.rs#L601) originally let its writer complete all 200,000 publications before a reader could run. A single-CPU process reproduced the empty sample in ten of ten launches. The test now holds the writer until all three readers have sampled the first publication. Each reader checks the final one after completion and checks paired values and nondecreasing counts during the race. Fifty single-CPU launches passed. Runtime memory accounting is unchanged.
+
 ## RX 9070 XT, clean walks
 
 These are **aggregate regression checks**. The release candidate groups changes across packages. It cannot identify the effect of any individual change. One clean reference, a separate trace and three candidate launches completed on copies of the same 16-file seed. All five finished both crossings. Unscored controller corrections at the doorway were allowed before the start marker. No positions were teleported.

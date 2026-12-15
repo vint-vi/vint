@@ -599,40 +599,41 @@ mod tests {
     /// its count for a reader to fall into.
     #[test]
     fn a_reader_never_pairs_one_looks_count_with_anothers_room() {
-        static WORD: AtomicU64 = AtomicU64::new(NO_FIGURES as u64);
-        static DONE: AtomicBool = AtomicBool::new(false);
-        let readers: Vec<_> = (0..3)
-            .map(|_| {
-                std::thread::spawn(|| {
-                    let (mut reads, mut last) = (0u64, 0u64);
-                    while !DONE.load(Relaxed) {
-                        let (count, room) = read_room(&WORD);
-                        if count == 0 {
-                            assert_eq!(room, None, "before the first look");
-                        } else {
-                            assert_eq!(
-                                room,
-                                Some(room_of(count)),
-                                "look {count} read with another look's room"
-                            );
-                        }
+        use std::sync::atomic::Ordering::{Acquire, Release};
+
+        const READERS: usize = 3;
+        const LAST: u64 = 200_000;
+        let word = AtomicU64::new(NO_FIGURES as u64);
+        let done = AtomicBool::new(false);
+        let start = std::sync::Barrier::new(READERS + 1);
+        publish_room(&word, Some(room_of(1)));
+        std::thread::scope(|scope| {
+            for _ in 0..READERS {
+                scope.spawn(|| {
+                    // On a single CPU the writer can finish before a new
+                    // thread runs. Require every reader to see both endpoints.
+                    let first = read_room(&word);
+                    start.wait();
+                    assert_eq!(first, (1, Some(room_of(1))));
+                    let mut last = first.0;
+                    while !done.load(Acquire) {
+                        let (count, room) = read_room(&word);
+                        assert_eq!(
+                            room,
+                            Some(room_of(count)),
+                            "look {count} read with another look's room"
+                        );
                         assert!(count >= last, "a look read before one already read");
                         last = count;
-                        reads += 1;
                     }
-                    reads
-                })
-            })
-            .collect();
-        for count in 1..=200_000 {
-            publish_room(&WORD, Some(room_of(count)));
-        }
-        DONE.store(true, Relaxed);
-        let reads: u64 = readers
-            .into_iter()
-            .map(|r| r.join().expect("a reader held"))
-            .sum();
-        assert!(reads > 0);
-        assert_eq!(read_room(&WORD), (200_000, Some(room_of(200_000))));
+                    assert_eq!(read_room(&word), (LAST, Some(room_of(LAST))));
+                });
+            }
+            start.wait();
+            for count in 2..=LAST {
+                publish_room(&word, Some(room_of(count)));
+            }
+            done.store(true, Release);
+        });
     }
 }

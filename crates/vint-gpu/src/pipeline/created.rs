@@ -28,7 +28,7 @@
 //! Three files beside the pipelines' blobs. [`FILE`]: [`TAG`], then each record
 //! behind its length. [`SHADERS_FILE`]: the containers the records name.
 //! [`QUADS_FILE`]: the keys of the pipelines a draw asked a quad mask
-//! variant of, which the title says only at the draw ([`note_quad`]). A
+//! variant of, which the title says only at the draw ([`note_used`]). A
 //! run appends what the files lack; creations are told apart by the key a
 //! title pipeline has across runs (`make::key_of`: the title's bytes can
 //! differ in their padding). The creating thread only puts its record
@@ -40,7 +40,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString};
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -50,6 +50,7 @@ use windows::core::PCSTR;
 
 use super::Shader;
 use super::host::GraphicsState;
+use super::learned::History;
 
 const FILE: &str = "created-pipelines.bin";
 const TAG: &[u8; 8] = b"VICPSOS1";
@@ -173,17 +174,45 @@ impl Record {
 #[derive(Default)]
 struct Noted {
     keys: HashSet<String>,
-    fresh: Vec<(String, Vec<u8>)>,
     shaders: HashSet<String>,
-    fresh_shaders: Vec<(String, Vec<u8>)>,
-    quads: HashSet<String>,
-    fresh_quads: Vec<String>,
     used: HashSet<String>,
-    fresh_used: Vec<String>,
-    drawn: HashSet<String>,
-    fresh_drawn: Vec<String>,
-    hots: HashSet<String>,
-    fresh_hots: Vec<String>,
+    fresh: Batch,
+}
+
+/// A save takes one snapshot. A successful write drains that part of it.
+/// On failure all unwritten records precede anything noted during the save.
+#[derive(Default)]
+struct Batch {
+    keys: Vec<(String, Vec<u8>)>,
+    shaders: Vec<(String, Vec<u8>)>,
+    quads: Vec<String>,
+    used: Vec<String>,
+    drawn: Vec<String>,
+    hots: Vec<String>,
+    learned: History,
+}
+
+impl Batch {
+    fn waiting(&self) -> bool {
+        !self.keys.is_empty()
+            || !self.shaders.is_empty()
+            || !self.quads.is_empty()
+            || !self.used.is_empty()
+            || !self.drawn.is_empty()
+            || !self.hots.is_empty()
+            || self.learned.counts() != (0, 0)
+    }
+
+    fn retry(mut self, later: &mut Batch) {
+        self.keys.append(&mut later.keys);
+        self.shaders.append(&mut later.shaders);
+        self.quads.append(&mut later.quads);
+        self.used.append(&mut later.used);
+        self.drawn.append(&mut later.drawn);
+        self.hots.append(&mut later.hots);
+        self.learned.extend(&later.learned);
+        *later = self;
+    }
 }
 
 static NOTED: Mutex<Option<Noted>> = Mutex::new(None);
@@ -199,77 +228,55 @@ pub(crate) fn note(key: &str, record: &Record, shaders: &[Arc<Shader>]) {
     let mut noted = NOTED.lock().unwrap_or_else(|e| e.into_inner());
     let noted = noted.get_or_insert_with(Noted::default);
     if noted.keys.insert(key.to_owned()) {
-        noted.fresh.push((key.to_owned(), record.body()));
+        noted.fresh.keys.push((key.to_owned(), record.body()));
         for s in shaders {
             if noted.shaders.insert(s.hash.clone()) {
                 noted
-                    .fresh_shaders
+                    .fresh
+                    .shaders
                     .push((s.hash.clone(), s.container.clone()));
             }
         }
     }
 }
 
-/// A draw asked for the quad mask variant of the pipeline with `key`.
-pub(crate) fn note_quad(key: &str) {
-    if super::blobs::dir().is_none() {
-        return;
-    }
-    let mut noted = NOTED.lock().unwrap_or_else(|e| e.into_inner());
-    let noted = noted.get_or_insert_with(Noted::default);
-    if noted.quads.insert(key.to_owned()) {
-        noted.fresh_quads.push(key.to_owned());
-    }
-}
-
-/// A pipeline was actually drawn with: record it for prioritizing next run's compile order.
-pub(crate) fn note_used(key: &str) {
+/// Keep the first request and its related history in one writer snapshot.
+/// A quad has one logical key and exactly one parent.
+pub(super) fn note_used(key: &str, graphics: bool, parent: Option<&str>) {
     if super::blobs::dir().is_none() {
         return;
     }
     let mut noted = NOTED.lock().unwrap_or_else(|e| e.into_inner());
     let noted = noted.get_or_insert_with(Noted::default);
     if noted.used.insert(key.to_owned()) {
-        noted.fresh_used.push(key.to_owned());
+        noted.fresh.used.push(key.to_owned());
+        if graphics {
+            noted.fresh.drawn.push(key.to_owned());
+            noted.fresh.hots.push(key.to_owned());
+        }
+        if let Some(base) = parent {
+            noted.fresh.quads.push(base.to_owned());
+        }
     }
 }
 
 /// The keys of pipelines actually drawn with, for prioritizing next run's compile order.
 pub(crate) fn used() -> HashSet<String> {
-    let Some(dir) = super::blobs::dir() else {
-        return HashSet::new();
-    };
-    let listed = std::fs::read_to_string(dir.join(USED_FILE)).unwrap_or_default();
-    listed
-        .lines()
-        .filter(|l| !l.is_empty())
-        .map(str::to_owned)
-        .collect()
+    read_keys(USED_FILE)
 }
 
-/// A graphics draw was bound with this pipeline.
-pub(crate) fn note_drawn(key: &str) {
-    note_usage(key, |noted| (&mut noted.drawn, &mut noted.fresh_drawn));
-}
-
-/// A graphics pipeline is noted once, in first-draw order.
-pub(crate) fn note_hot(key: &str) {
-    note_usage(key, |noted| (&mut noted.hots, &mut noted.fresh_hots));
-}
-
-fn note_usage(
-    key: &str,
-    pick: impl FnOnce(&mut Noted) -> (&mut HashSet<String>, &mut Vec<String>),
-) {
+/// Called once per successful first use that compiled or took a long time.
+/// Store the parent of a mask, or the exact compute key.
+pub(super) fn note_learned(mask: bool, key: &str) {
     if super::blobs::dir().is_none() {
         return;
     }
     let mut noted = NOTED.lock().unwrap_or_else(|e| e.into_inner());
-    let noted = noted.get_or_insert_with(Noted::default);
-    let (known, fresh) = pick(noted);
-    if known.insert(key.to_owned()) {
-        fresh.push(key.to_owned());
-    }
+    noted
+        .get_or_insert_with(Noted::default)
+        .fresh
+        .learned
+        .add(mask, key);
 }
 
 pub(crate) fn drawn() -> HashSet<String> {
@@ -277,7 +284,6 @@ pub(crate) fn drawn() -> HashSet<String> {
 }
 
 fn read_hots_ordered_with_whole(path: &Path) -> (Vec<String>, u64) {
-    use std::io::Read;
     let Ok(mut file) = std::fs::File::open(path) else {
         return (Vec::new(), 0);
     };
@@ -301,35 +307,47 @@ pub(crate) fn hots_ordered() -> Vec<String> {
     let Some(dir) = super::blobs::dir() else {
         return Vec::new();
     };
-    read_hots_ordered_with_whole(&dir.join(HOT_FILE)).0
+    read_hots_ordered_with_whole(&dir.join(HOT_FILE))
+        .0
+        .into_iter()
+        .filter(|key| key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(|key| key.to_ascii_lowercase())
+        .collect()
 }
 
 fn read_keys(file: &str) -> HashSet<String> {
     let Some(dir) = super::blobs::dir() else {
         return HashSet::new();
     };
-    std::fs::read_to_string(dir.join(file))
-        .unwrap_or_default()
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(str::to_owned)
-        .collect()
+    keys_at(dir, file).unwrap_or_default()
 }
 
-/// Whether anything waits for a save.
-pub(crate) fn waiting() -> bool {
+fn keys_at(dir: &Path, file: &str) -> std::io::Result<HashSet<String>> {
+    let body = match std::fs::read(dir.join(file)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(HashSet::new()),
+        other => other?,
+    };
+    Ok(body
+        .split(|&b| b == b'\n')
+        .filter_map(|row| std::str::from_utf8(row).ok())
+        .map(str::trim)
+        .filter(|key| key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(str::to_ascii_lowercase)
+        .collect())
+}
+
+/// A shorter in-world save interval applies only to new promotions.
+pub(crate) fn waiting(learned_only: bool) -> bool {
     NOTED
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
         .is_some_and(|n| {
-            !n.fresh.is_empty()
-                || !n.fresh_shaders.is_empty()
-                || !n.fresh_quads.is_empty()
-                || !n.fresh_used.is_empty()
-                || !n.fresh_drawn.is_empty()
-                || !n.fresh_hots.is_empty()
+            if learned_only {
+                n.fresh.learned.counts() != (0, 0)
+            } else {
+                n.fresh.waiting()
+            }
         })
 }
 
@@ -385,199 +403,112 @@ fn append(
 /// again.
 pub(crate) fn save() -> Option<std::io::Result<(usize, usize)>> {
     let dir = super::blobs::dir()?;
-    // Held over the writes: one save at a time.
     let mut disk = DISK.lock().unwrap_or_else(|e| e.into_inner());
-    let (fresh, fresh_shaders, fresh_quads, fresh_used, fresh_drawn, fresh_hots) = {
+    let mut batch = {
         let mut noted = NOTED.lock().unwrap_or_else(|e| e.into_inner());
-        let noted = noted.as_mut()?;
-        (
-            std::mem::take(&mut noted.fresh),
-            std::mem::take(&mut noted.fresh_shaders),
-            std::mem::take(&mut noted.fresh_quads),
-            std::mem::take(&mut noted.fresh_used),
-            std::mem::take(&mut noted.fresh_drawn),
-            std::mem::take(&mut noted.fresh_hots),
-        )
+        let fresh = &mut noted.as_mut()?.fresh;
+        if !fresh.waiting() {
+            return None;
+        }
+        std::mem::take(fresh)
     };
-    if [
-        fresh.is_empty(),
-        fresh_shaders.is_empty(),
-        fresh_quads.is_empty(),
-        fresh_used.is_empty(),
-        fresh_drawn.is_empty(),
-        fresh_hots.is_empty(),
-    ]
-    .into_iter()
-    .all(|empty| empty)
-    {
-        return None;
+    let result = batch.save(dir, &mut disk);
+    if result.is_err() {
+        let mut noted = NOTED.lock().unwrap_or_else(|e| e.into_inner());
+        batch.retry(&mut noted.get_or_insert_with(Noted::default).fresh);
     }
-    let disk = disk.get_or_insert_with(|| {
-        let (records, whole) = parse(&std::fs::read(dir.join(FILE)).unwrap_or_default());
+    Some(result)
+}
+
+impl Disk {
+    fn read(dir: &Path) -> std::io::Result<Self> {
+        // A temporary read error must never turn into truncation of a valid
+        // shader store or recipe list when append() repairs a torn tail.
+        let read = |file| match std::fs::read(dir.join(file)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            result => result,
+        };
+        let (records, whole) = parse(&read(FILE)?);
         let mut shaders = HashSet::new();
-        let shaders_whole = visit_shaders(
-            &std::fs::read(dir.join(SHADERS_FILE)).unwrap_or_default(),
-            |hash, _| {
-                shaders.insert(hash.to_hex()[..16].to_owned());
-            },
-        );
-        Disk {
+        let shaders_whole = visit_shaders(&read(SHADERS_FILE)?, |hash, _| {
+            shaders.insert(hash.to_hex()[..16].to_owned());
+        });
+        Ok(Disk {
             keys: records.iter().map(Listed::key).collect(),
             whole,
             shaders,
             shaders_whole,
-            quads: quads(),
-            used: used(),
-            drawn: drawn(),
-            hots: hots_ordered().into_iter().collect(),
-        }
-    });
-    let new_shaders: Vec<_> = fresh_shaders
-        .into_iter()
-        .filter(|(hash, _)| !disk.shaders.contains(hash))
-        .collect();
-    let new: Vec<_> = fresh
-        .into_iter()
-        .filter(|(key, _)| !disk.keys.contains(key))
-        .collect();
-    let new_quads: Vec<_> = fresh_quads
-        .into_iter()
-        .filter(|key| !disk.quads.contains(key))
-        .collect();
-    let new_used: Vec<_> = fresh_used
-        .into_iter()
-        .filter(|key| !disk.used.contains(key))
-        .collect();
-    let new_drawn: Vec<_> = fresh_drawn
-        .into_iter()
-        .filter(|key| !disk.drawn.contains(key))
-        .collect();
-    let new_hots: Vec<_> = fresh_hots
-        .into_iter()
-        .filter(|key| !disk.hots.contains(key))
-        .collect();
-    let put_back = |new_shaders,
-                    new,
-                    new_quads: Vec<String>,
-                    new_drawn: Vec<String>,
-                    new_hots: Vec<String>| {
-        if let Some(noted) = NOTED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-            noted.fresh_shaders.extend::<Vec<_>>(new_shaders);
-            noted.fresh.extend::<Vec<_>>(new);
-            noted.fresh_quads.extend(new_quads);
-            noted.fresh_drawn.extend(new_drawn);
-            noted.fresh_hots.extend(new_hots);
-        }
-    };
-    if !new_shaders.is_empty() {
-        match append(
-            &dir.join(SHADERS_FILE),
-            disk.shaders_whole,
-            SHADERS_TAG,
-            &new_shaders,
-        ) {
-            Ok(whole) => {
-                disk.shaders_whole = whole;
-                disk.shaders
-                    .extend(new_shaders.into_iter().map(|(hash, _)| hash));
-            }
-            Err(e) => {
-                put_back(new_shaders, new, new_quads, new_drawn, new_hots);
-                return Some(Err(e));
-            }
-        }
+            quads: keys_at(dir, QUADS_FILE)?,
+            used: keys_at(dir, USED_FILE)?,
+            drawn: keys_at(dir, DRAWN_FILE)?,
+            hots: keys_at(dir, HOT_FILE)?,
+        })
     }
-    if !new.is_empty() {
-        match append(&dir.join(FILE), disk.whole, TAG, &new) {
-            Ok(whole) => disk.whole = whole,
-            Err(e) => {
-                put_back(Vec::new(), new, new_quads, new_drawn, new_hots);
-                return Some(Err(e));
+}
+
+impl Batch {
+    fn save(&mut self, dir: &Path, disk: &mut Option<Disk>) -> std::io::Result<(usize, usize)> {
+        let disk = match disk {
+            Some(disk) => disk,
+            None => disk.insert(Disk::read(dir)?),
+        };
+        self.shaders
+            .retain(|(hash, _)| !disk.shaders.contains(hash));
+        if !self.shaders.is_empty() {
+            disk.shaders_whole = append(
+                &dir.join(SHADERS_FILE),
+                disk.shaders_whole,
+                SHADERS_TAG,
+                &self.shaders,
+            )?;
+            disk.shaders
+                .extend(self.shaders.drain(..).map(|(hash, _)| hash));
+        }
+        self.keys.retain(|(key, _)| !disk.keys.contains(key));
+        let count = self.keys.len();
+        if count != 0 {
+            disk.whole = append(&dir.join(FILE), disk.whole, TAG, &self.keys)?;
+            disk.keys.extend(self.keys.drain(..).map(|(key, _)| key));
+        }
+        for (file, fresh, saved) in [
+            (QUADS_FILE, &mut self.quads, &mut disk.quads),
+            (USED_FILE, &mut self.used, &mut disk.used),
+            (DRAWN_FILE, &mut self.drawn, &mut disk.drawn),
+            (HOT_FILE, &mut self.hots, &mut disk.hots),
+        ] {
+            fresh.retain(|key| !saved.contains(key));
+            if !fresh.is_empty() {
+                append_lines(&dir.join(file), fresh)?;
+                saved.extend(fresh.drain(..));
             }
         }
+        self.learned.save(dir)?;
+        self.learned = History::default();
+        Ok((count, disk.keys.len()))
     }
-    let count = new.len();
-    disk.keys.extend(new.into_iter().map(|(key, _)| key));
-    if !new_quads.is_empty() {
-        let written = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(dir.join(QUADS_FILE))
-            .and_then(|mut file| {
-                file.write_all(
-                    new_quads
-                        .iter()
-                        .map(|key| format!("{key}\n"))
-                        .collect::<String>()
-                        .as_bytes(),
-                )
-            });
-        match written {
-            Ok(()) => disk.quads.extend(new_quads),
-            Err(e) => {
-                put_back(Vec::new(), Vec::new(), new_quads, new_drawn, new_hots);
-                return Some(Err(e));
-            }
-        }
-    }
-    if !new_used.is_empty() {
-        let written = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(dir.join(USED_FILE))
-            .and_then(|mut file| {
-                file.write_all(
-                    new_used
-                        .iter()
-                        .map(|key| format!("{key}\n"))
-                        .collect::<String>()
-                        .as_bytes(),
-                )
-            });
-        match written {
-            Ok(()) => disk.used.extend(new_used),
-            Err(e) => {
-                // Put back the used keys that failed to write.
-                if let Some(noted) = NOTED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                    noted.fresh_used.extend(new_used);
-                }
-                return Some(Err(e));
-            }
-        }
-    }
-    if !new_drawn.is_empty() {
-        if let Err(e) = append_lines(&dir.join(DRAWN_FILE), &new_drawn) {
-            if let Some(noted) = NOTED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                noted.fresh_drawn.extend(new_drawn);
-                noted.fresh_hots.extend(new_hots);
-            }
-            return Some(Err(e));
-        }
-        disk.drawn.extend(new_drawn);
-    }
-    if !new_hots.is_empty() {
-        if let Err(e) = append_lines(&dir.join(HOT_FILE), &new_hots) {
-            if let Some(noted) = NOTED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                noted.fresh_hots.extend(new_hots);
-            }
-            return Some(Err(e));
-        }
-        disk.hots.extend(new_hots);
-    }
-    Some(Ok((count, disk.keys.len())))
 }
 
 fn append_lines(path: &Path, keys: &[String]) -> std::io::Result<()> {
-    std::fs::OpenOptions::new()
+    let mut file = std::fs::OpenOptions::new()
         .create(true)
+        .read(true)
         .append(true)
-        .open(path)?
-        .write_all(
-            keys.iter()
-                .map(|key| format!("{key}\n"))
-                .collect::<String>()
-                .as_bytes(),
-        )
+        .open(path)?;
+    // Keep a truncated last line from swallowing the first retried key.
+    let mut text = String::new();
+    if file.metadata()?.len() > 0 {
+        file.seek(SeekFrom::End(-1))?;
+        let mut last = [0u8];
+        file.read_exact(&mut last)?;
+        if last[0] != b'\n' {
+            text.push('\n');
+        }
+    }
+    for key in keys {
+        text.push_str(key);
+        text.push('\n');
+    }
+    file.write_all(text.as_bytes())
 }
 
 /// Visit only complete records, hashing each container once from its actual bytes.
@@ -625,15 +556,7 @@ impl<'a> ListedShaders<'a> {
 /// The keys of the pipelines a draw of some run asked a quad mask variant
 /// of.
 pub(crate) fn quads() -> HashSet<String> {
-    let Some(dir) = super::blobs::dir() else {
-        return HashSet::new();
-    };
-    let listed = std::fs::read_to_string(dir.join(QUADS_FILE)).unwrap_or_default();
-    listed
-        .lines()
-        .filter(|l| !l.is_empty())
-        .map(str::to_owned)
-        .collect()
+    read_keys(QUADS_FILE)
 }
 
 /// One creation read back from the file.
@@ -810,9 +733,115 @@ pub(crate) fn list() -> Vec<Listed> {
     parse(&std::fs::read(dir.join(FILE)).unwrap_or_default()).0
 }
 
+/// Three existing live-use examples in an otherwise empty test process.
+/// Keep the source read-only and copy only the selected recipes to the run.
+#[cfg(test)]
+pub(super) fn private_examples(
+    dir: &Path,
+    offset: usize,
+) -> Vec<(Record, Listed, Vec<Arc<Shader>>)> {
+    let list = parse(&std::fs::read(dir.join(FILE)).unwrap()).0;
+    let bytes = std::fs::read(dir.join(SHADERS_FILE)).unwrap();
+    let mut stored = ListedShaders::new(&bytes);
+    let used = keys_at(dir, USED_FILE).unwrap();
+    let masks = keys_at(dir, QUADS_FILE).unwrap();
+    let mut found = HashSet::new();
+    let mut skipped = HashMap::new();
+    let mut examples = Vec::new();
+    for listed in list {
+        let Some(stage) = ["compute", "mesh", "vertex"]
+            .into_iter()
+            .find(|stage| listed.shaders.iter().any(|(s, _)| s == stage))
+        else {
+            continue;
+        };
+        if found.contains(stage) {
+            continue;
+        }
+        let key = listed.key();
+        if !used.contains(&key) || (stage == "mesh" && !masks.contains(&key)) {
+            continue;
+        }
+        let skipped = skipped.entry(stage).or_insert(0);
+        if *skipped < offset {
+            *skipped += 1;
+            continue;
+        }
+        let shaders: Vec<_> = listed
+            .shaders
+            .iter()
+            .map(|(stage, short)| stored.resolve(stage, short).unwrap())
+            .collect();
+        let mut record = Record::new(listed.state.is_some());
+        for shader in &shaders {
+            record.shader(shader);
+        }
+        if let (Some(state), Some(items)) = (&mut record.state, &listed.state) {
+            for (kind, data) in items {
+                state.extend_from_slice(&kind.to_le_bytes());
+                state.extend_from_slice(&(data.len() as u32).to_le_bytes());
+                state.extend_from_slice(data);
+            }
+        }
+        examples.push((record, listed, shaders));
+        found.insert(stage);
+        if found.len() == 3 {
+            break;
+        }
+    }
+    assert_eq!(
+        found.len(),
+        3,
+        "need used compute, vertex and masked mesh examples"
+    );
+    examples
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pipeline_learning_retry_keeps_all_unwritten_keys_and_preserves_order() {
+        let dir = std::env::temp_dir().join(format!("vint-learning-retry-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let mut disk = Some(Disk::read(&dir).unwrap());
+        let key = "a".repeat(32);
+        let next = "b".repeat(32);
+        let mut batch = Batch::default();
+        batch.used.push(key.clone());
+        batch.drawn.push(key.clone());
+        batch.quads.push(key.clone());
+        batch.hots.push(key.clone());
+        batch.learned.add(true, &key);
+        // The mask file succeeds, opening the usage file fails.
+        std::fs::create_dir(dir.join(USED_FILE)).unwrap();
+        assert!(batch.save(&dir, &mut disk).is_err());
+        assert!(batch.quads.is_empty());
+        assert!(batch.waiting());
+        std::fs::remove_dir(dir.join(USED_FILE)).unwrap();
+        std::fs::write(dir.join(USED_FILE), b"bad\xff\ntorn").unwrap();
+        let mut later = Batch::default();
+        later.hots.push(next.clone());
+        later.learned.add(false, &next);
+        batch.retry(&mut later);
+        assert_eq!(later.save(&dir, &mut disk).unwrap(), (0, 0));
+        assert!(!later.waiting());
+        let loaded = Disk::read(&dir).unwrap();
+        assert!(loaded.used.contains(&key));
+        assert!(loaded.drawn.contains(&key));
+        assert_eq!(
+            read_hots_ordered_with_whole(&dir.join(HOT_FILE)).0,
+            [key.clone(), next.clone()]
+        );
+        let history = History::load(&dir).unwrap();
+        assert!(history.mask(&key) && history.compute(&next));
+        assert_eq!(
+            std::fs::read_to_string(dir.join(QUADS_FILE)).unwrap(),
+            format!("{key}\n")
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn listed_shaders_share_live_creations_and_ignore_a_torn_last_record() {

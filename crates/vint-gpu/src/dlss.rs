@@ -73,7 +73,8 @@ const DEFAULT: u32 = u32::MAX;
 /// What is asked for: the upscaler, and the render size as a part of the
 /// output size (an `f32`'s bits).
 static ASKED_UPSCALER: AtomicU32 = AtomicU32::new(DEFAULT);
-static ASKED_SCALE: AtomicU32 = AtomicU32::new(0x3F00_0000);
+// Zero denotes Auto. Resolve it only once the actual output is known.
+static ASKED_SCALE: AtomicU32 = AtomicU32::new(0);
 
 /// What the title is answered with: the scale's bits, the upscaler above
 /// them ([`UPSCALER_SHIFT`]); nothing until the title first asks.
@@ -176,11 +177,9 @@ pub fn missing(upscaler: u32, why: &str) {
     }
 }
 
-/// Asks for a render size of `scale` of the output size (to the title's
-/// grid: [`render_size`]); from any thread, taken at the title's frame
-/// reset.
-pub fn ask_scale(scale: f64) {
-    ASKED_SCALE.store((scale as f32).to_bits(), Relaxed);
+/// Queue the named preset's ratio, or Auto, for the next frame reset.
+pub fn ask_preset(preset: Option<f64>) {
+    ASKED_SCALE.store((preset.unwrap_or(0.0) as f32).to_bits(), Relaxed);
 }
 
 /// The title's frame reset is hooked ([`resetting`] is called from it) and
@@ -304,7 +303,7 @@ pub fn resetting() {
     if was != asked {
         tracing::info!(
             upscaler = name(upscaler_of(asked)),
-            scale = f32::from_bits(asked as u32),
+            preset_ratio = ?((asked as u32 != 0).then(|| f32::from_bits(asked as u32))),
             "upscaler: the settings' choice taken at the title's frame reset"
         );
     }
@@ -320,12 +319,49 @@ pub fn answers() -> bool {
 /// `height`: each side the scale taken of the output's, to the nearest
 /// line of the title's grid ([`GRID`]) that is not past the output's.
 pub fn render_size(width: i32, height: i32) -> (i32, i32) {
-    let scale = f64::from(f32::from_bits(taken() as u32));
+    preset_size(width, height, f32::from_bits(taken() as u32))
+}
+
+fn preset_size(width: i32, height: i32, preset: f32) -> (i32, i32) {
+    // Auto picks a standard mode from output resolution, independently
+    // of the desktop and monitor. Explicit choices always win.
+    let scale = if preset != 0.0 {
+        f64::from(preset)
+    } else if height <= 1080 {
+        1.0
+    } else if height >= 2160 {
+        0.5
+    } else {
+        1.0 / 1.5
+    };
     let side = |output: i32| {
         let lines = (f64::from(output) * scale / f64::from(GRID) + 0.5).floor() as i32;
         lines.min(output / GRID).max(1) * GRID
     };
     (side(width), side(height))
+}
+
+#[cfg(test)]
+mod preset_tests {
+    use super::preset_size;
+
+    #[test]
+    fn fsr_presets_resolve_on_the_title_grid() {
+        for (factor, extent) in [
+            (1.0, (2560, 1440)),
+            (1.5, (1712, 960)),
+            (1.7, (1504, 848)),
+            (2.0, (1280, 720)),
+            (3.0, (848, 480)),
+        ] {
+            assert_eq!(preset_size(2560, 1440, 1.0 / factor), extent);
+        }
+        assert_eq!(preset_size(2560, 1440, 0.0), (1712, 960));
+        assert_eq!(preset_size(3840, 2160, 0.0), (1920, 1088));
+        assert_eq!(preset_size(3840, 2160, 1.0 / 1.5), (2560, 1440));
+        assert_eq!(preset_size(1920, 1080, 0.0), (1920, 1072));
+        assert_eq!(preset_size(1280, 720, 0.0), (1280, 720));
+    }
 }
 
 // FidelityFX API constants (`ffx_api.h`, `ffx_upscale.h`).

@@ -190,6 +190,9 @@ const HIDDEN: &[&str] = &[
     "frame_generation",
     "frame_generator",
     "borderless",
+    // The launcher needs the native title path for Upscaler = Off.
+    // All user-facing input sizes come from the one FSR preset.
+    "scaling_mode",
     // File compatibility and temporary renderer resets only. Persisting
     // the title's mode 0 can leave the FSR output black or blurred.
     "taa",
@@ -1344,9 +1347,15 @@ fn show(s: &mut State) {
         rows.push(row(Band::Plain, vec![span(1, line, effect_tone)]));
     }
     if let Some(o) = selected
+        // An edited restart-only option must keep its "next start" line.
+        && o.wanted == o.running
+        && o.env.is_none()
         && matches!(
             o.def.target,
-            Target::RayRegeneration
+            Target::UpscalePreset
+                | Target::FsrVersion
+                | Target::FrameGen
+                | Target::RayRegeneration
                 | Target::DepthOfField
                 | Target::Vignette
                 | Target::TemporalAa
@@ -2092,6 +2101,73 @@ mod picture_tests {
     }
 
     #[test]
+    fn only_one_picture_preset_controls_render_size() {
+        let state = menu();
+        let rows = on_page(&state, TAB_PICTURE);
+        let labels: Vec<_> = rows.iter().map(|&i| state.opts[i].def.key).collect();
+        assert!(!labels.contains(&"scaling_mode"));
+        assert!(labels.contains(&"resolution"));
+        let mut presets = rows.iter().map(|&i| state.opts[i].def).filter(|s| s.key == "upscaler_mode");
+        let preset = presets.next().unwrap();
+        assert!(presets.next().is_none());
+        assert_eq!(preset.env, None);
+        assert_eq!(preset.choices.len(), 5);
+        let expected = [
+            ("native", 1.0),
+            ("quality", 1.5),
+            ("balanced", 1.7),
+            ("performance", 2.0),
+            ("ultra performance", 3.0),
+        ];
+        for (i, (name, factor)) in expected.into_iter().enumerate() {
+            assert_eq!(parse(preset, name), Some(Some(i)));
+            assert_eq!(preset.choices[i].value, 1.0 / factor);
+        }
+        assert_eq!(parse(preset, "default"), Some(None));
+        for unsupported in ["0.75", "0.5", "3/4", "ultra quality"] {
+            assert_eq!(parse(preset, unsupported), None);
+        }
+    }
+
+    #[test]
+    fn selected_picture_status_tracks_late_context_changes() {
+        let mut state = menu();
+        let rows = on_page(&state, TAB_PICTURE);
+        for key in ["upscaler_mode", "fsr_version", "frame_gen", "ray_regeneration", "dof", "temporal_aa"] {
+            let index = rows.iter().position(|&i| state.opts[i].def.key == key).unwrap();
+            state.menu.cursor[TAB_PICTURE] = index;
+            keep_cursor_in_view(&mut state);
+            show(&mut state);
+            let (target, _, _) = state.menu.watch.as_ref().expect("live status refresh");
+            assert_eq!(*target, state.opts[rows[index]].def.target);
+        }
+        state.menu.cursor[TAB_PICTURE] = 0;
+        keep_cursor_in_view(&mut state);
+        show(&mut state);
+        assert!(state.menu.watch.is_none());
+        overlay::hide();
+    }
+
+    #[test]
+    fn frame_generation_choices_share_the_launcher_tokens() {
+        let state = menu();
+        let line = state.opts.iter().find(|o| o.def.key == "frame_gen").unwrap();
+        for (token, code, shown) in [
+            ("fsr 2x", 4, "FSR 2x (Auto)"),
+            ("fsr 4 2x", 3, "FSR 4 2x"),
+            ("fsr 3.1 2x", 2, "FSR 3.1 2x"),
+            ("xess 2x", 1, "XeSS 2x"),
+        ] {
+            let pick = parse(line.def, token).unwrap().unwrap();
+            assert_eq!(line.def.choices[pick].value, f64::from(code));
+            assert_eq!(line.display_text(Some(pick)), shown);
+            assert_eq!(parse(line.def, &code.to_string()), Some(Some(pick)));
+        }
+        assert_eq!(parse(line.def, "default"), Some(None));
+        assert_eq!(parse(line.def, "fsr 4.1 2x"), None);
+    }
+
+    #[test]
     fn play_profile_actions_are_first_and_do_not_edit_hud_settings() {
         assert_eq!(&hud_rows()[..3], &[HudRow::Record, HudRow::Mark, HudRow::Mode]);
         let mut s = menu();
@@ -2145,6 +2221,9 @@ mod picture_tests {
                 if !matches!(
                     opt.def.key,
                     "ray_regeneration"
+                        | "frame_gen"
+                        | "fsr_version"
+                        | "upscaler_mode"
                         | "dof"
                         | "vignette"
                         | "motion_blur"

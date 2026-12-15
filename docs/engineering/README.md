@@ -15,6 +15,7 @@ Start with the [indoor frame budget](indoor.md) and the [five-step investigation
 | Rank measured costs and review each isolated trial | [Indoor frame budget and single-change trials](indoor.md) |
 | Investigate image quality, effect controls and denoising inputs | [Picture controls, temporal history and FSR Ray Regeneration](effects.md) |
 | Trace live settings, defaults and per-effect shader variants | [F10 Picture controls](picture-menu.md) |
+| Check the active FSR version, input size or generated frames | [FSR presets and frame generation](frame-generation.md) |
 | Reproduce the AMD reflection checks or diagnose native fallback | [FSR Ray Regeneration](ray-regeneration.md) |
 | Review design decisions, safety checks and deferred effects | [Independent picture controls and Ray Regeneration integration](picture-design.md) |
 | Build the desktop launcher and check profile compatibility | [VINT launcher](launcher.md) |

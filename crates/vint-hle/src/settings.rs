@@ -75,7 +75,7 @@ impl Opt {
             When::Reset
                 if matches!(
                     self.def.target,
-                    Target::Upscaler | Target::UpscalerScale | Target::FsrVersion
+                    Target::Upscaler | Target::UpscalePreset | Target::FsrVersion
                 ) && !vint_gpu::dlss::live() =>
             {
                 When::Start("neither DLSS nor FSR is there, or no hook of the title's frame reset")
@@ -99,6 +99,7 @@ impl Opt {
     fn display_text(&self, pick: Pick) -> String {
         match pick {
             Some(i) => display_choice(self.def.target, self.def.choices[i].text),
+            None if self.def.target == Target::UpscalePreset => display_choice(self.def.target, "auto"),
             None if let Some(ours) = self.def.target.layer_default() => {
                 let default_word = vint_core::i18n::text("menu.value.default");
                 let ours_label = match self.def.target {
@@ -192,6 +193,9 @@ fn parse(s: &Setting, value: &str) -> Option<Pick> {
     {
         return Some(Some(i));
     }
+    if s.target == Target::UpscalePreset {
+        return None;
+    }
     let n = value.parse::<f64>().ok()?;
     s.choices
         .iter()
@@ -199,60 +203,13 @@ fn parse(s: &Setting, value: &str) -> Option<Pick> {
         .map(Some)
 }
 
-/// The monitor's own size, when `VINT_MATCH_MONITOR` asks for it: the display's current
-/// mode's pixel size.
-fn monitor_size() -> Option<(u32, u32)> {
-    static SIZE: std::sync::OnceLock<Option<(u32, u32)>> = std::sync::OnceLock::new();
-    *SIZE.get_or_init(|| {
-        if !std::env::var("VINT_MATCH_MONITOR").is_ok_and(|v| !matches!(v.trim(), "" | "0")) {
-            return None;
-        }
-        use windows_sys::Win32::Graphics::Gdi::{
-            DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW,
-        };
-        // SAFETY: a plain query into a zeroed record of its own size.
-        let (w, h) = unsafe {
-            let mut mode: DEVMODEW = std::mem::zeroed();
-            mode.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
-            if EnumDisplaySettingsW(std::ptr::null(), ENUM_CURRENT_SETTINGS, &mut mode) == 0 {
-                return None;
-            }
-            (mode.dmPelsWidth, mode.dmPelsHeight)
-        };
-        let size = (1280..3840).contains(&w).then_some((w, h));
-        tracing::info!(
-            ?size,
-            width = w,
-            height = h,
-            "settings: VINT_MATCH_MONITOR asks for the monitor's size"
-        );
-        size
-    })
-}
-
 /// The environment's value for `s`, if a variable fixes it.
 fn env(s: &Setting) -> Option<(String, f64)> {
     let var = s.env?;
-    let text = if matches!(s.target, Target::UpscalerScale) {
-        // The render size stays what the default makes of a 4K output (1920 wide) while the
-        // output is the monitor's: the same picture as the reference build at fewer pixels.
-        std::env::var(var).ok().or_else(|| {
-            let explicit = ["VINT_NATIVE_OUTPUT", "VINT_NATIVE_SIZE", "VINT_RESOLUTION"]
-                .into_iter()
-                .any(|name| std::env::var_os(name).is_some());
-            monitor_size()
-                .filter(|_| !explicit)
-                .map(|(w, _)| format!("{:.4}", 1920.0 / f64::from(w)))
-        })?
-    } else {
-        std::env::var(var).ok()?
-    };
+    let text = std::env::var(var).ok()?;
     let value = match s.target {
-        Target::UpscalerScale => text
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .filter(|v| (0.33..=1.0).contains(v)),
+        // Presets come only from the linked picture setting.
+        Target::UpscalePreset => None,
         Target::Field { .. } => text
             .trim()
             .parse::<u32>()
@@ -377,7 +334,7 @@ fn ours(target: Target, value: Option<f64>) {
             vint_gpu::dlssfg::ask(value.unwrap_or(0.0) as u32);
         }
         Target::Upscaler => vint_gpu::dlss::ask_upscaler(value.map(|v| v as u32)),
-        Target::UpscalerScale => vint_gpu::dlss::ask_scale(value.unwrap_or(0.5)),
+        Target::UpscalePreset => vint_gpu::dlss::ask_preset(value),
         Target::Sharpening => vint_gpu::sharpen::ask(value.unwrap_or(0.0)),
         Target::Exposure => vint_gpu::planes::ask_exposure(value.unwrap_or(0.0)),
         Target::Borderless => vint_gpu::ask_borderless(value.map(|v| v >= 0.5)),
@@ -404,11 +361,7 @@ fn ours(target: Target, value: Option<f64>) {
             }
         }
         // The default leaves frame generation as the launcher started it (its own switches).
-        Target::FrameGen => {
-            if let Some(v) = value {
-                vint_gpu::dlssfg::ask_line(v.round() as u32);
-            }
-        }
+        Target::FrameGen => vint_gpu::dlssfg::ask_line(value.map(|v| v.round() as u32)),
         // The launcher gives the mod its size at the next start (from the file).
         Target::Ultrawide => {}
         Target::AntiLag => vint_gpu::antilag::ask(value.map(|v| v >= 0.5)),
@@ -467,6 +420,8 @@ fn display_choice(target: Target, text: &str) -> String {
         (Target::FsrVersion, version @ ("3.1" | "4.1")) => return format!("FSR {version}"),
         (Target::FrameGen, "xess 2x") => return "XeSS 2x".to_owned(),
         (Target::FrameGen, "fsr 3.1 2x") => return "FSR 3.1 2x".to_owned(),
+        (Target::FrameGen, "fsr 4 2x") => return "FSR 4 2x".to_owned(),
+        (Target::FrameGen, "fsr 2x") => return "FSR 2x (Auto)".to_owned(),
         _ => {}
     }
     let key = match text {
@@ -484,7 +439,6 @@ fn display_choice(target: Target, text: &str) -> String {
         "windowed" => Some("menu.choice.windowed"),
         "borderless" => Some("menu.choice.borderless"),
         "fullscreen" => Some("menu.choice.fullscreen"),
-        "ultra quality" => Some("menu.choice.ultra_quality"),
         "boost" => Some("menu.choice.boost"),
         "full" => Some("menu.choice.full"),
         "1 level down" => Some("menu.choice.1_level_down"),
@@ -503,7 +457,7 @@ fn ours_status(target: Target) -> String {
         Target::FrameGeneration => vint_gpu::dlssfg::status(),
         Target::Upscaler => vint_gpu::dlss::status(),
         // The render size and the output size of the last upscale, then how the upscaler stands.
-        Target::UpscalerScale => {
+        Target::UpscalePreset => {
             let [rw, rh, ow, oh] = vint_gpu::dlss::sizes();
             let status = vint_gpu::dlss::status();
             if rw > 0 && ow > 0 {
@@ -864,7 +818,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
                 read(block, width_at, Kind::U32) as u32,
                 read(block, height_at, Kind::U32) as u32,
             )),
-            Target::UpscalerScale
+            Target::UpscalePreset
             | Target::Reflex
             | Target::Upscaler
             | Target::Sharpening
@@ -915,7 +869,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
                     write(block, 0x640, Kind::U32, 2160.0);
                 }
             }
-            Target::UpscalerScale
+            Target::UpscalePreset
             | Target::Reflex
             | Target::Upscaler
             | Target::Sharpening

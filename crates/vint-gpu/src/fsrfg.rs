@@ -77,47 +77,75 @@ struct OverrideVersion {
     id: u64,
 }
 
-/// The version the settings' frame generation line pins ("3.1"), over `VINT_FSR_FG_VERSION`'s; `None`: that one's.
-static LIVE_PIN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-
-/// Pins FSR frame generation's version for the contexts made from now ("3.1"; `None`: as `VINT_FSR_FG_VERSION` says).
-pub fn pin_version(version: Option<&str>) {
-    *LIVE_PIN.lock().unwrap_or_else(|e| e.into_inner()) = version.map(str::to_owned);
+/// Generation and upscaling have independent provider series (4.0 vs 4.1).
+/// This is part of the feature key. It is sampled once per present so a
+/// menu edit cannot change the provider between matching and creation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Preference {
+    Auto,
+    Fsr31,
+    Fsr4,
 }
 
-/// The version id `VINT_FSR_FG_VERSION` asks for (`3.1`, `4.0`, `3.1.6`: the first version
-/// the runtime offers whose name holds it), if it names one the card has. `None`: the
-/// runtime picks the newest, as without the switch.
-fn pinned_version() -> Option<(u64, String)> {
-    static PINNED: std::sync::OnceLock<Option<(u64, String)>> = std::sync::OnceLock::new();
-    // The F10 menu's frame generation line (FSR 3.1 2x) pins its version for the contexts made after it.
-    if let Some(asked) = LIVE_PIN.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-        let found = ffx::versions(ffx::CREATE_FRAMEGENERATION)
-            .into_iter()
-            .find(|(_, name)| name.contains(asked.as_str()));
-        if found.is_some() {
-            return found;
+impl Preference {
+    pub(crate) fn from_line(line: u32) -> Self {
+        match line {
+            2 => Self::Fsr31,
+            3 => Self::Fsr4,
+            _ => Self::Auto,
         }
     }
-    PINNED
-        .get_or_init(|| {
-            let asked = std::env::var("VINT_FSR_FG_VERSION").ok()?.trim().to_owned();
-            if asked.is_empty() || asked.eq_ignore_ascii_case("default") {
-                return None;
-            }
-            let offered = ffx::versions(ffx::CREATE_FRAMEGENERATION);
-            let found = offered.iter().find(|(_, name)| name.contains(asked.as_str())).cloned();
-            match &found {
-                Some((_, name)) => tracing::info!(asked, version = %name, "FSR frame generation: version pinned by VINT_FSR_FG_VERSION"),
-                None => tracing::warn!(
-                    asked,
-                    offered = ?offered.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>(),
-                    "FSR frame generation: VINT_FSR_FG_VERSION names no version the card offers; the newest is taken"
-                ),
-            }
-            found
-        })
-        .clone()
+
+    fn request(self) -> Option<String> {
+        match self {
+            Self::Fsr31 => Some("3.1".into()),
+            Self::Fsr4 => Some("4".into()),
+            Self::Auto => std::env::var("VINT_FSR_FG_VERSION")
+                .ok()
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("default")),
+        }
+    }
+}
+
+/// AMD returns providers newest first. Match complete version components,
+/// so "4" accepts 4.0.2 but never a 3.x provider with patch number 4.
+fn matches_provider(name: &str, request: &str) -> bool {
+    name == request || name.strip_prefix(request).is_some_and(|s| s.starts_with('.'))
+}
+
+fn pinned_version(preference: Preference) -> Option<u64> {
+    let request = preference.request()?;
+    let offered = ffx::versions(ffx::CREATE_FRAMEGENERATION);
+    let found = offered.iter().find(|(_, name)| matches_provider(name, &request));
+    if let Some((id, name)) = found {
+        tracing::info!(%request, provider = %name, "FSR frame generation: selected provider");
+        Some(*id)
+    } else {
+        tracing::warn!(%request, ?offered, "FSR frame generation: requested version unavailable, using AMD selection");
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frame_gen_provider_family_is_independent_of_upscaling() {
+        assert_eq!(Preference::from_line(2).request().as_deref(), Some("3.1"));
+        assert_eq!(Preference::from_line(3).request().as_deref(), Some("4"));
+        for line in [0, 1, 4, u32::MAX] {
+            assert_eq!(Preference::from_line(line), Preference::Auto);
+        }
+        for ask in ["4", "4.0", "4.0.2"] {
+            assert!(matches_provider("4.0.2", ask));
+        }
+        assert!(matches_provider("3.1.6", "3.1"));
+        assert!(!matches_provider("4.0.2", "4.1"));
+        assert!(!matches_provider("3.1.4", "4"));
+        assert!(!matches_provider("3.10.1", "3.1"));
+    }
 }
 
 /// `ffxConfigureDescFrameGeneration`.
@@ -307,6 +335,7 @@ impl Context {
         format: DXGI_FORMAT,
         render: [u32; 2],
         flags: u32,
+        preference: Preference,
     ) -> Result<Context, String> {
         let api = ffx::api().ok_or("no FidelityFX runtime")?;
         // One creation, with the chain made anew for it: the version of the headers, the
@@ -348,13 +377,14 @@ impl Context {
             let result = unsafe { (api.create)(&mut handle, &mut desc.header, std::ptr::null()) };
             Ok((result, handle))
         };
-        let pinned = pinned_version();
-        let (mut result, mut handle) = create(pinned.as_ref().map(|(id, _)| *id))?;
+        let pinned = pinned_version(preference);
+        let (mut result, mut handle) = create(pinned)?;
         if pinned.is_some() && (result != OK || handle.is_null()) {
             // The pin refused: the runtime's own pick, as without the switch.
             tracing::warn!(
                 result,
-                "FSR frame generation: the pinned version was refused; made with the newest instead"
+                ?preference,
+                "FSR frame generation: requested version refused, retrying with AMD selection"
             );
             (result, handle) = create(None)?;
         }

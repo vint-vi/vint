@@ -166,7 +166,7 @@ static OFFERED: [OnceLock<Result<u32, String>>; 2] = [OnceLock::new(), OnceLock:
 /// The versions of FSR frame generation AMD's runtime offers on the card,
 /// newest first; and the one it runs for the last context made.
 static FSR_VERSIONS: OnceLock<Vec<String>> = OnceLock::new();
-static FSR_RUNS: Mutex<Option<String>> = Mutex::new(None);
+static FSR_RUNS: Mutex<Option<(crate::fsrfg::Preference, String)>> = Mutex::new(None);
 
 /// Why a generator was given up for the run, once it was.
 static GAVE_UP: [OnceLock<String>; 2] = [OnceLock::new(), OnceLock::new()];
@@ -246,20 +246,29 @@ pub fn ask_generator(which: Option<u32>) {
     );
 }
 
-/// The settings' frame generation line (the F10 menu, or the launcher through the settings file): 0 off, 1 XeSS 2x,
-/// 2 FSR 3.1 2x; from any thread, taken from the next frame. XeSS's and the layer's own never run together (XeSS
+/// F10 and the launcher share one line. 0 off, 1 XeSS 2x, 2 FSR 3.1,
+/// 3 FSR 4, 4 FSR Auto, None restores the launch switches. Applied at
+/// the next present. XeSS's and the layer's own never run together (XeSS
 /// takes the upscaler's inputs only while the layer's is off). XeSS runs only where its swap chain was made at the
 /// start (`VINT_XESS_FG`, [`crate::xefg::can_run`]); FSR runs at once in any run with an upscaler of the layer's.
-pub fn ask_line(choice: u32) {
+pub fn ask_line(choice: Option<u32>) {
+    // At load, the individual generator and count switches have already been read.
+    static STARTED: OnceLock<(u32, u32)> = OnceLock::new();
+    let &(initial, count) = STARTED.get_or_init(|| (ASKED_GENERATOR.load(Relaxed), asked()));
+    let choice = choice.unwrap_or(NO_LINE);
     ASKED_LINE.store(choice, Relaxed);
     match choice {
+        NO_LINE => {
+            crate::xefg::ask_running(crate::xefg::on());
+            ask_generator(Some(initial));
+            let _ = ask(count);
+        }
         1 => {
             let _ = ask(0);
             crate::xefg::ask_running(true);
         }
-        2 => {
+        2..=4 => {
             crate::xefg::ask_running(false);
-            crate::fsrfg::pin_version(Some("3.1"));
             ask_generator(Some(2));
             let _ = ask(1);
         }
@@ -285,7 +294,7 @@ pub fn line_status() -> String {
             Some((version, shown)) => format!("XeSS FG {version} {shown}x"),
             None => vint_core::i18n::format("status.fg_next_present", &[&"XeSS"]),
         },
-        2 => status(),
+        2..=4 => status(),
         _ => String::new(),
     }
 }
@@ -314,10 +323,13 @@ pub fn status() -> String {
             Generator::Dlss => {
                 vint_core::i18n::format("status.fg_dlss_active", &[&count, &(count + 1)])
             }
-            Generator::Fsr => vint_core::i18n::format(
-                "status.fg_fsr_active",
-                &[&count, &(count + 1), &fsr_version()],
-            ),
+            Generator::Fsr => match fsr_version() {
+                Some(version) => vint_core::i18n::format(
+                    "status.fg_fsr_active",
+                    &[&count, &(count + 1), &version],
+                ),
+                None => vint_core::i18n::format("status.fg_next_present", &[&"FSR"]),
+            },
         }
     };
     if asked > most {
@@ -327,16 +339,18 @@ pub fn status() -> String {
     said
 }
 
-/// The version of FSR frame generation that runs: the one AMD's runtime
-/// named for the last context made, else the newest it offers, which it
-/// makes unless told otherwise.
-pub(crate) fn fsr_version() -> String {
-    held(&FSR_RUNS).clone().unwrap_or_else(|| {
-        FSR_VERSIONS
-            .get()
-            .and_then(|v| v.first())
-            .map_or_else(|| "?".to_owned(), |v| format!("{v} (offered)"))
-    })
+fn fsr_preference() -> crate::fsrfg::Preference {
+    crate::fsrfg::Preference::from_line(ASKED_LINE.load(Relaxed))
+}
+
+/// Show only a context actually created for the current choice. A provider
+/// in the device capability list is not proof that the driver selected it.
+pub(crate) fn fsr_version() -> Option<String> {
+    let requested = fsr_preference();
+    held(&FSR_RUNS)
+        .as_ref()
+        .filter(|(preference, _)| *preference == requested)
+        .map(|(_, name)| name.clone())
 }
 
 /// What was asked for.
@@ -970,6 +984,7 @@ struct Pictures {
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Made {
     generator: Generator,
+    fsr: crate::fsrfg::Preference,
     /// The pictures' width, height and format.
     picture: (u32, u32, i32),
     render: [u32; 2],
@@ -983,6 +998,25 @@ struct Made {
 struct Feature {
     of: Of,
     made_for: Made,
+}
+
+#[test]
+fn frame_gen_provider_change_requires_fresh_history() {
+    use crate::fsrfg::Preference;
+    let original = Made {
+        generator: Generator::Fsr,
+        fsr: Preference::Fsr31,
+        picture: (2560, 1440, 28),
+        render: [1920, 1088],
+        flags: 8,
+        hdr10: false,
+    };
+    let ml = Made { fsr: Preference::Fsr4, ..original };
+    let auto = Made { fsr: Preference::Auto, ..original };
+    assert_ne!(ml, original);
+    assert_ne!(ml, auto);
+    assert_ne!(auto, original);
+    assert_eq!(Made { fsr: Preference::Fsr31, ..ml }, original);
 }
 
 enum Of {
@@ -1415,6 +1449,7 @@ fn make_feature(list: &ID3D12GraphicsCommandList, made: Made) -> Option<Feature>
             DXGI_FORMAT(picture.2),
             render,
             made.flags,
+            made.fsr,
         ) {
             Ok(context) => Some(Of::Fsr(context)),
             Err(why) => {
@@ -1440,13 +1475,14 @@ fn make_feature(list: &ID3D12GraphicsCommandList, made: Made) -> Option<Feature>
             "DLSS frame generation: feature made"
         ),
         Of::Fsr(context) => {
-            *held(&FSR_RUNS) = Some(context.provider.clone());
+            *held(&FSR_RUNS) = Some((made.fsr, context.provider.clone()));
             tracing::info!(
                 picture = format_args!("{}x{} format {}", picture.0, picture.1, picture.2),
                 render = format_args!("{}x{}", render[0], render[1]),
                 flags = format_args!("{:#x}", made.flags),
                 hdr10 = made.hdr10,
                 version = %context.provider,
+                requested = ?made.fsr,
                 card_memory_mb = context.memory / (1 << 20),
                 "FSR frame generation: context made"
             );
@@ -1715,6 +1751,7 @@ fn switch(
     if wanted == current && (wanted == 0 || running() == Some(generator)) {
         return current;
     }
+    *held(&FSR_RUNS) = None;
     if wanted == 0 {
         if let Some(mut p) = presenting.take() {
             // The last frame's own picture before the caller presents this
@@ -1875,6 +1912,11 @@ pub(crate) fn present(
     let hdr10 = out == Some(crate::hdr::Out::Pq);
     let wanted = Made {
         generator,
+        fsr: if generator == Generator::Fsr {
+            fsr_preference()
+        } else {
+            crate::fsrfg::Preference::Auto
+        },
         picture,
         render: inputs.render,
         flags: match generator {
@@ -1899,9 +1941,10 @@ pub(crate) fn present(
         );
         return aside(p, failed);
     };
-    let reset = p.anew || inputs.reset || p.earlier.is_none();
-    let earlier = p.earlier.unwrap_or(view);
     let mut feature = p.feature.clone().filter(|f| f.made_for == wanted);
+    let reset = p.anew || inputs.reset || p.earlier.is_none()
+        || (generator == Generator::Fsr && feature.is_none());
+    let earlier = p.earlier.unwrap_or(view);
     let mut made = None;
     // Why the generation failed, if it did.
     let mut failure: Option<String> = None;

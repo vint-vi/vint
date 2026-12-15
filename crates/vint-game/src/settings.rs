@@ -29,7 +29,7 @@ pub enum Target {
     Field { at: usize, kind: Kind },
     /// The render size while an upscaler of ours answers the title's, as
     /// a part of the output size (`apps/vint` `fsr_render_size`).
-    UpscalerScale,
+    UpscalePreset,
     /// The driver's low latency mode (`vint_gpu::reflex`): 0 off, 1 on,
     /// 2 on with boost.
     Reflex,
@@ -52,7 +52,7 @@ pub enum Target {
     /// The FSR upscaler's version (`vint_gpu::fsr::ask_version`), its digits as the value: 31 FSR 3.1, 41 FSR 4.1.
     /// Taken at the title's frame reset, which a change asks for.
     FsrVersion,
-    /// The menu's one frame generation line (`vint_gpu::dlssfg::ask_line`): 0 off, 1 XeSS 2x, 2 FSR 3.1 2x.
+    /// Shared with `vint_gpu::dlssfg::ask_line`. One generated frame per title frame.
     FrameGen,
     /// The community ultrawide mod's size, which the launcher gives it before the start (`VINT_ULTRAWIDE_DLL`):
     /// nothing in this run; the launcher takes the file's value at its next start. 0 off, 1 the monitor's, then
@@ -97,7 +97,7 @@ impl Target {
         match self {
             Target::Field { .. } | Target::OutputSize { .. } => None,
             Target::Upscaler => Some("DLSS where the card has it, else FSR"),
-            Target::UpscalerScale => Some("performance"),
+            Target::UpscalePreset => Some("auto"),
             Target::Sharpening => Some("off"),
             Target::Exposure => Some("0.0 EV"),
             Target::Borderless => Some("as the window is (Alt+Enter switches)"),
@@ -125,7 +125,7 @@ impl Target {
     pub const fn in_block(self) -> bool {
         match self {
             Target::Field { .. } | Target::OutputSize { .. } => true,
-            Target::UpscalerScale
+            Target::UpscalePreset
             | Target::Reflex
             | Target::Upscaler
             | Target::Sharpening
@@ -374,24 +374,23 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "upscaler_mode",
         page: Page::Picture,
-        label: "Render resolution",
-        about: "Render size while the upscaler works, each side as a part of the output's: native 1.0 (anti-aliasing only), ultra quality 0.77, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels.",
-        target: Target::UpscalerScale,
+        label: "FSR preset",
+        about: "Select one upscaling preset. Native AA uses full resolution. Auto follows output size. The game’s own upscaler is separate.",
+        target: Target::UpscalePreset,
         choices: &[
             c("native", 1.0),
-            c("ultra quality", 0.77),
-            c("quality", 2.0 / 3.0),
-            c("balanced", 0.58),
-            c("performance", 0.5),
+            c("quality", 1.0 / 1.5),
+            c("balanced", 1.0 / 1.7),
+            c("performance", 1.0 / 2.0),
             c("ultra performance", 1.0 / 3.0),
         ],
         when: When::Reset,
-        env: Some("VINT_UPSCALER_SCALE"),
+        env: None,
     },
     Setting {
         key: "fsr_version",
         page: Page::Picture,
-        label: "FSR technology",
+        label: "FSR upscaling",
         about: "Which AMD FSR upscales: FSR 3.1 (analytical, any card) or FSR 4.1 (machine learning), or off (the game's own upscaler). Default: as the launcher started it, the newest FSR the driver offers.",
         target: Target::FsrVersion,
         // off: the title's own upscaler in place of FSR (`vint_gpu::dlss::ask_upscaler`), at the frame reset too.
@@ -413,7 +412,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "dof",
         page: Page::Picture,
         label: "Depth of field",
-        about: "On lets the game blur objects outside camera focus. Off keeps near and far objects in focus. Default follows the launcher.",
+        about: "Off removes camera focus blur. Fog, motion blur and render resolution can still soften distant detail. Default follows the launcher.",
         target: Target::DepthOfField,
         choices: SWITCH,
         when: When::Now,
@@ -479,8 +478,8 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "temporal_aa",
         page: Page::Picture,
-        label: "Scene TAA",
-        about: "Off bypasses half-resolution scene colour history before FSR. Camera jitter, mirror AA and FSR remain unchanged.",
+        label: "Scene TAA (half resolution)",
+        about: "Off skips scene colour history. FSR still smooths edges, even at Native AA. Camera jitter and mirror AA are separate.",
         target: Target::TemporalAa,
         choices: SWITCH,
         when: When::Now,
@@ -602,9 +601,15 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_gen",
         page: Page::Picture,
         label: "Frame generation",
-        about: "One picture generated between each two of the title's: Intel XeSS 2x or AMD FSR 3.1 2x, or off. Smoother motion from about 40 real fps. XeSS switches live when the launcher started it; FSR always does.",
+        about: "Insert one frame between rendered frames. FSR 4 needs a compatible GPU. Auto uses AMD's selection or the launch preference. XeSS needs to be enabled at launch.",
         target: Target::FrameGen,
-        choices: &[c("off", 0.0), c("xess 2x", 1.0), c("fsr 3.1 2x", 2.0)],
+        choices: &[
+            c("off", 0.0),
+            c("xess 2x", 1.0),
+            c("fsr 2x", 4.0),
+            c("fsr 4 2x", 3.0),
+            c("fsr 3.1 2x", 2.0),
+        ],
         when: When::Now,
         env: None,
     },
@@ -655,23 +660,12 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "scaling_mode",
         page: Page::Picture,
-        label: "Render scale (title's)",
-        about: "The title's own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.",
-        // advancedGraphics.scalingMode: frame_render_ratio_by_mode_q.
+        // Internal switch used only when Upscaler = Off. Do not expose
+        // the title's fractional ratios alongside the shared preset.
+        label: "Native output",
+        about: "The launcher requests 1/1 when upscaling is turned off.",
         target: field(0x594, Kind::I32),
-        choices: &[
-            c("1/1", 0.0),
-            c("1/2", 1.0),
-            c("2/3", 2.0),
-            c("3/4", 3.0),
-            c("4/5", 4.0),
-            c("5/6", 5.0),
-            c("7/8", 6.0),
-            c("9/10", 7.0),
-            c("11/12", 8.0),
-            c("14/15", 9.0),
-            c("29/30", 10.0),
-        ],
+        choices: &[c("1/1", 0.0)],
         when: When::Reset,
         env: None,
     },

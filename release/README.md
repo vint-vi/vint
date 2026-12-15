@@ -1,4 +1,4 @@
-# VINT for Windows
+<h1><img src="vint-wordmark.svg" width="300" alt="VINT for Windows"></h1>
 
 1. Extract the entire archive to a new writable folder outside the source checkout. Keep the folder structure intact.
 2. Start **vint-launcher.exe**. The **Vint Launcher.cmd** shortcut opens the same launcher.
@@ -7,6 +7,8 @@
 On the RX 9070 XT, the tested settings were **2560 × 1440**, **FSR 4.1 Quality** and **frame generation off**. The frame limit is a cap. Native AA uses more GPU time.
 
 **Overview → Quick settings**, **Display** and search all edit the same choices. Auto follows the active profile. The summary explains when frame generation requires FSR. Custom window controls use the native Windows frame, corners and shadow.
+
+**Pipeline compilation** defaults to Smooth. Both modes remember previously used pipelines and prepare them at startup. Smooth can defer some draws to reduce hitches. Complete waits for missing pipelines, which can pause the game. New areas, driver changes and damaged cache entries can still require work. Keep the same cache folder between releases.
 
 The runner defaults to bounded graphics uploads, local upload staging on supported GPUs and separate job and recording workers on compatible CPUs. Existing advanced switches take precedence. Choose **Profiles → 1440p Quality** to apply the indoor test's picture settings. This leaves mods, folders and advanced switches alone.
 
@@ -42,9 +44,11 @@ Keep older VISE installers separate. If a manual installer reports a missing che
 
 Press **F10** in game and choose **Picture**. Press Enter to edit, use the arrow keys to choose a value, then Enter to apply or Esc to cancel. Default follows the startup choice.
 
+- **FSR preset** controls the input resolution. Choose Native AA, Quality, Balanced, Performance or Ultra Performance. Auto uses Native AA at 1080p, Quality at 1440p and Performance at 4K. At 1440p, Quality uses 1712 × 960 and Native AA uses 2560 × 1440. The same presets apply to XeSS.
+- **Frame generation** is separate from FSR upscaling. FSR 2x (Auto) uses AMD's selection on supported RX 9000 cards. Choose FSR 4 2x or FSR 3.1 2x to request a specific family. An unavailable choice falls back to AMD's selection. Check the status in F10 for the active version. Extra displayed frames are counted separately in recordings.
 - Ray Regeneration is experimental and starts off. The launcher’s Auto scope covers eligible opaque and glass reflections. The first live enable can pause briefly. The menu shows the bound surfaces or the game denoiser.
 - Choosing Water or All opts into experimental water reflections that can look softer or darker. Shadows and transmission keep the original rendering.
-- Scene TAA controls the game's scene history. FSR remains active. Heat haze covers the above-water effect. DoF and vignette can be toggled independently. Motion blur can request a renderer reset.
+- Scene TAA controls the game's half-resolution scene history. FSR still smooths edges, including in Native AA. Depth of field can only change a scene where the camera is applying blur. Motion blur, fog and low input resolution can also soften distant detail. Heat haze covers the above-water effect.
 
 ## Files
 

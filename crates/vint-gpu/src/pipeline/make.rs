@@ -36,6 +36,7 @@ use std::time::{Duration, Instant};
 
 use super::Shader;
 use super::host::{GraphicsState, HostPipeline};
+use super::learned;
 use super::variants::Variants;
 
 /// Previously drawn graphics PSOs stay live on the next startup.
@@ -90,13 +91,13 @@ fn refresh_drawn_commit_guard() {
                 limit_mib = limit >> 20,
                 headroom_mib = limit.saturating_sub(used) >> 20,
                 floor_mib = DRAWN_LOW_COMMIT_HEADROOM_BYTES >> 20,
-                "pipelines: Windows commit headroom fell below 4 GiB; pausing drawn-pipeline and quad mask variant retention to avoid OOM"
+                "pipelines: Windows commit headroom fell below 4 GiB. Pausing extra compute, drawn-pipeline and quad mask variant retention to avoid OOM"
             );
         }
     }
 }
 
-fn parse_keep_drawn_pipelines(value: Option<&str>) -> bool {
+fn default_on(value: Option<&str>) -> bool {
     !value.is_some_and(|v| {
         matches!(
             v.trim().to_ascii_lowercase().as_str(),
@@ -108,25 +109,58 @@ fn parse_keep_drawn_pipelines(value: Option<&str>) -> bool {
 fn keep_drawn_pipelines_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| {
-        preload()
-            && parse_keep_drawn_pipelines(
-                std::env::var("VINT_KEEP_DRAWN_PIPELINES").ok().as_deref(),
-            )
+        preload() && default_on(std::env::var("VINT_KEEP_DRAWN_PIPELINES").ok().as_deref())
     })
 }
 
-fn drawn_before(key: &str) -> bool {
-    static DRAWN: OnceLock<HashSet<String>> = OnceLock::new();
-    DRAWN.get_or_init(|| {
+/// One immutable snapshot for racing live creations and the list scanner.
+/// The text files were written sequentially. If a run ended between them,
+/// any surviving first-use record identifies a graphics state exactly.
+struct Usage {
+    used: HashSet<String>,
+    drawn: HashSet<String>,
+    hot: Vec<String>,
+}
+
+impl Usage {
+    fn graphics(&self, key: &str) -> bool {
+        self.drawn.contains(key) || self.used.contains(key)
+    }
+
+    fn mask(&self, parent: &str) -> bool {
+        if self.drawn.is_empty() && self.used.is_empty() {
+            return false;
+        }
+        self.graphics(&quad_digest(parent).to_hex()[..32])
+    }
+}
+
+fn usage() -> &'static Usage {
+    static USAGE: OnceLock<Usage> = OnceLock::new();
+    USAGE.get_or_init(|| {
         refresh_drawn_commit_guard();
-        let drawn = super::created::drawn();
-        tracing::info!(count = drawn.len(), "pipelines: graphics pipelines drawn in earlier runs are kept resident (VINT_KEEP_DRAWN_PIPELINES=0 to disable)");
-        drawn
-    }).contains(key)
+        let used = super::created::used();
+        let mut drawn = super::created::drawn();
+        let hot = super::created::hots_ordered();
+        tracing::info!(
+            used = used.len(),
+            drawn = drawn.len(),
+            hot = hot.len(),
+            "pipelines: previous use records for compute selection and graphics retention"
+        );
+        drawn.extend(hot.iter().cloned());
+        Usage { used, drawn, hot }
+    })
 }
 
 fn keep_drawn_pipeline(key: &str) -> bool {
-    keep_drawn_pipelines_enabled() && !DRAWN_COMMIT_LOW.load(Ordering::Relaxed) && drawn_before(key)
+    keep_drawn_pipelines_enabled()
+        && !DRAWN_COMMIT_LOW.load(Ordering::Relaxed)
+        && usage().graphics(key)
+}
+
+fn learned_compute(key: &str) -> bool {
+    preload() && !DRAWN_COMMIT_LOW.load(Ordering::Relaxed) && learned::previous().compute(key)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,15 +181,6 @@ fn parse_cold_driver(value: Option<&str>) -> ColdDriver {
 fn cold_driver_mode() -> ColdDriver {
     static MODE: OnceLock<ColdDriver> = OnceLock::new();
     *MODE.get_or_init(|| parse_cold_driver(std::env::var("VINT_PRELOAD_COLD").ok().as_deref()))
-}
-
-fn drawn_ever(key: &str) -> bool {
-    static DRAWN: OnceLock<HashSet<String>> = OnceLock::new();
-    DRAWN.get_or_init(|| {
-        let drawn = super::created::drawn();
-        tracing::info!(count = drawn.len(), "pipelines: with the driver's own cache cold, graphics pipelines drawn in earlier runs are made at the start and released (VINT_PRELOAD_COLD=off: not)");
-        drawn
-    }).contains(key)
 }
 
 fn warms_driver_for(
@@ -179,7 +204,7 @@ fn warms_driver(compute: bool, key: &str) -> bool {
         mode,
         compute,
         mode != ColdDriver::Off && super::blobs::driver_cache_maybe_cold(),
-        || drawn_ever(key),
+        || usage().graphics(key),
     )
 }
 
@@ -239,8 +264,8 @@ pub(crate) struct Pending {
     /// ([`Pending::make`]): the title's creation of it queues it no more
     /// ([`queue`]), the first draw or dispatch with it does.
     warmed: AtomicBool,
-    /// A compute pipeline the lazy preload leaves out ([`queue`]): the workers make it only for its
-    /// blob, and not at all when its blob is on disk; its first dispatch then loads it.
+    /// A compute pipeline normally loaded at first dispatch. A successful
+    /// expensive use can promote it while commit headroom permits.
     lazy: AtomicBool,
     /// Draws and dispatches dropped while it was being made: how many, the
     /// first and the last frame ([`note_dropped`]).
@@ -258,7 +283,7 @@ pub(crate) struct Pending {
     base: Option<Arc<Pending>>,
     /// Marked from the previous run's first-draw-ordered hot list.
     preload_resident: AtomicBool,
-    hot_noted: AtomicBool,
+    learned: learned::Candidate,
 }
 
 // SAFETY: D3D12 objects are free-threaded; the graphics state (whose input
@@ -288,7 +313,7 @@ impl Pending {
             dropped_since: OnceLock::new(),
             base: None,
             preload_resident: AtomicBool::new(false),
-            hot_noted: AtomicBool::new(false),
+            learned: learned::Candidate::default(),
             quad: false,
         }
     }
@@ -322,13 +347,21 @@ impl Pending {
             dropped_since: OnceLock::new(),
             base: Some(base.clone()),
             preload_resident: AtomicBool::new(false),
-            hot_noted: AtomicBool::new(false),
+            learned: learned::Candidate::default(),
         }
     }
 
     /// What identifies it across runs ([`key_of`]).
     pub(crate) fn key(&self) -> &str {
         &self.key
+    }
+
+    fn note_learned(&self) {
+        if let Some(parent) = &self.base {
+            super::created::note_learned(true, &parent.key);
+        } else if self.computes() {
+            super::created::note_learned(false, &self.key);
+        }
     }
 
     /// Snapshot only. Never trigger or wait for creation to explain a missed draw.
@@ -392,7 +425,11 @@ impl Pending {
         // since makes it now; one asking later finds it released.
         let prewarming = PREWARMING.load(Ordering::Relaxed);
         let computes = self.computes();
-        let defer_compute = computes && self.lazy.load(Ordering::Relaxed);
+        let lazy = computes && self.lazy.load(Ordering::Relaxed);
+        // The scan can enqueue thousands of jobs before the workers catch
+        // up. Check headroom again when actually retaining an extra PSO.
+        let promoted = lazy && learned_compute(&self.key);
+        let defer_compute = lazy && !promoted;
         let keep_drawn = !prewarming && !computes && keep_drawn_pipeline(&self.key);
         let hot = !prewarming
             && !computes
@@ -409,6 +446,8 @@ impl Pending {
         let warming = (!keep_resident && (defer_compute || !computes))
             && self.asked.load(Ordering::Relaxed) == u64::MAX
             && !for_driver;
+        let track =
+            (computes || self.quad).then(|| (super::blobs::compiled_here(), Instant::now()));
         let (mut made, passed) = super::blobs::unless_on_disk(warming, host);
         if passed {
             let released = {
@@ -447,16 +486,28 @@ impl Pending {
                 &KEPT_FOR_DRAWS
             };
             let prev = kept.fetch_add(u64::from(made.is_some()), Ordering::Relaxed);
-            if (keep_drawn || keep_quad || hot)
+            if (keep_drawn || keep_quad || hot || promoted)
                 && made.is_some()
                 && (prev + 1).is_multiple_of(DRAWN_COMMIT_CHECK_STRIDE)
             {
                 refresh_drawn_commit_guard();
             }
-            let _ = self.made.set(made.map(|host| {
+            let variants = made.map(|host| {
                 let graphics = self.base.as_deref().unwrap_or(self).graphics.as_deref();
                 Variants::new(host, &self.shaders, graphics, self.quad)
-            }));
+            });
+            let success = variants.is_some();
+            let _ = self.made.set(variants);
+            if success
+                && let Some((before, began)) = track
+                && self.learned.ready(
+                    self.quad,
+                    super::blobs::compiled_here() != before,
+                    began.elapsed(),
+                )
+            {
+                self.note_learned();
+            }
         } else {
             RELEASED.fetch_add(1, Ordering::Relaxed);
             if for_driver && made.is_some() {
@@ -629,22 +680,15 @@ pub(crate) fn waiting() -> u64 {
 /// queues it on first use.
 pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
     let frame = crate::frame::current();
-    if !p.computes() && !p.hot_noted.swap(true, Ordering::Relaxed) {
-        super::created::note_hot(&p.key);
-    }
     if p.asked.load(Ordering::Relaxed) == u64::MAX
         && p.asked
             .compare_exchange(u64::MAX, frame, Ordering::Relaxed, Ordering::Relaxed)
             .is_ok()
     {
-        // Record this pipeline as actually used, for prioritizing next run's compile order.
-        super::created::note_used(&p.key);
-        if !p.computes() {
-            super::created::note_drawn(&p.key);
-        }
-        if let Some(base) = &p.base {
-            // The next start makes the variant with its pipeline ([`listed`]).
-            super::created::note_quad(&base.key);
+        let computes = p.computes();
+        super::created::note_used(&p.key, !computes, p.base.as_deref().map(Pending::key));
+        if (p.quad || computes) && p.learned.asked() {
+            p.note_learned();
         }
     }
     if p.made.get().is_none() {
@@ -920,12 +964,12 @@ fn wait_for(p: &Arc<Pending>, frame: u64) {
         }
     }
     let waited = started.elapsed();
-    // Remember slow compute loads (>= 50 ms) so future runs preload them ahead of dispatch.
-    if p.computes()
-        && waited >= Duration::from_millis(50)
+    // Include queue time when the worker's creation alone was quick.
+    if (p.computes() || p.quad)
         && p.made.get().is_some_and(Option::is_some)
+        && p.learned.ready(p.quad, false, waited)
     {
-        super::opening::note_slow(&p.key);
+        p.note_learned();
     }
     let mut episode = EPISODE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(e) = episode.as_mut() {
@@ -1235,7 +1279,15 @@ fn until_made(p: &Pending, left: Duration) {
 
 /// The key of the quad mask variant of the pipeline with `key`.
 fn quad_key(key: &str) -> String {
-    blake3::hash(format!("{key} quad mask").as_bytes()).to_hex()[..32].to_owned()
+    quad_digest(key).to_hex()[..32].to_owned()
+}
+
+/// Preserve the original digest without allocating a string per candidate.
+fn quad_digest(key: &str) -> blake3::Hash {
+    let mut hash = blake3::Hasher::new();
+    hash.update(key.as_bytes());
+    hash.update(b" quad mask");
+    hash.finalize()
 }
 
 /// One entry per live or restored key. A previous draw may have identified
@@ -1306,27 +1358,24 @@ fn queue(p: &Arc<Pending>) {
     if p.shaders.is_empty() || super::skipped_shader(&p.shaders).is_some() {
         return;
     }
-    // A compute pipeline no earlier run ever dispatched is not made ahead (game or Compile Shaders): it waits for
-    // its first use. Its blob only points into the driver's own cache, so with that cache cold (driver update,
-    // the driver starting a new cache) each costs 0.3-3 s: all 88k of them took ~5 h on an RX 9070 XT, the few
-    // thousand used ones minutes. VINT_COMPUTE_ALL=1 makes all of them again.
-    let selected = p.computes() && preload() && selected_compute().contains(&p.key);
-    if p.computes() && !selected && !compute_all() && !was_used(&p.key) {
-        return;
-    }
-    // Once an opening scene has been recorded, compute PSOs not used in the opening (or measured
-    // slow) are made only for their blob ([`Pending::lazy`]): with it on disk not at all, so they
-    // never occupy RAM until dispatched. Without one (an update that changed the translation, a
-    // new driver) the workers compile it now: left to its first dispatch, the title's thread
-    // compiled it in play, 5-20 s freezes (RX 6900 XT, RX 9070 XT on 2026.12.10.2).
-    if p.computes()
-        && !selected
-        && HEARTBEAT.load(Ordering::Relaxed) != 0
-        && waits_for_all()
-        && let Some(opening) = super::opening::previous()
-        && !opening.contains(&p.key)
-    {
-        p.lazy.store(true, Ordering::Relaxed);
+    if p.computes() {
+        // The same selection applies to a live creation racing the scan.
+        // The learned and opening sets already prove previous use, even if
+        // the separate usage file was lost.
+        let selected = preload()
+            && (selected_compute().contains(&p.key) || super::opening::previous().contains(&p.key));
+        if !selected && !learned_compute(&p.key) && !compute_all() && !was_used(&p.key) {
+            return;
+        }
+        // A lazy job still builds a missing blob. Loading an existing one
+        // is deferred until dispatch unless this key has been promoted.
+        if !selected
+            && super::opening::enabled()
+            && HEARTBEAT.load(Ordering::Relaxed) != 0
+            && waits_for_all()
+        {
+            p.lazy.store(true, Ordering::Relaxed);
+        }
     }
     start(p, QUEUED);
 }
@@ -1339,15 +1388,12 @@ fn compute_all() -> bool {
 
 /// Whether an earlier run used this pipeline. With no list yet (first runs) every one counts as used.
 fn was_used(key: &str) -> bool {
-    static USED: OnceLock<HashSet<String>> = OnceLock::new();
-    let used = USED.get_or_init(|| {
-        let used = super::created::used();
-        if !used.is_empty() {
-            tracing::info!(used = used.len(), "pipelines: compute pipelines made ahead only if an earlier run used them (VINT_COMPUTE_ALL=1 makes all)");
-        }
-        used
-    });
-    used.is_empty() || used.contains(key)
+    let usage = usage();
+    usage.used.contains(key)
+        || (usage.used.is_empty()
+            && usage.drawn.is_empty()
+            && learned::previous().counts() == (0, 0)
+            && super::opening::previous().is_empty())
 }
 
 /// At the title's creation of a pipeline: the one with its key, queued for
@@ -1395,15 +1441,14 @@ fn preload() -> bool {
     })
 }
 
-/// Whether the quad mask variants of the listed pipelines are made ahead of
-/// time ([`listed`]).
+/// Whether the scanner also synthesizes speculative variants for other
+/// states that share a render-target layout with a recorded mask.
 ///
 /// The host driver compiles a quad mask variant as its own pipeline (its own
 /// pixel program), so making all of them ahead of time is a compile of every
 /// one of them, and a run may never draw most of them (11,217 of the 88,546
-/// on a card whose driver takes seconds a pipeline). The reference leaves
-/// them out too: its quad prewarm is off by default, and a draw that
-/// asks for a variant waits for it then.
+/// on a card whose driver takes seconds a pipeline). Exact learned,
+/// recorded and profiled masks do not depend on this heuristic.
 ///
 /// `VINT_QUAD_PREWARM_ALL=1` makes them all ahead of time as before.
 fn quad_prewarm() -> bool {
@@ -1423,6 +1468,16 @@ fn quad_prewarm() -> bool {
 
 /// The exact keys of prior quad requests are independent of the looser
 /// target-set heuristic. Never synthesize variants for compute pipelines.
+const MAX_AUTO_MASKS: usize = 4096;
+
+fn exact_masks_enabled() -> bool {
+    default_on(std::env::var("VINT_PREWARM_SEEN_QUADS").ok().as_deref())
+}
+
+fn room_for_mask(enabled: bool, low_commit: bool, admitted: usize) -> bool {
+    enabled && !low_commit && admitted < MAX_AUTO_MASKS
+}
+
 fn prewarm_quad(
     graphics: bool,
     matching_targets: bool,
@@ -1449,22 +1504,24 @@ fn listed() {
             let bytes = super::created::container_bytes();
             let mut stored = super::created::ListedShaders::new(&bytes);
             let with_variant = super::created::quads();
+            let usage = usage();
+            let learned = learned::previous();
+            let (learned_compute, learned_masks) = learned.counts();
+            let mut learned_compute_matches = HashSet::new();
+            let mut learned_mask_matches = HashSet::new();
             let selected_quads = read_profile("VINT_QUAD_PREWARM");
             let mut matched_quads = HashSet::new();
-            let seen_only = std::env::var_os("VINT_PREWARM_SEEN_QUADS").is_some_and(|v| v == "1");
+            let seen_only = exact_masks_enabled();
             let all_targets = quad_prewarm();
-            if seen_only {
-                tracing::info!(
-                    recorded = with_variant.len(),
-                    all_targets,
-                    "Vint prewarming recorded quad mask variants"
-                );
-            }
+            tracing::info!(
+                recorded = with_variant.len(),
+                enabled = seen_only,
+                limit = MAX_AUTO_MASKS,
+                all_targets,
+                "VINT exact mask replay (VINT_PREWARM_SEEN_QUADS=0 disables automatic replay)"
+            );
             let hot_keys: HashSet<String> = if preload_resident_enabled() {
-                super::created::hots_ordered()
-                    .into_iter()
-                    .take(hot_max())
-                    .collect()
+                usage.hot.iter().take(hot_max()).cloned().collect()
             } else {
                 HashSet::new()
             };
@@ -1472,16 +1529,22 @@ fn listed() {
             // Pipelines actually drawn with in earlier runs come first: they are the ones
             // the title will need immediately, and on a cold cache they must not wait
             // behind the tens of thousands it never touches.
-            let used = super::created::used();
+            let used = &usage.used;
             let selected = selected_compute();
-            if !used.is_empty() || !selected.is_empty() {
+            let prior = super::opening::previous();
+            if !used.is_empty()
+                || !selected.is_empty()
+                || !prior.is_empty()
+                || learned_compute + learned_masks > 0
+            {
                 list.sort_by_cached_key(|listed| {
                     let key = listed.key();
-                    if matches!(listed.shaders.as_slice(), [("compute", _)])
-                        && selected.contains(&key)
+                    let compute = matches!(listed.shaders.as_slice(), [("compute", _)]);
+                    if (compute && (selected.contains(&key) || learned.compute(&key)))
+                        || (!compute && learned.mask(&key))
                     {
                         0
-                    } else if used.contains(&key) {
+                    } else if used.contains(&key) || (compute && prior.contains(&key)) {
                         1
                     } else {
                         2
@@ -1492,17 +1555,29 @@ fn listed() {
                     "pipelines: previously used pipelines prioritized"
                 );
             }
-            let target_sets: HashSet<String> = list
-                .iter()
-                .filter(|listed| with_variant.contains(&listed.key()))
-                .filter_map(|listed| Some(listed.graphics()?.target_set()))
-                .collect();
-            let [mut resolved, mut variants, mut without_shader] = [0u64; 3];
+            // Exact replay needs no second pass over every recipe to hash
+            // its graphics state. Collect target-set diagnostics as we go.
+            let mut target_sets = HashSet::new();
+            if all_targets {
+                for listed in &list {
+                    let key = listed.key();
+                    if (with_variant.contains(&key) || learned.mask(&key) || usage.mask(&key))
+                        && let Some(graphics) = listed.graphics()
+                    {
+                        target_sets.insert(graphics.target_set());
+                    }
+                }
+            }
+            let [mut resolved, mut without_shader] = [0u64; 2];
+            let mut variants = HashSet::new();
+            let mut exact = 0usize;
+            let mut recovered_masks = 0usize;
             // The shaders of the listed pipelines, each one once: they are
             // translated ahead of the pipelines that use them ([`Queue::pretranslate`]),
             // so that the driver's own compile of a shader happens at a pipeline
             // that already has the code.
             let mut matched = HashSet::new();
+            let mut prior_matches = HashSet::new();
             let mut seen_shaders: HashSet<usize> = HashSet::new();
             let mut unique_shaders: Vec<Arc<Shader>> = Vec::new();
             for listed in &list {
@@ -1527,10 +1602,27 @@ fn listed() {
                         .as_ref()
                         .is_some_and(|g| target_sets.contains(&g.target_set()));
                 let pending = Pending::new(shaders, graphics);
-                let recorded_quad = has_graphics && with_variant.contains(pending.key());
+                let graphics = has_graphics && !pending.computes();
+                let learned_quad = graphics && learned.mask(pending.key());
+                let recorded = learned_quad || (graphics && with_variant.contains(pending.key()));
+                let recovered = graphics && !recorded && usage.mask(pending.key());
+                let recorded_quad = recorded || recovered;
+                recovered_masks += usize::from(recovered);
                 let p = share_recorded(pending, recorded_quad);
+                if !all_targets
+                    && recorded_quad
+                    && let Some(g) = &p.graphics
+                {
+                    target_sets.insert(g.target_set());
+                }
                 if p.computes() && selected.contains(p.key()) {
                     matched.insert(p.key().to_owned());
+                }
+                if p.computes() && learned.compute(p.key()) {
+                    learned_compute_matches.insert(p.key().to_owned());
+                }
+                if p.computes() && prior.contains(p.key()) {
+                    prior_matches.insert(p.key().to_owned());
                 }
                 if !p.computes() && hot_keys.contains(p.key()) {
                     p.preload_resident.store(true, Ordering::Relaxed);
@@ -1538,18 +1630,19 @@ fn listed() {
                 }
                 queue(&p);
                 resolved += 1;
-                // All three opt-ins share the same queue and retention rules.
-                let graphics = has_graphics && !p.computes();
+                // A learned mask overlaps the existing recorded list and
+                // optional profiles. Queue its exact variant only once.
                 let profiled = profile_quad(graphics, p.key(), &selected_quads);
-                if profiled
-                    || prewarm_quad(
-                        graphics,
-                        matching_targets,
-                        all_targets,
-                        seen_only,
-                        recorded_quad,
-                    )
+                if learned_quad {
+                    learned_mask_matches.insert(p.key().to_owned());
+                }
+                let auto =
+                    room_for_mask(seen_only, DRAWN_COMMIT_LOW.load(Ordering::Relaxed), exact);
+                if (profiled
+                    || prewarm_quad(graphics, matching_targets, all_targets, auto, recorded_quad))
+                    && variants.insert(p.key().to_owned())
                 {
+                    exact += usize::from(auto && recorded_quad);
                     let q = shared(Pending::quad_of(&p));
                     if profiled {
                         matched_quads.insert(q.key().to_owned());
@@ -1559,7 +1652,6 @@ fn listed() {
                         hot_marked += 1;
                     }
                     queue(&q);
-                    variants += 1;
                 }
             }
             // The shaders first: the workers translate them before they make the
@@ -1574,12 +1666,20 @@ fn listed() {
                 listed = list.len(),
                 selected_compute = selected.len(),
                 matched_compute = matched.len(),
-                selected_outside_history = matched.difference(&used).count(),
+                selected_outside_history = matched.difference(used).count(),
+                matched_opening_or_slow = prior_matches.len(),
+                prior_outside_used = prior_matches.difference(used).count(),
+                learned_compute,
+                matched_learned_compute = learned_compute_matches.len(),
+                learned_masks,
+                matched_learned_masks = learned_mask_matches.len(),
                 resolved,
                 known_pipelines = known(),
                 jobs_submitted = SUBMITTED.load(Ordering::Relaxed),
                 pretranslate_shaders = pretranslate,
-                quad_mask_variants = variants,
+                quad_mask_variants = variants.len(),
+                exact_masks = exact,
+                recovered_masks,
                 selected_quads = selected_quads.len(),
                 matched_quads = matched_quads.len(),
                 hot_resident = hot_marked,
@@ -2575,6 +2675,208 @@ fn left_out(shaders: &[Arc<Shader>]) -> Option<&'static str> {
 mod tests {
     use super::*;
 
+    /// Use a private copy as read-only input. New processes exercise the
+    /// actual startup queue, driver and writer against an isolated cache.
+    /// No title execution, command lists, or changes to the input cache.
+    #[test]
+    #[ignore = "isolated D3D12 test with VINT_LIST_BENCH_DIR and private TEMP"]
+    fn pipeline_learning_device_restart() {
+        use super::super::{blobs, created};
+        use std::path::PathBuf;
+        use std::{env, fs};
+        const REPLAY: &str = "VINT_TEST_LEARNING_PID";
+        let replay = env::var(REPLAY).ok().map(|s| s.parse::<u32>().unwrap());
+        let pid = replay.unwrap_or_else(std::process::id);
+        let dir = env::temp_dir().join(format!("vint-learn-test-{pid}"));
+        vint_core::policy::ensure_outside_repo(&dir).unwrap();
+        let phase = if replay.is_some() {
+            assert!(dir.join("private-fixture").is_file());
+            env::var("VINT_TEST_LEARNING_PHASE")
+                .unwrap()
+                .parse::<usize>()
+                .unwrap()
+        } else {
+            fs::create_dir(&dir).unwrap();
+            fs::write(dir.join("private-fixture"), b"").unwrap();
+            0
+        };
+        blobs::use_pipeline_cache(dir.clone());
+        assert_eq!(blobs::dir(), Some(&dir));
+        static TEST_HEARTBEAT: AtomicU64 = AtomicU64::new(0);
+        feed_watchdog_at(std::ptr::addr_of!(TEST_HEARTBEAT) as usize);
+        crate::shader_replace::open().expect("set VINT_SHADER_REPLACE to the built replacements");
+        crate::host::host().expect("D3D12 device");
+        let check = |total: u64, builds: u64| {
+            let deadline = Instant::now() + Duration::from_secs(60);
+            while waiting() > 0 || (phase > 0 && !LISTED_QUEUED.load(Ordering::Acquire)) {
+                assert!(Instant::now() < deadline, "queue did not drain");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let before = Progress::snapshot(0);
+            let made = blobs::MADE.load(Ordering::Relaxed);
+            let loaded = blobs::LOADED.load(Ordering::Relaxed);
+            println!(
+                "phase={phase} smooth={} {before:?} built={made} loaded={loaded}",
+                smooth()
+            );
+            let known = if phase == 6 { 8 } else { total };
+            assert_eq!(
+                (before.known, before.total, before.done),
+                (known, total, total)
+            );
+            assert_eq!(made, builds);
+            assert_eq!(loaded, total - builds);
+            let entries = SHARED
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .entries
+                .values()
+                .cloned()
+                .collect::<Vec<_>>();
+            assert_eq!(entries.len() as u64, total);
+            for p in entries {
+                assert!(p.made.get().is_some_and(Option::is_some));
+                assert!(std::ptr::eq(ready(&p).unwrap(), ready(&p).unwrap()));
+            }
+            assert_eq!(
+                Progress::snapshot(0),
+                before,
+                "a repeat use submitted new work"
+            );
+        };
+        if phase > 0 {
+            listed();
+            let previous = phase.min(2);
+            check(
+                if phase == 6 { 6 } else { 4 * previous as u64 },
+                u64::from(phase == 3),
+            );
+            if phase < 6 {
+                let history = if phase == 5 { 0 } else { previous };
+                assert_eq!(learned::previous().counts(), (history, history));
+            }
+        }
+        if phase <= 1 {
+            let source = PathBuf::from(env::var_os("VINT_LIST_BENCH_DIR").unwrap());
+            let mut asked = Vec::new();
+            for (record, listed, shaders) in created::private_examples(&source, phase) {
+                let p = shared(Pending::new(shaders, listed.graphics()));
+                assert_eq!(p.key(), listed.key());
+                created::note(p.key(), &record, &p.shaders);
+                if phase == 1 && p.computes() {
+                    queue(&p);
+                    assert_eq!(p.queue_state.load(Ordering::Relaxed), NOT_QUEUED);
+                }
+                if p.shaders.iter().any(|s| s.stage == "mesh") {
+                    asked.push(shared(Pending::quad_of(&p)));
+                }
+                asked.push(p);
+            }
+            for p in &asked {
+                let immediate = ready(p).is_some();
+                until_made(p, Duration::from_secs(60));
+                assert!(
+                    p.made.get().is_some_and(Option::is_some),
+                    "failed: {:?}",
+                    p.shaders
+                );
+                println!(
+                    "first request compute={} mask={} ready_on_return={immediate}",
+                    p.computes(),
+                    p.quad
+                );
+            }
+            check((phase as u64 + 1) * 4, 4);
+        }
+        super::super::save_pipeline_cache();
+        if phase < 5 {
+            let records = (phase + 1).min(2);
+            assert_eq!(
+                learned::History::load(&dir).unwrap().counts(),
+                (records, records)
+            );
+        }
+        if replay.is_none() {
+            let restart = |phase: usize| {
+                let mut command = std::process::Command::new(env::current_exe().unwrap());
+                command
+                    .args([
+                        "--exact",
+                        "pipeline::make::tests::pipeline_learning_device_restart",
+                        "--ignored",
+                        "--nocapture",
+                        "--test-threads=1",
+                    ])
+                    .env(REPLAY, pid.to_string())
+                    .env("VINT_TEST_LEARNING_PHASE", phase.to_string())
+                    .env("VINT_LAZY_COMPUTE", if phase >= 4 { "0" } else { "1" })
+                    .env_remove("VINT_COMPUTE_PREWARM")
+                    .env_remove("VINT_QUAD_PREWARM")
+                    .env_remove("VINT_QUAD_PREWARM_ALL")
+                    .env_remove("VINT_PREWARM_SEEN_QUADS");
+                if phase == 6 {
+                    command.env("VINT_PREWARM_SEEN_QUADS", "0");
+                }
+                let status = command.status().unwrap();
+                assert!(status.success(), "restart failed");
+            };
+            restart(1); // original four + new in-game discoveries
+            // Simulate lost legacy text metadata in this disposable copy.
+            fs::write(dir.join("quad-pipelines.txt"), b"torn").unwrap();
+            fs::write(dir.join("used-pipelines.txt"), "0".repeat(32)).unwrap();
+            restart(2); // all eight eagerly loaded, no external profiles
+            let blob = fs::read_dir(dir.join("blobs"))
+                .unwrap()
+                .flatten()
+                .flat_map(|s| fs::read_dir(s.path()).unwrap().flatten())
+                .find(|f| f.path().is_file())
+                .unwrap();
+            fs::write(blob.path(), b"damaged test blob").unwrap();
+            restart(3); // exactly one rebuild
+            restart(4); // repair survives, eager compute path
+            // An interruption left only the use list. It identifies both
+            // ordinary graphics PSOs and mask variants by their exact key.
+            for name in [
+                "quad-pipelines.txt",
+                "drawn-pipelines.txt",
+                "hot-pipelines.txt",
+                "learned-pipelines-v1.bin",
+            ] {
+                fs::write(dir.join(name), b"torn").unwrap();
+            }
+            // One compute request only survives in the old slow-key file.
+            // Duplicates and an unrelated full digest cannot add jobs.
+            let slow = SHARED
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .entries
+                .values()
+                .find(|p| p.computes())
+                .unwrap()
+                .key
+                .clone();
+            let mut used = created::used();
+            assert!(used.remove(&slow));
+            fs::write(
+                dir.join("used-pipelines.txt"),
+                used.into_iter().collect::<Vec<_>>().join("\n"),
+            )
+            .unwrap();
+            fs::write(
+                dir.join("slow-compute-keys.txt"),
+                format!("\n{slow}\n\n{slow}\n{}\n", "f".repeat(32)),
+            )
+            .unwrap();
+            restart(5);
+            restart(6); // explicit opt-out defers masks without losing the known count
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
     #[test]
     #[ignore = "selects the process language, run alone with one test thread"]
     fn pipeline_panel_languages() {
@@ -2601,6 +2903,7 @@ mod tests {
         assert!(!list.is_empty() && !containers.is_empty());
         let mut stored = created::ListedShaders::new(&containers);
         let quads = created::quads();
+        let learned = learned::previous();
         let selected = selected_compute();
         let history = |var| {
             std::env::var_os(var)
@@ -2615,6 +2918,12 @@ mod tests {
         };
         let hot = history("VINT_TEST_HOT");
         let used = history("VINT_TEST_USED");
+        let usage = usage();
+        let prior = super::super::opening::previous();
+        let mut prior_only = 0;
+        let seen_only = exact_masks_enabled();
+        let mut exact = 0usize;
+        let mut eligible_compute = 0usize;
         let mut catalog = Catalog::default();
         let mut expected = HashSet::new();
         let mut targets = HashSet::new();
@@ -2633,13 +2942,30 @@ mod tests {
             };
             let pending = Pending::new(shaders, listed.graphics());
             let key = pending.key().to_owned();
-            let recorded = pending.graphics.is_some() && quads.contains(&key);
+            let previous = pending.graphics.is_some()
+                && !pending.computes()
+                && (quads.contains(&key) || learned.mask(&key));
+            let recovered =
+                !previous && pending.graphics.is_some() && !pending.computes() && usage.mask(&key);
+            let recorded = previous || recovered;
             let p = catalog.share(pending, recorded);
             if !expected.insert(key.clone()) {
                 continue;
             }
             let kind = if p.computes() {
                 matched += usize::from(selected.contains(&key));
+                prior_only += usize::from(
+                    prior.contains(&key)
+                        && !usage.used.contains(&key)
+                        && !selected.contains(&key)
+                        && !learned.compute(&key),
+                );
+                eligible_compute += usize::from(
+                    selected.contains(&key)
+                        || learned.compute(&key)
+                        || was_used(&key)
+                        || prior.contains(&key),
+                );
                 0
             } else if p.shaders.iter().any(|s| s.stage == "mesh") {
                 1
@@ -2652,6 +2978,8 @@ mod tests {
                 let q = quad_key(&key);
                 hot_quad += usize::from(hot.contains(&q));
                 if recorded {
+                    exact += usize::from(room_for_mask(seen_only, false, exact));
+                    history_only += usize::from(recovered);
                     expected.insert(q);
                     targets.insert(g.target_set());
                 } else if hot.contains(&q) || used.contains(&q) {
@@ -2674,8 +3002,13 @@ mod tests {
         }
         assert_eq!(catalog.known(), before);
         println!(
-            "catalog records={} missing={absent} compute={} mesh={} other={} variants={} known={before} matched_compute={matched} selected={} hot_base={hot_base} hot_quad={hot_quad} history_only_variants={history_only} broad_candidates={extra}",
-            list.len(), kinds[0], kinds[1], kinds[2], catalog.quad_bases.len(), selected.len()
+            "catalog records={} missing={absent} compute={} mesh={} other={} variants={} known={before} matched_compute={matched} selected={} hot_base={hot_base} hot_quad={hot_quad} history_only_variants={history_only} broad_candidates={extra} exact_mask_matches={exact} eligible_compute={eligible_compute} prior_only={prior_only}",
+            list.len(),
+            kinds[0],
+            kinds[1],
+            kinds[2],
+            catalog.quad_bases.len(),
+            selected.len()
         );
     }
 
@@ -2776,6 +3109,25 @@ mod tests {
     }
 
     #[test]
+    fn learned_mask_limits_and_history_require_an_exact_graphics_key() {
+        let parent = "0123456789abcdef0123456789abcdef";
+        let mut usage = Usage {
+            used: HashSet::from([parent.to_owned()]),
+            drawn: HashSet::new(),
+            hot: Vec::new(),
+        };
+        assert!(usage.graphics(parent));
+        assert!(!usage.mask(parent));
+        usage.used.insert(quad_key(parent));
+        assert!(usage.mask(parent));
+        assert!(room_for_mask(true, false, 1024));
+        assert!(room_for_mask(true, false, MAX_AUTO_MASKS - 1));
+        assert!(!room_for_mask(true, false, MAX_AUTO_MASKS));
+        assert!(!room_for_mask(false, false, 0));
+        assert!(!room_for_mask(true, true, 0));
+    }
+
+    #[test]
     fn prewarm_quad_obeys_history_and_legacy_mode() {
         for bits in 0u8..32 {
             let g = bits & 1 != 0;
@@ -2837,10 +3189,10 @@ mod tests {
 
     #[test]
     fn drawn_policy_and_commit_floor_match_the_ported_defaults() {
-        assert!(parse_keep_drawn_pipelines(None));
-        assert!(parse_keep_drawn_pipelines(Some("on")));
+        assert!(default_on(None));
+        assert!(default_on(Some("on")));
         for raw in ["0", "off", "false", "no"] {
-            assert!(!parse_keep_drawn_pipelines(Some(raw)));
+            assert!(!default_on(Some(raw)));
         }
         assert!(!drawn_commit_headroom_low(DRAWN_LOW_COMMIT_HEADROOM_BYTES));
         assert!(drawn_commit_headroom_low(

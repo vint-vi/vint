@@ -1507,13 +1507,13 @@ mod sampler {
                             Tone::Rgb(GENERATED),
                         )
                     }
-                    Some(_) if each > 0 => {
-                        let v = crate::dlssfg::fsr_version();
-                        (
+                    Some(_) if each > 0 => match crate::dlssfg::fsr_version() {
+                        Some(v) => (
                             format!("FSR {} ({v}) {}X", major(&v), each + 1),
                             Tone::Rgb(GENERATED),
-                        )
-                    }
+                        ),
+                        None => ("FSR FG WAITING".to_owned(), Tone::Dim),
+                    },
                     _ => ("OFF".to_owned(), Tone::Dim),
                 };
                 rows.push(line("FRAME GEN", fg.0, fg.1));

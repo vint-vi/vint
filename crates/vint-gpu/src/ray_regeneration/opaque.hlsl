@@ -9,7 +9,8 @@ cbuffer Adapter : register(b0) {
     float4 previousXAxis;
     float4 previousYAxis;
     float2 previousFocal;
-    float2 reserved;
+    float historyBlend;
+    float reserved;
     float4 viewX;
     float4 viewY;
     float4 viewZ;
@@ -220,16 +221,32 @@ void main(uint2 p : SV_DispatchThreadID) {
     // Fade only at low confidence, geometry edges and rough materials.
     // The native glossy-floor reconstruction keeps its mixed SSR/RT
     // weights where individual sky rays are exceptionally bright.
-    float confidence = smoothstep(0.09, 0.42, weight);
+    float confidence = historyBlend * smoothstep(0.09, 0.42, weight);
+    float3 candidate = sum / max(weight, 1.e-6);
 #if defined(GLASS)
     confidence *= 1.0 - smoothstep(0.06,0.16,g.z);
+    // Sparse panes can mix in a bright neighbour as the camera moves.
+    const float2 response = float2(0.10, 0.40);
 #elif defined(WATER)
     confidence *= 1.0 - smoothstep(0.24,0.42,g.z);
+    // Camera reprojection cannot follow wave motion. x / (1 + x*x)
+    // peaks at 1/2, so the water correction stays within 10% of reference.
+    const float2 response = float2(0.0, 0.20);
 #else
     confidence *= 1.0 - smoothstep(0.048,0.12,g.z);
+    // Opaque rays have a denser grid and title velocity.
+    const float2 response = float2(0.20, 0.60);
 #endif
+    // Full confidence through response.x, then a smooth rolloff. Weight
+    // absolute RGB disagreement to catch colour shifts and use relative
+    // units so HDR highlights have no fixed brightness ceiling.
+    const float3 luma = float3(0.2126, 0.7152, 0.0722);
+    float reference = max(dot(native, luma), 1.e-4);
+    float disagreement = dot(abs(candidate - native), luma) / reference;
+    float excess = max(disagreement - response.x, 0.0) / response.y;
+    confidence *= rcp(1.0 + excess * excess);
     bool used = confidence > 0.001 && g.w > 0;
-    float3 colour = used ? lerp(native, sum / max(weight, 1.e-6), confidence) : native;
+    float3 colour = used ? lerp(native, candidate, confidence) : native;
     replacement[p] = float4(colour,1);
 #ifdef AUDIT
     if (!any(p & 7u)) {

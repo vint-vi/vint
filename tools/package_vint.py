@@ -38,6 +38,7 @@ RUNTIME = {
 }
 LAUNCHER = (
     'Vint Launcher.cmd', 'vint.ps1', 'launch-variables.txt', 'bench-watch.ps1', 'vint.ico',
+    'vint-wordmark.svg',
     'optiscaler/OptiScaler.dll', 'optiscaler/OptiScaler.ini', 'optiscaler/version.txt',
     'optiscaler/Licenses/DirectX_LICENSE.txt', 'optiscaler/Licenses/FidelityFX_v1_LICENSE.md',
     'optiscaler/Licenses/FidelityFX_v2_LICENSE.md', 'optiscaler/Licenses/XeSS_LICENSE.txt',

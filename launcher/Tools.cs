@@ -91,7 +91,7 @@ namespace Vint.Launcher
             Preferences.Recommend(proposed, Machine);
             var plan = new LaunchPlan(Files, proposed, Machine);
             string summary = plan.Console + ", " + plan.Resolution + ", " + plan.Upscaler + " " +
-                (plan.RenderQuality == "Monitor" ? "Auto" : plan.RenderQuality) + ", " + plan.Rate + " FPS. " +
+                Option.ByKey["UpscaleQuality"].Caption(plan.Preset) + ", " + plan.Rate + " FPS. " +
                 "Also sets frame generation off, Anti-Lag 2 on, borderless mode, smooth compilation, automatic streaming memory and default compatibility settings.";
             if (await Ask("Apply hardware recommendations?", summary, "Apply"))
             {

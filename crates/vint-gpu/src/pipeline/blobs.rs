@@ -36,7 +36,7 @@
 //!   the pipeline's SPIR-V, while vkd3d-proton keeps no cache of its own
 //!   ([`prepare_host`]); with its own cache a blob holds no driver data.
 //! - The list of the title's creations (`created`) is appended to by the
-//!   writer (at most every 20 s, from the sweep), and at the end.
+//!   writer (every 20 s, or 5 s for new in-world promotions), and at the end.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -143,7 +143,6 @@ fn vkd3d_host() -> Option<&'static str> {
 /// Appends the title's creations the list on disk lacks
 /// (`super::created::save`), and says so.
 pub(crate) fn save_created() {
-    super::opening::save_slow();
     match super::created::save() {
         Some(Ok((new, listed))) if new > 0 => {
             tracing::debug!(new, listed, "pipeline creations: listed for the next start")
@@ -430,6 +429,13 @@ thread_local! {
     /// This thread makes a pipeline only for its blob ([`unless_on_disk`]),
     /// and whether [`pipeline`] passed one over because it had one.
     static WARMING: std::cell::Cell<(bool, bool)> = const { std::cell::Cell::new((false, false)) };
+    // A global counter would mistake a different worker's cache miss for
+    // this job's. Count successful uncached creations on this thread only.
+    static COMPILED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+pub(super) fn compiled_here() -> u64 {
+    COMPILED.get()
 }
 
 /// `make`'s result and whether it was passed over: with `warming`, a
@@ -715,6 +721,7 @@ pub(crate) fn pipeline(
     };
     COUNTS.without[kind].add(created.elapsed());
     MADE.fetch_add(1, Relaxed);
+    COMPILED.set(COMPILED.get().wrapping_add(1));
     crate::host::trail(|| {
         format!(
             "pipeline blobs: made {} in {:.1} ms ({found})",
@@ -891,10 +898,9 @@ fn write(name: &str, blob: &[u8], replace: bool) {
     }
 }
 
-/// Called once a second by the host's sweep: at most
-/// every 20 s, when the title created pipelines the list lacks or
-/// entries were written since the last time, the writer appends to the
-/// list and says the counts.
+/// Coalesce routine saves at 20 s. After entering the world, let a new
+/// promotion shorten the interval to 5 s to limit losses on abrupt exits.
+/// The writer still does the I/O, never the draw or dispatch thread.
 pub(crate) fn save_soon() {
     static LAST: AtomicU64 = AtomicU64::new(0);
     static WRITTEN: AtomicU64 = AtomicU64::new(0);
@@ -906,14 +912,13 @@ pub(crate) fn save_soon() {
     {
         TRIM_PENDING.store(false, Relaxed);
     }
-    if now < LAST.load(Relaxed) + 20_000 {
+    let elapsed = now.saturating_sub(LAST.load(Relaxed));
+    let early = elapsed < 20_000;
+    if early && (elapsed < 5_000 || crate::capture::first_world_frame().is_none()) {
         return;
     }
     let written = COUNTS.written.load(Relaxed);
-    if !super::created::waiting()
-        && !super::opening::slow_waiting()
-        && WRITTEN.load(Relaxed) == written
-    {
+    if !super::created::waiting(early) && (early || WRITTEN.load(Relaxed) == written) {
         return;
     }
     LAST.store(now, Relaxed);

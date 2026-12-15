@@ -81,6 +81,11 @@ $migrate = $ast.Find({
 $s = @{ SmoothOnce = '6'; Compile = 'Custom' }
 . ([scriptblock]::Create($migrate.Extent.Text))
 if ($s.SmoothOnce -ne '6' -or $s.Compile -ne 'Custom') { throw 'Migrated settings were reset on launch' }
+foreach ($mode in 'Smooth','Complete') {
+    $s = @{ SmoothOnce = ''; Compile = $mode }
+    . ([scriptblock]::Create($migrate.Extent.Text))
+    if ($s.Compile -ne $mode) { throw 'A saved compile choice was reset during migration' }
+}
 $preset = $ast.FindAll({
     param($node)
     $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -eq '$BenchPreset'

@@ -89,7 +89,7 @@ class Release(unittest.TestCase):
         with ZipFile(result) as z:
             names = z.namelist()
             self.assertEqual(len(set(n.lower() for n in names)), len(names))
-            for name in ['bin/vint.exe', 'vint.ps1', 'Vint Launcher.cmd', DENOISER, NOTICE,
+            for name in ['bin/vint.exe', 'vint.ps1', 'Vint Launcher.cmd', 'vint-wordmark.svg', DENOISER, NOTICE,
                          'bin/fsr/amd_fidelityfx_loader_dx12.dll', 'bin/fsr/amd_fidelityfx_upscaler_dx12.dll',
                          'bin/fsr/amd_fidelityfx_framegeneration_dx12.dll', 'bin/SDL3.dll', 'bin/D3D12/D3D12Core.dll',
                          'bin/shader-replace/vignette/0000000000000002.pixel.dxil', 'LICENSE']:

@@ -10,7 +10,7 @@ namespace Vint.Launcher
     internal sealed class LaunchPlan
     {
         internal readonly Values Env = new Values(), Game = new Values();
-        internal readonly string Console, Resolution, Upscaler, RenderQuality, Rate, Generation;
+        internal readonly string Console, Resolution, Upscaler, Preset, Rate, Generation;
         internal readonly string Arguments;
         internal readonly bool UseOpti, FirstDred;
 
@@ -42,7 +42,7 @@ namespace Vint.Launcher
             Resolution = Pick("Resolution", "Monitor");
             if (Resolution == "Monitor") Resolution = hw.Height >= 2160 ? "Game" : hw.Height >= 1440 ? "1440p" : "1080p";
             Upscaler = Pick("Upscaler", "FSR");
-            RenderQuality = Pick("UpscaleQuality", "Monitor");
+            Preset = s["UpscaleQuality"];
             bool halfRate = Rate == "30 game, 60 shown";
             g["frame_rate"] = halfRate ? "30" : GameLink.ToGame("FrameRate", Rate);
             Generation = halfRate && s["FrameGen"] == "Off" ? "XeSS 2x" : s["FrameGen"];
@@ -58,18 +58,18 @@ namespace Vint.Launcher
             g["scaling_mode"] = Upscaler == "Off" ? "1/1" : "default";
             if (Generation != "Off" && Upscaler != "FSR" && Upscaler != "XeSS")
             {
-                if (Upscaler == "Off") RenderQuality = "Native";
+                if (Upscaler == "Off") Preset = "Native";
                 Upscaler = "FSR";
             }
             e["VINT_UPSCALER"] = Upscaler == "FSR" || Upscaler == "XeSS" ? Upscaler.ToLowerInvariant() : "off";
             UseOpti = Generation.EndsWith("(OptiScaler)");
             if (Generation == "Off" || Generation.StartsWith("XeSS")) g["frame_generation"] = "off";
-            if (Generation == "FSR 2x")
+            bool fsrGeneration = Generation == "FSR 2x" || Generation == "FSR 4 2x" || Generation == "FSR 3.1 2x";
+            if (fsrGeneration)
             {
                 g["frame_generation"] = e["VINT_FRAME_GENERATION"] = "2x";
                 g["frame_generator"] = e["VINT_FRAME_GENERATOR"] = "fsr";
                 if (hw.Generation != "RDNA4") e["VINT_FSR_FG_VERSION"] = "3.1";
-                if (s["FsrVersion"] != "Auto") e["VINT_FSR_FG_VERSION"] = GameLink.ToGame("FsrVersion", s["FsrVersion"]);
             }
             else if (Generation.StartsWith("XeSS"))
             {
@@ -82,7 +82,7 @@ namespace Vint.Launcher
                 g["frame_generator"] = e["VINT_FRAME_GENERATOR"] = "dlss";
                 e["VINT_REFLEX"] = "off"; e["VINT_FG_LABEL"] = "ANR";
             }
-            g["upscaler_mode"] = GameLink.ToGame("UpscaleQuality", RenderQuality);
+            g["upscaler_mode"] = GameLink.ToGame("UpscaleQuality", Preset);
             g["fsr_version"] = Upscaler == "FSR" ? GameLink.ToGame("FsrVersion", s["FsrVersion"], "4.1")
                 : Upscaler == "XeSS" ? "default" : "off";
             g["display_mode"] = e["VINT_DISPLAY_MODE"] = GameLink.ToGame("Window", s["Window"], "borderless");
@@ -92,7 +92,7 @@ namespace Vint.Launcher
             if (s["Prompts"] == "Keyboard" || s["Prompts"] == "Auto" && e["VINT_CONTROLS"] == "mnk") e["VINT_PROMPTS"] = "keys";
             else if (s["Prompts"] != "Auto") e["VINT_PROMPTS"] = s["Prompts"].ToLowerInvariant();
 
-            if (On("AntiLag") && (Generation == "Off" || Generation == "FSR 2x")) e["VINT_ANTILAG2"] = "1";
+            if (On("AntiLag") && (Generation == "Off" || fsrGeneration)) e["VINT_ANTILAG2"] = "1";
             g["anti_lag"] = e.ContainsKey("VINT_ANTILAG2") ? "on" : "off";
             if (s["CrashFix"] == "On (all AMD cards)" || s["CrashFix"] == "Auto" && hw.Generation == "RDNA2")
             {
@@ -155,7 +155,6 @@ namespace Vint.Launcher
                 case "Few": e["VINT_PRELOAD_THREADS"] = "low"; break;
             }
             if (s["WaveWidth"] != "Auto") e["VINT_HOST_MAX_WAVE"] = s["WaveWidth"];
-            e["VINT_MATCH_MONITOR"] = "1";
             ApplyOverrides(e, s["Extra"]);
             Arguments = "--console " + (Console == "Series S" ? "series-s" : "series-x");
             if (s["StreamBudget"] == "Auto" && hw.Vram < 10)
@@ -170,8 +169,12 @@ namespace Vint.Launcher
 
             var xe = e["VINT_XESS_FG"];
             var fg = e["VINT_FRAME_GENERATION"];
+            // The F10 line selects the provider family. Auto follows a specific
+            // advanced override or the AMD runtime, independently of upscaling.
+            string fsrLine = fsrGeneration && !Regex.IsMatch(s["Extra"], @"(?:^|;)\s*VINT_FSR_FG_VERSION\s*=", RegexOptions.IgnoreCase)
+                ? GameLink.ToGame("FrameGen", Generation) : "fsr 2x";
             g["frame_gen"] = UseOpti ? "default" : xe == "2" ? "xess 2x" : xe.Length > 0 ? "default"
-                : fg == "2x" && e["VINT_FRAME_GENERATOR"] == "fsr" ? "fsr 3.1 2x"
+                : fg == "2x" && e["VINT_FRAME_GENERATOR"] == "fsr" ? fsrLine
                 : fg == "" || fg == "off" ? "off" : "default";
         }
 

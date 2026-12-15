@@ -141,12 +141,55 @@ namespace Vint.Launcher.Tests
             var quality = new Values(defaults) { ["GameDir"] = folder, ["ModMenu"] = "On", ["Extra"] = "VINT_LOCAL_UPLOAD_MIB=0" };
             Preferences.IndoorQuality(quality);
             var indoor = new LaunchPlan(store, quality, hw);
-            Assert(indoor.Resolution == "1440p" && indoor.Generation == "Off" && indoor.RenderQuality == "Quality"
+            Assert(indoor.Resolution == "1440p" && indoor.Generation == "Off" && indoor.Preset == "Quality"
                 && indoor.Game["motion_blur"] == "off" && indoor.Game["upscaler_sharpening"] == "0.2"
                 && indoor.Env["VINT_LOCAL_UPLOAD_MIB"] == "0" && quality["ModMenu"] == "On", "Quality preset preserves add-ons and overrides.");
+            var preset = Option.ByKey["UpscaleQuality"];
+            var smooth = new LaunchPlan(store, defaults, hw);
+            Assert(defaults["Compile"] == "Smooth" && smooth.Env["VINT_PIPELINE_SMOOTH"] == "1"
+                && smooth.Env["VINT_PREWARM_SEEN_QUADS"] == "" && smooth.Env["VINT_COMPUTE_ALL"] == "",
+                "Smooth uses the runner's learning policy without speculative compilation.");
+            var compileSettings = Preferences.Load("Compile=Complete\n");
+            var complete = new LaunchPlan(store, compileSettings, hw);
+            Assert(complete.Env["VINT_PIPELINE_SMOOTH"] == "" && complete.Env["VINT_PREWARM_SEEN_QUADS"] == "",
+                "An explicit Complete choice survives migration, with the same learned startup policy.");
+            Preferences.Recommend(compileSettings, hw);
+            Assert(compileSettings["Compile"] == "Smooth", "Hardware recommendations use Smooth.");
+            compileSettings["Extra"] = "VINT_PREWARM_SEEN_QUADS=0";
+            Assert(new LaunchPlan(store, compileSettings, hw).Env["VINT_PREWARM_SEEN_QUADS"] == "0",
+                "Recorded-variant prewarming respects an explicit override.");
+            Assert(preset.Label == "FSR preset" && preset.Values.Select(preset.Caption).SequenceEqual(
+                new[] { "Auto", "Native AA", "Quality", "Balanced", "Performance", "Ultra Performance" }),
+                "Only the named FSR presets and Auto are offered.");
+            Assert(preset.Read("Ultra Quality") == "Native", "Retired custom ratio upgrades to Native AA.");
+            foreach (var choice in preset.Values)
+            {
+                var settings = new Values(defaults) { ["UpscaleQuality"] = choice, ["Upscaler"] = "FSR",
+                    ["Extra"] = "VINT_UPSCALER_SCALE=0.5;VINT_MATCH_MONITOR=1" };
+                var planned = new LaunchPlan(store, settings, hw);
+                Assert(planned.Game["upscaler_mode"] == (choice == "Profile" ? "default" : choice.ToLowerInvariant())
+                    && planned.Game["scaling_mode"] == "default" && !planned.Env.ContainsKey("VINT_UPSCALER_SCALE")
+                    && !planned.Env.ContainsKey("VINT_MATCH_MONITOR"), "One render preset per launch " + choice);
+            }
             var planOff = new LaunchPlan(store, new Values(s) { ["RayRegeneration"]="Off", ["Upscaler"]="Off", ["DepthOfField"]="Off" }, hw);
             Assert(!planOff.Env.ContainsKey("VINT_RAY_REGENERATION") && planOff.Env["VINT_RAY_SCOPE"] == "water" && planOff.Env["VINT_DOF"] == "off", "Live F10 scope and DOF.");
             Assert(planOff.Env["VINT_UPSCALER"] == "off" && planOff.Game["fsr_version"] == "off", "No forced FSR.");
+            foreach (string superResolution in new[] { "Auto", "3.1 (FSR 3)", "4.1 (FSR 4)" })
+            foreach (string generation in new[] { "FSR 2x", "FSR 4 2x", "FSR 3.1 2x" })
+            {
+                var selected = new Values(defaults) { ["FsrVersion"] = superResolution, ["FrameGen"] = generation };
+                var plan = new LaunchPlan(store, selected, Radeon());
+                Assert(plan.Game["frame_gen"] == generation.ToLowerInvariant() && plan.Env["VINT_FSR_FG_VERSION"] == "" &&
+                    plan.Env["VINT_FRAME_GENERATOR"] == "fsr" && plan.Env["VINT_FRAME_GENERATION"] == "2x" &&
+                    plan.Game["fsr_version"] == (superResolution.StartsWith("3.") ? "3.1" : "4.1") &&
+                    plan.Env["VINT_ANTILAG2"] == "1" && plan.Env["VINT_EVEN_PACING"] == "1",
+                    "Independent generation and upscaling choices " + generation + " " + superResolution);
+            }
+            var auto = new Values(defaults) { ["FrameGen"] = "FSR 2x", ["FsrVersion"] = "4.1 (FSR 4)" };
+            Assert(new LaunchPlan(store, auto, new Hardware { Gpu = "AMD Radeon RX 7900 XTX" }).Env["VINT_FSR_FG_VERSION"] == "3.1",
+                "FSR Auto retains the compatibility provider on older cards.");
+            var pinned = new LaunchPlan(store, new Values(auto) { ["FrameGen"] = "FSR 4 2x", ["Extra"] = "VINT_FSR_FG_VERSION=3.1.6" }, hw);
+            Assert(pinned.Game["frame_gen"] == "fsr 2x" && pinned.Env["VINT_FSR_FG_VERSION"] == "3.1.6", "Advanced provider pin survives F10 startup.");
             foreach (var key in new[] { "ray_regeneration", "dof", "vignette", "taa" })
                 Assert(planOff.Game[key] == "default", "Reset session-only F10 setting " + key);
             foreach (var key in new[] { "temporal_aa", "heat_haze" })
@@ -162,14 +205,25 @@ namespace Vint.Launcher.Tests
             Assert(contents.Contains("unknown = keep") && contents.Contains("heat_haze = off") && contents.Contains("temporal_aa = on")
                 && contents.Contains("ray_regeneration = default"), "Preserve unrelated settings.");
             File.WriteAllText(settingsFile, contents.Replace("resolution = 2560x1440","resolution = 1920x1080")
+                .Replace("frame_gen = off", "frame_gen = fsr 4 2x")
                 .Replace("motion_blur = default", "motion_blur = off").Replace("upscaler_mode = native","upscaler_mode = quality"));
             game = new GameSettings(store.Data, title);
             var imported = new Values(s) { ["Resolution"]="720p" };
             Assert(game.Sync(imported, new LaunchPlan(store, imported, hw).Game), "Import F10 changes.");
+            Assert(imported["FrameGen"] == "FSR 4 2x" && new LaunchPlan(store, imported, hw).Game["frame_gen"] == "fsr 4 2x", "F10 FSR 4 choice reaches the next launch.");
             Assert(imported["Resolution"] == "720p" && imported["UpscaleQuality"] == "Quality" && imported["D_motion_blur"] == "off", "Per-setting launcher precedence.");
             var reverted = new Values(s);
             game.Sync(reverted, runtime.Plan.Game, new HashSet<string> { "UpscaleQuality" });
             Assert(reverted["UpscaleQuality"] == "Native", "Reverting to the original value in the launcher wins over F10.");
+            foreach (var name in preset.Values.Where(x => x != "Native"))
+            {
+                var wire = GameLink.ToGame("UpscaleQuality", name);
+                File.WriteAllText(settingsFile, contents.Replace("upscaler_mode = native", "upscaler_mode = " + wire));
+                var fromGame = new Values(s);
+                Assert(new GameSettings(store.Data, title).Sync(fromGame, runtime.Plan.Game)
+                    && fromGame["UpscaleQuality"] == name && new LaunchPlan(store, fromGame, hw).Game["upscaler_mode"] == wire,
+                    "F10 preset survives a relaunch " + name);
+            }
             File.AppendAllText(settingsFile,"OtherEdit = changed\n");
             Fails<IOException>(() => game.Write(runtime.Plan.Game), "stale game settings write");
             game = new GameSettings(store.Data, title);
@@ -261,6 +315,9 @@ namespace Vint.Launcher.Tests
                 custom["FrameGen"] = "FSR 2x"; custom["Upscaler"] = "Off"; custom["FsrVersion"] = "3.1 (FSR 3)";
                 custom["StreamBudget"] = "2740 MB"; custom["Console"] = "Series S"; custom["RayRegeneration"] = "On";
                 Add("Mixed " + hw.Generation, custom, hw);
+                foreach (string kind in new[] { "FSR 2x", "FSR 4 2x", "FSR 3.1 2x" })
+                    Add(kind + " " + hw.Generation, new Values(custom) { ["FrameGen"] = kind, ["FsrVersion"] = "4.1 (FSR 4)" }, hw);
+                Add("Forced FG 3.1.6 " + hw.Generation, new Values(custom) { ["FrameGen"] = "FSR 4 2x", ["Extra"] = "VINT_FSR_FG_VERSION=3.1.6" }, hw);
             }
             var serializer = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
             File.WriteAllText(Path.Combine(scratch, "plans.json"), serializer.Serialize(new

@@ -631,20 +631,15 @@ pub(crate) fn bounded(hash: &str) -> Option<Bound> {
 /// Render pixels past which [`bounded`] splits programs nothing bounds.
 const BIG_RENDER: u64 = 4_000_000;
 
-/// Whether the render size (the reported display mode times the upscaler's
-/// scale, 1 without one) passes [`BIG_RENDER`]; `VINT_SPLIT_UNREAD=1`/`0`
-/// forces it. Read once.
+/// Bound against the output. A player can switch to Native AA after
+/// the pipeline is built, so a lower initial preset is not a safe bound.
+/// `VINT_SPLIT_UNREAD=1`/`0` forces this choice. Read once.
 fn big_render() -> bool {
     static BIG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *BIG.get_or_init(|| {
         let forced = std::env::var("VINT_SPLIT_UNREAD").ok().map(|v| v.trim() == "1");
         let (w, h) = crate::dxgi::display_size();
-        let scale = if std::env::var("VINT_UPSCALER").is_ok_and(|v| v.trim().eq_ignore_ascii_case("off")) {
-            1.0
-        } else {
-            std::env::var("VINT_UPSCALER_SCALE").ok().and_then(|v| v.trim().parse::<f64>().ok()).unwrap_or(1.0).clamp(0.1, 1.0)
-        };
-        let pixels = (f64::from(w) * scale) as u64 * (f64::from(h) * scale) as u64;
+        let pixels = u64::from(w) * u64::from(h);
         let big = forced.unwrap_or(pixels > BIG_RENDER);
         tracing::info!(pixels, big, "indirect: dispatches nothing bounds executed in parts at this render size (VINT_SPLIT_UNREAD)");
         big

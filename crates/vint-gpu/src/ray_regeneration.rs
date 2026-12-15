@@ -334,9 +334,13 @@ impl Camera {
             || projection[3][3] != 0.
             || !(0.0001..2.).contains(&projection[3][2])
             || view[3] != [0., 0., 0., 1.]
-            || view[..3]
-                .iter()
-                .any(|row| (row[..3].iter().map(|x| x * x).sum::<f32>() - 1.).abs() > 0.002)
+            || view[..3].iter().enumerate().any(|(i, row)| {
+                row[3] != 0.
+                    || (row[..3].iter().map(|x| x * x).sum::<f32>() - 1.).abs() > 0.002
+                    || view[..i]
+                        .iter()
+                        .any(|other| (0..3).map(|k| row[k] * other[k]).sum::<f32>().abs() > 0.002)
+            })
         {
             return None;
         }
@@ -358,8 +362,31 @@ impl Camera {
     }
 }
 
-fn compatible(trace: [u32; 2], full: [u32; 2]) -> bool {
-    matches!(full, [1712, 960] | [2560, 1440]) && trace == [full[0] / 2, full[1] / 2]
+/// The title rounds each side of the FSR preset to the nearest 16 pixels
+/// and caps it at the output. Half resolution alone also matches mirrors
+/// and auxiliary views. Require the actual upscaler input, including padding.
+fn compatible(trace: [u32; 2], full: [u32; 2], dispatch: [u32; 4]) -> bool {
+    if trace != full.map(|n| n / 2) {
+        return false;
+    }
+    if dispatch == [0; 4] {
+        // Without a recorded main dispatch keep only the two original
+        // verified layouts. Never infer a new view from aspect alone.
+        return matches!(full, [1712, 960] | [2560, 1440]);
+    }
+    let [w, h, out_w, out_h] = dispatch;
+    full == [w, h]
+        && (1280..=3840).contains(&out_w)
+        && (720..=2160).contains(&out_h)
+        && (out_w * 9).abs_diff(out_h * 16) <= 9
+        && (640..=out_w).contains(&w)
+        && (360..=out_h).contains(&h)
+        && w.is_multiple_of(16)
+        && h.is_multiple_of(16)
+        // 8 pixels of independent rounding on each axis. At native
+        // resolution a non-aligned output may instead be rounded down.
+        && ((w * 9).abs_diff(h * 16) <= 8 * (9 + 16)
+            || [w, h] == [out_w / 16 * 16, out_h / 16 * 16])
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -466,7 +493,19 @@ impl Surface {
             "2de553a08b3f5873" | "c706ecc8ef573459" | "49adec105943fef3" | "4536a8bd77616602" => {
                 Some(Self::Water)
             }
-            "5630e9f88a7bf24d" => Some(Self::Glass),
+            // Each inspected BreakableGlass permutation samples RGB at LOD 0
+            // from table 0, byte 4928. Slot 154 alone is ambiguous. The
+            // producer, resource and frame must still match on submission.
+            // Intact, bump mapped, plain and cracked panes, then their
+            // corresponding fire permutations.
+            "5630e9f88a7bf24d" | "64412a62bd4c7374" | "0d5acb0d37ff8667" | "a98f6bc661ef42b0"
+            | "273bb2989040a849" | "7495c34c8560f4aa" | "c037caa5abdff14f" | "8b5712eddfa43081"
+            | "8aae0a02c6fa6a09" | "b999796548ccbcb1" | "b1f75fcb8397674f" | "c2c87ebee5108bd4"
+            | "34221763629e531c" | "cd74f8686c08087b" | "df2d5d85824ab281" | "fd1077a882d40494"
+            | "143c23d348172e18" | "434375508da892a6" | "70034096a9f70eae" | "94009e05b9c657d7"
+            | "32708a79ebc91afe" | "205b9d931eb7d70a" | "ef71abfbafefb349" | "baef7c9540065d36" => {
+                Some(Self::Glass)
+            }
             _ => None,
         }
     }
@@ -566,6 +605,20 @@ struct State {
     last: Option<(u64, Camera)>,
     open: Option<Open>,
     unavailable: bool,
+    history_frames: u8,
+}
+
+/// A reset has no temporal evidence. Keep native lighting on that frame
+/// while the provider seeds its history, then ease in over eight dispatches.
+fn history_blend(previous: u8, reset: bool) -> (u8, f32) {
+    const WARM: u8 = 8;
+    let frames = if reset {
+        0
+    } else {
+        previous.saturating_add(1).min(WARM)
+    };
+    let t = f32::from(frames) / f32::from(WARM);
+    (frames, t * t * (3. - 2. * t))
 }
 
 static STATE: [OnceLock<Mutex<State>>; 3] = [const { OnceLock::new() }; 3];
@@ -613,6 +666,7 @@ fn fail(channel: Surface, why: &str) {
         tracing::warn!(
             ?channel,
             frame = crate::queue::presented() + 1,
+            upscaler = ?crate::dlss::sizes(),
             why,
             "Ray Regeneration kept title lighting"
         );
@@ -668,7 +722,7 @@ impl Tables {
             self.image(0, 83, false, DXGI_FORMAT_R8G8B8A8_UNORM)?,
             self.image(0, 101, false, DXGI_FORMAT_R32_FLOAT)?,
         ];
-        if !compatible(s[0].extent, s[4].extent)
+        if !compatible(s[0].extent, s[4].extent, crate::dlss::sizes())
             || s[..4].iter().any(|x| x.extent != s[0].extent)
             || s[4..].iter().any(|x| x.extent != s[4].extent)
         {
@@ -699,7 +753,8 @@ impl Tables {
         } else {
             inputs.push(self.image(0, 117, false, DXGI_FORMAT_R32G32_UINT)?);
         }
-        if inputs[..3].iter().any(|v| !compatible(v.extent, full))
+        if !compatible(inputs[0].extent, full, crate::dlss::sizes())
+            || inputs[1..3].iter().any(|v| v.extent != inputs[0].extent)
             || inputs[3..].iter().any(|v| v.extent != full)
         {
             return None;
@@ -758,7 +813,9 @@ impl State {
         };
         let bindings = Arc::new(views);
         let meta = src[2].id;
-        let constants = packet.constants(&old, full);
+        let (frames, blend) = history_blend(self.history_frames, reset);
+        let mut constants = packet.constants(&old, full);
+        constants[22] = blend.to_bits();
         let source = src.iter().map(|s| &s.texture.texture).collect::<Vec<_>>();
         bindings.prepare(list, &work.kernels, &work.images, &constants, &source);
         list.hold(Box::new((work.clone(), bindings.clone(), src)));
@@ -773,6 +830,7 @@ impl State {
                 bindings,
             };
             self.last = Some((frame, packet));
+            self.history_frames = frames;
             if reset || frame.is_multiple_of(120) {
                 tracing::info!(
                     ?channel,
@@ -1008,11 +1066,13 @@ impl Camera {
             return false;
         };
         previous.checked_add(1) == Some(frame)
-            && (self.projection[0][0] - old.projection[0][0]).abs() < 0.12
-            && (0..3)
-                .map(|i| self.view[i][2] * old.view[i][2])
-                .sum::<f32>()
-                > 0.88
+            && (0..2).all(|i| (self.projection[i][i] - old.projection[i][i]).abs() < 0.12)
+            && (0..3).all(|axis| {
+                (0..3)
+                    .map(|i| self.view[i][axis] * old.view[i][axis])
+                    .sum::<f32>()
+                    > 0.88
+            })
             && (0..3)
                 .map(|i| (self.position[i] - old.position[i]).powi(2))
                 .sum::<f32>()
@@ -1088,6 +1148,18 @@ mod tests {
         assert!(!can_bind(82, 41, 81, 41));
         assert!(!can_bind(82, 41, 82, 42));
         assert!(!can_bind(82, 0, 82, 0));
+        for shader in [
+            "0d5acb0d37ff8667",
+            "7495c34c8560f4aa",
+            "b1f75fcb8397674f",
+            "baef7c9540065d36",
+        ] {
+            assert_eq!(Surface::from_pixel(shader), Some(Surface::Glass));
+        }
+        // Unrelated pixel programs also declare an SRV at 0.154.
+        for shader in ["6695d7f5e3f6d351", "f9e9c02768cf99f4", "5482212e91c4288c"] {
+            assert_eq!(Surface::from_pixel(shader), None);
+        }
     }
 
     #[test]
@@ -1183,6 +1255,10 @@ mod tests {
         assert_eq!(camera.projection[2][..2], [0.0, 0.0]);
         assert_eq!(camera.projection[2][3], -1.0);
         assert_eq!(camera.projection[3][2], 0.05);
+        let mut invalid = data;
+        invalid[4] = 1.0;
+        invalid[5] = 0.0;
+        assert!(Camera::decode(&invalid, [1712, 960]).is_none());
         data[24] = f32::NAN;
         assert!(Camera::decode(&data, [1712, 960]).is_none());
         data[24] = 0.0;
@@ -1198,10 +1274,46 @@ mod tests {
         for hash in ["ff6fdf23", "ff6fdf23ce0b9048-", "9999999999999999"] {
             assert!(Trace::from_key(hash).is_none());
         }
-        assert!(compatible([856, 480], [1712, 960]));
-        assert!(compatible([1280, 720], [2560, 1440]));
-        assert!(!compatible([856, 480], [2560, 1440]));
-        assert!(!compatible([0, 0], [0, 0]));
+        assert!(compatible([856, 480], [1712, 960], [0; 4]));
+        assert!(compatible([1280, 720], [2560, 1440], [0; 4]));
+        assert!(!compatible([856, 480], [2560, 1440], [0; 4]));
+        assert!(!compatible([0, 0], [0, 0], [0; 4]));
+    }
+
+    #[test]
+    fn accepts_the_main_grid_at_all_five_1440p_presets() {
+        for dispatch @ [w, h, _, _] in [
+            [2560, 1440, 2560, 1440],
+            [1712, 960, 2560, 1440],
+            [1504, 848, 2560, 1440],
+            [1280, 720, 2560, 1440],
+            [848, 480, 2560, 1440],
+            [1920, 1088, 2560, 1440],
+            [1280, 720, 1920, 1080],
+            [1920, 1072, 1920, 1080],
+            [2560, 1440, 3840, 2160],
+        ] {
+            assert!(compatible([w / 2, h / 2], [w, h], dispatch));
+        }
+    }
+
+    #[test]
+    fn rejects_auxiliary_and_malformed_views_even_with_half_rate_rays() {
+        let monitor = [1920, 1088, 2560, 1440];
+        assert!(!compatible([960, 544], [1920, 1088], [0; 4]));
+        assert!(!compatible([480, 272], [960, 544], monitor));
+        assert!(!compatible([856, 480], [1712, 960], monitor));
+        assert!(!compatible([960, 540], [1920, 1088], monitor));
+        for bad @ [w, h, _, _] in [
+            [1920, 1088, 1920, 1080],
+            [1920, 1088, 2560, 1080],
+            [1920, 1080, 2560, 1440],
+            [1024, 1024, 2560, 1440],
+            [1920, 1088, 0, 0],
+            [u32::MAX; 4],
+        ] {
+            assert!(!compatible([w / 2, h / 2], [w, h], bad));
+        }
     }
 
     #[test]
@@ -1225,6 +1337,21 @@ mod tests {
     }
 
     #[test]
+    fn history_starts_native_and_recovers_after_each_reset() {
+        assert_eq!(history_blend(8, true), (0, 0.));
+        let mut age = 0;
+        let mut previous = 0.;
+        for _ in 0..8 {
+            let (next, weight) = history_blend(age, false);
+            assert!(weight > previous && weight <= 1.);
+            (age, previous) = (next, weight);
+        }
+        assert_eq!((age, previous), (8, 1.));
+        assert_eq!(history_blend(8, false), (8, 1.));
+        assert_eq!(history_blend(2, true), (0, 0.));
+    }
+
+    #[test]
     fn discontinuities_discard_history() {
         let mut a = Camera {
             view: [[0.; 4]; 4],
@@ -1232,7 +1359,9 @@ mod tests {
             position: [1., 0., 0.],
             jitter: [0.; 2],
         };
-        a.view[2][2] = 1.;
+        for i in 0..4 {
+            a.view[i][i] = 1.;
+        }
         let mut b = a;
         b.position[0] = 1.1;
         assert!(b.continuous(8, Some((7, a))));
@@ -1242,6 +1371,13 @@ mod tests {
         assert!(!b.continuous(8, Some((7, a))));
         b = a;
         b.view[2][2] = -1.;
+        assert!(!b.continuous(8, Some((7, a))));
+        b = a;
+        b.view[0][0] = -1.;
+        b.view[1][1] = -1.;
+        assert!(!b.continuous(8, Some((7, a))));
+        b = a;
+        b.projection[1][1] = 0.3;
         assert!(!b.continuous(8, Some((7, a))));
     }
 

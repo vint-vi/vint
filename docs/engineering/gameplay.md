@@ -11,7 +11,7 @@ symbols: ["play_profile::toggle","play_profile::mark","play_profile::shutdown","
 
 ## Record an incident
 
-Use **F10 → HUD → Start performance profile** or **Shift+F9** in a normal release build. The controller shortcut for F10 is View + Menu. Close the menu to resume playing. F9 can stay hidden. Its [compact and full panels](../../crates/vint-gpu/src/overlay/perf.rs#L354) show elapsed recording time and the last marker. The [HUD actions](../../crates/vint-hle/src/settings/menu.rs#L1504) and [keyboard shortcut](../../crates/vint-hle/src/modules/gameinput.rs#L483) use the same [recorder](../../crates/vint-gpu/src/play_profile.rs#L212).
+Use **F10 → HUD → Start performance profile** or **Shift+F9** in a normal release build. The controller shortcut for F10 is View + Menu. Close the menu to resume playing. F9 can stay hidden. Its [compact and full panels](../../crates/vint-gpu/src/overlay/perf.rs#L354) show elapsed recording time and the last marker. The [HUD actions](../../crates/vint-hle/src/settings/menu.rs#L1513) and [keyboard shortcut](../../crates/vint-hle/src/modules/gameinput.rs#L483) use the same [recorder](../../crates/vint-gpu/src/play_profile.rs#L212).
 
 Press **Ctrl+F9** or select **Add marker** after a hitch. A [marker](../../crates/vint-gpu/src/play_profile.rs#L199) labels the point where input resumed. Note what you saw, particularly the seconds before the marker. Stop with the same shortcut or **Stop and save profile**. The [launcher](../../launcher/Tools.cs) opens `logs\profiles` from **Tools → Performance captures**. Each recording has a separate `play-*.jsonl` file. Keep the original file even after a crash. Recording requires no Python and uploads nothing. There are no images, input logs, paths or save contents in the profile.
 
@@ -31,9 +31,9 @@ The default report excludes intervals touching F10, a background window or a gap
 
 ## Trace a hitch
 
-1. Check [frame boundaries](../../crates/vint-gpu/src/host.rs#L16093), [host deltas](../../crates/vint-gpu/src/host/play.rs#L64), swap results, generation state and which counter stopped advancing. Check [generated submissions](../../crates/vint-gpu/src/dlssfg.rs#L1289) separately.
+1. Check [frame boundaries](../../crates/vint-gpu/src/host.rs#L16093), [host deltas](../../crates/vint-gpu/src/host/play.rs#L64), swap results, generation state and which counter stopped advancing. Check [generated submissions](../../crates/vint-gpu/src/dlssfg.rs#L1323) separately.
 2. Compare the [writer's stall ticks](../../crates/vint-gpu/src/play_profile/record.rs#L192) with the last good title and swap timestamps. A long pause with no thread scheduling or disk progress can leave no further evidence. A startup gap before the first frame is outside the FPS population.
-3. Join pending work and cache counters to [pipeline requests](../../crates/vint-gpu/src/pipeline/make.rs#L685) and [storage jobs](../../crates/vint-hle/src/modules/dstorage.rs#L669). Inspect the slow frames, present latency, pacing, CPU waits, submission depth, residency and sampled VRAM. Multiple workers can wait concurrently. Adding those durations to frame time double-counts overlapping work. Treat coincidences as leads.
+3. Join pending work and cache counters to [pipeline requests](../../crates/vint-gpu/src/pipeline/make.rs#L729) and [storage jobs](../../crates/vint-hle/src/modules/dstorage.rs#L669). Inspect the slow frames, present latency, pacing, CPU waits, submission depth, residency and sampled VRAM. Multiple workers can wait concurrently. Adding those durations to frame time double-counts overlapping work. Treat coincidences as leads.
 4. Confirm the candidate on a copied save using the [controlled indoor route](walking.md) and a [separate detailed trace](capture.md). Queue timing is only available when already enabled. This recording does not insert GPU fences or force timestamps.
 
 ## File and shutdown behaviour

@@ -341,7 +341,10 @@ namespace Vint.Launcher
                 "Off" => "Upscaling off",
                 _ => plan.Upscaler
             };
-            string generation = plan.Generation == "Off" ? "Frame generation off" : plan.Generation + " frame generation";
+            string generation = plan.Generation == "Off" ? "Frame generation off" :
+                Option.ByKey["FrameGen"].Caption(plan.Generation) + " frame generation";
+            if (plan.Upscaler == "FSR" || plan.Upscaler == "XeSS")
+                up += " " + Option.ByKey["UpscaleQuality"].Caption(plan.Preset);
             if (plan.Upscaler == "FSR" && (Settings["Upscaler"] == "Off" || Settings["Upscaler"] == "Game"))
                 up += " required by frame generation";
             string ray = plan.Env["VINT_RAY_REGENERATION"] == "1" ? "Ray Regeneration " +

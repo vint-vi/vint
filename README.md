@@ -1,4 +1,4 @@
-# VINT
+<h1><img src="release/vint-wordmark.svg" width="300" alt="VINT"></h1>
 
 An Xbox Series compatibility layer for Windows, tuned for AMD Radeon cards (RX 6000 and newer).
 
@@ -22,10 +22,18 @@ offline. Use a complete ZIP for launcher, shader or DLL changes.
 See [how updates are verified](docs/engineering/releases.md).
 
 For the tested RX 9070 XT picture settings, choose **2560 × 1440**, **FSR 4.1**,
-**Quality** and **frame generation off**. F10 opens Picture in game. Ray Regeneration
-is optional and off by default. Auto covers eligible opaque and glass reflections.
+**Quality** and **frame generation off**. F10 opens Picture in game. Overview,
+Display and F10 share one **FSR preset**. Native AA renders at full resolution.
+Optional [FSR Frame Generation](docs/engineering/frame-generation.md) has its
+own version selector. F10 shows the active provider.
+
+Ray Regeneration is optional and off by default. Auto covers eligible opaque and glass reflections.
 Water is experimental and can look softer or darker. Shadows keep the game denoiser.
-Scene TAA controls the game's scene history and leaves FSR temporal processing active.
+Scene TAA controls half-resolution scene history and leaves FSR temporal processing active.
+
+**Smooth** is the default pipeline mode. Both modes [learn from gameplay](docs/engineering/pipeline-counts.md)
+and prepare previously used pipelines at startup. New states can still cause a hitch.
+Complete waits for missing pipelines. Smooth can defer some draws until they are ready.
 
 ## Building from source
 

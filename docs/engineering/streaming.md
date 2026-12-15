@@ -2,7 +2,7 @@
 id: "streaming"
 title: "Texture streaming, residency and pipeline stalls"
 kind: "source"
-revision: "7f9a30373fc712ffde3bdec0cd7f7dc26ae4c5e5"
+revision: "e85cce67c6f06a273961fc61a66f14807c87d52225e3b60fa1eff0c3e499a40d"
 tags: ["mips","texture","storage","residency","vram","pipeline","shaders","descriptors","stutter"]
 symbols: ["Host::texture_send","with_mips","take_into","Store::trim","Figures::target","pipeline_wait_budget","VINT_FLIGHT_STACKS","dump_stacks_with_cpu"]
 ---
@@ -26,11 +26,11 @@ Two attribution traps matter for the [observed slowdown](observations.md).
 
 [Store::trim](../../crates/vint-gpu/src/mips.rs#L1988) removes the oldest kept textures under pressure and considers pending releases. The [default kept ceiling](../../crates/vint-gpu/src/mips.rs#L3201) is target/24 clamped to 128–512 MiB. `VINT_KEPT_MIPS_MB=0` removes this ceiling only. It does not disable caching. Correlate free space, nonlocal growth, evictions, re-creations, reuse distance and visible mip changes. Shared usage alone is insufficient to establish paging. Validate paging with a residency trace. Check the [kept texture diagnostic](../../crates/vint-gpu/src/mips.rs#L2095) in a separate diagnostics build when changing reuse.
 
-For traversal spikes, compare the same path after warm-up and after sustained streaming. More misses and upload bursts despite ample headroom favour cache churn. Falling headroom plus paging and long GPU gaps favour residency pressure. If the card is idle while storage queues build up, measure worker scheduling and decompression against [launcher settings](../../release/vint.ps1#L596) before changing pool sizes.
+For traversal spikes, compare the same path after warm-up and after sustained streaming. More misses and upload bursts despite ample headroom favour cache churn. Falling headroom plus paging and long GPU gaps favour residency pressure. If the card is idle while storage queues build up, measure worker scheduling and decompression against [launcher settings](../../release/vint.ps1#L589) before changing pool sizes.
 
 ## Pipeline and rendering controls
 
-[Pipeline readiness](../../crates/vint-gpu/src/pipeline/make.rs#L630) decides whether work can run. [Smooth compilation](../../crates/vint-gpu/src/pipeline/make.rs#L741) may omit repeatable draws beyond a wait budget while one-time work still waits. Inspect [PipelineWaitUs](../../crates/vint-gpu/src/pipeline/make.rs#L1992), `dropped`, `pipelines_making` and differences in cumulative shader cache counts. Use a cold/warm pair with the same save, resolution, replacements and shader flags. Reject a speedup from missing work.
+[Pipeline readiness](../../crates/vint-gpu/src/pipeline/make.rs#L681) decides whether work can run. [Smooth compilation](../../crates/vint-gpu/src/pipeline/make.rs#L785) may omit repeatable draws beyond a wait budget while one-time work still waits. Inspect [PipelineWaitUs](../../crates/vint-gpu/src/pipeline/make.rs#L2092), `dropped`, `pipelines_making` and differences in cumulative shader cache counts. Use a cold/warm pair with the same save, resolution, replacements and shader flags. Reject a speedup from missing work.
 
 For persistent slow scenes with full queues, compare [card zone reports](../../crates/vint-gpu/src/cardzones.rs#L1142) by pass and pipeline. Change only internal resolution in a separate diagnostic run. If draw or dispatch duration tracks pixels while host and copy stalls remain stable, investigate translated shader cost, pass count and barriers. Restore image settings for acceptance.
 
@@ -56,15 +56,15 @@ Only five of the 53 showed a nonzero final-bucket CPU wait on the GPU, and one s
 
 ## Reusing an installed cache
 
-For a bounded workload profile that supplements the usage filter, see the [compute profile and texture experiments](tuning.md). The original selection remains available with `VINT_COMPUTE_PREWARM` unset.
+For a bounded workload profile that supplements the usage filter, see the [compute profile and texture experiments](tuning.md). Leaving `VINT_COMPUTE_PREWARM` unset removes the manual profile. [Learned and historical keys](pipeline-counts.md) still apply.
 
 For `VINT_KEPT_MIPS_ADAPTIVE=1`, see [adaptive sizing](adaptive.md). An explicit `VINT_KEPT_MIPS_MB` overrides adaptation. Use [cache samples](trace.md) to distinguish released textures reused, live hits and misses.
 
 Resolve the actual directory from the launch log and [launcher](../../release/vint.ps1#L125). On this Windows installation the default is `%LOCALAPPDATA%\vint\cache`. Copy the complete tree once to an empty directory outside the checkout with the installed instance closed. Set `VINT_CACHE_DIR` only on the test child. Keep the same test directory across warm repeats. Do not mirror the installation back over new entries.
 
 1. The [shader key](../../crates/vint-gpu/src/shader_cache.rs#L64) includes translator sources, version, host settings and translation switches. Compiled [pipeline blobs](../../crates/vint-gpu/src/pipeline/blobs.rs#L3) depend on translated code, root signature and state. A driver can also refuse a matching blob. Preserve the original keys.
-2. The [usage list](../../crates/vint-gpu/src/pipeline/created.rs#L62) controls [compute preloading](../../crates/vint-gpu/src/pipeline/make.rs#L1309). With [no history](../../crates/vint-gpu/src/pipeline/make.rs#L1336), even unused compute pipelines qualify. Check the count of previously used pipelines on relaunch. A listed creation does not guarantee a worker compiled it.
-3. Record `loaded_with_blob`, `made_without`, `no_entry`, `damaged`, `refused` and `write_failed` from the [blob counters](../../crates/vint-gpu/src/pipeline/blobs.rs#L952). They are cumulative snapshots. Reads and completed creations can be in flight at different times. A blob hit still invokes the driver. Check actual creation times and watch for the menu's [timeout](../../crates/vint-gpu/src/pipeline/make.rs#L1845).
+2. The [usage list](../../crates/vint-gpu/src/pipeline/created.rs#L63) informs [compute preloading](../../crates/vint-gpu/src/pipeline/make.rs#L1353). With [no history](../../crates/vint-gpu/src/pipeline/make.rs#L1390), even unused compute pipelines qualify. This requires empty usage, drawn, hot, learned, opening and legacy slow sets. Check the count of previously used pipelines on relaunch. A listed creation does not guarantee a worker compiled it.
+3. Record `loaded_with_blob`, `made_without`, `no_entry`, `damaged`, `refused` and `write_failed` from the [blob counters](../../crates/vint-gpu/src/pipeline/blobs.rs#L959). They are cumulative snapshots. Reads and completed creations can be in flight at different times. A blob hit still invokes the driver. Check actual creation times and watch for the menu's [timeout](../../crates/vint-gpu/src/pipeline/make.rs#L1947).
 4. Warm the target scene as well as the menu. Check that a new launch actually reuses the cache, and inspect pipeline backlog, missing draws and indirect drops during scoring. Exclude compilation runs from gameplay comparisons.
 
 ## Cold creation during a warm flight

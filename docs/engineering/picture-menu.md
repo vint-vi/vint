@@ -2,40 +2,72 @@
 id: "picture-menu"
 title: "Live picture controls in the F10 menu"
 kind: "source"
-revision: "7f9a30373fc712ffde3bdec0cd7f7dc26ae4c5e5"
+revision: "e85cce67c6f06a273961fc61a66f14807c87d52225e3b60fa1eff0c3e499a40d"
 tags: ["picture quality","F10","live settings","depth of field","vignette","motion blur","temporal history","scene TAA","heat haze","ray regeneration","shader variants","gamepad"]
 symbols: ["ray_regeneration","dof","vignette","motion_blur","motion_blur_limit","motion_blur_scale","temporal_aa","heat_haze","taa","picture::frame_boundary","Variants::selected","shader_replace::apply_vignette","nodof::disabled_container","screenfx::ask_vignette","temporal_aa::disabled_container","heat_haze::disabled_container","queue_reset","verify_picture_variants_on_private_catalog"]
 ---
 
 # Live picture controls in the F10 menu
 
-Open **F10 → Picture** or press **View + Menu** together. Move with Up/Down, press Enter or A to edit, choose with Left/Right, then confirm with Enter or A. Escape or B cancels an edit. The same button closes the menu when browsing. The selected row's status updates as rendering catches up. A requested effect can still be waiting for a matching pass.
+Open **F10 → Picture** or press **View + Menu** together. Move with Up/Down, press Enter or A to edit, choose with Left/Right, then confirm with Enter or A. Escape or B cancels an edit. The same button closes the menu when browsing. The [selected row](../../crates/vint-hle/src/settings/menu.rs#L1349) checks for status changes four times per second while the menu is open. This includes pending preset, upscaler and frame generation changes. A requested effect can still be waiting for a matching pass.
 
 ## Controls and defaults
 
-The [settings table](../../crates/vint-game/src/settings.rs#L403) defines the `[picture]` section of `settings.ini`. Confirming a choice [writes that one setting](../../crates/vint-hle/src/settings/menu.rs#L853). The live overrides offer **Default**, **Off** and **On** in that order. Default restores the value at process launch. The [launcher](launcher.md) reasserts its preferences for keys it writes as `default` before launch. The environment supplies defaults without locking these rows.
+The [settings table](../../crates/vint-game/src/settings.rs#L402) defines the `[picture]` section of `settings.ini`. Confirming a choice [writes that one setting](../../crates/vint-hle/src/settings/menu.rs#L856). The live overrides offer **Default**, **Off** and **On** in that order. Default restores the value at process launch. The [launcher](launcher.md) reasserts its preferences for keys it writes as `default` before launch. The environment supplies defaults without locking these rows.
 
 | Control | Key | What changes |
 | --- | --- | --- |
+| [FSR preset](frame-generation.md) | `upscaler_mode` | Auto or a named input size. The renderer applies it at reset. The title's separate scale control stays hidden. |
+| FSR upscaling | `fsr_version` | Selects the upscaling provider independently of frame generation. Off uses the game's upscaler. |
+| [Frame generation](frame-generation.md) | `frame_gen` | FSR Auto, 4 and 3.1 switch at presentation. Check the active provider below the requested choice. XeSS requires a compatible launch. |
 | [FSR Ray Regeneration](ray-regeneration.md) | `ray_regeneration` | Requests AMD denoising within the runtime's eligible surface scope. Off returns to the game's denoiser. `VINT_RAY_REGENERATION=1` requests On at launch. F10 does not expand the scope to experimental surfaces. Read the status line for actual bindings. |
-| Depth of field | `dof` | Off neutralizes recognized focus radii. On restores the original programs. Defaults to On unless `VINT_DOF=off` or another negative switch value was supplied. |
+| Depth of field | `dof` | Off sets recognised camera blur radii to zero. Fog, motion blur and the chosen render resolution can still soften detail. On restores the original programs. Defaults to On unless `VINT_DOF=off` or another negative switch value was supplied. |
 | Vignette | `vignette` | On restores the game's darkened edges. Off suppresses both vignette requests and edge gradients. Defaults to Off unless enabled by `VINT_VIGNETTE=on` or an equivalent positive value. |
 | Motion blur | `motion_blur` | A game setting. Default returns control to the title. Switching requires the game's renderer reset. The game process stays open. |
 | Motion blur limit and scale | `motion_blur_limit`, `motion_blur_scale` | Live game settings for maximum blur length and strength. Changing the switch preserves both. If the title settings hook is unavailable, the menu indicates that the next launch is required. |
-| Scene TAA | `temporal_aa` | Off bypasses the game's half-resolution scene colour history before upscaling. Camera jitter, mirror AA and FSR remain independent. Defaults to On. `VINT_TEMPORAL_AA=off` requests Off at launch. |
+| Scene TAA (half resolution) | `temporal_aa` | Off bypasses the game's half-resolution scene colour history before upscaling. FSR still smooths edges in both Quality and Native AA. Camera jitter and mirror AA remain independent. Defaults to On. `VINT_TEMPORAL_AA=off` requests Off at launch. |
 | Heat haze | `heat_haze` | Off neutralizes the above-water heat shimmer. The underwater shader, fog and regular motion processing still run. Defaults to On. `VINT_HEAT_HAZE=off` requests Off at launch. |
 
 ## Rendering path
 
-The [menu](../../crates/vint-hle/src/settings/menu.rs#L1229) passes live layer preferences through [the HLE settings dispatch](../../crates/vint-hle/src/settings.rs#L415). [Presentation](../../crates/vint-gpu/src/queue.rs#L1032) publishes the latest [picture request](../../crates/vint-gpu/src/picture.rs) and [Ray Regeneration request](../../crates/vint-gpu/src/ray_regeneration.rs) at a frame boundary. The menu thread creates no GPU resources. The layer reports when a picture program is selected. Only the Ray Regeneration status tracks recent consumer bindings. Neither establishes that the scene contains visible blur, distortion or reflections.
+The [menu](../../crates/vint-hle/src/settings/menu.rs#L1232) passes live layer preferences through [the HLE settings dispatch](../../crates/vint-hle/src/settings.rs#L368). [Presentation](../../crates/vint-gpu/src/queue.rs#L1032) publishes the latest [picture request](../../crates/vint-gpu/src/picture.rs) and [Ray Regeneration request](../../crates/vint-gpu/src/ray_regeneration.rs) at a frame boundary. The menu thread creates no GPU resources. The layer reports when a picture program is selected. Only the Ray Regeneration status tracks recent consumer bindings. Neither establishes that the scene contains visible blur, distortion or reflections.
 
 The [pipeline worker](../../crates/vint-gpu/src/pipeline/make.rs) creates the optional [shader and host pipeline variants](../../crates/vint-gpu/src/pipeline/variants.rs) only when retaining a matching title pipeline. The title recipe and preload identity remain unchanged. The translation cache uses container content, and the host cache uses the resulting shader code. A disk-only warmup can therefore leave first-use work for a new variant. Both host objects stay alive across switches. An unsupported variant leaves a working primary, logs the failure and reports the unavailable override.
 
 - [Depth of field](../../crates/vint-gpu/src/nodof.rs) changes recognized circle-of-confusion clamps in a private copy. A classification or indirect-argument pass that has no clamp needs no alternate. The renderer keeps the dispatches, focus calculation and temporal outputs.
 - [Vignette](../../crates/vint-hle/src/screenfx.rs) uses a checked title hook and the same frame preference as the [composite shader](../../crates/vint-gpu/src/shader_replace.rs). The hook restores the title's values on return. The `vignette` subfolder beside the stock composite must ship with the replacements. A missing title hook leaves the inherited choice. A missing or rejected alternate shader leaves the base composite.
-- [Motion blur](../../crates/vint-game/src/settings.rs#L433) uses the [settings manager](../../crates/vint-hle/src/settings.rs#L1027) at its existing update boundary. The old numeric `taa` key remains readable for compatibility. Keep `taa=default` with FSR. Forcing mode 0 can produce black or blurred frames, so the raw mode is hidden in F10. The [post-load renderer reset](../../crates/vint-hle/src/settings/menu.rs#L237) briefly changes it in memory and restores the requested value about two seconds later. A simultaneous menu save cannot persist the temporary mode.
+- [Motion blur](../../crates/vint-game/src/settings.rs#L432) uses the [settings manager](../../crates/vint-hle/src/settings.rs#L981) at its existing update boundary. The old numeric `taa` key remains readable for compatibility. Keep `taa=default` with FSR. Forcing mode 0 can produce black or blurred frames, so the raw mode is hidden in F10. The [post-load renderer reset](../../crates/vint-hle/src/settings/menu.rs#L240) briefly changes it in memory and restores the requested value about two seconds later. A simultaneous menu save cannot persist the temporary mode.
 - [Scene TAA](../../crates/vint-gpu/src/temporal_aa.rs#L28) selects the title's existing current-sample branch while retaining both outputs. Four programs also compute a focus radius. Each supports the original, each override independently and a joint variant. The original digest must match before the history edit. The focus edit then operates on this private copy.
 - [Heat haze](../../crates/vint-gpu/src/heat_haze.rs#L15) changes the four mask values before their existing export. The [program checks](../../crates/vint-gpu/src/picture_program.rs) reject an unexpected digest, stage or instruction pattern. The shared scattering pass remains in place.
+
+## Why Off can look unchanged
+
+**DoF depends on the focus radius.** The final blur blend in the sampled house view has a 0.5 threshold. All sampled radii stayed below that threshold at Quality. Native AA used larger radii in the same view, and switching DoF off removed a measurable blur there. Other sources of softness include atmospheric scattering, motion blur and the render resolution. None was isolated as the cause of any particular player's distant blur.
+
+**Scene TAA controls one intermediate.** The half-resolution resolve still filters nearby current pixels with history disabled. [FSR](../../crates/vint-gpu/src/fsr.rs) then performs its own temporal reconstruction. A smooth edge with Scene TAA off is expected. Keep the hidden title mode `taa=default`.
+
+### Live check on 15 December 2026
+
+Two isolated launches used the house save at frozen noon, no movement input, copied caches, RX 9070 XT, FSR 4.1.2 and sharpening 0.2. Frame generation, Ray Regeneration, motion blur and mods were off. Quality used 1712×960 and Native AA used 2560×1440. Both FSR contexts targeted 2560×1440. The [legacy UI layout](../../crates/vint-hle/src/settings.rs) used a 3840×2160 swap chain. A final PNG's dimensions alone cannot establish the render resolution.
+
+Use the menu chord below. Start with both controls enabled. Turn DoF off and on, then turn Scene TAA off and on. Each comparison uses the restored state of the other control. The [pass recorder](../../crates/vint-gpu/src/passrec.rs) retained eight or nine consecutive frames per state, cropping the central half on each axis. Compare the same frame's input and output, since the idle camera can drift between captures.
+
+| Measured contribution | Initial On | Off | Restored On |
+| --- | ---: | ---: | ---: |
+| Quality, maximum absolute focus radius | 0.475 | 0 | 0.486 |
+| Quality, pixels with changed RGB across DoF | 0 / 3,697,920 | 0 / 3,287,040 | 0 / 3,697,920 |
+| Native AA, maximum absolute focus radius | 0.709 | 0 | 0.712 |
+| Native AA, pixels with changed RGB across DoF | 4,273,667 / 8,294,400 | 0 / 8,294,400 | 3,580,092 / 7,372,800 |
+| Quality, scene history indicator | 45,693 / 912,492 | 0 / 912,492 | 32,530 / 912,492 |
+| Native AA, scene history indicator | 78,935 / 1,827,232 | 0 / 2,055,636 | 75,861 / 2,055,636 |
+
+For DoF, match the colour-downsample alpha to the main blur input and both blur outputs to the indirect blend inputs. Compare the same full-resolution colour texture immediately after scattering and after the blend. At Native AA, the sum of absolute horizontal and vertical differences in linear luminance fell by 14.2%, 0% and 17.1% respectively. Even with previous blur data in memory, Off left the destination unchanged. This view needed no additional change to the blend shader.
+
+For the history indicator, average each 2×2 current-colour block. Count interior resolve pixels with any channel beyond the local 3×3 block range by more than one RGB9E5 packing step, allowing a small floating-point tolerance. This detects history contributions outside the current neighbourhood. It cannot count all uses of history. A tighter 0.55-step test found one Native AA Off outlier at 0.605 steps. Both resolve outputs matched the first diffusion input, and consecutive frames reused that output as history. A separate Quality check with both effects off also returned zero radii and zero outliers.
+
+To repeat, use [the scene recorder settings](effects.md#repeating-the-scene-history-and-heat-checks) with `VINT_RECORD_COPIES=180` and `VINT_RECORD=c89f7bd38af4f529,4edee813f2d43b22,731a39171b568298,f987c56098b9faff,291822a279c07067,44fdeb707f882b7d,03c01507703d7449,456f02b52910aabc`. Enable `VINT_PICTURE_CAPTURES=1` on the [house route](walking.md). Request `record-001`, `record-002` and subsequent snapshots at least 120 presented frames apart. Confirm the applied and selected log entries and read back the copied settings file.
+
+The diagnostic `vint.exe` build used `diagnostics,bench`, SHA-256 `30115151155bcee34ff123745a9141d30ef7045a656192f42d97227ea55b60b5`. Both cache probes reported warm. Neither launch reported dropped draws from missing pipelines, dropped indirect commands or device removal. Both logged descriptor lifetime and GPU-owned buffer read diagnostics. The results cover the captured view and supported programs only.
 
 ## Reproduction and limits
 

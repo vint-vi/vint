@@ -2,29 +2,47 @@
 id: "pipeline-counts"
 title: "Pipeline counts and warm starts"
 kind: "source"
-revision: "7f9a30373fc712ffde3bdec0cd7f7dc26ae4c5e5"
-tags: ["startup","cache","OSD","HUD","precompile","mesh","compute","variants","prewarming"]
-symbols: ["Catalog","Progress","progress_panel","pipeline_rows","SUBMITTED","FINISHED","VINT_COMPUTE_PREWARM","VINT_QUAD_PREWARM_ALL","VINT_QUAD_PREWARM","VINT_PREWARM_SEEN_QUADS"]
+revision: "e85cce67c6f06a273961fc61a66f14807c87d52225e3b60fa1eff0c3e499a40d"
+tags: ["startup","cache","OSD","HUD","precompile","mesh","compute","variants","prewarming","learning","stutter"]
+symbols: ["Catalog","Progress","Usage","Candidate","History","Batch","progress_panel","pipeline_rows","SUBMITTED","FINISHED","MAX_AUTO_MASKS","VINT_COMPUTE_PREWARM","VINT_QUAD_PREWARM_ALL","VINT_QUAD_PREWARM","VINT_PREWARM_SEEN_QUADS","VINT_LAZY_COMPUTE","pipeline_learning_device_restart"]
 ---
 
 # Pipeline counts and warm starts
 
-The [launch panel](../../crates/vint-gpu/src/pipeline/make.rs#L1896) and [performance HUD](../../crates/vint-gpu/src/overlay/perf.rs#L360) share a count of pipeline keys. A faster start can show fewer jobs even as more states become known.
+The [launch panel](../../crates/vint-gpu/src/pipeline/make.rs#L1996) and [performance HUD](../../crates/vint-gpu/src/overlay/perf.rs#L360) share a count of pipeline keys. A faster start can show fewer jobs even as more states become known.
 
 | Counter | Population |
 |---|---|
-| Known pipelines | Unique live and restored [base states and mask variants](../../crates/vint-gpu/src/pipeline/make.rs#L1241). Includes graphics, mesh, compute and recorded variants with a resolved base, even when deferred. A repeated request, profile match or resident flag adds no key. |
+| Known pipelines | Unique live and restored [base states and mask variants](../../crates/vint-gpu/src/pipeline/make.rs#L1297). Includes graphics, mesh, compute and recorded variants with a resolved base, even when deferred. A repeated request, profile match or resident flag adds no key. |
 | Preparing pipelines | Completed jobs over submitted jobs in this batch. Includes work finished during enumeration. A priority promotion adds no job. A reload after release is a new job. Cache checks and unsuccessful attempts can finish jobs. |
 | Built / loaded | Cumulative successful host creations without and with an accepted blob. Skipping driver creation because a blob is already present increments neither. A driver may still do work on an accepted blob. |
 | Preparing in the HUD | Active jobs and the waiting backlog, shown only while outstanding work exists. |
 
-The [scanner](../../crates/vint-gpu/src/pipeline/make.rs#L1438) reports raw records, resolved records, known keys and jobs submitted so far. Counts grow as the scanner and the running title discover states. The hold-release log reports the batch total. The [offline precompile command](../../crates/vint-gpu/src/pipeline/make.rs#L1687) includes jobs completed before enumeration finished. Its final scheduled count can include deferred work after a timeout. Neither HUD reads nor counting a recorded variant trigger compilation. With preload disabled the title supplies live keys and there is no initial list scan.
+The [scanner](../../crates/vint-gpu/src/pipeline/make.rs#L1497) reports raw records, resolved records, known keys and jobs submitted so far. Counts grow as the scanner and the running title discover states. The hold-release log reports the batch total. The [offline precompile command](../../crates/vint-gpu/src/pipeline/make.rs#L1791) includes jobs completed before enumeration finished. Its final scheduled count can include deferred work after a timeout. Neither HUD reads nor counting a recorded variant trigger compilation. With `VINT_PRELOAD=0` the title supplies live keys and there is no initial list scan.
+
+## What VINT learns during play
+
+**Smooth and Complete share the same startup selection.** The [launcher](launcher.md) defaults to Smooth. With `VINT_PIPELINE_SMOOTH=1`, repeatable graphics draws can exceed the shared 8 ms frame budget and miss a frame. Complete normally waits for the pipeline on a build with watchdog support. A wait budget override can change this. Dispatches and one-time work keep their [existing wait rules](../../crates/vint-gpu/src/pipeline/make.rs#L681). Completing a startup queue does not make every possible pipeline resident.
+
+| State | On the next launch |
+|---|---|
+| Ordinary graphics and mesh | The scanner checks resolved recipes. VINT retains previously requested states by default. The [usage snapshot](../../crates/vint-gpu/src/pipeline/make.rs#L119) combines evidence from `used-pipelines.txt`, `drawn-pipelines.txt` and `hot-pipelines.txt`, including when a previous save ended between files. Other graphics states may keep just a disk blob. |
+| Quad mask | Replay [up to 4,096 exact masks](../../crates/vint-gpu/src/pipeline/make.rs#L1473) automatically. Evidence is a recorded parent in `quad-pipelines.txt`, a promoted parent or the full derived variant digest in a surviving use list. An ordinary draw with the parent does not qualify. Set `VINT_PREWARM_SEEN_QUADS=0` to defer automatic mask jobs. An explicit `VINT_QUAD_PREWARM` profile and the much broader `VINT_QUAD_PREWARM_ALL=1` target matching remain independent. |
+| Compute | [Selection](../../crates/vint-gpu/src/pipeline/make.rs#L1353) accepts prior use, promoted keys, `VINT_COMPUTE_PREWARM` and [opening or legacy slow keys](../../crates/vint-gpu/src/pipeline/opening.rs#L51). A slow key in `slow-compute-keys.txt` works without an opening and even with `VINT_LAZY_COMPUTE=0`. That switch eagerly loads eligible compute states. With lazy loading active, used states outside those special sets can defer an existing blob until dispatch. Without prior usage evidence the first run admits all compute, as does the explicit `VINT_COMPUTE_ALL=1` override. |
+
+The [first request](../../crates/vint-gpu/src/pipeline/created.rs#L245) records usage once. A [promotion](../../crates/vint-gpu/src/pipeline/learned.rs#L26) also needs a successful host creation. It qualifies on a real uncached build or a slow load, at least 8 ms for masks or 50 ms for compute. A worker can finish after a Smooth draw returned. The same catalog entry serves repeat requests. A failed attempt alone cannot promote a key.
+
+The [writer](../../crates/vint-gpu/src/pipeline/created.rs#L450) saves shader containers before recipes and usage, and retries unwritten records after a failure. New promotions can shorten the [background save interval](../../crates/vint-gpu/src/pipeline/blobs.rs#L904) from 20 s to 5 s in the world. Normal exit also saves. An abrupt termination can still lose unsaved records or blobs. The [checksummed file](../../crates/vint-gpu/src/pipeline/learned.rs#L167) `learned-pipelines-v1.bin` keeps up to 1,024 distinct compute keys and 1,024 mask parents, dropping the oldest additions first. The scanner prioritises them. Eviction leaves the original recipe, usage history and blob intact.
+
+The [4 GiB Windows commit guard](../../crates/vint-gpu/src/pipeline/make.rs#L80) can pause additional mask work, drawn-state retention and promotion of lazy compute. Driver exclusions, shader resolution and [blob validation](../../crates/vint-gpu/src/pipeline/blobs.rs#L647) still apply. A damaged or rejected blob gets a fresh build. Translation or driver changes, a cold driver cache, unavailable blobs and genuinely new states can still cause work. Keep the whole private cache across upgrades.
+
+Read `matched_learned_compute`, `matched_learned_masks`, `matched_opening_or_slow` and `prior_outside_used` as overlapping matches. `recovered_masks` counts masks inferred from exact usage digests. `exact_masks` counts automatic selections and `quad_mask_variants` includes all enabled mask policies once per parent. The actual job and creation counters determine how much work ran.
 
 ## Private inventory check on 14 December 2026
 
 The test cache contained 93,793 resolved base keys. Of these, 2,682 were compute, 34,874 mesh and 56,237 other graphics. All 69 selected compute keys were already in this set. The recorded mask list held 607 bases. Restoring fixed history between experiments had lost 15 more mask requests. The private check matched the exact variant digest and its base against the union of 95 saved usage histories and verified the bases in the current list. The test copy now records 622 variants, bringing the known count to **94,415**. Never add the 69 selected or the hot list again. Other caches and builds can differ.
 
-The [read-only replay](../../crates/vint-gpu/src/pipeline/make.rs#L2577) uses a private pipeline directory in `VINT_LIST_BENCH_DIR` and optional `VINT_TEST_HOT` and `VINT_TEST_USED` key files. To check the same target selection, set `VINT_COMPUTE_PREWARM` to the private profile. Run from the checkout. No game or driver work is launched by these tests.
+The [read-only replay](../../crates/vint-gpu/src/pipeline/make.rs#L2895) uses a private pipeline directory in `VINT_LIST_BENCH_DIR` and optional `VINT_TEST_HOT` and `VINT_TEST_USED` key files. To check the same target selection, set `VINT_COMPUTE_PREWARM` to the private profile. Run from the checkout. No game or driver work is launched by these tests.
 
 ```powershell
 cargo test --locked --offline -p vint-gpu --lib --features bench -- pipeline_osd
@@ -32,8 +50,41 @@ cargo test --locked --offline -p vint-gpu --lib --features bench -- pipeline_pan
 cargo test --locked --offline -p vint-gpu --lib --features bench -- replay_pipeline_catalog --ignored --nocapture --test-threads=1
 ```
 
+## Private restart check on 15 December 2026
+
+Replaying the same inventory with the 69-key profile found 1,290 eligible compute keys, including 25 supplied solely by historical opening or slow records. All 622 exact masks matched. Known remained 94,415. The 13,768 broader target matches were excluded. The resulting 93,023 possible jobs assume ordinary headroom, no skips and no reloads. This is a metadata projection for that copy.
+
+A separate interrupted-save simulation kept the 93,793 recipes, shader containers, usage and legacy slow lists. It omitted the other histories and external profiles. With lazy compute off, replay recovered 424 exact masks from usage and 1,244 eligible compute keys, including 44 found only in the slow list. No evidence remained for the other 198 masks, so the known count was 94,217.
+
+The [D3D12 restart test](../../crates/vint-gpu/src/pipeline/make.rs#L2683) reads a private copy in `VINT_LIST_BENCH_DIR`, including prior usage and mask files. Set `VINT_SHADER_REPLACE` to the built replacements and use a private writable `TEMP` outside the checkout. Run alone with `VINT_PRELOAD_THREADS=2`, once with `VINT_PIPELINE_SMOOTH=1` and once with `0`. Each run makes an empty temporary cache. The test submits no rendering commands and launches no game.
+
+```powershell
+cargo test --locked --offline -p vint-gpu --lib --features bench -- pipeline_learning_device_restart --ignored --nocapture --test-threads=1
+```
+
+Both modes built four states once, reused each on repeat requests, then loaded those four before encountering four more. Subsequent processes loaded all eight with zero builds, repaired one damaged blob with exactly one build and loaded all eight again. Another restart recovered all eight from use records plus a legacy slow compute key after losing the other histories. Disabling automatic mask replay gave six jobs and eight known keys. These checks establish reuse and accounting. They measure neither gameplay FPS nor the time spent in the driver's private cache.
+
+## Smooth in the game on 15 December 2026
+
+Two Windows release launches used an RX 9070 XT, the same private copy of a second cache, separate copies of the house save and the [same sequence of picture changes](frame-generation.md). Leave Compile unset to exercise Smooth, with `VINT_LAZY_COMPUTE=0`, no selected compute or mask profiles and no speculative target expansion. Both driver probes were warm. The startup scan resolved every listed shader. It recognised 1,136 distinct opening or slow compute requests including 112 slow keys. The first scan recovered 17 of those outside the normal usage list.
+
+| Measurement | Initial copy | Restart |
+|---|---:|---:|
+| Resolved base recipes | 93,800 | 93,801 |
+| Exact mask variants queued | 602 | 602 |
+| Known pipelines at input | 94,402 | 94,403 |
+| Finished jobs at input | 93,045 | 93,047 |
+| Time from first log line to input | 29.44 s | 9.72 s |
+| Host creations using a blob through exit | 3,773 | 4,417 |
+| Builds without a blob through exit | 650 | 0 |
+| Missing / damaged / refused entries | 573 / 0 / 77 | 0 / 0 / 0 |
+
+The first launch encountered driver version mismatches (`0x887e0002`) and missing entries. It added one base recipe, 14 used keys and eight drawn keys. The priority file retained two compute keys and 73 mask parents. The restart matched all 75, with no new builds, refusals or write failures through shutdown. Both queues drained. The priority file stayed byte-identical. The 73 parents are already in the 602 exact variants. Neither the 75 matches nor the 4,417 host creations are additional jobs to count on the OSD.
+
+These runs verify recovery and reuse for one scene. File system and driver caches also warm between launches. Do not attribute the timing difference solely to the selection change, extrapolate it to unseen areas or use it to estimate FPS. The periodic reports showed zero dropped draws from missing pipelines and zero dropped indirect executions. See the [live checks and diagnostics](frame-generation.md) for runner and log digests.
+
 ## Why a warm launch can be quicker
 
-The installed VINT 2026.12.09.3 used matching render targets to schedule 13,753 speculative variants in its 13 December session. Input was released 29.77 s after the first log line. VINT 2026.12.13.1, Vint's base revision, made that broad preload opt-in and added usage filtering. VINT also [prioritises matched compute keys](../../crates/vint-gpu/src/pipeline/make.rs#L1313). Training history influences which graphics states are kept resident.
+The installed VINT 2026.12.09.3 used matching render targets to schedule 13,753 speculative variants in its 13 December session. Input was released 29.77 s after the first log line. VINT 2026.12.13.1 made that broad preload opt-in and added usage filtering. VINT also [prioritises matched compute keys](../../crates/vint-gpu/src/pipeline/make.rs#L1540). The [earlier exact-mask trial](lighting.md) reduced waits without establishing a sustained FPS improvement. Automatic replay targets repeat stalls and can increase startup time and committed memory.
 
 The two earlier VINT house launches reported no speculative variants, 69 matched compute keys and 15.98 and 9.44 s to input. In the second run the first blob report recorded 3,151 host creations from blobs and zero misses or rejections. The runs used a [warm driver identity](lighting.md) and different histories from the installed version. This comparison does not isolate a change in the cost of reading a blob. Check the executable name and driver probe before comparing timings. Keep test caches private and respect [save isolation](walking.md).

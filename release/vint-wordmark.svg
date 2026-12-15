@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8840 2200" width="884" height="220" role="img" aria-labelledby="name">
+  <title id="name">VINT</title>
+  <!-- Launcher mark and Kumbh Sans Bold outlines, in 2048 units per em. -->
+  <defs>
+    <linearGradient id="letters" gradientUnits="userSpaceOnUse" x1="0" x2="4977">
+      <stop stop-color="#f5c2e7"/>
+      <stop offset=".23" stop-color="#cba6f7"/>
+      <stop offset=".31" stop-color="#fab387"/>
+      <stop offset=".39" stop-color="#fab387"/>
+      <stop offset=".47" stop-color="#89b4fa"/>
+      <stop offset=".72" stop-color="#74c7ec"/>
+      <stop offset="1" stop-color="#89dceb"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(0 6) scale(62.5)">
+    <path fill="#cba6f7" d="M0 0H11L23 24 17.5 35Z"/>
+    <path fill="#fab387" d="M19 35 36.5 0H48L30.5 35Z"/>
+  </g>
+  <path transform="translate(3875 1850)" fill="url(#letters)" d="
+    M956 0H630L32 -1500H355L793 -352 1229 -1500H1553Z
+    M1707 0V-1500H2015V0Z
+    M3622 0H3268L2567 -1024V0H2259V-1500H2613L3314 -474V-1500H3622Z
+    M4514 0H4206V-1231H3764V-1500H4957V-1231H4514Z"/>
+</svg>

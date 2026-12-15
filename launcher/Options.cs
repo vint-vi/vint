@@ -30,6 +30,8 @@ namespace Vint.Launcher
         internal string Read(string value)
         {
             var raw = (value ?? "").Trim().TrimStart('★').TrimStart();
+            if (Key == "UpscaleQuality" && (raw.Equals("Ultra Quality", StringComparison.OrdinalIgnoreCase)
+                || raw.Equals("Native AA", StringComparison.OrdinalIgnoreCase))) return "Native";
             if (Key == "StreamBudget" && Regex.IsMatch(raw, @"^[0-9]{1,6}(?:\s*MB)?$", RegexOptions.IgnoreCase))
                 return Regex.Match(raw, @"^[0-9]+").Value + " MB";
             return Values.FirstOrDefault(x => string.Equals(raw, x, StringComparison.OrdinalIgnoreCase));
@@ -41,6 +43,7 @@ namespace Vint.Launcher
             if (Key == "FrameRate" && int.TryParse(value, out _)) return value + " FPS";
             if (Key == "FrameRate" && value == "30 game, 60 shown") return "30 FPS + generation";
             if (Key == "UpscaleQuality" && value == "Native") return "Native AA";
+            if (Key == "FrameGen" && value == "FSR 2x") return "FSR 2x (Auto)";
             if (Key == "Resolution")
             {
                 if (value == "Game") return "Game default";
@@ -89,12 +92,12 @@ namespace Vint.Launcher
 
             group = "Reconstruction";
             Add("Upscaler", "Upscaler", "Game uses the title’s renderer. With frame generation on, Game and Off use FSR.", "Profile|Game|FSR|XeSS|Off");
-            Add("FsrVersion", "FSR version", "Auto requests FSR 4.1 on the FSR path.", "Auto|4.1 (FSR 4)|3.1 (FSR 3)");
-            Add("UpscaleQuality", "Render quality", "Native AA keeps the full output resolution.", "Profile|Native|Ultra Quality|Quality|Balanced|Performance|Ultra Performance");
+            Add("FsrVersion", "FSR upscaling", "Auto requests FSR 4.1. Frame generation has its own version.", "Auto|4.1 (FSR 4)|3.1 (FSR 3)");
+            Add("UpscaleQuality", "FSR preset", "Auto picks Native AA at 1080p, Quality at 1440p and Performance at 4K. Also used by XeSS.", "Profile|Native|Quality|Balanced|Performance|Ultra Performance");
 
             group = "Frame pacing";
             Add("FrameRate", "Frame rate limit", "The 30 FPS + generation preset requests twice as many displayed frames.", "Profile|30|40|45|60|70|75|90|120|240|Uncapped|30 game, 60 shown");
-            Add("FrameGen", "Frame generation", "Insert generated frames between rendered ones.", "Off|FSR 2x|XeSS 2x|XeSS 3x|XeSS 4x|XeSS 3x (OptiScaler)|XeSS 4x (OptiScaler)|ANR 2x (OptiScaler)|ANR 3x (OptiScaler)|ANR 4x (OptiScaler)");
+            Add("FrameGen", "Frame generation", "FSR Auto selects FSR 4 on supported RX 9000 cards and FSR 3.1 on older cards. Check F10 for the active version.", "Off|FSR 2x|FSR 4 2x|FSR 3.1 2x|XeSS 2x|XeSS 3x|XeSS 4x|XeSS 3x (OptiScaler)|XeSS 4x (OptiScaler)|ANR 2x (OptiScaler)|ANR 3x (OptiScaler)|ANR 4x (OptiScaler)");
             Add("AntiLag", "AMD Anti-Lag 2", "Available with frame generation off or set to FSR 2×.");
 
             page = Section.Picture;
@@ -145,7 +148,7 @@ namespace Vint.Launcher
                 "Auto|" + string.Join("|", Enumerable.Range(16,45).Select(i => (i * 100) + " MB")) + "|Game's own (6236 MB)");
             Add("CrashFix", "AMD compatibility fix", "Auto applies this workaround to RDNA 2.", "Auto|On (all AMD cards)|Off");
             group = "Shaders";
-            Add("Compile", "Shader compilation", "Smooth spreads work out during play.", "Complete|Smooth");
+            Add("Compile", "Pipeline compilation", "Both modes learn pipelines for startup. Smooth can defer some draws. Complete waits for missing pipelines and can hitch.", "Complete|Smooth");
             Add("CompileThreads", "Compilation threads", "Control how many workers build shaders at startup.", "Auto|Max|Fewer|Few");
             Add("WaveWidth", "Shader wave width", "Auto lets VINT select the host wave size.", "Auto|32|64");
             group = "Content and add-ons";

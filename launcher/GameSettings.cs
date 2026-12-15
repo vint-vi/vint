@@ -23,9 +23,9 @@ namespace Vint.Launcher
 
         internal static readonly GameLink[] All =
         {
-            new GameLink("UpscaleQuality", "upscaler_mode", "Native|Ultra Quality|Quality|Balanced|Performance|Ultra Performance"),
+            new GameLink("UpscaleQuality", "upscaler_mode", "Profile=default|Native|Quality|Balanced|Performance|Ultra Performance"),
             new GameLink("FsrVersion", "fsr_version", "4.1 (FSR 4)=4.1|3.1 (FSR 3)=3.1"),
-            new GameLink("FrameGen", "frame_gen", "Off|XeSS 2x|FSR 2x=fsr 3.1 2x"),
+            new GameLink("FrameGen", "frame_gen", "Off|XeSS 2x|FSR 2x|FSR 4 2x|FSR 3.1 2x"),
             new GameLink("Resolution", "resolution", "4K=3840x2160|1440p=2560x1440|1080p=1920x1080|936p=1664x936|720p=1280x720|Game=default"),
             new GameLink("Ultrawide", "ultrawide", "Off|Auto (this monitor)=auto|2560x1080 (21:9)=2560x1080|3440x1440 (21:9)=3440x1440|3840x1600 (21:9)=3840x1600|5120x2160 (21:9)=5120x2160|3840x1080 (32:9)=3840x1080|5120x1440 (32:9)=5120x1440"),
             new GameLink("Window", "display_mode", "Windowed|Borderless|Fullscreen"),

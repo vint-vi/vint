@@ -1,0 +1,318 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Web.Script.Serialization;
+using System.Xml;
+using System.Xml.Linq;
+
+namespace Vint.Launcher
+{
+    internal sealed class Values : Dictionary<string, string>
+    {
+        internal Values() : base(StringComparer.OrdinalIgnoreCase) { }
+        internal Values(IDictionary<string,string> source) : base(source, StringComparer.OrdinalIgnoreCase) { }
+        internal new string this[string key]
+        {
+            get => TryGetValue(key, out var value) ? value : "";
+            set => base[key] = value ?? "";
+        }
+
+        internal static Values Parse(string text)
+        {
+            var result = new Values();
+            using var reader = new StringReader(text);
+            string line;
+            while ((line = reader.ReadLine()) != null)
+            {
+                var match = Regex.Match(line, @"^\s*(\w+)\s*=(.*)$");
+                if (match.Success) result[match.Groups[1].Value] = match.Groups[2].Value.Trim();
+            }
+            return result;
+        }
+
+        internal string Serialize()
+        {
+            if (AnyInvalid()) throw new InvalidDataException("Remove line breaks and null characters from settings.");
+            return string.Join("\r\n", this.Select(x => x.Key + "=" + x.Value)) + "\r\n";
+        }
+        bool AnyInvalid() => this.Any(x => x.Value.IndexOfAny(new[] { '\n', '\r', '\0' }) >= 0);
+    }
+
+    internal sealed class Title
+    {
+        internal readonly string Directory, Executable, Id, Name;
+        internal Title(string directory, string executable, string id, string name)
+        {
+            Directory = directory; Executable = executable; Id = id; Name = name;
+        }
+
+        internal static Title Read(string directory)
+        {
+            directory = Path.GetFullPath(directory);
+            string file = Path.Combine(directory, "MicrosoftGame.Config");
+            if (!File.Exists(file)) throw new InvalidDataException("Choose the folder containing MicrosoftGame.Config.");
+            using var xml = XmlReader.Create(file, new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 4 * 1024 * 1024
+            });
+            var document = XDocument.Load(xml);
+            string Attr(string element, string attr) =>
+                document.Descendants().FirstOrDefault(n => n.Name.LocalName == element)?.Attribute(attr)?.Value.Trim();
+            var exe = Attr("Executable", "Name");
+            var id = document.Descendants().FirstOrDefault(n => n.Name.LocalName == "TitleId")?.Value.Trim() ?? "";
+            if (!Regex.IsMatch(id, @"\A[0-9A-Fa-f]+\z")) throw new InvalidDataException("Missing or invalid title ID in MicrosoftGame.Config.");
+            if (string.IsNullOrEmpty(exe) || Path.IsPathRooted(exe) || exe.Contains(":") ||
+                !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Missing or invalid executable in MicrosoftGame.Config.");
+            var path = Path.GetFullPath(Path.Combine(directory, exe));
+            if (!path.StartsWith(directory.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
+                throw new InvalidDataException("The configured game executable is missing from this folder.");
+            var name = Attr("ShellVisuals", "DefaultDisplayName");
+            if (string.IsNullOrWhiteSpace(name) || name.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase))
+                name = Path.GetFileNameWithoutExtension(exe);
+            return new Title(directory, path, id.ToUpperInvariant(), name);
+        }
+    }
+
+    internal static class Preferences
+    {
+        internal static Values Defaults()
+        {
+            var result = new Values
+            {
+                ["GameDir"] = "", ["Profile"] = "Auto", ["FrameGen"] = "Off", ["AntiLag"] = "On",
+                ["CrashFix"] = "Auto", ["Compile"] = "Smooth", ["ModMenu"] = "Off", ["Window"] = "Borderless",
+                ["CrashReports"] = "Ask", ["FixOwnOpti"] = "On", ["TesterKey"] = "", ["AutoHideHelp"] = "Off",
+                ["ShowUltraPill"] = "Off", ["Controls"] = "Auto", ["Overlay"] = "Off", ["Intro"] = "Skip",
+                ["Ultrawide"] = "Off", ["Prompts"] = "Auto", ["FirstPerson"] = "Off", ["Hdr"] = "Auto",
+                ["FsrVersion"] = "Auto", ["CrashData"] = "Off", ["Extra"] = "", ["Shortcut"] = "",
+                ["CacheDir"] = "", ["SmoothOnce"] = "6", ["Theme"] = "Purple", ["Language"] = "English",
+                ["UiScale"] = "Auto", ["CrashSeen"] = "", ["StreamBudget"] = "Auto", ["Vignette"] = "Off",
+                ["RayRegeneration"] = "Off", ["RayScope"] = "Auto", ["CompileThreads"] = "Auto",
+                ["WaveWidth"] = "Auto", ["Multiplayer"] = "Off", ["DepthOfField"] = "On", ["Ultimate"] = "On",
+                ["Mods"] = "On", ["ShaderOptSeen"] = "", ["Kerosene"] = "Off", ["DebugMode"] = "Off",
+                ["RayTracing"] = "Profile"
+            };
+            foreach (var opt in Option.All)
+                if (!result.ContainsKey(opt.Key)) result[opt.Key] = "Profile";
+            return result;
+        }
+
+        internal static string CleanExtra(string text) => string.Join(";", (text ?? "").Split(';')
+            .Select(x => x.Trim()).Where(x => x.Length > 0 &&
+            !Regex.IsMatch(x, @"^VINT_INPUT_SCRIPT\s*=", RegexOptions.IgnoreCase)));
+
+        internal static Values Load(string text)
+        {
+            var source = Values.Parse(text);
+            var result = Defaults();
+            foreach (var entry in source)
+            {
+                string value = entry.Value;
+                if (Option.ByKey.TryGetValue(entry.Key, out var opt))
+                {
+                    if (entry.Key.StartsWith("D_") && Regex.IsMatch(value, @"^\W*ultra$", RegexOptions.IgnoreCase))
+                        value = "high";
+                    value = opt.Read(value) ?? result[entry.Key];
+                }
+                result[entry.Key] = value;
+            }
+            result["Language"] = Regex.Replace(result["Language"], @"\s*\([^)]+\)$", "");
+            result["Extra"] = CleanExtra(result["Extra"]);
+            if (result["Profile"] == "Ultra") result["Profile"] = "Auto";
+            result["ShowUltraPill"] = "Off";
+            // Preserve explicit rendering choices even for old installs. New defaults
+            // fill missing fields only. Classic also uses marker 6 for this layout.
+            if (!int.TryParse(result["SmoothOnce"], out var revision) || revision < 6)
+                result["SmoothOnce"] = "6";
+            return result;
+        }
+
+        internal static Values Export(Values source)
+        {
+            var result = new Values();
+            foreach (var opt in Option.All.Where(x => x.Key != "CrashReports")) result[opt.Key] = source[opt.Key];
+            return result;
+        }
+
+        internal static Values Import(string text)
+        {
+            var result = new Values();
+            using var reader = new StringReader(text);
+            string line;
+            while ((line = reader.ReadLine()) != null)
+            {
+                int separator = line.IndexOf('=');
+                if (separator > 0 && Option.ByKey.TryGetValue(line.Substring(0, separator).Trim(), out var opt)
+                    && opt.Key != "CrashReports" && opt.Read(line.Substring(separator + 1)) is string value)
+                    result[opt.Key] = value;
+            }
+            return result;
+        }
+
+        internal static void IndoorQuality(Values s)
+        {
+            s["Resolution"] = "1440p";
+            s["Upscaler"] = "FSR";
+            s["FsrVersion"] = "4.1 (FSR 4)";
+            s["UpscaleQuality"] = "Quality";
+            s["FrameRate"] = "60";
+            s["Compile"] = "Complete";
+            s["FrameGen"] = s["RayRegeneration"] = s["Ultrawide"] = s["Vignette"] = "Off";
+            s["D_motion_blur"] = "off";
+            s["D_upscaler_sharpening"] = "0.2";
+        }
+
+        internal static void Recommend(Values s, Hardware hw)
+        {
+            var defaults = Defaults();
+            foreach (var key in new[] { "FrameGen", "AntiLag", "Compile", "CrashFix", "CrashData", "Window",
+                "Console", "Resolution", "Upscaler", "UpscaleQuality", "FrameRate", "FsrVersion", "StreamBudget" })
+                s[key] = defaults[key];
+            s["Profile"] = hw.Series;
+            if (!hw.Low && (hw.Generation == "RDNA2" || hw.Vram < 16)) s["UpscaleQuality"] = "Quality";
+            if (hw.Threads < 12) s["FrameRate"] = "40";
+            if (hw.Height < 1080) s["Resolution"] = "Monitor";
+        }
+    }
+
+    // Preserve the exact public field name in the original JSON contract.
+    internal sealed class Slot
+    {
+        public string Saved { get; set; }
+        public string Extra { get; set; }
+        public string Profile { get; set; }
+        public Dictionary<string,string> Settings { get; set; }
+
+        internal static Slot From(Values s, bool local) => new Slot
+        {
+            Saved = DateTime.Now.ToString("s"), Profile = s["Profile"],
+            Extra = local ? Preferences.CleanExtra(s["Extra"]) : null,
+            Settings = Option.All.Where(x => x.Portable).ToDictionary(x => x.Key, x => s[x.Key])
+        };
+
+        internal void Apply(Values target, bool local)
+        {
+            if (Settings == null) throw new InvalidDataException("No launcher settings were found in this profile.");
+            var changes = new Values();
+            foreach (var entry in Settings)
+            {
+                if (Option.ByKey.TryGetValue(entry.Key, out var opt) && opt.Portable && opt.Read(entry.Value) is string value)
+                    changes[opt.Key] = value;
+            }
+            if (changes.Count == 0) throw new InvalidDataException("This profile contains no matching VINT settings.");
+            if (new[] { "Auto", "RX 9000", "RX 7000", "RX 6000", "Other" }.Contains(Profile)) changes["Profile"] = Profile;
+            if (local) changes["Extra"] = Preferences.CleanExtra(Extra);
+            changes.Serialize(); // validate before applying any key
+            foreach (var change in changes) target[change.Key] = change.Value;
+        }
+    }
+
+    internal sealed class Store
+    {
+        internal readonly string Root, Bin, Engine, Ini, Profiles, Classic, Data, Logs, Version;
+        readonly object gate = new object();
+        string original, slotsText;
+
+        internal Store(string root)
+        {
+            Root = Path.GetFullPath(root);
+            Bin = Path.Combine(Root, "bin");
+            Engine = Path.Combine(Bin, "vint.exe");
+            Ini = Path.Combine(Root, "vint.ini");
+            Profiles = Path.Combine(Root, "profiles.json");
+            Classic = Path.Combine(Root, "vint.ps1");
+            Data = Path.Combine(Root, "data");
+            Logs = Path.Combine(Root, "logs");
+            Version = ReadOptional(Path.Combine(Root, "version.txt")).Trim();
+        }
+
+        internal static string ReadOptional(string file) => File.Exists(file) ? File.ReadAllText(file) : "";
+
+        internal Values Load()
+        {
+            lock (gate)
+            {
+                original = ReadOptional(Ini);
+                var s = Preferences.Load(original);
+                if (string.IsNullOrEmpty(s["GameDir"]))
+                {
+                    var parent = Path.GetDirectoryName(Root.TrimEnd('\\'));
+                    foreach (var possible in new[] { parent, Root, Path.Combine(parent ?? Root, "game") })
+                    {
+                        if (possible == null || !File.Exists(Path.Combine(possible, "MicrosoftGame.Config"))) continue;
+                        try { s["GameDir"] = Title.Read(possible).Directory; break; }
+                        catch (Exception ex) when (ex is XmlException || ex is InvalidDataException || ex is IOException || ex is ArgumentException) { }
+                    }
+                }
+                return s;
+            }
+        }
+
+        internal void Save(Values s)
+        {
+            lock (gate)
+            {
+                var data = s.Serialize();
+                if (ReadOptional(Ini) != original)
+                    throw new IOException("Settings changed in another window. Reload the file before making more changes.");
+                if (data == original) return;
+                Write(Ini, data);
+                original = data;
+            }
+        }
+
+        internal Dictionary<string,Slot> ReadSlots()
+        {
+            lock (gate)
+            {
+                slotsText = ReadOptional(Profiles);
+                if (string.IsNullOrWhiteSpace(slotsText)) return new Dictionary<string,Slot>();
+                return new JavaScriptSerializer().Deserialize<Dictionary<string,Slot>>(slotsText)
+                    ?? throw new InvalidDataException("Invalid profiles.json. Your saved profiles have been left intact.");
+            }
+        }
+
+        internal Dictionary<string,Slot> SaveSlot(int number, Values s)
+        {
+            if (number < 1 || number > 5) throw new ArgumentOutOfRangeException(nameof(number));
+            lock (gate)
+            {
+                if (ReadOptional(Profiles) != slotsText) throw new IOException("Profiles changed. Reload before saving this slot.");
+                var slots = ReadSlots();
+                slots["Slot" + number] = Slot.From(s, true);
+                var data = new JavaScriptSerializer().Serialize(slots);
+                Write(Profiles, data);
+                slotsText = data;
+                return slots;
+            }
+        }
+
+        internal static void Write(string file, string text, bool bom = true)
+        {
+            Paths.CheckOutput(file);
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            var temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(temp, text, new UTF8Encoding(bom));
+                if (File.Exists(file)) File.Replace(temp, file, null);
+                else File.Move(temp, file);
+            }
+            finally { if (File.Exists(temp)) File.Delete(temp); }
+        }
+
+        internal string Cache(Values s)
+        {
+            if (!string.IsNullOrWhiteSpace(s["CacheDir"])) return Path.GetFullPath(Path.Combine(Root, s["CacheDir"]));
+            var shared = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "vint", "cache");
+            var local = Path.Combine(Root, "cache");
+            const string probe = @"pipelines\created-pipelines.bin";
+            return !File.Exists(Path.Combine(shared, probe)) && Directory.Exists(local)
+                && Directory.EnumerateFileSystemEntries(local).Any() ? local : shared;
+        }
+    }
+}

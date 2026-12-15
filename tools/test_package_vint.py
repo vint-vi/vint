@@ -1,0 +1,153 @@
+"""Offline checks for the Vint release layout. No device, network or DLL execution."""
+import hashlib
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from zipfile import ZipFile
+
+import package_vint as pack
+
+
+DENOISER = 'bin/fsr/amd_fidelityfx_denoiser_dx12.dll'
+NOTICE = 'bin/fsr/FidelityFX-SDK-LICENSE.md'
+OFL = 'assets/fonts/kumbh-sans/OFL.txt'
+
+
+def write(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+class Release(unittest.TestCase):
+    def test_vise_is_the_unmodified_offline_bundle_and_no_filter_is_separate(self):
+        release = pack.ROOT / 'release'
+        with ZipFile(release / 'addons/VISE-0.5.0.zip') as archive:
+            prefix = 'VISE-Runner-Bundle-0.5.0-windows-x64/'
+            rows = archive.read(prefix + 'SHA256SUMS.txt').decode('utf-8-sig').splitlines()
+            files = {row[66:]: row[:64] for row in rows}
+            self.assertEqual(len(files), 133)
+            self.assertEqual({prefix + p for p in files} | {prefix + 'SHA256SUMS.txt'}, set(archive.namelist()))
+            for name, digest in files.items():
+                self.assertEqual(hashlib.sha256(archive.read(prefix + name)).hexdigest(), digest, name)
+            self.assertIn('plugins/.disabled/hello.asi', files)
+            self.assertNotIn('plugins/hello.asi', files)
+            self.assertIn('ViceHook.dll', files)
+            self.assertNotIn('scripts/nofilter.luau', files)
+        self.assertEqual(pack.VENDORED['vise-scripts/nofilter.luau'],
+                         '47f89606b9300943b028f3b5bf1adf1f21942a0dc77ea65db5d40464314df885')
+        self.assertIn('GNU GENERAL PUBLIC LICENSE', (release / 'bin/licenses/NoFilter-GPL-3.0.txt').read_text('utf-8'))
+
+    def test_actual_denoiser_and_notices_are_the_reviewed_release(self):
+        for name, digest in pack.VENDORED.items():
+            self.assertEqual(hashlib.sha256((pack.ROOT / 'release' / name).read_bytes()).hexdigest(), digest)
+        self.assertEqual(pack.VENDORED[DENOISER],
+                         '4ca5182d5c8a855441e0c82673716e4776f9afcfadfdb4225d2fc6113b0f853c')
+        self.assertIn('amd_fidelityfx_denoiser_dx12.dll', (pack.ROOT / 'release' / NOTICE).read_text('utf-8'))
+
+    def setUp(self):
+        storage = tempfile.TemporaryDirectory()
+        self.addCleanup(storage.cleanup)
+        base = Path(storage.name)
+        self.src = base / 'source'
+        self.runtime = base / 'runtime [test]'
+        self.out = base / 'out'
+        self.version = '2026.12.14.1'
+        for name in pack.LAUNCHER:
+            write(self.src / 'release' / name, name.encode())
+        write(self.src / 'release/README.md', b'Player guide')
+        write(self.src / 'tools/play_profile.py', b'Profile reader')
+        for name in ['LICENSE', 'README.md', 'target/release/vint.exe', 'target/release/vint-launcher.exe']:
+            write(self.src / name, name.encode())
+        write(self.src / OFL, (pack.ROOT / OFL).read_bytes())
+        for name, payload in [('0000000000000001.compute.hlsl', b'shader'),
+                              ('vignette/0000000000000002.pixel.hlsl', b'vignette'),
+                              ('0000000000000001.compute.views', b'view')]:
+            write(self.src / 'shaders/replace' / name, payload)
+            write(self.src / 'target/shader-replace' / name.replace('.hlsl', '.dxil'), payload)
+        for prefix, names in [(self.src / 'release', pack.VENDORED), (self.runtime, pack.RUNTIME)]:
+            for name in names:
+                write(prefix / name, name.encode())
+
+    def build(self):
+        def pins(files):
+            return {p: hashlib.sha256(p.encode()).hexdigest() for p in files}
+        with patch.object(pack, 'RUNTIME', pins(pack.RUNTIME)), patch.object(pack, 'VENDORED', pins(pack.VENDORED)):
+            return pack.package(self.src, self.runtime, self.out, self.version)
+
+    def test_bundled_once_with_matching_runtime_and_no_private_inputs(self):
+        for name in ['vint.exe', 'cache/pipelines.txt', 'bindings.ini', 'mods/x.dll',
+                     'fsr/unknown.dll', 'data/saves/example', 'temp.log']:
+            write(self.runtime / name, b'private')
+        write(self.src / 'release/vint.ini', b'private')
+        write(self.src / 'release/logs/profiles/play-1.jsonl', b'private')
+        write(self.src / 'release/vise/plugins/hello.asi', b'private')
+        write(self.src / 'release/vise-scripts/local.luau', b'private')
+        write(self.src / 'target/shader-replace/1111111111111111.pixel.dxil', b'private')
+        result = self.build()
+        self.assertEqual(result.name, 'vint-v2026.12.14.1.zip')
+        with ZipFile(result) as z:
+            names = z.namelist()
+            self.assertEqual(len(set(n.lower() for n in names)), len(names))
+            for name in ['bin/vint.exe', 'vint.ps1', 'Vint Launcher.cmd', DENOISER, NOTICE,
+                         'bin/fsr/amd_fidelityfx_loader_dx12.dll', 'bin/fsr/amd_fidelityfx_upscaler_dx12.dll',
+                         'bin/fsr/amd_fidelityfx_framegeneration_dx12.dll', 'bin/SDL3.dll', 'bin/D3D12/D3D12Core.dll',
+                         'bin/shader-replace/vignette/0000000000000002.pixel.dxil', 'LICENSE']:
+                self.assertIn(name, names)
+            self.assertEqual(z.read('version.txt').decode().strip(), self.version)
+            self.assertEqual(z.read(DENOISER), DENOISER.encode())
+            self.assertEqual(z.read('bin/vint.exe'), b'target/release/vint.exe')
+            self.assertEqual(z.read('README.md'), b'Player guide')
+            self.assertEqual(z.read('tools/play_profile.py'), b'Profile reader')
+            self.assertEqual(z.read('vint-launcher.exe'), b'target/release/vint-launcher.exe')
+            self.assertEqual(z.read('bin/licenses/Kumbh-Sans-OFL.txt'), (self.src / OFL).read_bytes())
+            self.assertIn('bin/licenses/VINT-OSD.txt', names)
+            self.assertIn('addons/VISE-0.5.0.zip', names)
+            self.assertIn('vise-scripts/nofilter.luau', names)
+            self.assertIn('bin/licenses/NoFilter-GPL-3.0.txt', names)
+            self.assertFalse(any(n.startswith(('bin/plugins/', 'bin/scripts/', 'vise/')) for n in names))
+            self.assertNotIn(b'private', [z.read(n) for n in names])
+            sums = z.read('SHA256SUMS.txt').decode().splitlines()
+            self.assertEqual(set(sums), {hashlib.sha256(z.read(n)).hexdigest() + '  ' + n
+                                        for n in names if n != 'SHA256SUMS.txt'})
+        with self.assertRaises(FileExistsError):
+            self.build()
+        self.out = self.out.parent / 'second'
+        self.assertEqual(result.read_bytes(), self.build().read_bytes())
+
+    def test_corrupt_or_absent_dependency_never_publishes(self):
+        for path in [self.src / 'release' / DENOISER, self.src / 'release' / NOTICE, self.src / OFL,
+                     self.runtime / 'fsr/amd_fidelityfx_loader_dx12.dll',
+                     self.runtime / 'fsr/amd_fidelityfx_upscaler_dx12.dll']:
+            original = path.read_bytes()
+            with self.subTest(path=path.name):
+                path.write_bytes(original + b'changed')
+                with self.assertRaises(ValueError):
+                    self.build()
+                path.unlink()
+                with self.assertRaises(FileNotFoundError):
+                    self.build()
+                path.write_bytes(original)
+        self.assertEqual(list(self.out.glob('*.zip')), [])
+
+    def test_competing_files_and_invalid_version(self):
+        extra = self.runtime / 'amd_fidelityfx_denoiser_dx12.dll'
+        write(extra, DENOISER.encode())
+        with self.assertRaises(ValueError):
+            self.build()
+        extra.unlink()
+        selected = self.runtime / 'fsr' / extra.name
+        write(selected, b'another version')
+        with self.assertRaises(ValueError):
+            self.build()
+        write(selected, DENOISER.encode())
+        self.version = '../escape'
+        with self.assertRaises(ValueError):
+            self.build()
+        self.assertEqual(list(self.out.glob('*.zip')), [])
+
+    def test_missing_compiled_replacement_is_fatal(self):
+        (self.src / 'target/shader-replace/vignette/0000000000000002.pixel.dxil').unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.build()
+        self.assertEqual(list(self.out.glob('*.zip')), [])

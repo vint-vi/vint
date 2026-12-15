@@ -1,0 +1,1299 @@
+//! Optional AMD FSR Ray Regeneration. The denoiser is an independent
+//! FidelityFX effect. It never replaces upscaling or enables frame generation.
+//! ABI checked against the DX12 public headers in FidelityFX-SDK v2.4.0.
+use crate::ffx::{self, Header, Resource};
+use std::ffi::c_void;
+use std::ptr::{null, null_mut};
+use std::sync::OnceLock;
+
+const EFFECT: u64 = 0x0005_0000;
+const VERSION: u32 = (1 << 22) | (2 << 12) | 1;
+const ID: u64 = 0x7456_0001_0040_2001;
+const INDIRECT_SPECULAR: u32 = 1 << 5;
+const RESET: u32 = 1;
+const NON_ENCODED_ALBEDO: u32 = 2;
+
+fn requested(value: Option<&str>) -> bool {
+    value == Some("1")
+}
+
+use std::sync::LazyLock;
+use std::sync::atomic::AtomicBool;
+
+// Requested and effective states are separate. The menu thread never creates
+// GPU objects or switches denoisers between two passes in the same frame.
+struct Control {
+    startup: bool,
+    next: AtomicBool,
+    active: AtomicBool,
+}
+impl Control {
+    fn new(startup: bool) -> Self {
+        Self {
+            startup,
+            next: AtomicBool::new(startup),
+            active: AtomicBool::new(startup),
+        }
+    }
+    fn ask(&self, choice: Option<bool>) {
+        self.next
+            .store(choice.unwrap_or(self.startup), Ordering::Release);
+    }
+    fn enabled(&self) -> bool {
+        self.active.load(Ordering::Relaxed)
+    }
+    fn latch(&self) -> bool {
+        let next = self.next.load(Ordering::Acquire);
+        if next == self.enabled() {
+            return false;
+        }
+        self.active.store(next, Ordering::Release);
+        true
+    }
+}
+
+static CONTROL: LazyLock<Control> = LazyLock::new(|| {
+    Control::new(requested(
+        std::env::var("VINT_RAY_REGENERATION").ok().as_deref(),
+    ))
+});
+static LAST_BOUND: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+static NO_PROVIDER: AtomicBool = AtomicBool::new(false);
+static UNSUPPORTED_VIEW: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn enabled() -> bool {
+    CONTROL.enabled()
+}
+
+/// The default restores the launcher's choice. No device reset is needed.
+pub fn ask(value: Option<bool>) {
+    CONTROL.ask(value);
+}
+
+pub(crate) fn frame_boundary(frame: u64) {
+    if !CONTROL.latch() {
+        return;
+    }
+    UNSUPPORTED_VIEW.store(0, Ordering::Relaxed);
+    // Publication and history never cross a toggle. Allocations are kept
+    // warm, and submitted lists retain all the resources they reference.
+    for i in 0..3 {
+        LAST_BOUND[i].store(0, Ordering::Relaxed);
+        if let Some(state) = STATE[i].get() {
+            let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+            guard.open = None;
+            guard.last = None;
+        }
+        OUTPUT[i].lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+    tracing::info!(frame, enabled = enabled(), "Ray Regeneration live change");
+}
+
+fn fallback_label(frame: u64, missing: bool, unsupported: u64) -> &'static str {
+    if missing {
+        "status.ray_missing"
+    } else if unsupported != 0 && frame.saturating_sub(unsupported) <= 2 {
+        "status.ray_unsupported"
+    } else {
+        "status.ray_waiting"
+    }
+}
+
+/// Reflect what was actually bound, independently of the desired menu value.
+pub fn status() -> String {
+    use vint_core::i18n::text;
+    let on = enabled();
+    if CONTROL.next.load(Ordering::Acquire) != on {
+        return text("status.picture_switching").into();
+    }
+    if !on || native() {
+        return text("status.ray_game").into();
+    }
+    let frame = crate::queue::presented();
+    let mut labels = Vec::new();
+    for (i, name) in ["status.ray_opaque", "status.ray_water", "status.ray_glass"]
+        .into_iter()
+        .enumerate()
+    {
+        let last = LAST_BOUND[i].load(Ordering::Acquire);
+        if last > 0 && frame.saturating_sub(last) <= 2 {
+            labels.push(text(name));
+        }
+    }
+    if labels.is_empty() {
+        text(fallback_label(
+            frame,
+            NO_PROVIDER.load(Ordering::Relaxed),
+            UNSUPPORTED_VIEW.load(Ordering::Relaxed),
+        ))
+        .into()
+    } else {
+        format!("FSR Ray Regeneration 1.2.1 ({})", labels.join(", "))
+    }
+}
+
+fn select(versions: &[(u64, String)]) -> Option<u64> {
+    versions
+        .iter()
+        .find(|(id, name)| *id == ID && name == "FSR Ray Regeneration - 1.2.1")
+        .map(|p| p.0)
+}
+
+fn valid_default(v: f32) -> bool {
+    v.is_finite() && v > 0.0
+}
+
+#[repr(C)]
+struct Create {
+    header: Header,
+    version: u32,
+    max_size: [u32; 2],
+    signals: u32,
+    checkerboard: u32,
+    flags: u32,
+}
+
+#[repr(C)]
+struct DefaultValue {
+    header: Header,
+    key: u64,
+    count: u64,
+    data: *mut f32,
+}
+
+#[repr(C)]
+struct Signal {
+    header: Header,
+    input: Resource,
+    output: Resource,
+    checkerboard_origin: u32,
+}
+
+#[repr(C)]
+struct Dispatch {
+    header: Header,
+    list: *mut c_void,
+    linear_depth: Resource,
+    motion: Resource,
+    normals: Resource,
+    specular_albedo: Resource,
+    diffuse_albedo: Resource,
+    motion_scale: [f32; 3],
+    jitter: [f32; 2],
+    position_delta: [f32; 3],
+    view: [[f32; 4]; 4],
+    projection: [[f32; 4]; 4],
+    bounds: [f32; 2],
+    render_size: [u32; 2],
+    frame: u32,
+    flags: u32,
+}
+
+#[repr(C)]
+struct ConfigureValue {
+    header: Header,
+    key: u64,
+    count: u64,
+    data: *const f32,
+}
+
+impl ConfigureValue {
+    fn stability(setting: &f32) -> Self {
+        Self {
+            header: Header::new(EFFECT | 0x21),
+            key: 2, // FFX_API_CONFIGURE_DENOISER_KEY_STABILITY_BIAS
+            count: 1,
+            data: setting,
+        }
+    }
+}
+
+struct Denoiser {
+    api: &'static ffx::Api,
+    handle: ffx::Context,
+}
+
+// SAFETY: an SDK context has no thread affinity. The owning mutex serializes
+// calls and command lists retain their context until GPU retirement.
+unsafe impl Send for Denoiser {}
+
+impl Drop for Denoiser {
+    fn drop(&mut self) {
+        // SAFETY: unique owner, successfully created with the default allocator.
+        unsafe { (self.api.destroy)(&mut self.handle, null()) };
+    }
+}
+
+impl Denoiser {
+    fn create(size: [u32; 2]) -> Result<Self, String> {
+        ffx::prepare().inspect_err(|_| NO_PROVIDER.store(true, Ordering::Relaxed))?;
+        let api = ffx::api().ok_or("FidelityFX API unavailable")?;
+        let mut backend = ffx::backend().ok_or("no DX12 backend")?;
+        let provider = select(&ffx::versions(EFFECT)).ok_or_else(|| {
+            NO_PROVIDER.store(true, Ordering::Relaxed);
+            "no compatible Ray Regeneration 1.2.1 provider"
+        })?;
+        let mut version = ffx::OverrideVersion {
+            header: Header::new(ffx::OVERRIDE_VERSION),
+            version_id: provider,
+        };
+        backend.header.next = &mut version.header;
+        let mut desc = Create {
+            header: Header::new(EFFECT | 1),
+            version: VERSION,
+            max_size: size,
+            signals: INDIRECT_SPECULAR,
+            checkerboard: 0,
+            flags: 0,
+        };
+        desc.header.next = &mut backend.header;
+        let mut handle = null_mut();
+        // SAFETY: the descriptors and device remain live for this call.
+        let rc = unsafe { (api.create)(&mut handle, &mut desc.header, null()) };
+        if rc != ffx::OK || handle.is_null() {
+            return Err(format!("creating DX12 denoiser returned {rc:#x}"));
+        }
+        let mut ctx = Self { api, handle };
+        // 1.2.1 in the signed 2.4.0 kit can leave the generic provider
+        // query blank even on success. Pin by enumerated ID, reject any
+        // conflicting identity, then require a live effect-specific reply.
+        let mut actual = ffx::ProviderVersion {
+            header: Header::new(ffx::QUERY_GET_PROVIDER_VERSION),
+            id: 0,
+            name: null(),
+        };
+        // SAFETY: valid context and matching SDK query structure.
+        let rc = unsafe { (api.query)(&mut ctx.handle, &mut actual.header) };
+        if rc != ffx::OK || (actual.id != provider && (actual.id != 0 || !actual.name.is_null())) {
+            return Err(format!(
+                "unexpected denoiser provider {:#x} (query {rc:#x})",
+                actual.id
+            ));
+        }
+        let mut max_radiance = 0.0;
+        let mut q = DefaultValue {
+            header: Header::new(EFFECT | 0x81),
+            key: 3, // FFX_API_CONFIGURE_DENOISER_KEY_MAX_RADIANCE
+            count: 1,
+            data: &mut max_radiance,
+        };
+        // SAFETY: key 3 returns one float into the stack storage above.
+        let rc = unsafe { (api.query)(&mut ctx.handle, &mut q.header) };
+        if rc != ffx::OK || !valid_default(max_radiance) {
+            return Err(format!("denoiser configuration unavailable ({rc:#x})"));
+        }
+        // Half-resolution rays cover 2x2 lighting pixels. At the default
+        // bias the provider smooths even stationary mirror detail across
+        // many such cells. Use the responsive end of the SDK control.
+        let stability = 0.0;
+        let cfg = ConfigureValue::stability(&stability);
+        // SAFETY: the configuration holds a live float through this call.
+        let rc = unsafe { (api.configure)(&mut ctx.handle, &cfg.header) };
+        if rc != ffx::OK {
+            return Err(format!("denoiser stability configuration failed ({rc:#x})"));
+        }
+        tracing::info!(
+            ?size,
+            max_radiance,
+            stability,
+            "Ray Regeneration 1.2.1 provider {provider:#x} ready"
+        );
+        Ok(ctx)
+    }
+}
+
+use crate::descriptor::View;
+use crate::host::HostList;
+use crate::object::This;
+use windows::Win32::Graphics::Direct3D12::*;
+use windows::Win32::Graphics::Dxgi::Common::*;
+use windows::core::Interface;
+
+#[derive(Clone, Copy)]
+struct Camera {
+    view: [[f32; 4]; 4],
+    projection: [[f32; 4]; 4],
+    position: [f32; 3],
+    jitter: [f32; 2],
+}
+
+impl Camera {
+    fn decode(data: &[f32; 120], full: [u32; 2]) -> Option<Self> {
+        let rows = |start: usize| {
+            std::array::from_fn::<_, 4, _>(|i| {
+                std::array::from_fn::<_, 4, _>(|j| data[start + i * 4 + j])
+            })
+        };
+        let view = rows(0);
+        let mut projection = rows(16);
+        let position = std::array::from_fn(|i| -data[48 + i]);
+        if !data[..32].iter().chain(&position).all(|x| x.is_finite())
+            || !(0.1..10.).contains(&projection[0][0])
+            || !(0.1..16.).contains(&projection[1][1])
+            || projection[2][3] != -1.
+            || projection[3][3] != 0.
+            || !(0.0001..2.).contains(&projection[3][2])
+            || view[3] != [0., 0., 0., 1.]
+            || view[..3]
+                .iter()
+                .any(|row| (row[..3].iter().map(|x| x * x).sum::<f32>() - 1.).abs() > 0.002)
+        {
+            return None;
+        }
+        let jitter = [
+            -0.5 * full[0] as f32 * projection[2][0],
+            0.5 * full[1] as f32 * projection[2][1],
+        ];
+        if jitter.iter().any(|x| x.abs() > 1.) {
+            return None;
+        }
+        projection[2][0] = 0.;
+        projection[2][1] = 0.;
+        Some(Self {
+            view,
+            projection,
+            position,
+            jitter,
+        })
+    }
+}
+
+fn compatible(trace: [u32; 2], full: [u32; 2]) -> bool {
+    matches!(full, [1712, 960] | [2560, 1440]) && trace == [full[0] / 2, full[1] / 2]
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Trace {
+    Spatial,
+    Temporal,
+    History,
+}
+impl Trace {
+    fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "ff6fdf23ce0b9048" => Some(Self::Spatial),
+            "71883e40620a567a" => Some(Self::Temporal),
+            "6fad2980c2774c90" => Some(Self::History),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Tables([u64; 2]);
+impl Tables {
+    fn view(self, table: usize, entry: u64) -> Option<View> {
+        let base = self.0[table];
+        crate::descriptor::view(base.checked_add(entry * 32)?)
+    }
+
+    fn camera(self, full: [u32; 2], entry: u64) -> Option<Camera> {
+        let View::Constant(at, 480) = self.view(1, entry)? else {
+            return None;
+        };
+        let mut bytes = [0u8; 480];
+        if !crate::host::read_title(at as *const u8, &mut bytes) {
+            return None;
+        }
+        let data = std::array::from_fn(|i| {
+            f32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap())
+        });
+        Camera::decode(&data, full)
+    }
+}
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// Each signal has its own SDK context, matching view and publication slot.
+/// A scalar reflection setting never enables transmission or shadow processing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Surface {
+    Opaque,
+    Water,
+    Glass,
+}
+
+impl Surface {
+    fn active(self) -> bool {
+        static SCOPE: OnceLock<Option<String>> = OnceLock::new();
+        let scope = SCOPE.get_or_init(|| std::env::var("VINT_RAY_SCOPE").ok());
+        self.in_scope(scope.as_deref())
+    }
+    fn in_scope(self, scope: Option<&str>) -> bool {
+        match scope {
+            // Keep water opt-in until its motion and ripple detail are verified.
+            None | Some("auto") => self != Self::Water,
+            Some("all") => true,
+            Some("opaque") => self == Self::Opaque,
+            Some("water") => self == Self::Water,
+            Some("glass") => self == Self::Glass,
+            _ => false,
+        }
+    }
+
+    fn index(self) -> usize {
+        match self {
+            Self::Opaque => 0,
+            Self::Water => 1,
+            Self::Glass => 2,
+        }
+    }
+
+    pub(crate) fn entry(self) -> usize {
+        match self {
+            Self::Opaque => 57,
+            Self::Water => 58,
+            Self::Glass => 154,
+        }
+    }
+
+    fn extent(self, full: [u32; 2]) -> [u32; 2] {
+        let scale = if self == Self::Glass { 4 } else { 2 };
+        full.map(|n| n / scale)
+    }
+
+    fn from_resolve(key: &str) -> Option<Self> {
+        match key {
+            "9a33a94e28209a2f" => Some(Self::Water),
+            "34992f2b65a789a5" => Some(Self::Glass),
+            _ => None,
+        }
+    }
+
+    fn from_pixel(key: &str) -> Option<Self> {
+        match key {
+            "2de553a08b3f5873" | "c706ecc8ef573459" | "49adec105943fef3" | "4536a8bd77616602" => {
+                Some(Self::Water)
+            }
+            "5630e9f88a7bf24d" => Some(Self::Glass),
+            _ => None,
+        }
+    }
+}
+
+struct Work {
+    channel: Surface,
+    images: gpu::Images,
+    kernels: gpu::Kernels,
+    full: [u32; 2],
+    sdk: Mutex<Denoiser>,
+}
+
+impl Work {
+    fn new(full: [u32; 2], channel: Surface) -> Result<Self, String> {
+        let device = &crate::host::host().ok_or("host unavailable")?.device;
+        let kernels = gpu::Kernels::create(device, channel)?;
+        let sdk = Mutex::new(Denoiser::create(channel.extent(full))?);
+        let images = gpu::Images::create(device, full, channel).map_err(|e| e.to_string())?;
+        Ok(Self {
+            images,
+            kernels,
+            full,
+            sdk,
+            channel,
+        })
+    }
+
+    fn denoise(
+        &self,
+        list: &HostList,
+        frame: u64,
+        camera: &Camera,
+        old: &Camera,
+        reset: bool,
+    ) -> u32 {
+        let imgs = &self.images;
+        let input = |index| ffx::resource(&imgs.inputs[index], ffx::STATE_COMPUTE_READ);
+        let mut signal = Signal {
+            header: Header::new(EFFECT | 0x48),
+            input: input(4),
+            output: ffx::resource(&imgs.filtered, ffx::STATE_UNORDERED_ACCESS),
+            checkerboard_origin: 0,
+        };
+        let mut desc = Dispatch {
+            header: Header::new(EFFECT | 0x41),
+            list: list.list.as_raw(),
+            linear_depth: input(0),
+            motion: input(1),
+            normals: input(2),
+            specular_albedo: input(3),
+            diffuse_albedo: Resource::NONE,
+            motion_scale: [1.; 3],
+            jitter: camera
+                .jitter
+                .map(|j| j * self.channel.extent(self.full)[0] as f32 / self.full[0] as f32),
+            position_delta: camera.delta(old),
+            view: camera.view,
+            projection: camera.projection,
+            bounds: [0.01, 10000.],
+            render_size: self.channel.extent(self.full),
+            frame: frame as u32,
+            flags: NON_ENCODED_ALBEDO | if reset { RESET } else { 0 },
+        };
+        desc.header.next = &mut signal.header;
+        let mut sdk = self.sdk.lock().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: matching C layouts, on an open direct list. The list keeps
+        // all inputs, outputs, descriptor heaps and context through retirement.
+        let rc = unsafe { (sdk.api.dispatch)(&mut sdk.handle, &desc.header) };
+        // The declared SDK output state was UAV, including when dispatch
+        // declined to record. Restore the known state for the next frame.
+        unsafe {
+            list.list.ResourceBarrier(&[crate::host::transition(
+                &imgs.filtered,
+                D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+            )])
+        };
+        rc
+    }
+}
+
+// The recording mutex covers only one pass. Never wait for another
+// sub-render worker. Missing, mismatched or out-of-order work falls back.
+struct Open {
+    list: u64,
+    frame: u64,
+    meta: usize,
+    expected: Option<usize>,
+    constants: [u32; 36],
+    bindings: Arc<gpu::Bindings>,
+}
+
+#[derive(Default)]
+struct State {
+    work: Option<Arc<Work>>,
+    last: Option<(u64, Camera)>,
+    open: Option<Open>,
+    unavailable: bool,
+}
+
+static STATE: [OnceLock<Mutex<State>>; 3] = [const { OnceLock::new() }; 3];
+
+#[cfg(feature = "bench")]
+mod audit;
+
+#[derive(Clone)]
+struct Published {
+    #[cfg(feature = "bench")]
+    consumers: Arc<AtomicU64>,
+    frame: u64,
+    source: usize,
+    work: Arc<Work>,
+}
+static OUTPUT: [Mutex<Option<Published>>; 3] = [const { Mutex::new(None) }; 3];
+
+#[cfg(feature = "bench")]
+static NATIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Bench-only comparison control. It cannot turn on a disabled feature.
+#[cfg(feature = "bench")]
+pub fn compare_native(native: bool) {
+    if enabled() && NATIVE.swap(native, Ordering::AcqRel) != native {
+        tracing::info!(
+            native,
+            frame = crate::queue::presented(),
+            "Ray Regeneration comparison requested"
+        );
+    }
+}
+
+fn native() -> bool {
+    #[cfg(feature = "bench")]
+    return NATIVE.load(Ordering::Acquire);
+    #[cfg(not(feature = "bench"))]
+    false
+}
+
+fn fail(channel: Surface, why: &str) {
+    UNSUPPORTED_VIEW.store(crate::queue::presented() + 1, Ordering::Relaxed);
+    static N: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+    let n = N[channel.index()].fetch_add(1, Ordering::Relaxed);
+    if n < 5 || n.is_multiple_of(600) {
+        tracing::warn!(
+            ?channel,
+            frame = crate::queue::presented() + 1,
+            why,
+            "Ray Regeneration kept title lighting"
+        );
+    }
+}
+
+fn title_view(view: View, writes: bool, format: DXGI_FORMAT) -> Option<usize> {
+    let resolved = crate::descriptor::host::placed_texture(&view);
+    let (id, words) = match resolved.as_ref().unwrap_or(&view) {
+        View::Shader(id, Some(d)) if !writes => (*id, d),
+        View::Unordered(id, 0, Some(d)) if writes => (*id, d),
+        _ => return None,
+    };
+    (id != 0 && words[0] == format.0 as u32 && words[1] == 4).then_some(id)
+}
+
+struct Input {
+    id: usize,
+    texture: Arc<crate::resource::HostTexture>,
+    extent: [u32; 2],
+}
+
+impl Tables {
+    fn image(self, table: usize, entry: u64, write: bool, format: DXGI_FORMAT) -> Option<Input> {
+        let id = title_view(self.view(table, entry)?, write, format)?;
+        let texture = crate::resource::host_copy_made(id as This)?;
+        // SAFETY: held by the shared host resource.
+        let d = unsafe { texture.texture.GetDesc() };
+        let depth = format == DXGI_FORMAT_R32_FLOAT && d.Format == DXGI_FORMAT_R32_TYPELESS;
+        if (!depth && d.Format != format)
+            || d.MipLevels != 1
+            || d.DepthOrArraySize != 1
+            || d.SampleDesc.Count != 1
+            || d.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D
+            || d.Flags.contains(D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE)
+        {
+            return None;
+        }
+        Some(Input {
+            id,
+            texture,
+            extent: [d.Width.try_into().ok()?, d.Height],
+        })
+    }
+    fn inputs(self) -> Option<[Input; 8]> {
+        let s = [
+            self.image(1, 8, false, DXGI_FORMAT_R11G11B10_FLOAT)?,
+            self.image(1, 2, false, DXGI_FORMAT_R16G16_FLOAT)?,
+            self.image(1, 4, false, DXGI_FORMAT_R32_UINT)?,
+            self.image(1, 7, false, DXGI_FORMAT_R32_FLOAT)?,
+            self.image(0, 66, false, DXGI_FORMAT_R16G16_FLOAT)?,
+            self.image(1, 6, false, DXGI_FORMAT_B8G8R8A8_UNORM)?,
+            self.image(0, 83, false, DXGI_FORMAT_R8G8B8A8_UNORM)?,
+            self.image(0, 101, false, DXGI_FORMAT_R32_FLOAT)?,
+        ];
+        if !compatible(s[0].extent, s[4].extent)
+            || s[..4].iter().any(|x| x.extent != s[0].extent)
+            || s[4..].iter().any(|x| x.extent != s[4].extent)
+        {
+            return None;
+        }
+        Some(s)
+    }
+
+    // The late passes consume both the unfiltered radiance and the ray
+    // metadata. The two paths have distinct geometry and no dependency on
+    // the opaque G-buffer behind the reflective surface.
+    fn late(&self, channel: Surface) -> Option<(Vec<Input>, Input, Camera)> {
+        let (colour, target, packet) = match channel {
+            Surface::Water => (13, 16, 19),
+            Surface::Glass => (14, 17, 20),
+            Surface::Opaque => return None,
+        };
+        let out = self.image(1, target, true, DXGI_FORMAT_R32_UINT)?;
+        let full = out.extent;
+        let mut inputs = vec![
+            self.image(1, colour, false, DXGI_FORMAT_R11G11B10_FLOAT)?,
+            self.image(1, 2, false, DXGI_FORMAT_R16G16_FLOAT)?,
+            self.image(1, 6, false, DXGI_FORMAT_R32_UINT)?,
+        ];
+        if channel == Surface::Water {
+            inputs.push(self.image(1, 4, false, DXGI_FORMAT_R32_FLOAT)?);
+            inputs.push(self.image(1, 12, false, DXGI_FORMAT_R8G8B8A8_UNORM)?);
+        } else {
+            inputs.push(self.image(0, 117, false, DXGI_FORMAT_R32G32_UINT)?);
+        }
+        if inputs[..3].iter().any(|v| !compatible(v.extent, full))
+            || inputs[3..].iter().any(|v| v.extent != full)
+        {
+            return None;
+        }
+        Some((inputs, out, self.camera(full, packet)?))
+    }
+}
+
+impl State {
+    fn start(&mut self, list: &HostList, channel: Surface, t: Tables, frame: u64) -> bool {
+        self.open = None;
+        if self.unavailable || native() {
+            self.last = None;
+            return false;
+        }
+        let (src, packet, target) = if channel == Surface::Opaque {
+            let Some(src) = t.inputs() else {
+                fail(channel, "unrecognised input footprint");
+                return false;
+            };
+            let Some(camera) = t.camera(src[4].extent, 11) else {
+                fail(channel, "unrecognised camera");
+                return false;
+            };
+            (Vec::from(src), camera, None)
+        } else {
+            let Some((src, out, camera)) = t.late(channel) else {
+                fail(channel, "unrecognised reflection resolve");
+                return false;
+            };
+            (src, camera, Some(out))
+        };
+        let full = src[0].extent.map(|v| 2 * v);
+        if self.work.as_ref().is_none_or(|w| w.full != full) {
+            match Work::new(full, channel) {
+                Ok(w) => {
+                    self.work = Some(Arc::new(w));
+                    self.last = None;
+                }
+                Err(s) => {
+                    self.unavailable = true;
+                    fail(channel, &s);
+                    return false;
+                }
+            }
+        }
+        let work = self.work.as_ref().unwrap();
+        let reset = !packet.continuous(frame, self.last);
+        let old = if reset { packet } else { self.last.unwrap().1 };
+        let Some(host) = crate::host::host() else {
+            return false;
+        };
+        let Ok(views) = gpu::Bindings::new(&host.device) else {
+            fail(channel, "adapter heap");
+            return false;
+        };
+        let bindings = Arc::new(views);
+        let meta = src[2].id;
+        let constants = packet.constants(&old, full);
+        let source = src.iter().map(|s| &s.texture.texture).collect::<Vec<_>>();
+        bindings.prepare(list, &work.kernels, &work.images, &constants, &source);
+        list.hold(Box::new((work.clone(), bindings.clone(), src)));
+        let rc = work.denoise(list, frame, &packet, &old, reset);
+        if rc == ffx::OK {
+            let open = Open {
+                list: list.id(),
+                frame,
+                meta,
+                expected: None,
+                constants,
+                bindings,
+            };
+            self.last = Some((frame, packet));
+            if reset || frame.is_multiple_of(120) {
+                tracing::info!(
+                    ?channel,
+                    frame,
+                    reset,
+                    ?full,
+                    "Ray Regeneration recorded indirect specular"
+                );
+            }
+            // Water and glass write the consumer texture in the same
+            // temporal pass. Opaque needs the later history update.
+            if let Some(output) = target {
+                Self::publish(work, list, open, output);
+            } else {
+                self.open = Some(open);
+            }
+        } else {
+            self.last = None;
+            self.unavailable = true;
+            fail(channel, &format!("dispatch returned {rc:#x}"));
+        }
+        true
+    }
+
+    fn finish(&mut self, list: &HostList, t: Tables, frame: u64, pass: Trace) -> bool {
+        let Some(open) = &mut self.open else {
+            return false;
+        };
+        if open.frame != frame || list.id() != open.list {
+            return false;
+        }
+        if pass == Trace::Temporal {
+            let matches = t
+                .view(1, 6)
+                .and_then(|v| title_view(v, false, DXGI_FORMAT_R32_UINT))
+                == Some(open.meta);
+            if matches {
+                open.expected = t
+                    .view(1, 16)
+                    .and_then(|v| title_view(v, true, DXGI_FORMAT_R32_UINT));
+            }
+            return false;
+        }
+        let open = self.open.take().unwrap();
+        let Some(output) = t.image(1, 5, true, DXGI_FORMAT_R32_UINT) else {
+            fail(Surface::Opaque, "history view");
+            return false;
+        };
+        let work = self.work.as_ref().unwrap();
+        if open.expected != Some(output.id) || output.extent != work.full {
+            fail(Surface::Opaque, "unrelated history or view");
+            return false;
+        }
+        Self::publish(work, list, open, output);
+        true
+    }
+
+    fn publish(work: &Arc<Work>, list: &HostList, open: Open, output: Input) {
+        let frame = open.frame;
+        let channel = work.channel;
+        // Only read the native result. Restore the original UAV layout before
+        // the title's following barriers and keep every history surface intact.
+        crate::barriers::title_transition(list, output.id, u32::MAX, 8, 64);
+        open.bindings.resolve(
+            list,
+            &work.kernels,
+            &work.images,
+            &open.constants,
+            &output.texture.texture,
+        );
+        crate::barriers::title_transition(list, output.id, u32::MAX, 64, 8);
+        list.hold(Box::new(output.texture));
+        #[cfg(feature = "bench")]
+        let consumers = Arc::new(AtomicU64::new(0));
+        #[cfg(feature = "bench")]
+        audit::copy(list, work, frame, consumers.clone());
+        let ready = Published {
+            frame,
+            source: output.id,
+            work: work.clone(),
+            #[cfg(feature = "bench")]
+            consumers,
+        };
+        if channel == Surface::Glass {
+            list.defer_host(move || {
+                *OUTPUT[channel.index()]
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = Some(ready.clone());
+            });
+        } else {
+            *OUTPUT[channel.index()]
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = Some(ready);
+        }
+        if frame.is_multiple_of(120) {
+            tracing::info!(
+                ?channel,
+                frame,
+                "Ray Regeneration lighting texture prepared"
+            );
+        }
+    }
+}
+
+pub(crate) fn after(list: &HostList, key: &str, tables: [u64; 2]) -> bool {
+    let (channel, pass) = if let Some(p) = Trace::from_key(key) {
+        (Surface::Opaque, p)
+    } else if let Some(channel) = Surface::from_resolve(key) {
+        (channel, Trace::Spatial)
+    } else {
+        return false;
+    };
+    if !channel.active() {
+        return false;
+    }
+    if list.kind == crate::allocators::COMPUTE {
+        fail(channel, "non-graphics queue");
+        return false;
+    }
+    let frame = crate::queue::presented() + 1;
+    let mut state = STATE[channel.index()]
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let t = Tables(tables);
+    if pass == Trace::Spatial {
+        state.start(list, channel, t, frame)
+    } else {
+        state.finish(list, t, frame, pass)
+    }
+}
+
+pub(crate) fn lighting(p: &crate::pipeline::host::HostPipeline, key: &str) -> Option<Surface> {
+    if !enabled() {
+        return None;
+    }
+    let channel = if let Some(channel) = Surface::from_pixel(key) {
+        channel
+    } else if p.stages.iter().any(|stage| {
+        stage.shader.stage == "vertex"
+            && matches!(
+                stage.shader.hash.as_str(),
+                "25ebc92075b62822" | "1d7b30217b395cd8" | "72c739b61097456d"
+            )
+    }) {
+        Surface::Opaque
+    } else {
+        return None;
+    };
+    channel.active().then_some(channel)
+}
+
+fn can_bind(frame: u64, id: usize, published_frame: u64, published_id: usize) -> bool {
+    id != 0 && frame == published_frame && id == published_id
+}
+
+/// The glass mesh list can be *recorded* before its producer. Start with
+/// a fully valid SRV for the native result in this list's private slot.
+/// Only retarget the slot if submission has actually reached the matching
+/// reflection producer. No shared descriptor or GPU-visible in-flight
+/// descriptor is changed. Retain the producer through the consumer fence.
+pub(crate) fn defer_glass(
+    list: &HostList,
+    table: u64,
+    host: &crate::descriptor::host::HostHeap,
+    slot: u32,
+) -> Option<()> {
+    let channel = Surface::Glass;
+    let frame = crate::queue::presented() + 1;
+    if native() {
+        return None;
+    }
+    let view = crate::descriptor::view(table.checked_add(channel.entry() as u64 * 32)?)?;
+    let id = title_view(view.clone(), false, DXGI_FORMAT_R9G9B9E5_SHAREDEXP)?;
+    let device = crate::host::host()?.device.clone();
+    let original = host.make_held(slot, &view)?;
+    let target = host.cpu(slot);
+    let held = Arc::new(OnceLock::<Option<Arc<Work>>>::new());
+    list.hold(Box::new((original, held.clone())));
+    list.defer_host(move || {
+        held.get_or_init(|| {
+            let guard = OUTPUT[channel.index()]
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let current = guard.as_ref()?;
+            if !can_bind(frame, id, current.frame, current.source) {
+                return None;
+            }
+            // SAFETY: target is an otherwise unused dynamic slot from the
+            // consumer list, filled once before the list's first execution.
+            unsafe { device.CreateShaderResourceView(&current.work.images.colour, None, target) };
+            #[cfg(feature = "bench")]
+            current.consumers.fetch_add(1, Ordering::Release);
+            mark_consumer(channel);
+            Some(current.work.clone())
+        });
+    });
+    Some(())
+}
+
+pub(crate) fn surface(list: &HostList, table: u64, channel: Surface) -> Option<ID3D12Resource> {
+    let frame = crate::queue::presented() + 1;
+    let id = title_view(
+        crate::descriptor::view(table.checked_add(channel.entry() as u64 * 32)?)?,
+        false,
+        DXGI_FORMAT_R9G9B9E5_SHAREDEXP,
+    )?;
+    let guard = OUTPUT[channel.index()]
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let current = guard.as_ref()?;
+    if !can_bind(frame, id, current.frame, current.source) {
+        return None;
+    }
+    #[cfg(feature = "bench")]
+    current.consumers.fetch_add(1, Ordering::Release);
+    list.hold(Box::new(current.work.clone()));
+    Some(current.work.images.colour.clone())
+}
+
+pub(crate) fn mark_consumer(channel: Surface) {
+    let frame = crate::queue::presented() + 1;
+    let old = LAST_BOUND[channel.index()].swap(frame, Ordering::Relaxed);
+    if frame != old && (old + 1 != frame || frame.is_multiple_of(120)) {
+        tracing::info!(?channel, frame, "Ray Regeneration bound to lighting");
+    }
+}
+
+mod gpu;
+impl Camera {
+    fn continuous(&self, frame: u64, last: Option<(u64, Camera)>) -> bool {
+        let Some((previous, old)) = last else {
+            return false;
+        };
+        previous.checked_add(1) == Some(frame)
+            && (self.projection[0][0] - old.projection[0][0]).abs() < 0.12
+            && (0..3)
+                .map(|i| self.view[i][2] * old.view[i][2])
+                .sum::<f32>()
+                > 0.88
+            && (0..3)
+                .map(|i| (self.position[i] - old.position[i]).powi(2))
+                .sum::<f32>()
+                < 25.
+    }
+    fn delta(&self, old: &Camera) -> [f32; 3] {
+        std::array::from_fn(|i| old.position[i] - self.position[i])
+    }
+
+    fn constants(&self, old: &Camera, full: [u32; 2]) -> [u32; 36] {
+        let mut v = [0; 36];
+        v[..2].copy_from_slice(&full);
+        v[2..8].copy_from_slice(
+            &[
+                self.jitter[0],
+                self.jitter[1],
+                self.projection[0][0],
+                self.projection[1][1],
+                self.projection[2][2],
+                self.projection[3][2],
+            ]
+            .map(f32::to_bits),
+        );
+        // Row-vector convention. Each axis takes current view space to
+        // one component of the previous view. Keep the camera delta small.
+        for (row, k) in [2, 0, 1].into_iter().enumerate() {
+            for j in 0..3 {
+                let dot = (0..3)
+                    .map(|i| self.view[i][j] * old.view[i][k])
+                    .sum::<f32>();
+                v[8 + row * 4 + j] = dot.to_bits();
+                v[24 + j * 4 + k] = self.view[k][j].to_bits();
+            }
+            v[11 + row * 4] = (-(0..3)
+                .map(|i| self.delta(old)[i] * old.view[i][k])
+                .sum::<f32>())
+            .to_bits();
+        }
+        v[20] = old.projection[0][0].to_bits();
+        v[21] = old.projection[1][1].to_bits();
+        v
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::mem::{offset_of, size_of};
+
+    #[test]
+    fn live_requests_are_applied_once_at_frame_boundaries_and_default_restores_startup() {
+        for initial in [false, true] {
+            let controls = Control::new(initial);
+            assert_eq!(controls.enabled(), initial);
+            controls.ask(Some(!initial));
+            assert_eq!(controls.enabled(), initial);
+            assert!(controls.latch());
+            assert_eq!(controls.enabled(), !initial);
+            assert!(!controls.latch());
+            controls.ask(None);
+            assert!(controls.latch());
+            assert_eq!(controls.enabled(), initial);
+            controls.ask(Some(false));
+            controls.ask(Some(true));
+            controls.latch();
+            assert!(controls.enabled());
+        }
+    }
+
+    #[test]
+    fn late_glass_requires_a_matching_producer_and_resource() {
+        assert!(can_bind(82, 41, 82, 41));
+        assert!(!can_bind(82, 41, 81, 41));
+        assert!(!can_bind(82, 41, 82, 42));
+        assert!(!can_bind(82, 0, 82, 0));
+    }
+
+    #[test]
+    fn extra_signals_are_independent_and_do_not_admit_shadow_or_transmission() {
+        use Surface::*;
+        for (channel, key, shader, slot, ray) in [
+            (
+                Water,
+                "9a33a94e28209a2f",
+                "2de553a08b3f5873",
+                58,
+                [856, 480],
+            ),
+            (
+                Glass,
+                "34992f2b65a789a5",
+                "5630e9f88a7bf24d",
+                154,
+                [428, 240],
+            ),
+        ] {
+            assert_eq!(Surface::from_resolve(key), Some(channel));
+            assert_eq!(Surface::from_pixel(shader), Some(channel));
+            assert_eq!(channel.entry(), slot);
+            assert_eq!(channel.extent([1712, 960]), ray);
+            assert_ne!(channel.index(), Opaque.index());
+            assert_ne!(channel.entry(), Opaque.entry());
+        }
+        assert_ne!(Water.index(), Glass.index());
+        assert_eq!(Opaque.entry(), 57);
+        assert!(!Water.in_scope(None) && Glass.in_scope(None) && Opaque.in_scope(None));
+        assert!(Water.in_scope(Some("all")) && Glass.in_scope(Some("all")));
+        assert!(Water.in_scope(Some("water")) && !Opaque.in_scope(Some("water")));
+        assert!(Opaque.in_scope(Some("opaque")) && !Water.in_scope(Some("opaque")));
+        assert!(Glass.in_scope(Some("glass")) && !Glass.in_scope(Some("transmission")));
+        assert_eq!(Glass.extent([2560, 1440]), [640, 360]);
+        for hash in [
+            "0ea6fac38d096770",
+            "a1b20bc47e3c9597",
+            "559fb027c6d5b1db",
+            "9a33a94e",
+            "5630e9f88a7bf24d0",
+        ] {
+            assert_eq!(Surface::from_resolve(hash), None);
+            assert_eq!(Surface::from_pixel(hash), None);
+        }
+    }
+
+    #[test]
+    fn projected_motion_preserves_translation_and_unjittered_focal_lengths() {
+        let mut a = Camera {
+            view: [[0.; 4]; 4],
+            projection: [[0.; 4]; 4],
+            position: [1., 0., 0.],
+            jitter: [0.; 2],
+        };
+        for i in 0..4 {
+            a.view[i][i] = 1.;
+        }
+        a.projection[0][0] = 1.2;
+        a.projection[1][1] = 2.4;
+        let mut b = a;
+        b.position = [1.1, 0.1, 0.2];
+        b.jitter = [0.4, -0.15];
+        let data = b.constants(&a, [1712, 960]).map(f32::from_bits);
+        assert_eq!(&data[12..15], &[1., 0., 0.]);
+        assert_eq!(&data[16..19], &[0., 1., 0.]);
+        assert!((data[15] - 0.1).abs() < 1e-6 && (data[19] - 0.1).abs() < 1e-6);
+        assert_eq!(&data[20..22], &[1.2, 2.4]);
+        assert_eq!(data[11], 0.2);
+        assert_eq!([data[24], data[29], data[34]], [1.; 3]);
+    }
+
+    #[test]
+    fn camera_packet_is_row_major_with_negative_view_z_and_pixel_jitter() {
+        let mut data = [0f32; 120];
+        data[0] = 1.0;
+        data[5] = 1.0;
+        data[10] = 1.0;
+        data[15] = 1.0;
+        data[16] = 1.05;
+        data[21] = 2.0;
+        data[24] = -0.5 / 1712.0;
+        data[25] = -0.25 / 960.0;
+        data[26] = 0.000005;
+        data[27] = -1.0;
+        data[30] = 0.05;
+        data[48] = 2.0;
+        data[49] = -1.0;
+        let camera = Camera::decode(&data, [1712, 960]).unwrap();
+        assert_eq!(camera.position, [-2., 1., 0.]);
+        assert!((camera.jitter[0] - 0.25).abs() < 1e-6 && (camera.jitter[1] + 0.125).abs() < 1e-6);
+        assert_eq!(camera.projection[2][..2], [0.0, 0.0]);
+        assert_eq!(camera.projection[2][3], -1.0);
+        assert_eq!(camera.projection[3][2], 0.05);
+        data[24] = f32::NAN;
+        assert!(Camera::decode(&data, [1712, 960]).is_none());
+        data[24] = 0.0;
+        data[27] = 1.0;
+        assert!(Camera::decode(&data, [1712, 960]).is_none());
+    }
+
+    #[test]
+    fn only_the_opaque_variant_and_a_verified_layout_attach() {
+        assert!(Trace::from_key("ff6fdf23ce0b9048").is_some());
+        assert!(Trace::from_key("71883e40620a567a").is_some());
+        assert!(Trace::from_key("6fad2980c2774c90").is_some());
+        for hash in ["ff6fdf23", "ff6fdf23ce0b9048-", "9999999999999999"] {
+            assert!(Trace::from_key(hash).is_none());
+        }
+        assert!(compatible([856, 480], [1712, 960]));
+        assert!(compatible([1280, 720], [2560, 1440]));
+        assert!(!compatible([856, 480], [2560, 1440]));
+        assert!(!compatible([0, 0], [0, 0]));
+    }
+
+    #[test]
+    fn fallback_explains_provider_failures_and_recent_unsupported_views() {
+        assert_eq!(fallback_label(19, true, 0), "status.ray_missing");
+        assert_eq!(fallback_label(19, false, 19), "status.ray_unsupported");
+        assert_eq!(fallback_label(19, false, 17), "status.ray_unsupported");
+        assert_eq!(fallback_label(19, false, 12), "status.ray_waiting");
+        assert_eq!(fallback_label(1, false, 0), "status.ray_waiting");
+    }
+
+    #[test]
+    fn both_adapter_shaders_compile_with_the_runtime_compiler() {
+        for resolve in [false, true] {
+            for channel in [Surface::Opaque, Surface::Water, Surface::Glass] {
+                if let Err(e) = gpu::compile(resolve, channel) {
+                    panic!("{channel:?}, resolve={resolve}: {e}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn discontinuities_discard_history() {
+        let mut a = Camera {
+            view: [[0.; 4]; 4],
+            projection: [[0.; 4]; 4],
+            position: [1., 0., 0.],
+            jitter: [0.; 2],
+        };
+        a.view[2][2] = 1.;
+        let mut b = a;
+        b.position[0] = 1.1;
+        assert!(b.continuous(8, Some((7, a))));
+        assert!(!b.continuous(10, Some((7, a))));
+        assert!(!b.continuous(8, None));
+        b.position[0] = 91.;
+        assert!(!b.continuous(8, Some((7, a))));
+        b = a;
+        b.view[2][2] = -1.;
+        assert!(!b.continuous(8, Some((7, a))));
+    }
+
+    #[test]
+    fn dx12_denoiser_layout_matches_sdk_2_4_0() {
+        assert_eq!(size_of::<Create>(), 40);
+        assert_eq!(size_of::<Signal>(), 120);
+        assert_eq!(size_of::<DefaultValue>(), 40);
+        assert_eq!(size_of::<ConfigureValue>(), 40);
+        assert_eq!(offset_of!(ConfigureValue, data), 32);
+        let level = 0.0;
+        let setting = ConfigureValue::stability(&level);
+        assert_eq!(setting.header.kind, 0x50021);
+        assert_eq!(setting.key, 2);
+        assert_eq!(setting.count, 1);
+        assert_eq!(setting.data, &level as *const f32);
+        assert_eq!(size_of::<Dispatch>(), 448);
+        assert_eq!(offset_of!(Dispatch, linear_depth), 24);
+        assert_eq!(offset_of!(Dispatch, normals), 120);
+        assert_eq!(offset_of!(Dispatch, specular_albedo), 168);
+        assert_eq!(offset_of!(Dispatch, motion_scale), 264);
+        assert_eq!(offset_of!(Dispatch, view), 296);
+        assert_eq!(offset_of!(Dispatch, projection), 360);
+        assert_eq!(offset_of!(Dispatch, bounds), 424);
+        assert_eq!(offset_of!(Dispatch, render_size), 432);
+        assert_eq!(offset_of!(Dispatch, flags), 444);
+    }
+
+    #[test]
+    fn off_for_absent_or_unknown_settings() {
+        for value in [None, Some(""), Some("0"), Some("True"), Some("1 ")] {
+            assert!(!requested(value));
+        }
+        assert!(requested(Some("1")));
+    }
+
+    #[test]
+    fn only_the_validated_specular_provider_is_admitted() {
+        let known = (
+            0x7456_0001_0040_2001,
+            "FSR Ray Regeneration - 1.2.1".to_owned(),
+        );
+        assert_eq!(select(&[]), None);
+        assert_eq!(select(&[(known.0, "?".into())]), None);
+        assert_eq!(select(&[(0, known.1.clone())]), None);
+        assert_eq!(
+            select(&[(17, "other".into()), known.clone()]),
+            Some(known.0)
+        );
+        assert!(valid_default(65504.0));
+        for invalid in [0.0, f32::NAN, f32::INFINITY, -1.0] {
+            assert!(!valid_default(invalid));
+        }
+    }
+}

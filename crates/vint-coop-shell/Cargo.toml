@@ -1,0 +1,21 @@
+[package]
+name = "vint-coop-shell"
+description = "What of co-op stays in vint.exe: its hooks, the overlay's and the menu's hand-off, and loading co-op built in or, live, from its DLL (VINT_COOP_LIVE=on)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tracing.workspace = true
+vint-abi.workspace = true
+vint-coop.workspace = true
+vint-hle.workspace = true
+vint-loader.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_LibraryLoader"] }
+
+[lints]
+workspace = true

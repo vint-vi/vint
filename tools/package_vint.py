@@ -1,0 +1,145 @@
+"""Build a local Windows release ZIP from a Vint release build and a trusted runtime bin.
+
+The launcher consumes bin/fsr. Never copy an entire installed directory into a release.
+"""
+import argparse
+from datetime import datetime
+import hashlib
+import io
+from pathlib import Path
+import re
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+# AMD FSR SDK v2.4.0, revision 7539ae8b6568ad29ed78a753404351daf3b5cca7.
+# The fourth AMD DLL ships in the release tree with the matching notices.
+DENOISER = 'fsr/amd_fidelityfx_denoiser_dx12.dll'
+VENDORED = {
+    # Upstream runner bundle stays sealed. User plugins never enter this manifest.
+    'addons/VISE-0.5.0.zip': '48b2d7d421a384ff0b4aad9e3b41f70176417d8dec862c07f164d64db8441a6e',
+    'vise-scripts/nofilter.luau': '47f89606b9300943b028f3b5bf1adf1f21942a0dc77ea65db5d40464314df885',
+    'bin/licenses/NoFilter-GPL-3.0.txt': '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986',
+    'bin/licenses/VINT-OSD.txt': 'dedb1df6465d296352297672efc643090bb207ffbcc535ad0977128d32ccd03b',
+    'bin/fsr/amd_fidelityfx_denoiser_dx12.dll': '4ca5182d5c8a855441e0c82673716e4776f9afcfadfdb4225d2fc6113b0f853c',
+    'bin/fsr/FidelityFX-SDK-LICENSE.md': '32357259b965d6a8001e9e508ba60eda6034027c5923a7d226ffbaff813c2bfb',
+    'bin/fsr/FidelityFX-SDK-3rdpartynotice.md': '3b69b1a1011622557a81b55a9a211dd797d01b8160924a5ec51b4c3432d33a4f',
+    'bin/licenses/SDL3.txt': '1c040b8271b37e5076359f8fd54240e371114112924d2df81ef87c7d6a1dfdfd',
+    'bin/licenses/DirectX-1.621.0.txt': 'c30b054818f141f016901bbb6260069bed3bdb0ee30bbad52f389258ec1a50af',
+    'bin/licenses/DirectX-1.621.0-distributable-files.txt': '18be111795af241547e17596a010cb7606aa8670d9a26096425ba46a0f76ef9e',
+}
+# Approved existing dependencies. Never take the executable or user data from here.
+RUNTIME = {
+    'fsr/amd_fidelityfx_loader_dx12.dll': 'e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb',
+    'fsr/amd_fidelityfx_upscaler_dx12.dll': 'aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace',
+    'fsr/amd_fidelityfx_framegeneration_dx12.dll': 'e6843252f58b0341a0d80f6a20bc0d840643ee95bc48c22cac08745344577bb6',
+    'SDL3.dll': '66844f10251cc1c10619ed5d8e4e3224f564900ee6d69ba87d63de782addae40',
+    'D3D12/D3D12Core.dll': '156098a8827828f378fc62d1a148b44cd062429e7dec14f109540f7b5b2048df',
+    'D3D12/d3d12SDKLayers.dll': 'c88965578df1e99c12beb178c77aee0c0359c85f0f50e506cb08afe12ec10cdd',
+}
+LAUNCHER = (
+    'Vint Launcher.cmd', 'vint.ps1', 'launch-variables.txt', 'bench-watch.ps1', 'vint.ico',
+    'optiscaler/OptiScaler.dll', 'optiscaler/OptiScaler.ini', 'optiscaler/version.txt',
+    'optiscaler/Licenses/DirectX_LICENSE.txt', 'optiscaler/Licenses/FidelityFX_v1_LICENSE.md',
+    'optiscaler/Licenses/FidelityFX_v2_LICENSE.md', 'optiscaler/Licenses/XeSS_LICENSE.txt',
+    'optiscaler/plugins/MFGUnlocker.asi', 'optiscaler/plugins/LICENSE-MFGUnlocker.txt',
+    'vise-patched/README.txt', 'vise-patched/vise-core.patch', 'vise-patched/vise-menu.patch',
+)
+
+
+def read_file(root, name, expected=None):
+    path = root / name
+    if path.is_symlink() or path.resolve() != path:
+        raise ValueError(f'Unexpected linked input: {name}')
+    data = path.read_bytes()
+    if not data or (expected and hashlib.sha256(data).hexdigest() != expected):
+        raise ValueError(f'Empty file or SHA-256 mismatch: {name}')
+    return data
+
+
+def release_files(src, runtime):
+    release = src / 'release'
+    # AMD can discover providers in the executable directory as well as the loader folder.
+    if any(p.name.lower().startswith('amd_fidelityfx_') and p.suffix.lower() == '.dll'
+           for p in runtime.iterdir()):
+        raise ValueError('Use a runtime with a single FidelityFX bundle in bin/fsr')
+    if (runtime / DENOISER).exists():
+        read_file(runtime, DENOISER, VENDORED['bin/' + DENOISER])
+    for name, digest in VENDORED.items():
+        yield name, read_file(release, name, digest)
+    for name, digest in RUNTIME.items():
+        yield 'bin/' + name, read_file(runtime, name, digest)
+    for name in LAUNCHER:
+        yield name, read_file(release, name)
+    yield 'LICENSE', read_file(src, 'LICENSE')
+    yield 'README.md', read_file(release, 'README.md')
+    yield 'tools/play_profile.py', read_file(src, 'tools/play_profile.py')
+    yield 'bin/vint.exe', read_file(src, 'target/release/vint.exe')
+    yield 'vint-launcher.exe', read_file(src, 'target/release/vint-launcher.exe')
+    yield 'bin/licenses/Kumbh-Sans-OFL.txt', read_file(
+        src, 'assets/fonts/kumbh-sans/OFL.txt',
+        'b7057fc68425720a92830bbd18b39f070d784a4551de7b0b7e1ad3cc6747d3fc',
+    )
+
+    # Mirror build.rs. Ignore stale compiled files with no corresponding source.
+    shaders = src / 'shaders/replace'
+    count = 0
+    for folder in (shaders, shaders / 'vignette'):
+        for source in sorted(folder.iterdir()):
+            if source.suffix not in ('.hlsl', '.interface', '.views'):
+                continue
+            if not re.fullmatch(r'[0-9a-f]{16}\.(compute|vertex|pixel|mesh)', source.stem):
+                raise ValueError(f'Unexpected shader filename: {source.name}')
+            rel = source.relative_to(shaders)
+            if source.suffix == '.hlsl':
+                rel = rel.with_suffix('.dxil')
+                count += 1
+            data = read_file(src / 'target/shader-replace', rel)
+            if source.suffix != '.hlsl' and data != source.read_bytes():
+                raise ValueError(f'Stale shader sidecar: {rel}')
+            yield 'bin/shader-replace/' + rel.as_posix(), data
+    if not count:
+        raise ValueError('No replacement shaders found')
+
+
+def package(src, runtime, output, version):
+    if not re.fullmatch(r'[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{1,5}', version):
+        raise ValueError('Expected YYYY.MM.DD.N')
+    date = datetime.strptime(version.rsplit('.', 1)[0], '%Y.%m.%d')
+    dest = output / f'vint-v{version}.zip'
+    if dest.exists():
+        raise FileExistsError(dest)
+
+    # Verify inputs and round-trip the archive before creating a release file.
+    # Fixed dates and order keep repeat packages byte-identical in the same environment.
+    buffer = io.BytesIO()
+    checksums = {}
+    with ZipFile(buffer, 'w') as archive:
+        def add(name, data):
+            info = ZipInfo(name, date.timetuple()[:6])
+            archive.writestr(info, data, compress_type=ZIP_DEFLATED)
+            checksums[name] = hashlib.sha256(data).hexdigest()
+
+        for name, data in release_files(src.resolve(), runtime.resolve()):
+            add(name, data)
+        add('version.txt', (version + '\r\n').encode('ascii'))
+        add('SHA256SUMS.txt', ''.join(f'{digest}  {name}\n' for name, digest in sorted(checksums.items())).encode())
+    with ZipFile(buffer) as check:
+        if len({n.lower() for n in check.namelist()}) != len(check.infolist()):
+            raise ValueError('Duplicate release path')
+        for name, digest in checksums.items():
+            if hashlib.sha256(check.read(name)).hexdigest() != digest:
+                raise ValueError(f'Corrupt archive entry: {name}')
+    output.mkdir(parents=True, exist_ok=True)
+    with dest.open('xb') as stream:
+        stream.write(buffer.getbuffer())
+    return dest
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--runtime', type=Path, required=True, help='Approved bin directory containing fsr, D3D12 and SDL3')
+    parser.add_argument('--output', type=Path, required=True, help='Destination directory for a new archive')
+    parser.add_argument('--version', required=True, help='Internal release number YYYY.MM.DD.N')
+    args = parser.parse_args()
+    path = package(ROOT, args.runtime, args.output, args.version)
+    print(f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}')

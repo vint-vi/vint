@@ -1,0 +1,51 @@
+[package]
+name = "vint"
+description = "Command-line front end: inspect, census, convert, run."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vint-coop.workspace = true
+vint-coop-shell.workspace = true
+vint-core.workspace = true
+vint-pe.workspace = true
+vint-loader.workspace = true
+vint-hle.workspace = true
+vint-gpu.workspace = true
+vint-shader = { workspace = true, features = ["host"] }
+vint-game.workspace = true
+anyhow.workspace = true
+blake3.workspace = true
+memchr.workspace = true
+clap.workspace = true
+walkdir.workspace = true
+vint-tracy.workspace = true
+mimalloc.workspace = true
+tracing.workspace = true
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_LibraryLoader"] }
+
+[features]
+# Debug-level logs and the debugging switches (frame capture, stack dumps,
+# the host debug layer, scripted keys). Off in a plain release build.
+diagnostics = [
+    "vint-core/diagnostics",
+    "vint-hle/diagnostics",
+    "vint-loader/diagnostics",
+    "vint-shader/diagnostics",
+]
+# A Tracy profiler client (`vint-tracy`): zones, frame marks, plots and
+# thread names for `tracy-profiler` or `tracy-capture` to read. Off in the
+# release and diag builds.
+tracy = ["vint-tracy/tracy"]
+# NVIDIA's Aftermath on Windows (`vint-gpu` `aftermath.rs`, `VINT_AFTERMATH`): built only
+# when asked for (`--features aftermath`).
+aftermath = ["vint-hle/aftermath"]
+# The bench build: the performance log and card-time marks (`vint-gpu` `bench`).
+# The play build leaves it out.
+bench = ["vint-hle/bench"]
+
+[lints]
+workspace = true

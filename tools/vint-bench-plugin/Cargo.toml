@@ -1,0 +1,13 @@
+[package]
+name = "vint-bench-plugin"
+version = "0.1.0"
+edition = "2021"
+description = "menyoo-dx12 plugin for vint's bench driver: runs the bench script without the menu"
+publish = false
+
+# Not part of vint's workspace: a DLL menyoo loads, built on its own.
+[workspace]
+
+[lib]
+name = "vint_bench"
+crate-type = ["cdylib"]

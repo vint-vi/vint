@@ -1,0 +1,15 @@
+/target
+**/*.rs.bk
+__pycache__/
+*.py[cod]
+.env
+.env.*
+.dev.vars
+.vs/
+*.user
+/data/
+/logs/
+/cache/
+/dist/
+/profiles.json
+/vint.ini

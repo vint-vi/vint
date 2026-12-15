@@ -42,11 +42,11 @@ fn on_demand(frame: u64) -> bool {
 
 /// The capture key was pressed (`vint_hle`'s input: F7, in builds with
 /// diagnostics): a frame is captured whole: its picture, its operations
-/// and every target it writes ([`dump_targets`]; some thousand files,
+/// and every target it writes (`dump_targets`; some thousand files,
 /// during which the title stands).
 ///
 /// The capture is of two presents' stretches, dumped at the second
-/// ([`recorded`]): the title records a frame's lists up to a whole present
+/// (`recorded`): the title records a frame's lists up to a whole present
 /// ahead of the one that shows them (of the 142 lists a world frame sent
 /// between two presents, 93 were recorded before the first), so one
 /// stretch holds from a tenth of a frame's operations to nearly all. The
@@ -379,10 +379,26 @@ pub(crate) fn save(n: u64, width: u32, height: u32, pitch: usize, bgra: bool, ro
 /// 8th frame saved: a run's profile).
 fn save_as(name: &str, width: u32, height: u32, pitch: usize, bgra: bool, rows: &[u8]) {
     let Some(folder) = folder() else { return };
-    save_png(folder.join(format!("{name}.png")), width, height, pitch, bgra, rows, 2);
+    save_png(
+        folder.join(format!("{name}.png")),
+        width,
+        height,
+        pitch,
+        bgra,
+        rows,
+        2,
+    );
 }
 
-fn save_png(path: PathBuf, width: u32, height: u32, pitch: usize, bgra: bool, rows: &[u8], step: u32) {
+fn save_png(
+    path: PathBuf,
+    width: u32,
+    height: u32,
+    pitch: usize,
+    bgra: bool,
+    rows: &[u8],
+    step: u32,
+) {
     let (w, h) = ((width / step).max(1), (height / step).max(1));
     let step = step as usize;
     // Filter byte 0 per row, then sampled RGB pixels.

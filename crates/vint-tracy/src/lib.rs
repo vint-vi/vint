@@ -1,11 +1,11 @@
 //! Instrumentation for the Tracy profiler, in one place.
 //!
-//! With the `tracy` feature (`vint`'s `tracy`, which turns this crate's
-//! on) the process is a Tracy client: it listens on 127.0.0.1 (port 8086,
-//! `TRACY_PORT` to change it) and gathers nothing until a profiler
-//! (`tracy-profiler`, `tracy-capture -a 127.0.0.1`) connects. Without the
-//! feature every macro and function here compiles to nothing: arguments are
-//! type-checked, never evaluated.
+//! The `vint` binary's `tracy` feature enables a client on 127.0.0.1
+//! (port 8086 by default, configurable with `TRACY_PORT`). Thread names can
+//! be registered at startup. Recording starts when `tracy-profiler` or
+//! `tracy-capture -a 127.0.0.1` connects. Without the feature the
+//! instrumentation compiles away. Macro arguments are type-checked but never
+//! evaluated. Guard expensive function arguments with [`ON`].
 //!
 //! - [`zone!`]: a timed zone until the value is dropped, with a static name
 //!   and optionally a text (`zone!("translate", "{stage} {hash}")`), made
@@ -46,33 +46,42 @@ pub fn connected() -> bool {
 }
 
 /// With `VINT_TRACY_WAIT=<seconds>`, waits until a profiler connects or
-/// that long has passed: nothing is gathered before a connection, so a
-/// short program (the offline translator) or the start of a run is
-/// recorded only if the profiler is there first. Says so on stderr.
+/// the timeout expires. This lets a profiler capture startup or a short
+/// offline translation. Invalid durations, including infinity, are ignored.
+/// Reports the result on stderr.
 pub fn wait_for_profiler() {
     #[cfg(feature = "tracy")]
     {
-        let Some(seconds) = std::env::var("VINT_TRACY_WAIT")
+        use std::time::{Duration, Instant};
+        let Some(timeout) = std::env::var("VINT_TRACY_WAIT")
             .ok()
-            .and_then(|v| v.parse::<f64>().ok())
+            .and_then(|v| wait_duration(&v))
         else {
             return;
         };
-        let started = std::time::Instant::now();
+        let seconds = timeout.as_secs_f64();
+        let started = Instant::now();
         eprintln!("tracy: waiting up to {seconds} s for a profiler on 127.0.0.1 (VINT_TRACY_WAIT)");
-        while !connected() && started.elapsed().as_secs_f64() < seconds {
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        eprintln!(
-            "tracy: {} after {:.1} s",
+        let status = loop {
             if connected() {
-                "profiler connected"
-            } else {
-                "no profiler"
-            },
+                break "profiler connected";
+            }
+            let remaining = timeout.saturating_sub(started.elapsed());
+            if remaining.is_zero() {
+                break "no profiler";
+            }
+            std::thread::sleep(remaining.min(Duration::from_millis(10)));
+        };
+        eprintln!(
+            "tracy: {status} after {:.1} s",
             started.elapsed().as_secs_f64()
         );
     }
+}
+
+#[cfg(feature = "tracy")]
+fn wait_duration(seconds: &str) -> Option<std::time::Duration> {
+    std::time::Duration::try_from_secs_f64(seconds.parse().ok()?).ok()
 }
 
 /// Whether the zones in the hottest paths are recorded
@@ -81,17 +90,10 @@ pub fn wait_for_profiler() {
 pub fn fine() -> bool {
     #[cfg(feature = "tracy")]
     {
-        use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
-        // 0: not read yet, 1: off, 2: on.
-        static FINE: AtomicU8 = AtomicU8::new(0);
-        match FINE.load(Relaxed) {
-            0 => {
-                let on = std::env::var_os("VINT_TRACY_FINE").is_some_and(|v| v == "1");
-                FINE.store(if on { 2 } else { 1 }, Relaxed);
-                on
-            }
-            v => v == 2,
-        }
+        use std::sync::LazyLock;
+        static FINE: LazyLock<bool> =
+            LazyLock::new(|| std::env::var_os("VINT_TRACY_FINE").is_some_and(|v| v == "1"));
+        *FINE
     }
     #[cfg(not(feature = "tracy"))]
     {
@@ -126,21 +128,26 @@ impl Zone {
     /// A zone at `location` if a profiler is connected.
     #[inline(always)]
     pub fn at(location: &'static Location) -> Zone {
-        #[cfg(feature = "tracy")]
-        {
-            if connected() {
-                return Zone {
-                    span: tracy_client::Client::running().map(|c| c.span(location, 0)),
-                };
-            }
+        if connected() {
+            Self::__at_connected(location)
+        } else {
+            Self::off()
         }
-        let _ = location;
-        Zone::off()
     }
 
-    /// A zone whose name is made at run time, if a profiler is connected:
-    /// for a set of names not known when this is compiled. The profiler
-    /// keeps a copy of the name with every such zone.
+    // The macro checks before evaluating Tracy's lazy location. Share the
+    // span creation without a second call through the native connection API.
+    #[doc(hidden)]
+    #[inline(always)]
+    pub fn __at_connected(_location: &'static Location) -> Zone {
+        Zone {
+            #[cfg(feature = "tracy")]
+            span: tracy_client::Client::running().map(|c| c.span(_location, 0)),
+        }
+    }
+
+    /// A zone with a runtime name, if a profiler is connected. Tracy copies
+    /// up to 65,523 bytes per zone. Prefer [`Zone::at`] for a fixed set.
     #[inline(always)]
     pub fn named(name: &str) -> Zone {
         #[cfg(feature = "tracy")]
@@ -148,7 +155,7 @@ impl Zone {
             if connected() {
                 return Zone {
                     span: tracy_client::Client::running()
-                        .map(|c| c.span_alloc(Some(name), "", "", 0, 0)),
+                        .map(|c| c.span_alloc(Some(zone_name(name)), "", "", 0, 0)),
                 };
             }
         }
@@ -185,9 +192,13 @@ impl Zone {
     pub fn text(&self, text: std::fmt::Arguments<'_>) {
         #[cfg(feature = "tracy")]
         if let Some(span) = &self.span {
-            let mut buffer = Text::default();
-            let _ = std::fmt::Write::write_fmt(&mut buffer, text);
-            span.emit_text(buffer.as_str());
+            if let Some(literal) = text.as_str() {
+                span.emit_text(prefix(literal, TEXT_CAPACITY));
+            } else {
+                let mut buffer = Text::default();
+                let _ = std::fmt::Write::write_fmt(&mut buffer, text);
+                span.emit_text(buffer.as_str());
+            }
         }
         #[cfg(not(feature = "tracy"))]
         let _ = text;
@@ -205,10 +216,31 @@ impl Zone {
     }
 }
 
+/// Largest whole-character prefix that fits the byte budget.
+#[cfg(feature = "tracy")]
+fn prefix(text: &str, limit: usize) -> &str {
+    let mut end = text.len().min(limit);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+#[cfg(feature = "tracy")]
+fn zone_name(name: &str) -> &str {
+    // Tracy 0.14's AllocSourceLocation allocates with a 16-bit total
+    // length but copies the full name. Empty function and file strings
+    // still cost two terminators after the size, colour and line fields.
+    prefix(name, u16::MAX as usize - (2 + 4 + 4 + 2))
+}
+
+#[cfg(feature = "tracy")]
+const TEXT_CAPACITY: usize = 255;
+
 /// A zone's text, formatted on the stack.
 #[cfg(feature = "tracy")]
 struct Text {
-    bytes: [u8; 255],
+    bytes: [u8; TEXT_CAPACITY],
     len: usize,
 }
 
@@ -216,7 +248,7 @@ struct Text {
 impl Default for Text {
     fn default() -> Self {
         Text {
-            bytes: [0; 255],
+            bytes: [0; TEXT_CAPACITY],
             len: 0,
         }
     }
@@ -233,13 +265,15 @@ impl Text {
 #[cfg(feature = "tracy")]
 impl std::fmt::Write for Text {
     fn write_str(&mut self, s: &str) -> std::fmt::Result {
-        let room = self.bytes.len() - self.len;
-        let mut take = s.len().min(room);
-        while !s.is_char_boundary(take) {
-            take -= 1;
+        let part = prefix(s, self.bytes.len() - self.len);
+        let end = self.len + part.len();
+        self.bytes[self.len..end].copy_from_slice(part.as_bytes());
+        self.len = end;
+        // Stop formatting here. A later argument might fit in the bytes
+        // left by a split character, breaking the prefix.
+        if part.len() != s.len() {
+            return Err(std::fmt::Error);
         }
-        self.bytes[self.len..self.len + take].copy_from_slice(&s.as_bytes()[..take]);
-        self.len += take;
         Ok(())
     }
 }
@@ -268,53 +302,29 @@ macro_rules! location {
 
 /// A [`Zone`] named `$name`, with an optional text in `format!` form,
 /// recorded while a profiler is connected.
-#[cfg(feature = "tracy")]
 #[macro_export]
 macro_rules! zone {
-    ($name:literal) => {
-        if $crate::connected() { $crate::Zone::at($crate::location!($name)) } else { $crate::Zone::off() }
-    };
-    ($name:literal, $($text:tt)+) => {{
-        let zone = $crate::zone!($name);
-        zone.text(format_args!($($text)+));
-        zone
-    }};
-}
-/// A [`Zone`] named `$name`, with an optional text in `format!` form,
-/// recorded while a profiler is connected.
-#[cfg(not(feature = "tracy"))]
-#[macro_export]
-macro_rules! zone {
-    ($name:literal) => {
-        $crate::Zone::off()
-    };
-    ($name:literal, $($text:tt)+) => {{
-        if false {
-            $crate::__unused(format_args!($($text)+));
+    ($name:literal $(, $($text:tt)+)?) => {{
+        if $crate::ON && $crate::connected() {
+            let zone = $crate::Zone::__at_connected($crate::location!($name));
+            $(zone.text(format_args!($($text)+));)?
+            zone
+        } else {
+            $crate::Zone::off()
         }
-        $crate::Zone::off()
     }};
 }
 
 /// [`zone!`] in a path that runs thousands of times a frame: recorded only
 /// with `VINT_TRACY_FINE=1`.
-#[cfg(feature = "tracy")]
-#[macro_export]
-macro_rules! zone_fine {
-    ($name:literal) => {
-        if $crate::fine() { $crate::zone!($name) } else { $crate::Zone::off() }
-    };
-    ($name:literal, $($text:tt)+) => {
-        if $crate::fine() { $crate::zone!($name, $($text)+) } else { $crate::Zone::off() }
-    };
-}
-/// [`zone!`] in a path that runs thousands of times a frame: recorded only
-/// with `VINT_TRACY_FINE=1`.
-#[cfg(not(feature = "tracy"))]
 #[macro_export]
 macro_rules! zone_fine {
     ($($any:tt)+) => {
-        $crate::zone!($($any)+)
+        if $crate::ON && $crate::fine() {
+            $crate::zone!($($any)+)
+        } else {
+            $crate::Zone::off()
+        }
     };
 }
 
@@ -343,7 +353,7 @@ macro_rules! frame_mark_named {
 #[cfg(not(feature = "tracy"))]
 #[macro_export]
 macro_rules! frame_mark_named {
-    ($name:literal) => {};
+    ($name:literal) => {{}};
 }
 
 /// Adds `$value` (any number, taken `as f64`) to the plot named `$name` (a
@@ -364,7 +374,7 @@ macro_rules! plot {
 macro_rules! plot {
     ($name:literal, $value:expr) => {
         if false {
-            let _ = $value;
+            let _ = ($value) as f64;
         }
     };
 }
@@ -396,20 +406,30 @@ macro_rules! message {
 #[doc(hidden)]
 pub fn __message(text: &str) {
     if let Some(client) = tracy_client::Client::running() {
-        client.message(text, 0);
+        // Tracy's LogString requires a length strictly below u16::MAX.
+        client.message(prefix(text, u16::MAX as usize - 1), 0);
     }
 }
 
-/// Names this thread in the profiler (and, as Tracy does on Windows, in its
-/// description). For threads the layer starts.
+/// Names this thread in the profiler and in its Windows description.
+/// Use once at worker startup. Tracy keeps a copy of each registration.
+/// The name ends at the first NUL or 255 bytes, on a character boundary.
 #[inline(always)]
 pub fn thread_name(name: &str) {
     #[cfg(feature = "tracy")]
     if let Some(client) = tracy_client::Client::running() {
-        client.set_thread_name(name);
+        client.set_thread_name(thread_label(name));
     }
     #[cfg(not(feature = "tracy"))]
     let _ = name;
+}
+
+#[cfg(feature = "tracy")]
+fn thread_label(name: &str) -> &str {
+    // Reserve a terminator in Tracy's 256-wide-character Windows buffer.
+    // Its Rust wrapper also rejects interior NULs.
+    let name = prefix(name, 255);
+    name.split_once('\0').map_or(name, |(head, _)| head)
 }
 
 /// Names this thread in the profiler as [`thread_name`] does, but only the
@@ -478,7 +498,7 @@ impl CardRow {
             let client = tracy_client::Client::running()?;
             let context = client
                 .new_gpu_context(
-                    Some(name),
+                    Some(prefix(name, u16::MAX as usize)),
                     tracy_client::GpuContextType::Direct3D12,
                     now,
                     tick_ns,
@@ -519,14 +539,15 @@ impl CardRow {
         #[cfg(feature = "tracy")]
         {
             let id = self.id();
-            self.context.begin_span_alloc(name, "", "", 0, id);
+            self.context
+                .begin_span_alloc(zone_name(name), "", "", 0, id);
             self.context.upload_gpu_timestamp(id, at);
         }
         #[cfg(not(feature = "tracy"))]
         let _ = (name, at);
     }
 
-    /// The zone begun last and not ended ended at `at`.
+    /// Ends the innermost open zone at the card timestamp `at`.
     #[inline(always)]
     pub fn end(&self, at: i64) {
         #[cfg(feature = "tracy")]
@@ -537,5 +558,74 @@ impl CardRow {
         }
         #[cfg(not(feature = "tracy"))]
         let _ = at;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inactive_macros_skip_arguments() {
+        assert!(!connected());
+        let calls = std::cell::Cell::new(0);
+        let argument = || calls.set(calls.get() + 1);
+        assert!(!zone!("regular", "{:?}", argument()).on());
+        assert!(!zone_fine!("fine", "{:?}", argument()).on());
+        message!("{:?}", argument());
+        plot!("sample", {
+            argument();
+            1
+        });
+        assert_eq!(calls.get(), 0);
+        // A named mark is also usable as a unit-valued tail expression.
+        frame_mark_named!("inactive")
+    }
+
+    #[cfg(not(feature = "tracy"))]
+    #[test]
+    fn disabled_instrumentation_has_no_state() {
+        assert_eq!(size_of::<Zone>(), 0);
+        assert_eq!(size_of::<Location>(), 0);
+        assert_eq!(size_of::<CardRow>(), 0);
+        assert!(!std::mem::needs_drop::<Zone>());
+        assert!(!fine());
+        assert!(!Zone::at(location!("disabled")).on());
+        assert!(!Zone::named("dynamic").on());
+        assert!(CardRow::new("queue", 0, 1.0).is_none());
+    }
+
+    #[cfg(feature = "tracy")]
+    #[test]
+    fn zone_text_stops_at_first_character_that_does_not_fit() {
+        use std::fmt::Write;
+        let mut text = Text::default();
+        let prefix = "a".repeat(254);
+        let suffix = String::from("1");
+        assert!(write!(text, "{prefix}é{suffix}").is_err());
+        assert_eq!(text.as_str(), prefix);
+    }
+
+    #[cfg(feature = "tracy")]
+    #[test]
+    fn native_string_limits_keep_whole_characters() {
+        let full = "a".repeat(65_523);
+        assert_eq!(zone_name(&format!("{full}extra")), full);
+        let shorter = &full[..65_522];
+        assert_eq!(zone_name(&format!("{shorter}🦀")), shorter);
+        assert_eq!(thread_label("worker\0other"), "worker");
+        assert_eq!(thread_label(&format!("{}é", &full[..253])).len(), 255);
+        assert_eq!(thread_label(&format!("{}é", &full[..254])).len(), 254);
+    }
+
+    #[cfg(feature = "tracy")]
+    #[test]
+    fn startup_wait_requires_a_valid_duration() {
+        use std::time::Duration;
+        assert_eq!(wait_duration("0.005"), Some(Duration::from_millis(5)));
+        assert_eq!(wait_duration("0"), Some(Duration::ZERO));
+        for invalid in ["", "-1", "NaN", "inf", "1e999", "1e30"] {
+            assert_eq!(wait_duration(invalid), None, "{invalid}");
+        }
     }
 }

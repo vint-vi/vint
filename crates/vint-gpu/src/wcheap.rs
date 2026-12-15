@@ -1,6 +1,6 @@
 //! The title's write-combined heap: a buffer there is final from the end
 //! of a write of the title's to the next one. The mechanism is
-//! `crate::finals` (class [`Class::WcHeap`]); this module holds what the
+//! `crate::finals` (class `Class::WcHeap`); this module holds what the
 //! title's calls say.
 //!
 //! **What the title says.** A buffer
@@ -28,7 +28,7 @@
 //! touched; ranges that never had an event are as before.
 //!
 //! Diagnostics builds count the events and classify the heap's refreshes
-//! in the frame lines ([`report`]); `VINT_WCHEAP_FINAL_CHECK=1` checks
+//! in the frame lines (`report`); `VINT_WCHEAP_FINAL_CHECK=1` checks
 //! that a final range's bytes do not change (`crate::finals`).
 //!
 //! **Buffers the GPU writes** (with the hooks above). A buffer
@@ -56,7 +56,7 @@
 //! class, their copy-destination bind notwithstanding. Every other ring
 //! member is not taken. A buffer is taken
 //! where the layer registers its resource, inside the title's creation
-//! ([`creating`] at its entry, [`taking`] from `crate::shadow::register`),
+//! ([`creating`] at its entry, `registering` from `crate::shadow::register`),
 //! so no copy or view of it is made before. Its initial data, and the whole
 //! buffer at the close of each write lock on it ([`unlocking`]), go up from
 //! title memory to the copy ahead of the next submission
@@ -64,11 +64,11 @@
 //! range back and lets the copy go.
 //!
 //! The registry of the heap's buffers (bind, initial data, write locks,
-//! ring membership, creation chain: [`registry`]) is kept in diagnostics
+//! ring membership, creation chain: `registry`) is kept in diagnostics
 //! builds (`crate::askwhy` reads it). In diagnostics builds the taken ring
 //! members' title bytes are hashed at their creation and at
 //! each write lock's close and again each frame where no lock is open
-//! ([`check`]): a difference is a CPU write with no event.
+//! (`check`): a difference is a CPU write with no event.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -452,7 +452,7 @@ pub fn create_ended(ok: bool) {
 /// its memory is the caller's (the init's memory field). With the memory
 /// starting in one of the two heaps, it is a candidate of `crate::bufobj`'s
 /// class by the same rule as one that allocated
-/// ([`crate::bufobj::decide`]: no GPU-write bind, no readback mark, all of it
+/// (`crate::bufobj::decide`: no GPU-write bind, no readback mark, all of it
 /// in one heap), and two more: no resource of the API was registered
 /// inside the creation (it stays a mirrored buffer, as before), and no
 /// registered buffer or object holds a byte of it (an alias over a live
@@ -628,7 +628,7 @@ pub(crate) struct Buf {
     pub(crate) initial_data: bool,
     /// Write locks opened on it.
     pub(crate) write_locks: u64,
-    /// The GPU's from its creation ([`taking`]).
+    /// The GPU's from its creation ([`registering`]).
     pub(crate) taken: bool,
     /// Of a taken buffer: write locks closed, each sending it up whole.
     pub(crate) lock_uploads: u64,
@@ -766,16 +766,15 @@ pub fn locked(lock: Lock) {
     if lock.mode == 1 {
         if let Some(resource) = lock.resource
             && is_taken(&resource)
+            && READ_LOCKS_TAKEN.fetch_add(1, Relaxed) == 0
         {
-            if READ_LOCKS_TAKEN.fetch_add(1, Relaxed) == 0 {
-                tracing::warn!(
-                    memory = format_args!("{:#x}", resource.memory),
-                    len = resource.len,
-                    bind = format_args!("{:#x}", resource.bind),
-                    "a read lock on a buffer the GPU owns: the title reads GPU output that \
+            tracing::warn!(
+                memory = format_args!("{:#x}", resource.memory),
+                len = resource.len,
+                bind = format_args!("{:#x}", resource.bind),
+                "a read lock on a buffer the GPU owns: the title reads GPU output that \
                      title memory does not hold (said once; counted)"
-                );
-            }
+            );
         }
         return;
     }
@@ -840,7 +839,7 @@ const NOT_FINALS: usize = 5;
 
 /// `tex_unlock(lock)` is about to run: the end of a write window. The
 /// locked part of the buffer becomes final with a new generation if
-/// nothing says otherwise ([`NotFinal`]).
+/// nothing says otherwise (`NotFinal`).
 pub fn unlocking(lock: Lock) {
     if lock.ptr == 0 || lock.size == 0 {
         return;
@@ -1340,7 +1339,7 @@ mod counts {
     pub(super) const REFRESHES_HELD: usize = REFRESH_BYTES + 5;
     pub(super) const REFRESHES_OPEN: usize = REFRESHES_HELD + 1;
     pub(super) const REFRESHES_NEVER: usize = REFRESHES_OPEN + 1;
-    /// Taken buffers ([`super::taking`]) by class (unordered-access bind
+    /// Taken buffers ([`super::registering`]) by class (unordered-access bind
     /// without initial data, with; copy-destination bind without, with):
     /// count, then bytes.
     pub(super) const TAKEN: usize = REFRESHES_NEVER + 1;
@@ -1580,7 +1579,7 @@ fn report_taken(frames: f64, w: &[u64; counts::N]) {
         })
         .collect();
     if !top.is_empty() {
-        top.sort_by(|a, b| b.3.cmp(&a.3));
+        top.sort_by_key(|r| std::cmp::Reverse(r.3));
         let total = top.len();
         top.truncate(10);
         let rows: Vec<String> = top

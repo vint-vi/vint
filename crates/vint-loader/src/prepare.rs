@@ -98,7 +98,10 @@ pub fn prepare(original: &[u8]) -> Result<PreparedImage, PrepareError> {
         // the loader maps the copy away from its preferred base (Wine always
         // does for DYNAMIC_BASE images), and the loader then reads callbacks
         // from there. Make that entry a no-op.
-        let field_rva = tls.directory_rva + layout::TLS64_ADDRESS_OF_CALLBACKS as u32;
+        let field_rva = tls
+            .directory_rva
+            .checked_add(layout::TLS64_ADDRESS_OF_CALLBACKS as u32)
+            .ok_or(PrepareError::Patch("TLS callbacks field RVA overflow"))?;
         for (entry, target) in dir64_relocations(&bytes, &info) {
             if target == field_rva {
                 write_u16(&mut bytes, entry, 0)?; // IMAGE_REL_BASED_ABSOLUTE
@@ -119,39 +122,44 @@ const IMPORT_DESCRIPTOR_SIZE: u32 = 20;
 /// Every `IMAGE_REL_BASED_DIR64` base relocation: (file offset of its entry,
 /// RVA it patches). Empty if the image has no readable relocation table.
 fn dir64_relocations(bytes: &[u8], info: &ImageInfo) -> Vec<(usize, u32)> {
-    const DIR64: u16 = 10;
-    let mut out = Vec::new();
     let Some(d) = layout::data_directory_offset(bytes, dir::BASERELOC) else {
-        return out;
+        return Vec::new();
     };
     let (Some(rva), Some(size)) = (layout::read_u32(bytes, d), layout::read_u32(bytes, d + 4))
     else {
-        return out;
+        return Vec::new();
     };
     let Some(start) = info.rva_to_file_offset(rva).filter(|_| size != 0) else {
+        return Vec::new();
+    };
+    dir64_entries(bytes, start as usize, size as usize)
+}
+
+fn dir64_entries(bytes: &[u8], start: usize, size: usize) -> Vec<(usize, u32)> {
+    const DIR64: u16 = 10;
+    let mut out = Vec::new();
+    let Some(mut table) = bytes.get(start..) else {
         return out;
     };
-    let (mut at, end) = (start as usize, start as usize + size as usize);
-    while at + 8 <= end {
-        let (Some(page), Some(block)) =
-            (layout::read_u32(bytes, at), layout::read_u32(bytes, at + 4))
-        else {
+    table = &table[..size.min(table.len())];
+    let mut at = start;
+    while let (Some(page), Some(block)) = (layout::read_u32(table, 0), layout::read_u32(table, 4)) {
+        let block = block as usize;
+        let Some(entries) = table.get(8..block) else {
             break;
         };
-        let block = block as usize;
-        if block < 8 || at + block > end {
-            break;
-        }
-        for entry in (at + 8..at + block).step_by(2) {
-            let Some(e) = bytes.get(entry..entry + 2) else {
-                break;
-            };
-            let e = u16::from_le_bytes([e[0], e[1]]);
-            if e >> 12 == DIR64 {
-                out.push((entry, page + u32::from(e & 0xFFF)));
+        // The low 12 bits are relative to the block's page. A partial
+        // trailing word must never borrow the next block's first byte.
+        for (i, pair) in entries.chunks_exact(2).enumerate() {
+            let e = u16::from_le_bytes([pair[0], pair[1]]);
+            if e >> 12 == DIR64
+                && let Some(target) = page.checked_add(u32::from(e & 0xFFF))
+            {
+                out.push((at + 8 + 2 * i, target));
             }
         }
         at += block;
+        table = &table[block..];
     }
     out
 }
@@ -171,4 +179,30 @@ fn write(bytes: &mut [u8], at: usize, v: &[u8]) -> Result<(), PrepareError> {
         .ok_or(PrepareError::Patch("header field outside of file"))?
         .copy_from_slice(v);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dir64_entries;
+
+    #[test]
+    fn dir64_reads_only_complete_entries_inside_their_block() {
+        let mut data = vec![1, 2];
+        data.extend(0x3000u32.to_le_bytes());
+        data.extend(14u32.to_le_bytes());
+        data.extend([0x20, 0xa0, 0, 0, 0x21, 0xa0]);
+        assert_eq!(dir64_entries(&data, 2, 14), [(10, 0x3020), (14, 0x3021)]);
+        assert!(dir64_entries(&data, 2, 13).is_empty());
+        assert!(dir64_entries(&data, usize::MAX, 10).is_empty());
+        data[6] = 13;
+        assert_eq!(dir64_entries(&data, 2, 13), [(10, 0x3020)]);
+    }
+
+    #[test]
+    fn dir64_cannot_wrap_a_target_into_a_lower_page() {
+        let mut data = Vec::from(u32::MAX.to_le_bytes());
+        data.extend(12u32.to_le_bytes());
+        data.extend([1, 0xa0, 0, 0]);
+        assert!(dir64_entries(&data, 0, data.len()).is_empty());
+    }
 }

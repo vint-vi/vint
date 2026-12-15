@@ -309,26 +309,23 @@ pub unsafe fn search(
                     return;
                 }
                 let offsets = decoder.get_constant_offsets(ins);
+                if offsets.displacement_size() != 4 {
+                    return;
+                }
                 if ins.is_ip_rel_memory_operand() {
                     let to = ins.ip_rel_memory_address().wrapping_sub(base as u64);
                     if let Some(range) = u32::try_from(to).ok().and_then(|to| holder(&ranges, to)) {
-                        if offsets.displacement_size() == 4 {
-                            sites.push(Site {
-                                field: rva + offsets.displacement_offset() as u32,
-                                range,
-                            });
-                            counts[range] += 1;
-                        }
+                        sites.push(Site {
+                            field: rva + offsets.displacement_offset() as u32,
+                            range,
+                        });
+                        counts[range] += 1;
                     }
-                } else if ins.memory_base() != Register::None
-                    || ins.memory_index() != Register::None
+                } else if (ins.memory_base() != Register::None
+                    || ins.memory_index() != Register::None)
+                    && let Some(range) = holder(&ranges, ins.memory_displacement64() as u32)
                 {
-                    let displacement = ins.memory_displacement64();
-                    if offsets.displacement_size() == 4 {
-                        if let Some(range) = holder(&ranges, displacement as u32) {
-                            image_relative.get_or_insert((rva, range));
-                        }
-                    }
+                    image_relative.get_or_insert((rva, range));
                 }
             });
         }
@@ -405,10 +402,11 @@ pub unsafe fn move_data(base: usize, moved: &[Moved]) -> Result<Vec<usize>, Move
     let span =
         |m: &Moved| ((m.rva & 63) as usize + m.room.max(m.len) as usize).next_multiple_of(64);
     let total: usize = moved.iter().map(span).sum();
-    let block = crate::tls::near_block(base + lowest as usize, (highest - lowest) as usize, total)
-        .map_err(|_| MoveError::NoRoom(total))? as usize;
+    let block =
+        crate::thunks::Allocation::near(base + lowest as usize, (highest - lowest) as usize, total)
+            .map_err(|_| MoveError::NoRoom(total))?;
     let mut homes = Vec::with_capacity(moved.len());
-    let mut next = block;
+    let mut next = block.base() as usize;
     for m in moved {
         homes.push(next + (m.rva & 63) as usize);
         next += span(m);
@@ -425,6 +423,9 @@ pub unsafe fn move_data(base: usize, moved: &[Moved]) -> Result<Vec<usize>, Move
         })
         .collect::<Result<_, _>>()?;
 
+    // A later protection error can leave earlier sections pointing here.
+    // Only failures before this point can release the allocation.
+    let block = block.publish();
     // SAFETY: the image's code, made writable section by section for the
     // fields found in it and given its protection back; the ranges' bytes
     // copied before any instruction can address the block; no title code

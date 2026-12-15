@@ -9,213 +9,179 @@ struct Locale {
     messages: BTreeMap<String, String>,
 }
 
+// A catalog has a fixed schema of strings, an optional alias list and a
+// string-to-string map. The input is already valid UTF-8 from read_to_string.
 struct Parser<'a> {
-    src: &'a [u8],
-    pos: usize,
+    chars: std::str::Chars<'a>,
+    len: usize,
 }
 
 impl<'a> Parser<'a> {
     fn new(src: &'a str) -> Self {
         let src = src.strip_prefix('\u{feff}').unwrap_or(src);
         Self {
-            src: src.as_bytes(),
-            pos: 0,
+            chars: src.chars(),
+            len: src.len(),
         }
     }
 
-    fn skip_ws(&mut self) {
-        while let Some(&b) = self.src.get(self.pos) {
-            if matches!(b, b' ' | b'\t' | b'\r' | b'\n') {
-                self.pos += 1;
-            } else {
-                break;
-            }
-        }
+    fn position(&self) -> usize {
+        self.len - self.chars.as_str().len()
     }
 
-    fn peek(&mut self) -> Option<u8> {
-        self.skip_ws();
-        self.src.get(self.pos).copied()
+    fn peek(&mut self) -> Option<char> {
+        let rest = self
+            .chars
+            .as_str()
+            .trim_start_matches([' ', '\t', '\r', '\n']);
+        self.chars = rest.chars();
+        self.chars.clone().next()
     }
 
-    fn expect(&mut self, expected: u8) -> Result<(), String> {
-        self.skip_ws();
-        match self.src.get(self.pos) {
-            Some(&b) if b == expected => {
-                self.pos += 1;
+    fn expect(&mut self, expected: char) -> Result<(), String> {
+        match self.peek() {
+            Some(ch) if ch == expected => {
+                self.chars.next();
                 Ok(())
             }
-            Some(&b) => Err(format!(
-                "expected {:?} at byte {}, got {:?}",
-                expected as char, self.pos, b as char
+            Some(ch) => Err(format!(
+                "expected {expected:?} at byte {}, got {ch:?}",
+                self.position()
             )),
-            None => Err(format!("expected {:?} at EOF", expected as char)),
+            None => Err(format!("expected {expected:?} at EOF")),
         }
     }
 
     fn parse_hex4(&mut self) -> Result<u16, String> {
-        let mut val = 0u16;
+        let mut value = 0;
         for _ in 0..4 {
-            let b = *self
-                .src
-                .get(self.pos)
-                .ok_or("unexpected EOF in \\u escape")?;
-            self.pos += 1;
-            let digit = match b {
-                b'0'..=b'9' => b - b'0',
-                b'a'..=b'f' => b - b'a' + 10,
-                b'A'..=b'F' => b - b'A' + 10,
-                _ => return Err(format!("invalid hex digit {:?} in \\u escape", b as char)),
-            };
-            val = (val << 4) | u16::from(digit);
+            let ch = self.chars.next().ok_or("unexpected EOF in \\u escape")?;
+            let digit = ch
+                .to_digit(16)
+                .ok_or_else(|| format!("invalid hex digit {ch:?} in \\u escape"))?;
+            value = (value << 4) | digit as u16;
         }
-        Ok(val)
+        Ok(value)
+    }
+
+    fn unicode_escape(&mut self) -> Result<char, String> {
+        let first = self.parse_hex4()?;
+        if !(0xD800..=0xDBFF).contains(&first) {
+            return char::from_u32(u32::from(first))
+                .ok_or_else(|| "invalid Unicode scalar value".into());
+        }
+        if self.chars.next() != Some('\\') || self.chars.next() != Some('u') {
+            return Err("unpaired high surrogate in \\u escape".into());
+        }
+        let second = self.parse_hex4()?;
+        char::decode_utf16([first, second])
+            .next()
+            .unwrap()
+            .map_err(|_| "invalid low surrogate in \\u escape".into())
     }
 
     fn parse_string(&mut self) -> Result<String, String> {
-        self.expect(b'"')?;
+        self.expect('"')?;
         let mut out = String::new();
-        while self.pos < self.src.len() {
-            let b = self.src[self.pos];
-            if b == b'"' {
-                self.pos += 1;
-                return Ok(out);
-            }
-            if b == b'\\' {
-                self.pos += 1;
-                let esc = *self.src.get(self.pos).ok_or("unexpected EOF after \\")?;
-                self.pos += 1;
-                match esc {
-                    b'"' => out.push('"'),
-                    b'\\' => out.push('\\'),
-                    b'/' => out.push('/'),
-                    b'b' => out.push('\u{0008}'),
-                    b'f' => out.push('\u{000c}'),
-                    b'n' => out.push('\n'),
-                    b'r' => out.push('\r'),
-                    b't' => out.push('\t'),
-                    b'u' => {
-                        let code = self.parse_hex4()?;
-                        if (0xD800..=0xDBFF).contains(&code) {
-                            if self.src.get(self.pos..self.pos + 2) != Some(b"\\u") {
-                                return Err("unpaired high surrogate in \\u escape".into());
-                            }
-                            self.pos += 2;
-                            let low = self.parse_hex4()?;
-                            if !(0xDC00..=0xDFFF).contains(&low) {
-                                return Err("invalid low surrogate in \\u escape".into());
-                            }
-                            let cp = 0x10000
-                                + (((u32::from(code) - 0xD800) << 10) | (u32::from(low) - 0xDC00));
-                            let ch = char::from_u32(cp).ok_or("invalid Unicode scalar value")?;
-                            out.push(ch);
-                        } else {
-                            let ch = char::from_u32(u32::from(code))
-                                .ok_or("invalid Unicode scalar value")?;
-                            out.push(ch);
-                        }
-                    }
-                    other => return Err(format!("unsupported escape \\{}", other as char)),
+        while let Some(ch) = self.chars.next() {
+            let value = match ch {
+                '"' => return Ok(out),
+                '\\' => match self.chars.next().ok_or("unexpected EOF after \\")? {
+                    ch @ ('"' | '\\' | '/') => ch,
+                    'b' => '\u{0008}',
+                    'f' => '\u{000c}',
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    'u' => self.unicode_escape()?,
+                    other => return Err(format!("unsupported escape \\{other}")),
+                },
+                '\0'..='\u{1f}' => {
+                    return Err(format!(
+                        "unescaped control byte 0x{:02X} in string",
+                        ch as u8
+                    ));
                 }
-                continue;
-            }
-            if b < 0x20 {
-                return Err(format!("unescaped control byte 0x{b:02X} in string"));
-            }
-            let rest = std::str::from_utf8(&self.src[self.pos..])
-                .map_err(|e| format!("invalid UTF-8: {e}"))?;
-            let ch = rest.chars().next().unwrap();
-            out.push(ch);
-            self.pos += ch.len_utf8();
+                other => other,
+            };
+            out.push(value);
         }
         Err("unterminated string".into())
     }
 
-    fn parse_string_array(&mut self) -> Result<Vec<String>, String> {
-        self.expect(b'[')?;
-        let mut items = Vec::new();
-        if self.peek() == Some(b']') {
-            self.pos += 1;
-            return Ok(items);
-        }
-        loop {
-            items.push(self.parse_string()?);
-            match self.peek() {
-                Some(b',') => self.pos += 1,
-                Some(b']') => {
-                    self.pos += 1;
-                    return Ok(items);
+    fn sequence(
+        &mut self,
+        open: char,
+        close: char,
+        mut item: impl FnMut(&mut Self) -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.expect(open)?;
+        if self.peek() != Some(close) {
+            loop {
+                item(self)?;
+                if self.peek() != Some(',') {
+                    break;
                 }
-                other => return Err(format!("expected ',' or ']' in array, got {other:?}")),
+                self.chars.next();
             }
         }
+        self.expect(close)
+    }
+
+    fn parse_string_array(&mut self) -> Result<Vec<String>, String> {
+        let mut items = Vec::new();
+        self.sequence('[', ']', |parser| {
+            items.push(parser.parse_string()?);
+            Ok(())
+        })?;
+        Ok(items)
     }
 
     fn parse_messages(&mut self) -> Result<BTreeMap<String, String>, String> {
-        self.expect(b'{')?;
+        use std::collections::btree_map::Entry;
+
         let mut map = BTreeMap::new();
-        if self.peek() == Some(b'}') {
-            self.pos += 1;
-            return Ok(map);
-        }
-        loop {
-            let key = self.parse_string()?;
-            self.expect(b':')?;
-            let val = self.parse_string()?;
-            if map.insert(key.clone(), val).is_some() {
-                return Err(format!("duplicate message key {key:?}"));
-            }
-            match self.peek() {
-                Some(b',') => self.pos += 1,
-                Some(b'}') => {
-                    self.pos += 1;
-                    return Ok(map);
+        self.sequence('{', '}', |parser| {
+            let key = parser.parse_string()?;
+            parser.expect(':')?;
+            match map.entry(key) {
+                Entry::Vacant(entry) => {
+                    entry.insert(parser.parse_string()?);
+                    Ok(())
                 }
-                other => return Err(format!("expected ',' or '}}' in messages, got {other:?}")),
+                Entry::Occupied(entry) => Err(format!("duplicate message key {:?}", entry.key())),
             }
-        }
+        })?;
+        Ok(map)
     }
 
     fn parse_locale(&mut self) -> Result<Locale, String> {
-        self.expect(b'{')?;
         let mut tag = None;
         let mut name = None;
-        let mut aliases = Vec::new();
+        let mut aliases = None;
         let mut messages = None;
-
-        if self.peek() != Some(b'}') {
-            loop {
-                let field = self.parse_string()?;
-                self.expect(b':')?;
-                match field.as_str() {
-                    "tag" => tag = Some(self.parse_string()?),
-                    "name" => name = Some(self.parse_string()?),
-                    "aliases" => aliases = self.parse_string_array()?,
-                    "messages" => messages = Some(self.parse_messages()?),
-                    other => return Err(format!("unknown top-level field {other:?}")),
+        self.sequence('{', '}', |parser| {
+            let field = parser.parse_string()?;
+            parser.expect(':')?;
+            match field.as_str() {
+                "tag" if tag.is_none() => tag = Some(parser.parse_string()?),
+                "name" if name.is_none() => name = Some(parser.parse_string()?),
+                "aliases" if aliases.is_none() => aliases = Some(parser.parse_string_array()?),
+                "messages" if messages.is_none() => messages = Some(parser.parse_messages()?),
+                "tag" | "name" | "aliases" | "messages" => {
+                    return Err(format!("duplicate top-level field {field:?}"));
                 }
-                match self.peek() {
-                    Some(b',') => self.pos += 1,
-                    Some(b'}') => {
-                        self.pos += 1;
-                        break;
-                    }
-                    other => {
-                        return Err(format!("expected ',' or '}}' at top level, got {other:?}"));
-                    }
-                }
+                _ => return Err(format!("unknown top-level field {field:?}")),
             }
-        } else {
-            self.pos += 1;
-        }
+            Ok(())
+        })?;
         if self.peek().is_some() {
-            return Err(format!("trailing content at byte {}", self.pos));
+            return Err(format!("trailing content at byte {}", self.position()));
         }
-
         Ok(Locale {
             tag: tag.ok_or("missing \"tag\"")?,
             name: name.ok_or("missing \"name\"")?,
-            aliases,
+            aliases: aliases.unwrap_or_default(),
             messages: messages.ok_or("missing \"messages\"")?,
         })
     }

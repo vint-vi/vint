@@ -1,9 +1,9 @@
-//! Where the user's files live: each from its environment variable, else
-//! the default.
+//! File locations from the environment, with per-user cache and data defaults.
 
-use std::path::{Path, PathBuf};
+use std::ffi::OsString;
+use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 
 use crate::policy::ensure_outside_repo;
 
@@ -11,22 +11,28 @@ use crate::policy::ensure_outside_repo;
 pub struct Config {
     /// The user's dump of the title (`VINT_GAME_DIR`).
     pub game_dir: Option<PathBuf>,
-    /// Root for all derived data (`VINT_CACHE_DIR`). Always outside the
-    /// repository.
+    /// Root for derived data (`VINT_CACHE_DIR`). Keep it outside the repository.
     pub cache_dir: PathBuf,
-    /// What titles write and must keep, persistent local storage
-    /// (`VINT_DATA_DIR`). Never inside the cache, which may be deleted at
-    /// any time.
+    /// Persistent storage (`VINT_DATA_DIR`). Keep it outside the disposable cache.
     pub data_dir: PathBuf,
 }
 
 impl Config {
-    /// Loads configuration from the environment.
+    /// Resolves the configured roots. Subdirectory creation checks the output policy.
     pub fn load() -> Result<Self> {
-        let env_path = |k: &str| {
-            std::env::var_os(k)
-                .filter(|v| !v.is_empty())
-                .map(PathBuf::from)
+        Self::from_env(|key| std::env::var_os(key))
+    }
+
+    fn from_env(read: impl Fn(&str) -> Option<OsString>) -> Result<Self> {
+        let env_path = |key: &str| read(key).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let default_dir = |name: &str| -> Result<PathBuf> {
+            let base = env_path("LOCALAPPDATA")
+                .or_else(|| env_path("XDG_CACHE_HOME"))
+                .or_else(|| env_path("HOME").map(|home| home.join(".cache")))
+                .context(
+                    "cannot determine a user directory; set VINT_CACHE_DIR and VINT_DATA_DIR",
+                )?;
+            Ok(base.join("vint").join(name))
         };
         let cache_dir = env_path("VINT_CACHE_DIR").map_or_else(|| default_dir("cache"), Ok)?;
         let data_dir = env_path("VINT_DATA_DIR").map_or_else(|| default_dir("data"), Ok)?;
@@ -49,18 +55,46 @@ impl Config {
 }
 
 fn subdir(root: &Path, sub: &str) -> Result<PathBuf> {
+    // A rooted path replaces the base in Path::join, including a Windows
+    // drive-relative prefix such as D:folder.
+    ensure!(
+        Path::new(sub)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir)),
+        "expected a relative subdirectory of {}, got {sub:?}",
+        root.display()
+    );
     let dir = root.join(sub);
     ensure_outside_repo(&dir)?;
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     Ok(dir)
 }
 
-/// `%LOCALAPPDATA%/vint/<name>` (elsewhere the XDG or home cache).
-fn default_dir(name: &str) -> Result<PathBuf> {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .or_else(|| std::env::var_os("XDG_CACHE_HOME"))
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
-        .context("cannot determine a user directory; set VINT_CACHE_DIR and VINT_DATA_DIR")?;
-    Ok(base.join("vint").join(name))
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explicit_roots_work_without_a_home_and_empty_variables_do_not_select_the_cwd() {
+        let config = Config::from_env(|key| match key {
+            "VINT_CACHE_DIR" => Some("warm-cache".into()),
+            "VINT_DATA_DIR" => Some("isolated-data".into()),
+            _ => None,
+        })
+        .unwrap();
+        assert_eq!(config.cache_dir, Path::new("warm-cache"));
+        assert_eq!(config.data_dir, Path::new("isolated-data"));
+        assert!(config.game_dir.is_none());
+
+        let config = Config::from_env(|key| match key {
+            "LOCALAPPDATA" | "VINT_DATA_DIR" => Some(OsString::new()),
+            "XDG_CACHE_HOME" => Some("xdg".into()),
+            "HOME" => Some("home".into()),
+            _ => None,
+        })
+        .unwrap();
+        assert_eq!(config.cache_dir, Path::new("xdg/vint/cache"));
+        assert_eq!(config.data_dir, Path::new("xdg/vint/data"));
+        assert!(Config::from_env(|_| Some(OsString::new())).is_err());
+    }
 }

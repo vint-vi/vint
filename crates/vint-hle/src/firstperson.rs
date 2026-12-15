@@ -1,6 +1,5 @@
-//! The title's first-person view, which no control of its reaches
-//! (`vint_game::hooks::FirstPerson`): the settings' `first_person`, its
-//! row of the menu, or F7.
+//! The title's first-person view (`vint_game::hooks::FirstPerson`) is
+//! available through the `first_person` setting, F10 and [`camera`].
 //!
 //! The title's own test for that view is true when its view mode is 2; its
 //! camera selector then picks the first-person camera. While the option is
@@ -9,11 +8,8 @@
 //! there is put back. A short black cut, as when the title changes view.
 //! The hook: `apps/vint` `hooks.rs` `first_person`.
 //!
-//! The view button (V, or the pad's View) cycles the title's camera
-//! distances and first person after them ([`view`]): when a press wraps the
-//! title's mode back to its first distance, first person comes on instead;
-//! the next press turns it off (that press is not given to the title), back
-//! at the first distance.
+//! The bound camera key (V by default) cycles near, far and first person.
+//! The controller's View button still opens the map.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Instant;
@@ -26,7 +22,7 @@ static HELD: AtomicBool = AtomicBool::new(false);
 static SAVED: AtomicU32 = AtomicU32::new(0);
 /// The title's mode at the last selection while not held (`u32::MAX`: none).
 static LAST: AtomicU32 = AtomicU32::new(u32::MAX);
-/// The view button's last press, in milliseconds since [`epoch`] (0: none).
+/// Whether the camera key was held at the previous poll.
 static HELD_VIEW: AtomicBool = AtomicBool::new(false);
 
 fn epoch() -> Instant {

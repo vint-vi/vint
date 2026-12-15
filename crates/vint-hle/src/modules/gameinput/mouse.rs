@@ -3,7 +3,7 @@
 //! - Raw Input (`WM_INPUT`) mouse look mapped smoothly to the right analog stick
 //! - Mouse buttons: LMB = Right Trigger (Shoot/Gas), RMB = Left Trigger (Aim/Brake),
 //!   MMB = Right Stick Click, XButton1 = LB, XButton2 = RB
-//! - Scroll wheel (`WM_MOUSEWHEEL`) for weapon/radio cycling (`VINT_WHEEL_SENS`, `VINT_WHEEL_SCROLL_INVERT`)
+//! - Scroll wheel (`WM_MOUSEWHEEL`) for cycling (`VINT_WHEEL_SCROLL_INVERT`)
 //! - Natural PC keybinds + customizable `controls.ini` beside `vint`
 //! - Auto cursor capture on window click (when in `mnk` mode or no controller used),
 //!   auto release on focus loss, `F10` menu open, or `Alt+Tab`
@@ -49,11 +49,9 @@ static RAW_DY: AtomicI32 = AtomicI32::new(0);
 static WHEEL_ACCUM: AtomicI32 = AtomicI32::new(0);
 static MOUSE_BUTTONS: AtomicU32 = AtomicU32::new(0);
 static CAPTURED: AtomicBool = AtomicBool::new(false);
-static REGISTERED: AtomicBool = AtomicBool::new(false);
 static SENS_BITS: AtomicU32 = AtomicU32::new(0);
 static INVERT_Y: AtomicBool = AtomicBool::new(false);
 static WHEEL_INVERT: AtomicBool = AtomicBool::new(false);
-static VEHICLE_AUTO_CENTER: AtomicBool = AtomicBool::new(true);
 
 const MB_LEFT: u32 = 1 << 0;
 const MB_RIGHT: u32 = 1 << 1;
@@ -81,9 +79,7 @@ fn parse_vk(name: &str) -> Option<u8> {
         }
     }
     if let Some(hex) = s.strip_prefix("0X") {
-        if let Ok(v) = u8::from_str_radix(hex, 16) {
-            return Some(v);
-        }
+        return u8::from_str_radix(hex, 16).ok();
     }
     match s.as_str() {
         "SPACE" | "SPACEBAR" => Some(0x20),
@@ -194,8 +190,6 @@ fn load_config() -> &'static Bindings {
         let mut invert_y = std::env::var("VINT_MOUSE_INVERT_Y").is_ok_and(|v| v.trim() == "1");
         let mut wheel_inv =
             std::env::var("VINT_WHEEL_SCROLL_INVERT").is_ok_and(|v| v.trim() == "1");
-        let mut auto_center =
-            std::env::var("VINT_VEHICLE_AUTO_CENTER").map_or(true, |v| v.trim() != "0");
 
         let mut custom: HashMap<String, String> = HashMap::new();
         let mut candidates: Vec<std::path::PathBuf> = Vec::new();
@@ -207,7 +201,6 @@ fn load_config() -> &'static Bindings {
         }
         if let Ok(exe) = std::env::current_exe() {
             if let Some(root) = exe.parent().and_then(|p| p.parent()) {
-                candidates.push(root.join("controls.ini"));
                 candidates.push(root.join("controls.ini"));
             }
             if let Some(bin) = exe.parent() {
@@ -233,10 +226,10 @@ fn load_config() -> &'static Bindings {
             .get("sensitivity")
             .or_else(|| custom.get("mouse_sensitivity"))
             .and_then(|s| s.parse::<f32>().ok())
+            && v.is_finite()
+            && v >= 0.01
         {
-            if v.is_finite() && v >= 0.01 {
-                sens = v;
-            }
+            sens = v;
         }
         if let Some(v) = custom.get("invert_y") {
             invert_y = v == "1" || v.eq_ignore_ascii_case("true");
@@ -244,14 +237,10 @@ fn load_config() -> &'static Bindings {
         if let Some(v) = custom.get("wheel_invert") {
             wheel_inv = v == "1" || v.eq_ignore_ascii_case("true");
         }
-        if let Some(v) = custom.get("vehicle_auto_center") {
-            auto_center = !(v == "0" || v.eq_ignore_ascii_case("false"));
-        }
 
         SENS_BITS.store(sens.to_bits(), Ordering::Relaxed);
         INVERT_Y.store(invert_y, Ordering::Relaxed);
         WHEEL_INVERT.store(wheel_inv, Ordering::Relaxed);
-        VEHICLE_AUTO_CENTER.store(auto_center, Ordering::Relaxed);
 
         let key_for = |names: &[&str], default: u8| -> Vec<u8> {
             for &name in names {
@@ -334,23 +323,11 @@ pub fn mouse_captured() -> bool {
 
 #[cfg(windows)]
 pub fn register_raw_mouse(hwnd: windows_sys::Win32::Foundation::HWND) {
-    use windows_sys::Win32::UI::Input::{RAWINPUTDEVICE, RegisterRawInputDevices};
-    if !mnk_enabled() || REGISTERED.swap(true, Ordering::Relaxed) {
+    if !mnk_enabled() || hwnd.is_null() {
         return;
     }
     let _ = load_config();
-    let rid = RAWINPUTDEVICE {
-        usUsagePage: 0x01, // HID_USAGE_PAGE_GENERIC
-        usUsage: 0x02,     // HID_USAGE_GENERIC_MOUSE
-        dwFlags: 0,
-        hwndTarget: hwnd,
-    };
-    let ok = unsafe { RegisterRawInputDevices(&rid, 1, size_of::<RAWINPUTDEVICE>() as u32) };
-    if ok == 0 {
-        tracing::warn!("mouse: RegisterRawInputDevices failed");
-    } else {
-        tracing::info!("mouse: Raw Input registered for KB+M camera control");
-    }
+    super::native_mouse::register_device(hwnd);
 }
 
 #[cfg(windows)]
@@ -390,6 +367,7 @@ pub fn set_capture(hwnd: windows_sys::Win32::Foundation::HWND, capture: bool) {
             ClipCursor(std::ptr::null());
             while ShowCursor(1) < 0 {}
             MOUSE_BUTTONS.store(0, Ordering::Relaxed);
+            WHEEL_ACCUM.store(0, Ordering::Relaxed);
             RAW_DX.store(0, Ordering::Relaxed);
             RAW_DY.store(0, Ordering::Relaxed);
             if let Ok(mut f) = LOOK_FILTER.lock() {
@@ -418,19 +396,20 @@ pub fn handle_window_message(
     if !mnk_enabled() {
         return false;
     }
-    if !REGISTERED.load(Ordering::Relaxed) {
-        register_raw_mouse(hwnd);
+    // F10 may open from a controller. Its clicks must not recapture
+    // the pointer or turn into a held trigger when play resumes.
+    if crate::settings::menu_open() {
+        set_capture(hwnd, false);
+        return false;
     }
 
     match message {
-        wm::WM_KILLFOCUS => {
+        wm::WM_KILLFOCUS | wm::WM_NCDESTROY => {
             set_capture(hwnd, false);
             false
         }
-        wm::WM_ACTIVATE => {
-            if (wparam & 0xFFFF) == 0 {
-                set_capture(hwnd, false);
-            }
+        wm::WM_ACTIVATE | wm::WM_ACTIVATEAPP if wparam & 0xffff == 0 => {
+            set_capture(hwnd, false);
             false
         }
         wm::WM_LBUTTONDOWN => {
@@ -441,9 +420,16 @@ pub fn handle_window_message(
                 set_capture(hwnd, true);
                 return true;
             }
-            MOUSE_BUTTONS.fetch_or(MB_LEFT, Ordering::Relaxed);
+            if mouse_captured() {
+                MOUSE_BUTTONS.fetch_or(MB_LEFT, Ordering::Relaxed);
+            }
             false
         }
+        wm::WM_KEYDOWN | wm::WM_SYSKEYDOWN if wparam == 0x79 => {
+            set_capture(hwnd, false);
+            false
+        }
+        _ if !mouse_captured() => false,
         wm::WM_LBUTTONUP => {
             MOUSE_BUTTONS.fetch_and(!MB_LEFT, Ordering::Relaxed);
             false
@@ -483,30 +469,16 @@ pub fn handle_window_message(
             false
         }
         wm::WM_MOUSEWHEEL => {
-            if CAPTURED.load(Ordering::Relaxed) {
-                let delta = ((wparam >> 16) as u16) as i16;
-                let signed = if WHEEL_INVERT.load(Ordering::Relaxed) {
-                    -i32::from(delta)
-                } else {
-                    i32::from(delta)
-                };
-                WHEEL_ACCUM.fetch_add(signed, Ordering::Relaxed);
-            }
-            false
-        }
-        wm::WM_KEYDOWN => {
-            // Alt+M or F10 releases mouse capture cleanly
-            if wparam == 0x79
-            /* VK_F10 */
-            {
-                set_capture(hwnd, false);
-            }
+            let delta = ((wparam >> 16) as u16) as i16;
+            let signed = if WHEEL_INVERT.load(Ordering::Relaxed) {
+                -i32::from(delta)
+            } else {
+                i32::from(delta)
+            };
+            WHEEL_ACCUM.fetch_add(signed, Ordering::Relaxed);
             false
         }
         wm::WM_INPUT => {
-            if !CAPTURED.load(Ordering::Relaxed) {
-                return false;
-            }
             let mut raw = std::mem::MaybeUninit::<RAWINPUT>::zeroed();
             let mut size = size_of::<RAWINPUT>() as u32;
             let got = unsafe {
@@ -520,7 +492,7 @@ pub fn handle_window_message(
             };
             if got != u32::MAX {
                 let raw = unsafe { raw.assume_init() };
-                if raw.header.dwType == RIM_TYPEMOUSE as u32 {
+                if raw.header.dwType == RIM_TYPEMOUSE {
                     let m = unsafe { raw.data.mouse };
                     if (m.usFlags & 1) == 0 {
                         // Relative motion
@@ -643,11 +615,6 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
     let dy = RAW_DY.swap(0, Ordering::Relaxed) as f32;
     let sens = f32::from_bits(SENS_BITS.load(Ordering::Relaxed)).max(0.01);
     let (mut rx, mut ry) = smooth_mouse_stick(dx, dy, sens, INVERT_Y.load(Ordering::Relaxed));
-
-    // If vehicle auto-center is disabled, keep tiny deadzone-breaking nudge only when moving
-    if !VEHICLE_AUTO_CENTER.load(Ordering::Relaxed) && rx.abs() < 0.02 && ry.abs() < 0.02 {
-        // Leave stick neutral
-    }
 
     // Keyboard arrow-style fallback for right stick (I/J/K/L) if mouse isn't moving
     if rx == 0.0 {

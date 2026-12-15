@@ -442,7 +442,7 @@ fn big_blocks() -> String {
     }
 }
 
-/// An allocator with every block counted in [`OWN`] (two atomic additions
+/// An allocator with every block counted in `OWN` (two atomic additions
 /// per allocation and per release: diagnostics builds only). The `vint`
 /// binary makes it its global allocator around mimalloc; a library never
 /// does, so the binary alone picks what stands behind it.
@@ -725,6 +725,15 @@ fn log_memory() {
     let (working, private) = process_memory();
     let (free, left) = system_memory();
     let copies = crate::shadow::memory();
+    let [placed, heaps, refused] = crate::copyheaps::counts();
+    if heaps != 0 || refused != 0 {
+        tracing::debug!(
+            placed,
+            heaps,
+            refused,
+            "small host copies packed since startup"
+        );
+    }
     let textures = [0, 1].map(|i| crate::resource::HOST_TEXTURES[i].load(Relaxed));
     let made: Vec<u64> = crate::host::MADE.iter().map(|m| m.load(Relaxed)).collect();
     let windows = crate::shadow::windows();

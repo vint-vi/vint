@@ -176,6 +176,8 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
 /// The tags in `range` of `bytes`, up to and including the first end tag.
 /// `None` when a tag runs past the range.
 fn tags(bytes: &[u8], range: Range<usize>) -> Option<Vec<Tag>> {
+    // A truncated movie or sprite header can put the first tag past the end.
+    bytes.get(range.clone())?;
     let mut found = Vec::new();
     let mut at = range.start;
     while at < range.end {
@@ -374,6 +376,9 @@ impl<'a> Movie<'a> {
     #[must_use]
     pub fn replace_shapes(&self, bodies: &[ShapeBody]) -> Option<Vec<u8>> {
         let counts = &self.shape_counts;
+        if bodies.len() > counts.len() {
+            return None;
+        }
         let mut by_id = HashMap::with_capacity(bodies.len());
         for body in bodies {
             if counts.get(&body.id) != Some(&1) || by_id.insert(body.id, body).is_some() {
@@ -437,9 +442,10 @@ fn look(bytes: &[u8]) -> Option<ShapeLook> {
         }
         short => u16::from(short),
     };
-    let rgba = match (count, bytes.get(at + 1)) {
-        (1.., Some(0)) => Some(*bytes.get(at + 2..)?.first_chunk()?),
-        _ => None,
+    let rgba = if count > 0 && *bytes.get(at + 1)? == 0 {
+        Some(*bytes.get(at + 2..)?.first_chunk()?)
+    } else {
+        None
     };
     Some(ShapeLook {
         low: Point { x: left, y: top },
@@ -499,13 +505,11 @@ pub fn shape(id: u16, rgba: [u8; 4], contours: &[Contour]) -> Option<ShapeBody> 
     if !contours.iter().all(Contour::closed) {
         return None;
     }
-    let points = || contours.iter().flat_map(Contour::points);
-    let bounds = [
-        points().map(|p| p.x).min().unwrap_or(0),
-        points().map(|p| p.x).max().unwrap_or(0),
-        points().map(|p| p.y).min().unwrap_or(0),
-        points().map(|p| p.y).max().unwrap_or(0),
-    ];
+    let mut points = contours.iter().flat_map(Contour::points);
+    let Point { x, y } = points.next().unwrap_or(Point { x: 0, y: 0 });
+    let bounds = points.fold([x, x, y, y], |[left, right, top, bottom], p| {
+        [left.min(p.x), right.max(p.x), top.min(p.y), bottom.max(p.y)]
+    });
     let mut bits = Bits {
         bytes: id.to_le_bytes().to_vec(),
         free: 0,
@@ -740,6 +744,20 @@ mod tests {
     }
 
     #[test]
+    fn tag_streams_require_complete_movie_and_sprite_headers() {
+        let header = movie(&[]);
+        for len in 8..header.len() {
+            let mut cut = header[..len].to_vec();
+            cut[4..8].copy_from_slice(&(len as u32).to_le_bytes());
+            assert!(Movie::parse(&cut).is_none(), "movie header of {len} bytes");
+        }
+        for len in 0..4 {
+            let cut = movie(&[tag(DEFINE_SPRITE, &[1, 0, 1, 0][..len])]);
+            assert_eq!(Movie::parse(&cut).unwrap().sprites(), None);
+        }
+    }
+
+    #[test]
     fn replacing_a_shape_keeps_every_other_tag_and_fixes_the_length() {
         let sprite = tag(DEFINE_SPRITE, &[1, 0, 1, 0]);
         let kept = tag(DEFINE_SHAPE_3, &[8, 0, 0xAA]);
@@ -799,6 +817,7 @@ mod tests {
             long_tag(DEFINE_SHAPE_3, &written.bytes),
             tag(DEFINE_SHAPE_3, &gradient),
             tag(DEFINE_SHAPE_3, &long),
+            tag(DEFINE_SHAPE_3, &[11, 0, 0x08, 0, 1]),
             tag(END, &[]),
         ]);
 
@@ -810,6 +829,7 @@ mod tests {
         assert_eq!(parsed.shape_look(8).unwrap().rgba, None);
         assert_eq!(parsed.shape_look(9).unwrap().rgba, Some([9, 8, 7, 6]));
         assert_eq!(parsed.shape_look(10), None);
+        assert_eq!(parsed.shape_look(11), None, "missing the first fill type");
     }
 
     #[test]

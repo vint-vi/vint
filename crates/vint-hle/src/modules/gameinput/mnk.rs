@@ -3,7 +3,7 @@
 //! Ported from another GPL-3.0 project (//! GPL-3.0-or-later) and extended with live in-game rebinding and persistence
 //! for `vint`'s F10 menu.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -844,7 +844,7 @@ pub(crate) fn parse(file: &str) -> Result<Bindings, String> {
     let mut seen_right_stick_mouse = false;
     let mut seen_camera = false;
     let mut seen_look = [false; 4]; // LookLeft, LookRight, LookDown, LookUp
-    for (i, line) in file.lines().enumerate() {
+    for (i, line) in file.trim_start_matches('\u{FEFF}').lines().enumerate() {
         let line = line.split('#').next().unwrap_or("").trim();
         if line.is_empty() {
             continue;
@@ -978,7 +978,7 @@ pub(crate) fn parse(file: &str) -> Result<Bindings, String> {
     if !seen_right_stick_mouse {
         b.right_stick_mouse.push(18); // Alt
     }
-    const DEFAULT_LOOK: [u8; 4] = [b'J', b'L', b'K', b'I'];
+    const DEFAULT_LOOK: [u8; 4] = *b"JLKI";
     for (i, &default_vk) in DEFAULT_LOOK.iter().enumerate() {
         if !seen_look[i] {
             b.axes[6 + i].push(default_vk);
@@ -1050,7 +1050,7 @@ fn store() -> &'static Mutex<LiveStore> {
             }
         } else {
             let b = Bindings::default();
-            if save_file(&path, &b.to_ini()).is_ok() {
+            if crate::settings::save(&path, &b.to_ini()).is_ok() {
                 println!(
                     "mnk            wrote default bindings to {} (customize live via F10 -> Controls)",
                     path.display()
@@ -1097,17 +1097,6 @@ fn store() -> &'static Mutex<LiveStore> {
     })
 }
 
-fn save_file(path: &Path, text: &str) -> std::io::Result<()> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("ini.new");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
-}
-
 /// Returns a cheap snapshot of the active bindings & MnK settings.
 pub(crate) fn current() -> Arc<Bindings> {
     store()
@@ -1121,6 +1110,10 @@ pub(crate) fn current() -> Arc<Bindings> {
 /// the file path saved to (or an error message if disk write failed; live
 /// changes still take effect).
 pub(crate) fn update(f: impl FnOnce(&mut Bindings)) -> Result<PathBuf, String> {
+    // Window hotkeys and F10 can edit concurrently. Serialize writers
+    // through the rename, but let input read the new snapshot during I/O.
+    static WRITER: Mutex<()> = Mutex::new(());
+    let _writer = super::lock(&WRITER);
     let mut guard = store().lock().unwrap_or_else(|e| e.into_inner());
     let mut next = (*guard.bindings).clone();
     f(&mut next);
@@ -1129,7 +1122,7 @@ pub(crate) fn update(f: impl FnOnce(&mut Bindings)) -> Result<PathBuf, String> {
     guard.bindings = Arc::new(next);
     let path = guard.path.clone();
     drop(guard);
-    save_file(&path, &text)
+    crate::settings::save(&path, &text)
         .map(|()| path)
         .map_err(|e| format!("{e}"))
 }
@@ -1163,8 +1156,7 @@ pub(crate) fn reset_standard_fps() -> Result<PathBuf, String> {
 }
 
 /// Formats the current binding for `control_key` for display in `F10 -> Controls`.
-pub(crate) fn format_binding(control_key: &str) -> String {
-    let b = current();
+pub(crate) fn format_binding(b: &Bindings, control_key: &str) -> String {
     let keys = b.keys_for(control_key);
     if keys.is_empty() {
         "(unbound)".to_owned()
@@ -1529,7 +1521,7 @@ mod tests {
 
     #[test]
     fn default_profile_round_trips_cleanly() {
-        let b = parse(DEFAULT_BINDINGS).unwrap();
+        let b = parse(&format!("\u{feff}{DEFAULT_BINDINGS}")).unwrap();
         assert!(b.enabled);
         assert_eq!(b.axes[1], [1]);
         assert_eq!(b.axes[0], [2]);

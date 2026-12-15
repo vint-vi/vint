@@ -11,7 +11,7 @@
 //! In a land or water vehicle's driver seat several keys act otherwise (A is the handbrake keys, the triggers are
 //! W/S, the left stick's up and down are Shift and Ctrl): there the number is swapped, on both ways, for the icon
 //! whose on-foot key cap shows the driver seat's key (A's 30 for X's 32, "Space"), as worked out from the bindings
-//! ([`swaps`]). An icon whose driver-seat key no icon shows keeps its own (the left stick's up-and-down 18, "W S").
+//! (`swaps`). An icon whose driver-seat key no icon shows keeps its own (the left stick's up-and-down 18, "W S").
 //!
 //! Every icon number asked for is logged once per context (on foot, driving, map) and way, with what it was shown as.
 

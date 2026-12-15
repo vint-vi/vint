@@ -640,7 +640,7 @@ extern "system" fn map_released(manager: usize, map: *const u8) -> u64 {
 /// (`vint_gpu::streamed::filled`). The buffer has no resource of the API
 /// (bind 9: `gbuf_wants_d3d_resource` is false), so its range is read from
 /// the title's buffer object.
-fn vertex_copy_filled<const N: usize>(owner: u64, b: u64, c: u64, d: u64) -> u64 {
+extern "system" fn vertex_copy_filled<const N: usize>(owner: u64, b: u64, c: u64, d: u64) -> u64 {
     // SAFETY: the function as it was; it takes at most four integer
     // arguments and its `rax` is passed back as it comes.
     let original: extern "system" fn(u64, u64, u64, u64) -> u64 =
@@ -670,18 +670,6 @@ fn vertex_copy_filled<const N: usize>(owner: u64, b: u64, c: u64, d: u64) -> u64
     result
 }
 
-extern "system" fn vertex_copy_filled_0(owner: u64, b: u64, c: u64, d: u64) -> u64 {
-    vertex_copy_filled::<0>(owner, b, c, d)
-}
-
-extern "system" fn vertex_copy_filled_1(owner: u64, b: u64, c: u64, d: u64) -> u64 {
-    vertex_copy_filled::<1>(owner, b, c, d)
-}
-
-extern "system" fn vertex_copy_filled_2(owner: u64, b: u64, c: u64, d: u64) -> u64 {
-    vertex_copy_filled::<2>(owner, b, c, d)
-}
-
 /// Detours the streaming pager's placement and releases of chunks in the
 /// image at `base`, if it is a build we have them for: what they say makes
 /// physical chunks final for the host copies (`vint_gpu::streamed`).
@@ -703,15 +691,15 @@ pub fn streamed_final(blake3_hex: &str, base: usize) {
     let fills = [
         (
             "gbuf_vertex_copy_fill_q",
-            vertex_copy_filled_0 as *const () as usize,
+            vertex_copy_filled::<0> as *const () as usize,
         ),
         (
             "gbuf_vertex_copy_fill_from_editor_q",
-            vertex_copy_filled_1 as *const () as usize,
+            vertex_copy_filled::<1> as *const () as usize,
         ),
         (
             "gbuf_vertex_copy_fill_b_q",
-            vertex_copy_filled_2 as *const () as usize,
+            vertex_copy_filled::<2> as *const () as usize,
         ),
     ];
     for (((name, hook), f), original) in fills
@@ -779,7 +767,6 @@ pub fn streamed_final(blake3_hex: &str, base: usize) {
                  streamed chunk is final (streamed chunks)",
                 f.rva
             );
-            return;
         }
     }
 }
@@ -1395,7 +1382,7 @@ thread_local! {
 /// every rewrite; the layer reads them as each draw is recorded
 /// (`vint_gpu` `table_lists`), where a draw on one thread met another
 /// thread's rewrite and read that entry as null for one frame.
-fn global_table_bound<const N: usize>(context: u64, block: u64) -> u64 {
+extern "system" fn global_table_bound<const N: usize>(context: u64, block: u64) -> u64 {
     // SAFETY: the function as it was, two integer arguments.
     let original: extern "system" fn(u64, u64) -> u64 =
         unsafe { std::mem::transmute(GLOBAL_TABLE_BINDS[N].load(Ordering::Acquire)) };
@@ -1429,14 +1416,6 @@ fn global_table_bound<const N: usize>(context: u64, block: u64) -> u64 {
     result
 }
 
-extern "system" fn global_table_bound_gfx(context: u64, block: u64) -> u64 {
-    global_table_bound::<0>(context, block)
-}
-
-extern "system" fn global_table_bound_compute(context: u64, block: u64) -> u64 {
-    global_table_bound::<1>(context, block)
-}
-
 /// Detours the two functions that bind a global block's shared table in
 /// the image at `base`, if it is a build we have them for, so that one
 /// thread rewrites a block's table in a frame and no other thread records
@@ -1453,11 +1432,11 @@ pub fn global_tables(blake3_hex: &str, base: usize) {
     let binds = [
         (
             "desc_global_table_bind_gfx_q",
-            global_table_bound_gfx as *const () as usize,
+            global_table_bound::<0> as *const () as usize,
         ),
         (
             "desc_global_table_bind_compute_q",
-            global_table_bound_compute as *const () as usize,
+            global_table_bound::<1> as *const () as usize,
         ),
     ];
     for (((name, hook), f), original) in binds
@@ -1485,7 +1464,7 @@ static TABLE_FILLS: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
 /// the function fills the table, then the layer is told the table and its
 /// layout, for the bind that follows on this thread
 /// (`vint_gpu::tablefill`).
-fn table_filled<const N: usize>(block: u64, layout: u64, table: u64) -> u64 {
+extern "system" fn table_filled<const N: usize>(block: u64, layout: u64, table: u64) -> u64 {
     // SAFETY: the function as it was, three integer arguments; it returns
     // nothing, and `rax` is passed back as it comes.
     let original: extern "system" fn(u64, u64, u64) -> u64 =
@@ -1493,14 +1472,6 @@ fn table_filled<const N: usize>(block: u64, layout: u64, table: u64) -> u64 {
     let result = original(block, layout, table);
     vint_hle::tablefill::filled(table, layout);
     result
-}
-
-extern "system" fn table_filled_gfx(block: u64, layout: u64, table: u64) -> u64 {
-    table_filled::<0>(block, layout, table)
-}
-
-extern "system" fn table_filled_compute(block: u64, layout: u64, table: u64) -> u64 {
-    table_filled::<1>(block, layout, table)
 }
 
 /// Detours the two functions that fill a transient descriptor table in the
@@ -1526,11 +1497,11 @@ pub fn descriptor_tables(blake3_hex: &str, base: usize) {
     let fills = [
         (
             "descriptor_table_fill",
-            table_filled_gfx as *const () as usize,
+            table_filled::<0> as *const () as usize,
         ),
         (
             "cctx_descriptor_table_fill_impl",
-            table_filled_compute as *const () as usize,
+            table_filled::<1> as *const () as usize,
         ),
     ];
     for (((name, hook), f), original) in fills.into_iter().zip(&tables.fills).zip(&TABLE_FILLS) {

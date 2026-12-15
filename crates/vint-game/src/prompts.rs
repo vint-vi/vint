@@ -2,10 +2,9 @@
 //! button pictures.
 //!
 //! The title draws a control's prompt as an icon of one UI movie, picked by
-//! an icon number, and has icons for gamepad controls only. [`key_caps`]
-//! redraws that movie: each icon becomes the key that the keyboard's stand-in
-//! gamepad binds to the icon's control. [`playstation`] redraws the letters
-//! of the buttons as a PlayStation pad's symbols. [`hook`] hands the redrawn
+//! an icon number, and has icons for gamepad controls only. [`Style::KeyCaps`]
+//! shows the key bound to each control. [`Style::PlayStation`] redraws the
+//! buttons as a PlayStation pad's symbols. The Windows hook hands the redrawn
 //! movie to the title. The movie is recognised by its structure, and nothing
 //! of it is kept here. Prompts do not follow rebinding or a device change,
 //! and the title's animated prompts keep their own pictures.
@@ -239,42 +238,24 @@ pub fn use_driving_keys(keys: Vec<(PadControl, Vec<u8>)>) -> bool {
     DRIVING_KEYS.set(keys).is_ok()
 }
 
-std::thread_local! {
-    /// Whether the key caps being drawn on this thread are the driver seat's ([`drawing_driving`]).
-    static DRAWING_DRIVING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Runs `draw` with the driver seat's keys (true) or the on-foot ones as the labels.
-pub(crate) fn drawing_driving<R>(driving: bool, draw: impl FnOnce() -> R) -> R {
-    let before = DRAWING_DRIVING.with(|d| d.replace(driving));
-    let out = draw();
-    DRAWING_DRIVING.with(|d| d.set(before));
-    out
-}
-
 /// Each icon number of the icon movie with its label: the on-foot keys' (as drawn), or the driver seat's
 /// ([`use_driving_keys`]). Icons without a label are left out. For the live swap of icons by number while driving
 /// (`vint-hle`'s icon swap): an icon whose driver-seat label differs is shown as another icon drawn with that label.
 pub fn icon_labels(driving: bool) -> Vec<(u32, Vec<&'static str>)> {
-    drawing_driving(driving, || {
-        ICONS
-            .iter()
-            .filter_map(|&(number, controls)| Some((number, input_labels(controls)?)))
-            .collect()
-    })
-}
-
-fn input_labels(controls: &[PadControl]) -> Option<Vec<&'static str>> {
-    let keys = if DRAWING_DRIVING.with(std::cell::Cell::get) {
-        DRIVING_KEYS.get().or(BOUND_KEYS.get())
+    let bound = if driving {
+        DRIVING_KEYS.get().or_else(|| BOUND_KEYS.get())
     } else {
         BOUND_KEYS.get()
-    };
-    labels_for(keys.map(Vec::as_slice), controls)
+    }
+    .map(Vec::as_slice);
+    ICONS
+        .iter()
+        .filter_map(|&(number, controls)| Some((number, labels_for(bound, controls)?)))
+        .collect()
 }
 
-/// [`input_labels`] with the bound keys given: with them, a control shows
-/// the first of its keys that has a label; without, the stand-in pad's key.
+/// Use the first bound key with a label, or the stand-in pad's key if
+/// no bindings were supplied.
 fn labels_for(
     bound: Option<&[(PadControl, Vec<u8>)]>,
     controls: &[PadControl],
@@ -318,21 +299,21 @@ fn cap() -> Contour {
 
 /// The labels of `keys` placed in the cell, from `glyphs`: in one row, or
 /// in two rows of two keys for four. `None` when a character has no glyph.
-fn label(keys: &[&str], glyphs: &HashMap<char, Glyph>) -> Option<Vec<Contour>> {
-    let rows: Vec<String> = if keys.len() == 4 {
-        keys.chunks(2).map(<[&str]>::concat).collect()
+fn label(keys: &[&str], glyphs: &HashMap<char, Option<Glyph>>) -> Option<Vec<Contour>> {
+    let per_row = if keys.len() == 4 {
+        2
     } else {
-        vec![keys.concat()]
+        keys.len().max(1)
     };
     // Each row's contours, x from the row's start, y down from the first
     // row's baseline.
     let mut placed: Vec<Vec<Contour<EmPoint>>> = Vec::new();
     let mut down = 0.0;
-    for row in rows {
+    for row in keys.chunks(per_row) {
         let mut contours = Vec::new();
         let mut pen = 0.0;
-        for character in row.chars() {
-            let glyph = glyphs.get(&character)?;
+        for character in row.iter().flat_map(|key| key.chars()) {
+            let glyph = glyphs.get(&character)?.as_ref()?;
             let place = |[x, y]: EmPoint| [x + pen, down - y];
             contours.extend(glyph.contours.iter().map(|contour| contour.map(place)));
             pen += glyph.advance_ems;
@@ -524,21 +505,10 @@ pub(crate) fn key_caps(
     glyph: &dyn Fn(char) -> Option<Glyph>,
 ) -> Result<Vec<u8>, Refusal> {
     let Icons { movie, icons } = read_icons(movie)?;
-    // The font is asked for each character once.
-    let mut asked = HashSet::new();
-    let mut glyphs: HashMap<char, Glyph> = HashMap::new();
-    for character in icons
-        .iter()
-        .filter_map(|&(number, _)| input_labels(controls(number)?))
-        .flatten()
-        .flat_map(str::chars)
-    {
-        if asked.insert(character)
-            && let Some(found) = glyph(character)
-        {
-            glyphs.insert(character, found);
-        }
-    }
+    // Driving swaps icon numbers in the title. The movie itself always
+    // carries the on-foot labels.
+    let bound = BOUND_KEYS.get().map(Vec::as_slice);
+    let mut glyphs = HashMap::new();
     let mut bodies: Vec<ShapeBody> = Vec::new();
     for (number, shapes) in &icons {
         // The back shape becomes the cap, the next one the label, and any
@@ -546,9 +516,13 @@ pub(crate) fn key_caps(
         let [back, front, rest @ ..] = shapes.as_slice() else {
             continue;
         };
-        let Some(keys) = controls(*number).and_then(input_labels) else {
+        let Some(keys) = controls(*number).and_then(|controls| labels_for(bound, controls)) else {
             continue;
         };
+        // Cache failed lookups too, so each character is requested once.
+        for character in keys.iter().flat_map(|key| key.chars()) {
+            glyphs.entry(character).or_insert_with(|| glyph(character));
+        }
         let Some(label) = label(&keys, &glyphs).and_then(|label| gfx::shape(*front, BLACK, &label))
         else {
             continue;
@@ -567,10 +541,23 @@ pub(crate) fn key_caps(
     movie.replace_shapes(&bodies).ok_or(Refusal::Unreadable)
 }
 
-/// Hand-built movies for the tests of this module and of [`hook`].
+/// Hand-built movies and glyphs for both prompt styles and the Windows hook.
 #[cfg(test)]
 pub(crate) mod fixtures {
-    use super::ICONS;
+    use super::{Contour, Edge, Glyph, ICONS};
+
+    /// A square half an em wide on the baseline, clockwise with y up.
+    pub(crate) fn square(_: char) -> Option<Glyph> {
+        Some(Glyph {
+            contours: vec![Contour {
+                start: [0.0, 0.0],
+                edges: [[0.0, 0.5], [0.5, 0.5], [0.5, 0.0], [0.0, 0.0]]
+                    .map(Edge::Line)
+                    .to_vec(),
+            }],
+            advance_ems: 0.6,
+        })
+    }
 
     pub(crate) const END: u16 = 0;
     pub(crate) const SHOW_FRAME: u16 = 1;
@@ -712,37 +699,24 @@ mod tests {
 
     use super::fixtures::{
         DEFINE_SHAPE_3, PLACE_OBJECT_3, SHOW_FRAME, icon_movie, known_icons, mask, parts, picture,
-        place, tag,
+        place, square, tag,
     };
     use super::{
-        Glyph, ICONS, Refusal, controls, icon_number, input_labels, key_caps, key_label, label,
+        Glyph, ICONS, Refusal, controls, icon_number, key_caps, key_label, label, labels_for,
     };
 
     #[test]
     fn look_prompts_match_the_stock_controls() {
         use PadControl as C;
         let move_right_stick = [C::RightStickUp, C::RightStickLeft];
-        assert_eq!(input_labels(&move_right_stick), Some(vec!["I", "J"]));
-        assert_eq!(input_labels(&[C::RightStick]), Some(vec!["H"]));
-    }
-
-    /// A square half an em wide on the baseline, clockwise with y up.
-    fn square(_: char) -> Option<Glyph> {
-        Some(Glyph {
-            contours: vec![Contour {
-                start: [0.0, 0.0],
-                edges: [[0.0, 0.5], [0.5, 0.5], [0.5, 0.0], [0.0, 0.0]]
-                    .map(Edge::Line)
-                    .to_vec(),
-            }],
-            advance_ems: 0.6,
-        })
+        assert_eq!(labels_for(None, &move_right_stick), Some(vec!["I", "J"]));
+        assert_eq!(labels_for(None, &[C::RightStick]), Some(vec!["H"]));
     }
 
     /// A square glyph for each character of `text`.
-    fn squares(text: &str) -> HashMap<char, Glyph> {
+    fn squares(text: &str) -> HashMap<char, Option<Glyph>> {
         text.chars()
-            .filter_map(|character| Some((character, square(character)?)))
+            .map(|character| (character, square(character)))
             .collect()
     }
 
@@ -1074,7 +1048,6 @@ mod tests {
 
     #[test]
     fn bound_keys_name_each_control_by_its_first_key_with_a_label() {
-        use super::labels_for;
         let bound = vec![
             (PadControl::A, vec![0x0E, 0x10, 0x0D]),
             (PadControl::RightTrigger, vec![0x01]),

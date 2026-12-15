@@ -94,6 +94,19 @@ pub unsafe fn detour(
     unsafe { detour_in(&PAGES, target, displaced, rip_relative, hook, original) }
 }
 
+/// Find an available slot without committing it until the write succeeds.
+fn page_for(pages: &mut Vec<(usize, usize)>, target: usize) -> Result<usize, DetourError> {
+    if let Some(index) = pages
+        .iter()
+        .position(|&(page, used)| page.abs_diff(target) <= REACH && used + SLOT <= PAGE)
+    {
+        return Ok(index);
+    }
+    let page = crate::tls::near(target, 0).map_err(|_| DetourError::NoRoom(target))?;
+    pages.push((page as usize, 0));
+    Ok(pages.len() - 1)
+}
+
 unsafe fn detour_in(
     pages_pool: &Mutex<Vec<(usize, usize)>>,
     target: usize,
@@ -106,7 +119,7 @@ unsafe fn detour_in(
     if !(5..=MAX_DISPLACED).contains(&len) {
         return Err(DetourError::Length(len));
     }
-    if let Some(&at) = rip_relative.iter().find(|&&at| at + 4 > len) {
+    if let Some(&at) = rip_relative.iter().find(|&&at| at > len - 4) {
         return Err(DetourError::Displacement(at));
     }
     // SAFETY: mapped code, by contract.
@@ -114,16 +127,7 @@ unsafe fn detour_in(
         return Err(DetourError::OtherCode(target));
     }
     let mut pages = pages_pool.lock().unwrap_or_else(|e| e.into_inner());
-    let serves =
-        |&(page, used): &(usize, usize)| page.abs_diff(target) <= REACH && used + SLOT <= PAGE;
-    let index = match pages.iter().position(serves) {
-        Some(index) => index,
-        None => {
-            let page = crate::tls::near(target, 0).map_err(|_| DetourError::NoRoom(target))?;
-            pages.push((page as usize, 0));
-            pages.len() - 1
-        }
-    };
+    let index = page_for(&mut pages, target)?;
     let (page, used) = pages[index];
     let relay = page + used;
     let copy = relay + JUMP_LEN;
@@ -201,27 +205,26 @@ unsafe fn detour_in(
 /// to `hook`: to the hook itself where it is in reach, else to a relay
 /// (`jmp [rip+0]; <hook>`) in a page of ours near `target`.
 fn reach(target: usize, hook: usize) -> Result<i32, DetourError> {
-    let aim = |to: usize| i32::try_from(to as i64 - (target + 5) as i64).ok();
-    if let Some(jump) = aim(hook) {
+    if let Ok(jump) = i32::try_from(hook as i64 - (target + 5) as i64) {
         return Ok(jump);
     }
+    let mut code = [0u8; JUMP_LEN];
+    code[..JUMP.len()].copy_from_slice(&JUMP);
+    code[JUMP.len()..].copy_from_slice(&(hook as u64).to_le_bytes());
+    place_stub(target, &code)
+}
+
+/// A private slot for a relay or a caller-supplied stub.
+fn place_stub(target: usize, code: &[u8]) -> Result<i32, DetourError> {
+    if code.len() > SLOT {
+        return Err(DetourError::Length(code.len()));
+    }
     let mut pages = PAGES.lock().unwrap_or_else(|e| e.into_inner());
-    let serves =
-        |&(page, used): &(usize, usize)| page.abs_diff(target) <= REACH && used + SLOT <= PAGE;
-    let index = match pages.iter().position(serves) {
-        Some(index) => index,
-        None => {
-            let page = crate::tls::near(target, 0).map_err(|_| DetourError::NoRoom(target))?;
-            pages.push((page as usize, 0));
-            pages.len() - 1
-        }
-    };
+    let index = page_for(&mut pages, target)?;
     let (page, used) = pages[index];
     let relay = page + used;
-    let jump = aim(relay).ok_or(DetourError::Reach(relay))?;
-    let mut code = Vec::with_capacity(JUMP_LEN);
-    code.extend_from_slice(&JUMP);
-    code.extend_from_slice(&(hook as u64).to_le_bytes());
+    let jump =
+        i32::try_from(relay as i64 - (target + 5) as i64).map_err(|_| DetourError::Reach(relay))?;
     // SAFETY: our page, executable whenever a detour in it can run.
     unsafe {
         let mut old = 0u32;
@@ -371,33 +374,12 @@ pub unsafe fn call_stub(target: usize, old: &[u8], stub: &[u8]) -> Result<(), De
     if stub.len() > SLOT {
         return Err(DetourError::Length(stub.len()));
     }
-    let at = {
-        let mut pages = PAGES.lock().unwrap_or_else(|e| e.into_inner());
-        let serves =
-            |&(page, used): &(usize, usize)| page.abs_diff(target) <= REACH && used + SLOT <= PAGE;
-        let index = match pages.iter().position(serves) {
-            Some(index) => index,
-            None => {
-                let page = crate::tls::near(target, 0).map_err(|_| DetourError::NoRoom(target))?;
-                pages.push((page as usize, 0));
-                pages.len() - 1
-            }
-        };
-        let (page, used) = pages[index];
-        // SAFETY: our page, executable whenever code in it can run.
-        unsafe {
-            let mut was = 0u32;
-            if VirtualProtect(page as *const _, PAGE, PAGE_EXECUTE_READWRITE, &mut was) == 0 {
-                return Err(DetourError::Protect(page));
-            }
-            std::ptr::copy_nonoverlapping(stub.as_ptr(), (page + used) as *mut u8, stub.len());
-            VirtualProtect(page as *const _, PAGE, PAGE_EXECUTE_READ, &mut was);
-            FlushInstructionCache(GetCurrentProcess(), (page + used) as *const _, stub.len());
-        }
-        pages[index].1 = used + SLOT;
-        page + used
-    };
-    let to = i32::try_from(at as i64 - (target + 5) as i64).map_err(|_| DetourError::Reach(at))?;
+    // SAFETY: the caller supplied the mapped instructions. Reject mismatches
+    // before reserving a permanent slot, then recheck at the write.
+    if unsafe { std::slice::from_raw_parts(target as *const u8, old.len()) } != old {
+        return Err(DetourError::OtherCode(target));
+    }
+    let to = place_stub(target, stub)?;
     let mut new = vec![0x90u8; old.len()];
     new[0] = 0xE8;
     new[1..5].copy_from_slice(&to.to_le_bytes());
@@ -447,6 +429,19 @@ mod tests {
             // Use a test-local pool so parallel tests mutating global `PAGES`
             // can never race with our slot-usage assertions.
             let local_pages: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
+
+            let invalid = detour_in(
+                &local_pages,
+                target,
+                &stub,
+                &[usize::MAX],
+                dummy_hook as *const () as usize,
+                &original,
+            );
+            assert!(matches!(
+                invalid,
+                Err(DetourError::Displacement(usize::MAX))
+            ));
 
             let err = detour_in(
                 &local_pages,

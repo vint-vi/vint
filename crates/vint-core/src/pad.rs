@@ -1,8 +1,4 @@
-//! The keyboard's stand-in gamepad: which key drives each gamepad control.
-//!
-//! Input reads the keys through it, and anything that shows a control to
-//! the player names the key from it, so both agree. It knows nothing of
-//! readings or devices.
+//! Gamepad controls and the fallback keyboard bindings used in prompts.
 
 /// The Windows virtual key of Backspace.
 pub const VK_BACK: u8 = 0x08;
@@ -21,10 +17,9 @@ pub const VK_RIGHT: u8 = 0x27;
 /// The Windows virtual key of the down arrow.
 pub const VK_DOWN: u8 = 0x28;
 
-/// Declares the gamepad's controls and the list of all of them from one
-/// list, so that the list cannot miss a control.
+// Keep declaration order and fallback bindings in one table.
 macro_rules! pad_controls {
-    ($($control:ident),* $(,)?) => {
+    ($($control:ident => $key:expr),* $(,)?) => {
         /// A control of a gamepad.
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum PadControl {
@@ -35,67 +30,43 @@ macro_rules! pad_controls {
             /// Every control, in the order declared.
             pub const ALL: &[Self] = &[$(Self::$control),*];
         }
+
+        /// The Windows virtual key used in the absence of custom bindings.
+        #[must_use]
+        pub const fn fallback_key(control: PadControl) -> u8 {
+            match control {
+                $(PadControl::$control => $key),*
+            }
+        }
     };
 }
 
 pad_controls!(
-    Menu,
-    View,
-    A,
-    B,
-    X,
-    Y,
-    Up,
-    Down,
-    Left,
-    Right,
-    LeftShoulder,
-    RightShoulder,
-    LeftStick,
-    RightStick,
-    LeftTrigger,
-    RightTrigger,
-    LeftStickUp,
-    LeftStickDown,
-    LeftStickLeft,
-    LeftStickRight,
-    RightStickUp,
-    RightStickDown,
-    RightStickLeft,
-    RightStickRight,
+    Menu => VK_ESCAPE,
+    View => VK_TAB,
+    A => VK_RETURN,
+    B => VK_BACK,
+    X => b'X',
+    Y => b'Y',
+    Up => VK_UP,
+    Down => VK_DOWN,
+    Left => VK_LEFT,
+    Right => VK_RIGHT,
+    LeftShoulder => b'Q',
+    RightShoulder => b'E',
+    LeftStick => b'F',
+    RightStick => b'H',
+    LeftTrigger => b'Z',
+    RightTrigger => b'C',
+    LeftStickUp => b'W',
+    LeftStickDown => b'S',
+    LeftStickLeft => b'A',
+    LeftStickRight => b'D',
+    RightStickUp => b'I',
+    RightStickDown => b'K',
+    RightStickLeft => b'J',
+    RightStickRight => b'L',
 );
-
-/// The virtual key that drives `control` on the keyboard's stand-in gamepad;
-/// README lists them.
-#[must_use]
-pub const fn fallback_key(control: PadControl) -> u8 {
-    match control {
-        PadControl::Menu => VK_ESCAPE,
-        PadControl::View => VK_TAB,
-        PadControl::A => VK_RETURN,
-        PadControl::B => VK_BACK,
-        PadControl::X => b'X',
-        PadControl::Y => b'Y',
-        PadControl::Up => VK_UP,
-        PadControl::Down => VK_DOWN,
-        PadControl::Left => VK_LEFT,
-        PadControl::Right => VK_RIGHT,
-        PadControl::LeftShoulder => b'Q',
-        PadControl::RightShoulder => b'E',
-        PadControl::LeftStick => b'F',
-        PadControl::RightStick => b'H',
-        PadControl::LeftTrigger => b'Z',
-        PadControl::RightTrigger => b'C',
-        PadControl::LeftStickUp => b'W',
-        PadControl::LeftStickDown => b'S',
-        PadControl::LeftStickLeft => b'A',
-        PadControl::LeftStickRight => b'D',
-        PadControl::RightStickUp => b'I',
-        PadControl::RightStickDown => b'K',
-        PadControl::RightStickLeft => b'J',
-        PadControl::RightStickRight => b'L',
-    }
-}
 
 /// Where the stand-in pad's letters are on the keyboard: scan code (set 1) and the letter a
 /// US layout prints there. These letters are read by their place, not by what a layout
@@ -186,9 +157,15 @@ mod tests {
     #[test]
     fn every_control_has_a_key_of_its_own() {
         let mut keys: Vec<u8> = PadControl::ALL.iter().map(|&c| fallback_key(c)).collect();
+        assert_eq!(keys.len(), 24);
+        for &key in &keys {
+            if key.is_ascii_uppercase() {
+                assert!(super::letter_position(key).is_some());
+            }
+        }
         keys.sort_unstable();
         keys.dedup();
 
-        assert_eq!(keys.len(), 24);
+        assert_eq!(keys.len(), PadControl::ALL.len());
     }
 }

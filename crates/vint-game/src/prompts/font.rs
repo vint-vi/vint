@@ -6,7 +6,8 @@ use std::ptr;
 use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateFontW, DEFAULT_CHARSET, DeleteDC, DeleteObject, FIXED, FW_BOLD,
     GGI_MARK_NONEXISTING_GLYPHS, GGO_NATIVE, GGO_UNHINTED, GLYPHMETRICS, GetGlyphIndicesW,
-    GetGlyphOutlineW, HDC, HFONT, MAT2, SelectObject, TT_PRIM_LINE, TT_PRIM_QSPLINE,
+    GetGlyphOutlineW, HDC, HFONT, MAT2, SelectObject, TT_POLYGON_TYPE, TT_PRIM_LINE,
+    TT_PRIM_QSPLINE,
 };
 
 use vint_formats::gfx::{Contour, Edge};
@@ -117,8 +118,6 @@ const EM_PIXELS: i32 = 1024;
 const LARGEST_OUTLINE_BYTES: u32 = 1 << 20;
 /// The glyph index GDI gives a character the font lacks.
 const MISSING_GLYPH: u16 = 0xFFFF;
-/// What `GetGlyphOutlineW` returns on failure (`GDI_ERROR`).
-const OUTLINE_FAILED: u32 = u32::MAX;
 
 /// A host face, selected into a memory device context.
 struct Font {
@@ -156,8 +155,9 @@ impl Font {
                 DeleteDC(dc);
                 return None;
             }
-            SelectObject(dc, font);
-            Some(Self { dc, font })
+            // On failure the DC still holds its stock font. Drop both
+            // handles and let the next face supply the glyph.
+            (!SelectObject(dc, font).is_null()).then_some(Self { dc, font })
         }
     }
 
@@ -181,14 +181,14 @@ impl Font {
         // SAFETY: one UTF-16 unit in and one index out; the outline call
         // with no buffer only measures.
         let size = unsafe {
-            GetGlyphIndicesW(
+            let count = GetGlyphIndicesW(
                 self.dc,
                 &raw const unit,
                 1,
                 &raw mut index,
                 GGI_MARK_NONEXISTING_GLYPHS,
             );
-            if index == MISSING_GLYPH {
+            if count != 1 || index == MISSING_GLYPH {
                 return None;
             }
             GetGlyphOutlineW(
@@ -201,7 +201,7 @@ impl Font {
                 &raw const identity,
             )
         };
-        if size == OUTLINE_FAILED || size > LARGEST_OUTLINE_BYTES {
+        if !(1..=LARGEST_OUTLINE_BYTES).contains(&size) {
             return None;
         }
         let mut bytes = vec![0u8; usize::try_from(size).ok()?];
@@ -256,9 +256,11 @@ fn contours(bytes: &[u8]) -> Option<Vec<Contour<EmPoint>>> {
         let end = at
             .checked_add(size)
             .filter(|&end| size >= 16 && end <= bytes.len())?;
+        if long(at + 4)? != TT_POLYGON_TYPE {
+            return None;
+        }
         let start = point(at + 8)?;
         let mut edges = Vec::new();
-        let mut from = start;
         let mut record = at + 16;
         while record < end {
             let (kind, count) = (u32::from(word(record)?), usize::from(word(record + 2)?));
@@ -266,36 +268,39 @@ fn contours(bytes: &[u8]) -> Option<Vec<Contour<EmPoint>>> {
             if next > end {
                 return None;
             }
-            let points = (0..count)
-                .map(|i| point(record + 4 + i * 8))
-                .collect::<Option<Vec<_>>>()?;
+            let mut points = (0..count).map(|i| point(record + 4 + i * 8));
             match kind {
-                TT_PRIM_LINE => edges.extend(points.iter().map(|&to| Edge::Line(to))),
+                TT_PRIM_LINE if count > 0 => {
+                    for to in points {
+                        edges.push(Edge::Line(to?));
+                    }
+                }
                 // A spline's points are controls, each curve ending midway
                 // to the next control, and the last point is the last end.
-                TT_PRIM_QSPLINE => edges.extend(points.windows(2).enumerate().map(|(i, pair)| {
-                    let (control, next) = (pair[0], pair[1]);
-                    let to = if i + 2 == points.len() {
-                        next
-                    } else {
-                        [(control[0] + next[0]) / 2.0, (control[1] + next[1]) / 2.0]
-                    };
-                    Edge::Curve { control, to }
-                })),
+                TT_PRIM_QSPLINE if count >= 2 => {
+                    let mut control = points.next()??;
+                    while let Some(next) = points.next() {
+                        let next = next?;
+                        let to = if points.len() == 0 {
+                            next
+                        } else {
+                            [(control[0] + next[0]) / 2.0, (control[1] + next[1]) / 2.0]
+                        };
+                        edges.push(Edge::Curve { control, to });
+                        control = next;
+                    }
+                }
                 _ => return None,
             }
-            from = edges
-                .last()
-                .map_or(from, |edge: &Edge<EmPoint>| edge.points()[1]);
             record = next;
         }
-        if from != start {
+        if edges.last()?.points()[1] != start {
             edges.push(Edge::Line(start));
         }
         found.push(Contour { start, edges });
         at = end;
     }
-    Some(found)
+    (!found.is_empty()).then_some(found)
 }
 
 #[cfg(test)]
@@ -393,6 +398,20 @@ mod tests {
                 ],
             }])
         );
+    }
+
+    #[test]
+    fn an_empty_or_malformed_outline_cannot_hide_a_fallback_glyph() {
+        assert!(contours(&[]).is_none());
+        for (polygon, kind, count) in [(25, 1, 1), (24, 1, 0), (24, 2, 1)] {
+            let mut bytes = vec![20 + count * 8, 0, 0, 0, polygon, 0, 0, 0];
+            bytes.extend(point(0, 0));
+            bytes.extend([kind, 0, count, 0]);
+            for _ in 0..count {
+                bytes.extend(point(1, 1));
+            }
+            assert!(contours(&bytes).is_none(), "{polygon}/{kind}/{count}");
+        }
     }
 
     #[test]

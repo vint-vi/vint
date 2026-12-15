@@ -2,20 +2,26 @@
 id: "descriptors"
 title: "Descriptor mirroring and sustained frame time"
 kind: "observation"
-revision: "7f9a30373fc712ffde3bdec0cd7f7dc26ae4c5e5"
+revision: "3b97bc37fdca6be84b7e2a239c64eaed615ffdb5cedb55a688f199f4e58b2e28"
 tags: ["streaming","descriptors","profiling","registry","synchronization","lock","throughput","adaptive","flight"]
 symbols: ["VINT_DESCRIPTOR_FAST","MadeKeys","Slots","HostHeap::make_from","texevents::hold","desc_registry","desc_reused"]
 ---
 
 # Descriptor mirroring and sustained frame time
 
+## Persistent descriptor lists
+
+The [persistent slots](../../crates/vint-gpu/src/draw.rs#L1450) allocate a boxed table on first access and track each occupied index once. [Borrowing a table](../../crates/vint-gpu/src/draw.rs#L7686) must preserve its index. [Reset](../../crates/vint-gpu/src/draw.rs#L1479) visits occupied slots, invalidates their contents and evicts idle entries. A table left in the cache after reset still needs to be rebuilt before reuse.
+
+A mirror sweep can inspect more descriptors than a shader consumes. When investigating a warning, match the actual root table, slot view, list and fence to the draw or dispatch. Report both counts separately. A warning alone cannot identify the resource read at the point of a device fault.
+
 ## Experiment
 
 Use `VINT_DESCRIPTOR_FAST=1` on the child process. The [policy](../../crates/vint-gpu/src/texevents.rs#L781) is read once. Unset it and restart to restore one lock, ordered slot lookup and the ordinary write path. The option is independent of [adaptive sizing](adaptive.md). Both arms of this experiment enabled adaptive sizing. The changes are grouped to test the effect on sustained throughput. The design does not isolate each change's contribution.
 
-- [MadeKeys](../../crates/vint-gpu/src/descriptor/host.rs#L21) splits the heap's record keys into 64 stripes. Slot `i` takes lock `i % 64` and element `i / 64`. One-stripe mode uses element `i`. [Record writes](../../crates/vint-gpu/src/descriptor.rs#L1811), mirrors, remakes, [expired slots](../../crates/vint-gpu/src/descriptor/host.rs#L1274) and reclamation use the same mapping. Keep the read, judgement and update together under the slot's lock. Do not acquire a second stripe.
+- [MadeKeys](../../crates/vint-gpu/src/descriptor/host.rs#L21) splits the heap's record keys into 64 stripes. Slot `i` takes lock `i % 64` and element `i / 64`. One-stripe mode uses element `i`. [Record writes](../../crates/vint-gpu/src/descriptor.rs#L1811), mirrors, remakes, [expired slots](../../crates/vint-gpu/src/descriptor/host.rs#L1272) and reclamation use the same mapping. Keep the read, judgement and update together under the slot's lock. Do not acquire a second stripe.
 - [Slots](../../crates/vint-gpu/src/texevents.rs#L791) uses the existing fast hash for exact handle and written-key lookup. Address ranges and release processing retain their order. [Hold](../../crates/vint-gpu/src/texevents.rs#L2316) passes the same registry entry to [find_at](../../crates/vint-gpu/src/texevents.rs#L1926) and the residency decision. Missing entries and clamping failures still have distinct handling.
-- [Equivalent views](../../crates/vint-gpu/src/texevents.rs#L2455) require a current registry slot, the same Hosted object, address, resource key and [all ten effective SRV words](../../crates/vint-gpu/src/texevents.rs#L2030) after clamping. [Write suppression](../../crates/vint-gpu/src/descriptor/host.rs#L2231) additionally checks the old made key was live and that the slot still holds the same D3D12 resource. A stale key, release, null or failed lookup goes through the ordinary handling. Keep the title record, generation, lifetime, hold decision and registry updates. Avoid rewriting an identical view and replacing its resource reference. No queued handles are discarded.
+- [Equivalent views](../../crates/vint-gpu/src/texevents.rs#L2455) require a current registry slot, the same Hosted object, address, resource key and [all ten effective SRV words](../../crates/vint-gpu/src/texevents.rs#L2030) after clamping. [Write suppression](../../crates/vint-gpu/src/descriptor/host.rs#L2229) additionally checks the old made key was live and that the slot still holds the same D3D12 resource. A stale key, release, null or failed lookup goes through the ordinary handling. Keep the title record, generation, lifetime, hold decision and registry updates. Avoid rewriting an identical view and replacing its resource reference. No queued handles are discarded.
 
 ## Reading the comparison
 
@@ -79,7 +85,7 @@ With `VINT_CPU_PROFILE=1`, `pre7cputimed` reported 78.67 ms inside list-state ca
 
 ## Ready table experiment
 
-`VINT_TABLE_REUSE=1` tests a shorter route through [table staging](../../crates/vint-gpu/src/draw.rs#L6633). A slot must already refer to a valid build in the same list, list part, live serial, view heap and persistent write sequence. Preserve all [invalidation checks](../../crates/vint-gpu/src/draw/reuse.rs#L28). Decline on a changed count, unfinished rebuild, reads beyond the saved words, half-view handling, possible conversion of byte-addressed entries to slots, or any named or selected entry that needs work. The [read check](../../crates/vint-gpu/src/draw/reuse.rs#L38) uses the same bit positions as the full walk. Common scratch chunk reconciliation, view bindings and root constants still run. Unset the flag and restart for the control.
+`VINT_TABLE_REUSE=1` tests a shorter route through [table staging](../../crates/vint-gpu/src/draw.rs#L6607). A slot must already refer to a valid build in the same list, list part, live serial, view heap and persistent write sequence. Preserve all [invalidation checks](../../crates/vint-gpu/src/draw/reuse.rs#L28). Decline on a changed count, unfinished rebuild, reads beyond the saved words, half-view handling, possible conversion of byte-addressed entries to slots, or any named or selected entry that needs work. The [read check](../../crates/vint-gpu/src/draw/reuse.rs#L38) uses the same bit positions as the full walk. Common scratch chunk reconciliation, view bindings and root constants still run. Unset the flag and restart for the control.
 
 Use `VINT_CPU_PROFILE=1` to count directly reused tables per frame. Compare the timing-off flight without this diagnostic. Exercise changed fills, writes, object openings, selected entries, empty bitsets, odd sizes and long runs with list reuse. An unchanged GPU handle alone cannot establish that a resource is current.
 

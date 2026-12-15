@@ -2,7 +2,7 @@
 id: "plan"
 title: "Five steps to isolate frame-time losses on the RX 9070 XT"
 kind: "plan"
-revision: "7f9a30373fc712ffde3bdec0cd7f7dc26ae4c5e5"
+revision: "3b97bc37fdca6be84b7e2a239c64eaed615ffdb5cedb55a688f199f4e58b2e28"
 tags: ["rdna4","root-cause","performance","experiment","profiling","acceptance","xbox"]
 symbols: ["Host::texture_send","copies_behind_queues","relay_wait","VINT_COPY_ON_GRAPHICS","VINT_FEED_DIRECT"]
 ---
@@ -31,7 +31,7 @@ Use the current [indoor ranking](indoor.md) and test one hypothesis at a time. E
 2. For sustained losses, time long GPU passes, idle gaps and their producers. Use the observed dispatches, draws and pixel workloads to separate GPU cost from CPU recording or queue delay. Trace copy fences directly before changing queue policy.
 3. For historical high-speed freezes, consult the archived [streaming trace](flight.md). Capture asset demand, reads, decompression, mip work, pipeline first use, residency and first consumer together. The deck workload cannot test this failure. Verify which work delays the consumer before batching or caching it.
 
-Use the [bench counters](capture.md) to locate bad segments. Repeat a short segment with Tracy and a queue timeline. If correlation is missing, add a bounded event buffer at [frame counting](../../crates/vint-gpu/src/host.rs#L16093), [submission](../../crates/vint-gpu/src/host.rs#L11759), [relay waits](../../crates/vint-gpu/src/host.rs#L6893) and [landing](../../crates/vint-gpu/src/host.rs#L10744). Include CPU thread, timestamp, frame, submission, queue, fence value, wait reason and the next consuming list. Keep reason tags for sweep versus other sync and list versus results pressure. Record lost events.
+Use the [bench counters](capture.md) to locate bad segments. Repeat a short segment with Tracy and a queue timeline. If correlation is missing, add a bounded event buffer at [frame counting](../../crates/vint-gpu/src/host.rs#L15945), [submission](../../crates/vint-gpu/src/host.rs#L11619), [relay waits](../../crates/vint-gpu/src/host.rs#L6797) and [landing](../../crates/vint-gpu/src/host.rs#L10604). Include CPU thread, timestamp, frame, submission, queue, fence value, wait reason and the next consuming list. Keep reason tags for sweep versus other sync and list versus results pressure. Record lost events.
 
 For the worst ten intervals and matched normal neighbours per scene, trace back from present through wait, producer and last runnable work. Attribute only time that delayed the next frame. Do not sum overlapping stage averages. Check the prior frame for work still outstanding.
 
@@ -55,10 +55,10 @@ Run only experiments consistent with the trace. Change one variable per process,
 
 | Hypothesis | Discriminating experiment | Conditional change and falsifier |
 |---|---|---|
-| Texture operations delay the submitter | Split [texture_send](../../crates/vint-gpu/src/host.rs#L8812) into MIPS lock/trim, OPS drain, recording, execution and descriptor work. Compare the same route at similar draw counts and track mip ops, bytes, slot rebuilds and time to first use. | If lock time dominates, move independent work outside the critical section. If repeated transitions or rebuilds dominate, coalesce within a safe batch. Preserve handle generations and visibility order. Reject if work overlaps an already busy GPU without delaying consumers. |
+| Texture operations delay the submitter | Split [texture_send](../../crates/vint-gpu/src/host.rs#L8681) into MIPS lock/trim, OPS drain, recording, execution and descriptor work. Compare the same route at similar draw counts and track mip ops, bytes, slot rebuilds and time to first use. | If lock time dominates, move independent work outside the critical section. If repeated transitions or rebuilds dominate, coalesce within a safe batch. Preserve handle generations and visibility order. Reject if work overlaps an already busy GPU without delaying consumers. |
 | Buffer uploads serialise queues | Compare default with `VINT_COPY_ON_GRAPHICS=1`. Measure both edges of [the queue chain](queues.md), affected batches, overlap lost and end-to-end tails. | If the chain shortens and frames improve, prototype routing by measured batch size or tracking the last relevant writer conservatively. Preserve ordering for unknown aliases. Reject if waits were already satisfied or equally expensive elsewhere. |
 | CPU coherence work or readback stalls | Compare `VINT_FEED_DIRECT=1` with `0` only if supported. Separately test cold skipping when [refresh scans](memory.md) dominate. Trace `WHY_READ`, `WHY_STALE`, requested versus dirty bytes and first consumer. | Narrow overbroad spans or extend existing ordered GPU copies only where ownership is proved. Retain true CPU reads. Reject if savings are off the critical path or visibility changes. |
-| Residency churn or forced sweep | Compare headroom and eviction traces over a long loop. Independently vary a bounded kept-mip ceiling with constant quality. Match `WHY_SYNC` to [actual sweep events](../../crates/vint-gpu/src/host.rs#L11828). | Tune cache retention only if churn and stalls move together. For confirmed sweep spikes, prototype incremental retirement gated by completed fences. Reject if memory grows without bound, quality falls or hitches lack matching events. |
+| Residency churn or forced sweep | Compare headroom and eviction traces over a long loop. Independently vary a bounded kept-mip ceiling with constant quality. Match `WHY_SYNC` to [actual sweep events](../../crates/vint-gpu/src/host.rs#L11688). | Tune cache retention only if churn and stalls move together. For confirmed sweep spikes, prototype incremental retirement gated by completed fences. Reject if memory grows without bound, quality falls or hitches lack matching events. |
 
 **Exit** — for each tested path, show whether both its predicted intermediate signal and frame-time distribution moved. A correlation or lower byte count alone is insufficient.
 

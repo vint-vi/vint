@@ -3,6 +3,7 @@
 //! [`dump_stacks_on_schedule`], to find what a title waits on.
 
 use std::ffi::c_void;
+use std::time::Duration;
 
 use windows_sys::Wdk::System::Threading::{
     NtQueryInformationThread, ThreadBasicInformation, ThreadQuerySetWin32StartAddress,
@@ -21,7 +22,7 @@ use windows_sys::Win32::System::Threading::{
     SuspendThread, THREAD_GET_CONTEXT, THREAD_QUERY_INFORMATION, THREAD_SUSPEND_RESUME,
 };
 
-use crate::crash::{MAX_FRAMES, locate, unwind_into};
+use crate::crash::{Aligned16, MAX_FRAMES, locate, unwind_into};
 
 /// Reads `VINT_STACKS` and, if set, starts a thread that prints every
 /// thread's stack at each listed time (seconds from now).
@@ -29,19 +30,28 @@ pub fn dump_stacks_on_schedule() {
     let Ok(list) = std::env::var("VINT_STACKS") else {
         return;
     };
-    let mut times: Vec<f64> = list
-        .split(',')
-        .filter_map(|t| t.trim().parse().ok())
-        .collect();
-    times.sort_by(f64::total_cmp);
+    let times = schedule(&list);
+    if times.is_empty() {
+        return;
+    }
     let start = std::time::Instant::now();
     std::thread::spawn(move || {
-        for t in times {
-            let at = std::time::Duration::from_secs_f64(t.max(0.0));
+        for at in times {
             std::thread::sleep(at.saturating_sub(start.elapsed()));
             dump_stacks();
         }
     });
+}
+
+fn schedule(list: &str) -> Vec<Duration> {
+    let mut times: Vec<_> = list
+        .split(',')
+        .filter_map(|value| value.trim().parse::<f64>().ok())
+        .filter(|seconds| seconds.is_finite())
+        .filter_map(|seconds| Duration::try_from_secs_f64(seconds.max(0.0)).ok())
+        .collect();
+    times.sort_unstable();
+    times
 }
 
 /// `THREAD_BASIC_INFORMATION` (ntddk).
@@ -54,10 +64,6 @@ struct BasicInfo {
     priority: i32,
     base_priority: i32,
 }
-
-/// `GetThreadContext` wants a 16-byte aligned context.
-#[repr(C, align(16))]
-struct Aligned(CONTEXT);
 
 fn ticks(t: FILETIME) -> u64 {
     (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime)
@@ -74,31 +80,6 @@ fn clocks(thread: HANDLE) -> Option<(u64, u64, u64)> {
     // SAFETY: caller holds a thread handle with query access. All outputs are valid.
     (unsafe { GetThreadTimes(thread, &mut born, &mut exit, &mut kernel, &mut user) } != 0)
         .then(|| (ticks(born), ticks(kernel), ticks(user)))
-}
-
-#[cfg(test)]
-mod clock_tests {
-    use super::*;
-
-    #[test]
-    fn preserves_creation_time_and_low_ticks() {
-        let time = FILETIME {
-            dwLowDateTime: 0x89abcdef,
-            dwHighDateTime: 0x12345678,
-        };
-        assert_eq!(ticks(time), 0x1234567889abcdef);
-    }
-
-    #[test]
-    fn same_thread_has_stable_identity_and_monotonic_cpu_time() {
-        // SAFETY: the pseudo-handle is valid for this thread.
-        let me = unsafe { windows_sys::Win32::System::Threading::GetCurrentThread() };
-        let a = clocks(me).expect("current thread has timings");
-        let b = clocks(me).expect("current thread still has timings");
-        assert_ne!(a.0, 0);
-        assert_eq!(a.0, b.0);
-        assert!(b.1 >= a.1 && b.2 >= a.2);
-    }
 }
 
 /// Prints every other thread's stack to stderr. Each thread is suspended
@@ -195,11 +176,7 @@ fn frames_of(thread: HANDLE) -> (Vec<u64>, (i32, i32)) {
     if status != 0 || info.teb.is_null() {
         return (frames, (0, 0));
     }
-    // SAFETY: the TEB of a live thread of this process: its NT_TIB holds
-    // the stack base at +8 and the stack limit at +0x10.
-    let (high, low) = unsafe { (info.teb.add(1).read(), info.teb.add(2).read()) };
-    // SAFETY: zeroed is a valid CONTEXT.
-    let mut context = Aligned(unsafe { std::mem::zeroed() });
+    let mut context = Aligned16(CONTEXT::default());
     context.0.ContextFlags = CONTEXT_FULL_AMD64;
     // SAFETY: suspends, reads and resumes a thread that is not this one;
     // nothing between suspend and resume allocates or takes a lock the
@@ -209,6 +186,10 @@ fn frames_of(thread: HANDLE) -> (Vec<u64>, (i32, i32)) {
             return (frames, (info.priority, info.base_priority));
         }
         if GetThreadContext(thread, &mut context.0) != 0 {
+            // A thread can exit after the query above. Read its TEB only
+            // after suspension and context capture have both succeeded.
+            let high = info.teb.add(1).read();
+            let low = info.teb.add(2).read();
             unwind_into(context.0, low, high, &mut frames);
         }
         ResumeThread(thread);
@@ -242,5 +223,43 @@ fn name_of(thread: HANDLE) -> String {
         let text = String::from_utf16_lossy(std::slice::from_raw_parts(name, len));
         LocalFree(name.cast::<c_void>());
         text
+    }
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::*;
+
+    #[test]
+    fn schedule_skips_unrepresentable_times_and_keeps_valid_entries() {
+        assert_eq!(
+            schedule("2, inf, 0.25, 1e90, bad, -1, NaN, 2"),
+            [
+                Duration::ZERO,
+                Duration::from_millis(250),
+                Duration::from_secs(2),
+                Duration::from_secs(2)
+            ]
+        );
+    }
+
+    #[test]
+    fn preserves_creation_time_and_low_ticks() {
+        let time = FILETIME {
+            dwLowDateTime: 0x89abcdef,
+            dwHighDateTime: 0x12345678,
+        };
+        assert_eq!(ticks(time), 0x1234567889abcdef);
+    }
+
+    #[test]
+    fn same_thread_has_stable_identity_and_monotonic_cpu_time() {
+        // SAFETY: the pseudo-handle is valid for this thread.
+        let me = unsafe { windows_sys::Win32::System::Threading::GetCurrentThread() };
+        let a = clocks(me).expect("current thread has timings");
+        let b = clocks(me).expect("current thread still has timings");
+        assert_ne!(a.0, 0);
+        assert_eq!(a.0, b.0);
+        assert!(b.1 >= a.1 && b.2 >= a.2);
     }
 }

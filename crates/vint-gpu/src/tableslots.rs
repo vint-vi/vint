@@ -15,7 +15,7 @@
 //! (`sub_144EE0570`, the record's +64). At each, every slot of the table is
 //! counted by what its record names then ([`table`]), and a table entry
 //! whose slot names no texture is said once, then kept with the frames it
-//! was seen in ([`line`]).
+//! was seen in (`line`).
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};

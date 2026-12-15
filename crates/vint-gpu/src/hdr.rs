@@ -259,6 +259,7 @@ const FOLLOW_EVERY: u32 = 32;
 /// Follows the display the window is on, so Windows HDR being switched off,
 /// the window moving to another monitor, or another display being made the
 /// main one is noticed after the start.
+#[derive(Default)]
 pub struct Follow {
     factory: Option<IDXGIFactory1>,
     monitor: Option<HMONITOR>,
@@ -269,13 +270,7 @@ pub struct Follow {
 
 impl Follow {
     pub fn new() -> Follow {
-        Follow {
-            factory: None,
-            monitor: None,
-            presents: 0,
-            state: None,
-            said_restart: false,
-        }
+        Self::default()
     }
 
     /// The last state read, if there is one.
@@ -286,7 +281,7 @@ impl Follow {
     /// Looks at the display `hwnd` is on on the first present and every
     /// `FOLLOW_EVERY`th after. Returns the new state when it differs.
     pub fn check(&mut self, hwnd: HWND) -> Option<(bool, Display)> {
-        let due = self.presents % FOLLOW_EVERY == 0;
+        let due = self.presents.is_multiple_of(FOLLOW_EVERY);
         // (FOLLOW_EVERY divides 2^32, so the count keeps its rhythm when it wraps.)
         self.presents = self.presents.wrapping_add(1);
         if !due || hwnd.0.is_null() {

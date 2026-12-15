@@ -27,14 +27,13 @@ pub enum Kind {
 pub enum Target {
     /// A field of the title's settings block, at this offset.
     Field { at: usize, kind: Kind },
-    /// The render size while an upscaler of ours answers the title's, as
-    /// a part of the output size (`apps/vint` `fsr_render_size`).
+    /// Render size as a fraction of the output size (`vint_gpu::dlss::preset_size`).
     UpscalePreset,
     /// The driver's low latency mode (`vint_gpu::reflex`): 0 off, 1 on,
     /// 2 on with boost.
     Reflex,
     /// What answers the title's upscaler (`vint_gpu::dlss`): 0 the
-    /// title's own, 1 DLSS, 2 FSR.
+    /// title's own, 1 DLSS, 2 FSR, 3 XeSS.
     Upscaler,
     /// The upscaled picture's sharpening (`vint_gpu::sharpen`): 0 off
     /// to 1.
@@ -49,8 +48,8 @@ pub enum Target {
     FrameGeneration,
     /// What generates them (`vint_gpu::dlssfg`): 1 DLSS, 2 FSR.
     FrameGenerator,
-    /// The FSR upscaler's version (`vint_gpu::fsr::ask_version`), its digits as the value: 31 FSR 3.1, 41 FSR 4.1.
-    /// Taken at the title's frame reset, which a change asks for.
+    /// The game's own upscaler (0) or an FSR version (31 or 41). Resetting
+    /// to default restores the launch choice, which can also be DLSS or XeSS.
     FsrVersion,
     /// Shared with `vint_gpu::dlssfg::ask_line`. One generated frame per title frame.
     FrameGen,
@@ -80,8 +79,8 @@ pub enum Target {
     /// adaptive triggers, R2 notch and haptics, off or on live; the plain rumble stays. The launcher's
     /// "DualSense (PS5)" Off does not load them at all (the pad is then read as any other).
     DualSense,
-    /// Display language for the layer's menu, overlay and advisor
-    /// (`vint_core::i18n`): index into `LANGUAGE_TAGS`, or `None` for auto.
+    /// Index of the language tag for the menu, overlay and advisor.
+    /// The default is English (`vint_core::i18n`).
     Language,
     /// A size, two u32 fields of the title's settings block: the width at
     /// `width_at`, the height at `height_at`. Its choices' values are
@@ -96,18 +95,17 @@ impl Target {
     pub const fn layer_default(self) -> Option<&'static str> {
         match self {
             Target::Field { .. } | Target::OutputSize { .. } => None,
-            Target::Upscaler => Some("DLSS where the card has it, else FSR"),
-            Target::UpscalePreset => Some("auto"),
-            Target::Sharpening => Some("off"),
+            Target::Upscaler | Target::FrameGenerator => {
+                Some("DLSS where the card has it, else FSR")
+            }
+            Target::UpscalePreset | Target::FsrVersion => Some("auto"),
+            Target::Sharpening | Target::FrameGeneration | Target::FirstPerson => Some("off"),
             Target::Exposure => Some("0.0 EV"),
             Target::Borderless => Some("as the window is (Alt+Enter switches)"),
-            Target::Reflex => Some("on"),
-            Target::FrameGeneration => Some("off"),
-            Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
-            Target::FsrVersion => Some("auto"),
-            Target::FrameGen => Some("as the launcher started it"),
-            Target::Ultrawide => Some("as the launcher started it"),
-            Target::AntiLag
+            Target::Reflex | Target::DualSense => Some("on"),
+            Target::FrameGen
+            | Target::Ultrawide
+            | Target::AntiLag
             | Target::RayRegeneration
             | Target::DepthOfField
             | Target::Vignette
@@ -115,38 +113,13 @@ impl Target {
             | Target::HeatHaze => Some("as the launcher started it"),
             Target::TextureDetail => Some("full"),
             Target::Language => Some("English"),
-            Target::FirstPerson => Some("off"),
-            Target::DualSense => Some("on"),
         }
     }
 
     /// Whether it sets fields of the title's settings block (else it is one
     /// of the layer's own options).
     pub const fn in_block(self) -> bool {
-        match self {
-            Target::Field { .. } | Target::OutputSize { .. } => true,
-            Target::UpscalePreset
-            | Target::Reflex
-            | Target::Upscaler
-            | Target::Sharpening
-            | Target::Exposure
-            | Target::Borderless
-            | Target::FrameGeneration
-            | Target::FrameGenerator
-            | Target::FsrVersion
-            | Target::FrameGen
-            | Target::Ultrawide
-            | Target::AntiLag
-            | Target::RayRegeneration
-            | Target::DepthOfField
-            | Target::Vignette
-            | Target::TemporalAa
-            | Target::HeatHaze
-            | Target::TextureDetail
-            | Target::FirstPerson
-            | Target::DualSense
-            | Target::Language => false,
-        }
+        matches!(self, Self::Field { .. } | Self::OutputSize { .. })
     }
 }
 
@@ -227,7 +200,16 @@ const fn c(text: &'static str, value: f64) -> Choice {
     Choice { text, value }
 }
 
+// Only for numbers spelled exactly as they appear in the settings file.
+// Signed exposure labels and named presets have their own spellings.
+macro_rules! numbers {
+    ($($value:literal),+ $(,)?) => {
+        &[$(c(stringify!($value), $value as f64)),+]
+    };
+}
+
 const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
+const LOD_SCALE: &[Choice] = numbers![0.25, 0.5, 0.75, 1, 1.5, 2, 4];
 /// The title's quality levels (its enum table 0x146D70D18 also has
 /// Custom 4 and Special 5, which are not offered).
 const QUALITY: &[Choice] = &[
@@ -346,18 +328,7 @@ pub const SETTINGS: &[Setting] = &[
         // 0: no cap (the title then paces by its sync interval, at the display's refresh with 1). The layer's own
         // cap (`vint_gpu::frame::ask_cap`) follows the line, so the rates that are no whole fraction of the display
         // (40, 45, 70, 75) hold too.
-        choices: &[
-            c("0", 0.0),
-            c("30", 30.0),
-            c("40", 40.0),
-            c("45", 45.0),
-            c("60", 60.0),
-            c("70", 70.0),
-            c("75", 75.0),
-            c("90", 90.0),
-            c("120", 120.0),
-            c("240", 240.0),
-        ],
+        choices: numbers![0, 30, 40, 45, 60, 70, 75, 90, 120, 240],
         when: When::Now,
         env: Some("VINT_FRAME_RATE"),
     },
@@ -365,7 +336,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler",
         page: Page::Picture,
         label: "Upscaler",
-        about: "What upscales the picture: NVIDIA DLSS, or AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off).",
+        about: "Select NVIDIA DLSS, AMD FSR or Intel XeSS. Off uses the game's own upscaler. The shared preset controls the render size for DLSS, FSR and XeSS.",
         target: Target::Upscaler,
         choices: &[c("off", 0.0), c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)],
         when: When::Reset,
@@ -391,7 +362,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "fsr_version",
         page: Page::Picture,
         label: "FSR upscaling",
-        about: "Which AMD FSR upscales: FSR 3.1 (analytical, any card) or FSR 4.1 (machine learning), or off (the game's own upscaler). Default: as the launcher started it, the newest FSR the driver offers.",
+        about: "Select FSR 3.1 or FSR 4.1 for upscaling. Off uses the game's own upscaler. Default restores the upscaler and version requested at launch.",
         target: Target::FsrVersion,
         // off: the title's own upscaler in place of FSR (`vint_gpu::dlss::ask_upscaler`), at the frame reset too.
         choices: &[c("off", 0.0), c("3.1", 31.0), c("4.1", 41.0)],
@@ -447,14 +418,7 @@ pub const SETTINGS: &[Setting] = &[
         // advancedGraphics.motionBlurLimit: read every frame by
         // frame_settings_apply_motion_blur.
         target: field(0x570, Kind::F32),
-        choices: &[
-            c("4", 4.0),
-            c("8", 8.0),
-            c("12", 12.0),
-            c("16", 16.0),
-            c("24", 24.0),
-            c("32", 32.0),
-        ],
+        choices: numbers![4, 8, 12, 16, 24, 32],
         when: When::Now,
         env: None,
     },
@@ -464,14 +428,7 @@ pub const SETTINGS: &[Setting] = &[
         label: "Motion blur scale",
         about: "Strength of the motion blur, a factor on its length (the title's default is 1).",
         target: field(0x574, Kind::F32),
-        choices: &[
-            c("0.25", 0.25),
-            c("0.5", 0.5),
-            c("0.75", 0.75),
-            c("1", 1.0),
-            c("1.5", 1.5),
-            c("2", 2.0),
-        ],
+        choices: numbers![0.25, 0.5, 0.75, 1, 1.5, 2],
         when: When::Now,
         env: None,
     },
@@ -499,7 +456,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler_sharpening",
         page: Page::Picture,
         label: "Upscaler sharpening",
-        about: "Sharpening of the upscaled picture: FSR's own under FSR, NVIDIA Image Scaling's under DLSS, none with the title's own upscaler. The title's own sharpening never runs with an upscaler.",
+        about: "Adjust FSR's own sharpening or NVIDIA Image Scaling after DLSS. This setting has no effect with XeSS or the game's own upscaler.",
         target: Target::Sharpening,
         choices: &[
             c("off", 0.0),
@@ -547,7 +504,7 @@ pub const SETTINGS: &[Setting] = &[
         label: "Borderless fullscreen",
         about: "The window as a borderless one over its whole monitor (on), or a window with its frame (off). Alt+Enter switches too.",
         target: Target::Borderless,
-        choices: &[c("off", 0.0), c("on", 1.0)],
+        choices: SWITCH,
         when: When::Now,
         env: Some("VINT_BORDERLESS"),
     },
@@ -573,7 +530,7 @@ pub const SETTINGS: &[Setting] = &[
         label: "AMD Anti-Lag 2",
         about: "The driver starts each frame as late as the card can take it, so the pad's moves show sooner. AMD cards; it pauses while XeSS frame generation runs.",
         target: Target::AntiLag,
-        choices: &[c("off", 0.0), c("on", 1.0)],
+        choices: SWITCH,
         when: When::Now,
         env: None,
     },
@@ -581,7 +538,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_generation",
         page: Page::Picture,
         label: "Frame generation",
-        about: "Pictures generated between the title's frames: one, two or three to each (2x to 4x; FSR makes one). Needs DLSS or FSR upscaling.",
+        about: "Insert one to three frames between rendered frames. FSR generates at most one. Requires a compatible VINT upscaler.",
         target: Target::FrameGeneration,
         choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0)],
         when: When::Now,
@@ -591,7 +548,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_generator",
         page: Page::Picture,
         label: "Frame generator",
-        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation, or AMD FSR's. Either works with either upscaler.",
+        about: "Select NVIDIA DLSS or AMD FSR for frame generation, independently of the upscaler. The frame_gen setting can override this choice.",
         target: Target::FrameGenerator,
         choices: &[c("dlss", 1.0), c("fsr", 2.0)],
         when: When::Now,
@@ -653,7 +610,7 @@ pub const SETTINGS: &[Setting] = &[
         label: "DualSense (PS5) effects",
         about: "Adaptive triggers, R2 notch and haptics on a DualSense. Off releases them at once; rumble stays. Shared with the launcher.",
         target: Target::DualSense,
-        choices: &[c("off", 0.0), c("on", 1.0)],
+        choices: SWITCH,
         when: When::Now,
         env: None,
     },
@@ -676,7 +633,7 @@ pub const SETTINGS: &[Setting] = &[
         about: "Keep default with FSR. Mode 0 can cause black or blurred frames. VINT uses this field briefly during a renderer reset.",
         // graphics.taa: frame_settings_apply_sharpen_taa_fsr (> 0, == 1).
         target: field(0x4CC, Kind::I32),
-        choices: &[c("0", 0.0), c("1", 1.0), c("2", 2.0)],
+        choices: numbers![0, 1, 2],
         when: When::Reset,
         env: None,
     },
@@ -689,38 +646,9 @@ pub const SETTINGS: &[Setting] = &[
         // start, and frame_settings_listener_gamma_q, a listener of the
         // settings manager's, at every apply that changes it.
         target: field(0x490, Kind::U32),
-        choices: &[
-            c("0", 0.0),
-            c("1", 1.0),
-            c("2", 2.0),
-            c("3", 3.0),
-            c("4", 4.0),
-            c("5", 5.0),
-            c("6", 6.0),
-            c("7", 7.0),
-            c("8", 8.0),
-            c("9", 9.0),
-            c("10", 10.0),
-            c("11", 11.0),
-            c("12", 12.0),
-            c("13", 13.0),
-            c("14", 14.0),
-            c("15", 15.0),
-            c("16", 16.0),
-            c("17", 17.0),
-            c("18", 18.0),
-            c("19", 19.0),
-            c("20", 20.0),
-            c("21", 21.0),
-            c("22", 22.0),
-            c("23", 23.0),
-            c("24", 24.0),
-            c("25", 25.0),
-            c("26", 26.0),
-            c("27", 27.0),
-            c("28", 28.0),
-            c("29", 29.0),
-            c("30", 30.0),
+        choices: numbers![
+            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
+            24, 25, 26, 27, 28, 29, 30
         ],
         when: When::Now,
         env: None,
@@ -732,7 +660,7 @@ pub const SETTINGS: &[Setting] = &[
         about: "Display refreshes a frame; it sets the frame rate only while the frame-rate cap is 0.",
         // video.vSync: frame_settings_target_fps.
         target: field(0x664, Kind::U32),
-        choices: &[c("1", 1.0), c("2", 2.0), c("3", 3.0), c("4", 4.0)],
+        choices: numbers![1, 2, 3, 4],
         when: When::Reset,
         env: None,
     },
@@ -742,7 +670,7 @@ pub const SETTINGS: &[Setting] = &[
         "A frame rate the title keeps beside the cap; no reader of it was found.",
         0x49c,
         Kind::U32,
-        &[c("30", 30.0), c("40", 40.0), c("60", 60.0)],
+        numbers![30, 40, 60],
         When::Now,
     ),
     untested(
@@ -769,7 +697,7 @@ pub const SETTINGS: &[Setting] = &[
         "The title's graphics preset number; no reader of it was found.",
         0x4ac,
         Kind::F32,
-        &[c("0", 0.0), c("1", 1.0), c("2", 2.0), c("3", 3.0)],
+        numbers![0, 1, 2, 3],
         When::Now,
     ),
     untested(
@@ -913,7 +841,7 @@ pub const SETTINGS: &[Setting] = &[
         "Resolution of decoration textures, as a power-of-two shift down.",
         0x504,
         Kind::I32,
-        &[c("0", 0.0), c("1", 1.0), c("2", 2.0), c("3", 3.0)],
+        numbers![0, 1, 2, 3],
         When::Reset,
     ),
     untested(
@@ -931,7 +859,7 @@ pub const SETTINGS: &[Setting] = &[
         "Quality of the sun's screen-space shadows.",
         0x50c,
         Kind::F32,
-        &[c("0", 0.0), c("1", 1.0), c("2", 2.0), c("3", 3.0)],
+        numbers![0, 1, 2, 3],
         When::Now,
     ),
     untested(
@@ -949,15 +877,7 @@ pub const SETTINGS: &[Setting] = &[
         "Distance scale of grass detail.",
         0x518,
         Kind::F32,
-        &[
-            c("0.25", 0.25),
-            c("0.5", 0.5),
-            c("0.75", 0.75),
-            c("1", 1.0),
-            c("1.5", 1.5),
-            c("2", 2.0),
-            c("4", 4.0),
-        ],
+        LOD_SCALE,
         When::Now,
     ),
     untested(
@@ -984,15 +904,7 @@ pub const SETTINGS: &[Setting] = &[
         "Distance scale of object detail.",
         0x524,
         Kind::F32,
-        &[
-            c("0.25", 0.25),
-            c("0.5", 0.5),
-            c("0.75", 0.75),
-            c("1", 1.0),
-            c("1.5", 1.5),
-            c("2", 2.0),
-            c("4", 4.0),
-        ],
+        LOD_SCALE,
         When::Now,
     ),
     untested(
@@ -1001,15 +913,7 @@ pub const SETTINGS: &[Setting] = &[
         "Texture detail distance scale, all textures.",
         0x528,
         Kind::F32,
-        &[
-            c("0.25", 0.25),
-            c("0.5", 0.5),
-            c("0.75", 0.75),
-            c("1", 1.0),
-            c("1.5", 1.5),
-            c("2", 2.0),
-            c("4", 4.0),
-        ],
+        LOD_SCALE,
         When::Now,
     ),
     untested(
@@ -1018,15 +922,7 @@ pub const SETTINGS: &[Setting] = &[
         "Texture detail distance scale, high-detail materials.",
         0x52c,
         Kind::F32,
-        &[
-            c("0.0625", 0.0625),
-            c("0.125", 0.125),
-            c("0.1875", 0.1875),
-            c("0.25", 0.25),
-            c("0.375", 0.375),
-            c("0.5", 0.5),
-            c("1", 1.0),
-        ],
+        numbers![0.0625, 0.125, 0.1875, 0.25, 0.375, 0.5, 1],
         When::Now,
     ),
     untested(
@@ -1035,15 +931,7 @@ pub const SETTINGS: &[Setting] = &[
         "Texture detail distance scale, medium-detail materials.",
         0x530,
         Kind::F32,
-        &[
-            c("0.125", 0.125),
-            c("0.25", 0.25),
-            c("0.375", 0.375),
-            c("0.5", 0.5),
-            c("0.75", 0.75),
-            c("1", 1.0),
-            c("2", 2.0),
-        ],
+        numbers![0.125, 0.25, 0.375, 0.5, 0.75, 1, 2],
         When::Now,
     ),
     untested(
@@ -1052,15 +940,7 @@ pub const SETTINGS: &[Setting] = &[
         "Texture detail distance scale, low-detail materials.",
         0x534,
         Kind::F32,
-        &[
-            c("0.25", 0.25),
-            c("0.5", 0.5),
-            c("0.75", 0.75),
-            c("1", 1.0),
-            c("1.5", 1.5),
-            c("2", 2.0),
-            c("4", 4.0),
-        ],
+        LOD_SCALE,
         When::Now,
     ),
     untested(
@@ -1069,15 +949,7 @@ pub const SETTINGS: &[Setting] = &[
         "Texture detail distance scale, buildings.",
         0x538,
         Kind::F32,
-        &[
-            c("0.25", 0.25),
-            c("0.5", 0.5),
-            c("0.75", 0.75),
-            c("1", 1.0),
-            c("1.5", 1.5),
-            c("2", 2.0),
-            c("4", 4.0),
-        ],
+        LOD_SCALE,
         When::Now,
     ),
     untested(
@@ -1086,15 +958,7 @@ pub const SETTINGS: &[Setting] = &[
         "Texture detail distance scale, objects.",
         0x53c,
         Kind::F32,
-        &[
-            c("0.25", 0.25),
-            c("0.5", 0.5),
-            c("0.75", 0.75),
-            c("1", 1.0),
-            c("1.5", 1.5),
-            c("2", 2.0),
-            c("4", 4.0),
-        ],
+        LOD_SCALE,
         When::Now,
     ),
     untested(
@@ -1103,15 +967,7 @@ pub const SETTINGS: &[Setting] = &[
         "Texture detail distance scale, high-detail models.",
         0x540,
         Kind::F32,
-        &[
-            c("0.25", 0.25),
-            c("0.5", 0.5),
-            c("0.75", 0.75),
-            c("1", 1.0),
-            c("1.5", 1.5),
-            c("2", 2.0),
-            c("4", 4.0),
-        ],
+        LOD_SCALE,
         When::Now,
     ),
     untested(
@@ -1120,15 +976,7 @@ pub const SETTINGS: &[Setting] = &[
         "Texture detail distance scale, high-detail models without a parent.",
         0x544,
         Kind::F32,
-        &[
-            c("0.25", 0.25),
-            c("0.5", 0.5),
-            c("0.75", 0.75),
-            c("1", 1.0),
-            c("1.5", 1.5),
-            c("2", 2.0),
-            c("4", 4.0),
-        ],
+        LOD_SCALE,
         When::Now,
     ),
     untested(
@@ -1137,15 +985,7 @@ pub const SETTINGS: &[Setting] = &[
         "Texture detail distance scale, distant models.",
         0x548,
         Kind::F32,
-        &[
-            c("0.5", 0.5),
-            c("1", 1.0),
-            c("1.5", 1.5),
-            c("2", 2.0),
-            c("3", 3.0),
-            c("4", 4.0),
-            c("8", 8.0),
-        ],
+        numbers![0.5, 1, 1.5, 2, 3, 4, 8],
         When::Now,
     ),
     untested(
@@ -1154,15 +994,7 @@ pub const SETTINGS: &[Setting] = &[
         "Texture detail distance scale, far models, level 1.",
         0x54c,
         Kind::F32,
-        &[
-            c("1", 1.0),
-            c("2", 2.0),
-            c("3", 3.0),
-            c("4", 4.0),
-            c("6", 6.0),
-            c("8", 8.0),
-            c("16", 16.0),
-        ],
+        numbers![1, 2, 3, 4, 6, 8, 16],
         When::Now,
     ),
     untested(
@@ -1171,15 +1003,7 @@ pub const SETTINGS: &[Setting] = &[
         "Texture detail distance scale, far models, level 2.",
         0x550,
         Kind::F32,
-        &[
-            c("2", 2.0),
-            c("4", 4.0),
-            c("6", 6.0),
-            c("8", 8.0),
-            c("12", 12.0),
-            c("16", 16.0),
-            c("32", 32.0),
-        ],
+        numbers![2, 4, 6, 8, 12, 16, 32],
         When::Now,
     ),
     untested(
@@ -1188,15 +1012,7 @@ pub const SETTINGS: &[Setting] = &[
         "Texture detail distance scale, far models, level 3.",
         0x554,
         Kind::F32,
-        &[
-            c("4", 4.0),
-            c("8", 8.0),
-            c("12", 12.0),
-            c("16", 16.0),
-            c("24", 24.0),
-            c("32", 32.0),
-            c("64", 64.0),
-        ],
+        numbers![4, 8, 12, 16, 24, 32, 64],
         When::Now,
     ),
     untested(
@@ -1205,15 +1021,7 @@ pub const SETTINGS: &[Setting] = &[
         "Texture detail distance scale, far models, level 4.",
         0x558,
         Kind::F32,
-        &[
-            c("8", 8.0),
-            c("16", 16.0),
-            c("24", 24.0),
-            c("32", 32.0),
-            c("48", 48.0),
-            c("64", 64.0),
-            c("128", 128.0),
-        ],
+        numbers![8, 16, 24, 32, 48, 64, 128],
         When::Now,
     ),
     untested(
@@ -1222,13 +1030,7 @@ pub const SETTINGS: &[Setting] = &[
         "Size under which small objects are not drawn.",
         0x55c,
         Kind::F32,
-        &[
-            c("0", 0.0),
-            c("0.5", 0.5),
-            c("1", 1.0),
-            c("2", 2.0),
-            c("4", 4.0),
-        ],
+        numbers![0, 0.5, 1, 2, 4],
         When::Now,
     ),
     untested(
@@ -1237,14 +1039,7 @@ pub const SETTINGS: &[Setting] = &[
         "Texture detail upgrades the streamer makes a frame at most.",
         0x560,
         Kind::I32,
-        &[
-            c("1", 1.0),
-            c("2", 2.0),
-            c("5", 5.0),
-            c("10", 10.0),
-            c("20", 20.0),
-            c("40", 40.0),
-        ],
+        numbers![1, 2, 5, 10, 20, 40],
         When::Now,
     ),
     untested(
@@ -1262,13 +1057,7 @@ pub const SETTINGS: &[Setting] = &[
         "Resolution of lens flares, as a power-of-two division of the screen.",
         0x568,
         Kind::I32,
-        &[
-            c("0", 0.0),
-            c("1", 1.0),
-            c("2", 2.0),
-            c("3", 3.0),
-            c("4", 4.0),
-        ],
+        numbers![0, 1, 2, 3, 4],
         When::Now,
     ),
     untested(
@@ -1394,16 +1183,7 @@ pub const SETTINGS: &[Setting] = &[
         "A second sharpening strength, of the advanced part; no reader of it was found.",
         0x5b4,
         Kind::F32,
-        &[
-            c("0", 0.0),
-            c("0.25", 0.25),
-            c("0.5", 0.5),
-            c("0.75", 0.75),
-            c("1", 1.0),
-            c("1.25", 1.25),
-            c("1.5", 1.5),
-            c("2", 2.0),
-        ],
+        numbers![0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2],
         When::Now,
     ),
     untested(
@@ -1412,7 +1192,7 @@ pub const SETTINGS: &[Setting] = &[
         "Samples of the screen-space reflection and occlusion.",
         0x5b8,
         Kind::I32,
-        &[c("1", 1.0), c("2", 2.0), c("4", 4.0), c("8", 8.0)],
+        numbers![1, 2, 4, 8],
         When::Now,
     ),
     untested(
@@ -1457,13 +1237,7 @@ pub const SETTINGS: &[Setting] = &[
         "Detail bias of vehicles.",
         0x5d4,
         Kind::F32,
-        &[
-            c("-1", -1.0),
-            c("-0.5", -0.5),
-            c("0", 0.0),
-            c("0.5", 0.5),
-            c("1", 1.0),
-        ],
+        numbers![-1, -0.5, 0, 0.5, 1],
         When::Now,
     ),
     untested(
@@ -1481,15 +1255,7 @@ pub const SETTINGS: &[Setting] = &[
         "Vehicles in high detail at once.",
         0x5dc,
         Kind::I32,
-        &[
-            c("0", 0.0),
-            c("1", 1.0),
-            c("2", 2.0),
-            c("3", 3.0),
-            c("4", 4.0),
-            c("6", 6.0),
-            c("8", 8.0),
-        ],
+        numbers![0, 1, 2, 3, 4, 6, 8],
         When::Now,
     ),
     untested(
@@ -1525,12 +1291,7 @@ pub const SETTINGS: &[Setting] = &[
         "Width of the water reflection.",
         0x5f0,
         Kind::I32,
-        &[
-            c("256", 256.0),
-            c("512", 512.0),
-            c("1024", 1024.0),
-            c("2048", 2048.0),
-        ],
+        numbers![256, 512, 1024, 2048],
         When::Now,
     ),
     untested(
@@ -1539,12 +1300,7 @@ pub const SETTINGS: &[Setting] = &[
         "Height of the water reflection.",
         0x5f4,
         Kind::I32,
-        &[
-            c("128", 128.0),
-            c("256", 256.0),
-            c("512", 512.0),
-            c("1024", 1024.0),
-        ],
+        numbers![128, 256, 512, 1024],
         When::Now,
     ),
     untested(
@@ -1598,7 +1354,7 @@ pub const SETTINGS: &[Setting] = &[
         "Quality of the world height-map shadows.",
         0x614,
         Kind::F32,
-        &[c("0", 0.0), c("1", 1.0), c("2", 2.0), c("3", 3.0)],
+        numbers![0, 1, 2, 3],
         When::Now,
     ),
     untested(
@@ -1634,14 +1390,7 @@ pub const SETTINGS: &[Setting] = &[
         "Texture level bias added by hand (below 0 sharper, above 0 blurrier).",
         0x620,
         Kind::F32,
-        &[
-            c("-2", -2.0),
-            c("-1", -1.0),
-            c("-0.5", -0.5),
-            c("0", 0.0),
-            c("0.5", 0.5),
-            c("1", 1.0),
-        ],
+        numbers![-2, -1, -0.5, 0, 0.5, 1],
         When::Now,
     ),
 ];

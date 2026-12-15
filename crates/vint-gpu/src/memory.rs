@@ -749,21 +749,22 @@ pub(crate) fn ready(
         }
     }
     let key = std::ptr::from_ref(heap) as usize;
-    if !m.heaps.contains_key(&key) {
-        // Held for the heap's life: not given back with a list's slots.
-        let base = heap.dynamic(COPIES + 1)?;
-        heap.null_raw_uav_at(base);
-        m.heaps.insert(
-            key,
-            HeapRun {
+    use std::collections::hash_map::Entry;
+    let run = match m.heaps.entry(key) {
+        Entry::Occupied(run) => run.into_mut(),
+        Entry::Vacant(run) => {
+            // Held for the heap's life. Allocation may fail and must
+            // leave no entry so a later call can retry.
+            let base = heap.dynamic(COPIES + 1)?;
+            heap.null_raw_uav_at(base);
+            run.insert(HeapRun {
                 base,
                 shown: Vec::new(),
                 handed: 0,
-            },
-        );
-    }
+            })
+        }
+    };
     let (handed, copies) = (m.handed, &m.copies);
-    let run = m.heaps.get_mut(&key)?;
     if run.handed != handed {
         // Slots of numbers handed out (or given back) since: the copy that
         // has the number now, or the null view.

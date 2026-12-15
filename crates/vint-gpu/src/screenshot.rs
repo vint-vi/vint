@@ -459,8 +459,7 @@ fn convert_to_bgra_bottom_up(
                     let nb = pq_nits[((w >> 20) & 0x3FF) as usize];
                     // Rec.2020 linear nits -> Rec.709 linear scaled to paper white,
                     // matching `crate::planes`'s SDR fallback.
-                    let lr =
-                        (1.6604910 * nr - 0.5876411 * ng - 0.0728499 * nb).max(0.0) * inv_white;
+                    let lr = (1.660491 * nr - 0.5876411 * ng - 0.0728499 * nb).max(0.0) * inv_white;
                     let lg =
                         (-0.1245505 * nr + 1.1328999 * ng - 0.0083494 * nb).max(0.0) * inv_white;
                     let lb =

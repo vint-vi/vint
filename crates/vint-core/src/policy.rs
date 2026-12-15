@@ -1,33 +1,20 @@
-//! Rule #1, enforced at runtime: game-derived data never lands in the repo.
+//! Keep game-derived data outside every VINT source tree.
 //!
-//! Everything vint produces from the user's files (converted assets,
+//! Everything VINT produces from the user's files (converted assets,
 //! prepared images, shader caches, crash dumps) is as much "from the game"
 //! as the files themselves. Every tool that writes such output must call
 //! [`ensure_outside_repo`] on the destination first.
 
+use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 /// Marker file at the root of the source tree.
 pub const ROOT_MARKER: &str = ".vint-root";
 
-/// The source tree this binary was compiled from. Only a developer build
-/// knows it: a release binary must not embed its build path, and the
-/// `.vint-root` marker check below still catches every source tree.
-#[cfg(debug_assertions)]
-fn compiled_workspace_root() -> Option<PathBuf> {
-    // crates/vint-core -> workspace root
-    Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(".."))
-}
-
-#[cfg(not(debug_assertions))]
-fn compiled_workspace_root() -> Option<PathBuf> {
-    None
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum PolicyError {
     #[error(
-        "refusing to use {path} for game-derived data: it is inside the vint source tree \
+        "refusing to use {path} for game-derived data: it is inside the VINT source tree \
          ({root}). Keep game files, caches and outputs outside the repository"
     )]
     InsideRepo { path: PathBuf, root: PathBuf },
@@ -38,79 +25,52 @@ pub enum PolicyError {
     },
 }
 
-/// Returns `Ok` only if `path` is outside every vint source tree.
+/// Checks for [`ROOT_MARKER`] above both the requested and resolved destinations.
 ///
-/// `path` does not have to exist yet. Two checks are made:
-/// 1. it is not below the source tree this binary was built from;
-/// 2. none of its ancestors contains the [`ROOT_MARKER`] file (catches
-///    other clones/copies of the repository).
+/// A link can point into a checkout or lead out of one. As in the launcher,
+/// reject either case, even when the final directories do not exist yet.
 pub fn ensure_outside_repo(path: &Path) -> Result<(), PolicyError> {
-    let resolved = resolve(path)?;
-
-    if let Some(root) = compiled_workspace_root()
-        && let Ok(root) = std::fs::canonicalize(root)
-        && root.join(ROOT_MARKER).is_file()
-        && resolved.starts_with(&root)
-    {
-        return Err(PolicyError::InsideRepo {
-            path: path.to_path_buf(),
-            root,
-        });
-    }
-
-    for ancestor in resolved.ancestors() {
-        if ancestor.join(ROOT_MARKER).is_file() {
-            return Err(PolicyError::InsideRepo {
-                path: path.to_path_buf(),
-                root: ancestor.to_path_buf(),
-            });
+    let io = |source| PolicyError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    let absolute = std::path::absolute(path).map_err(io)?;
+    let mut existing = absolute.as_path();
+    // Missing children cannot contain a marker. A dangling link, however,
+    // could create a file in a different tree when opened for writing.
+    while let Err(err) = existing.symlink_metadata() {
+        if err.kind() != ErrorKind::NotFound || existing.file_name().is_none() {
+            return Err(io(err));
         }
+        existing = existing.parent().ok_or_else(|| io(err))?;
+    }
+    let resolved = existing.canonicalize().map_err(io)?;
+    let entered = normalize(existing);
+    let check = |dir: &Path| {
+        for root in dir.ancestors() {
+            match root.join(ROOT_MARKER).metadata() {
+                Ok(meta) if meta.is_file() => {
+                    return Err(PolicyError::InsideRepo {
+                        path: path.to_path_buf(),
+                        root: root.to_path_buf(),
+                    });
+                }
+                Err(e) if !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                    return Err(io(e));
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    };
+    check(&entered)?;
+    if resolved != entered {
+        check(&resolved)?;
     }
     Ok(())
 }
 
-/// Canonicalizes the longest existing prefix of `path` and re-appends the
-/// rest, so that paths which do not exist yet can still be compared.
-fn resolve(path: &Path) -> Result<PathBuf, PolicyError> {
-    let absolute = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir()
-            .map_err(|source| PolicyError::Io {
-                path: path.to_path_buf(),
-                source,
-            })?
-            .join(path)
-    };
-
-    let mut existing = absolute.as_path();
-    let mut rest = Vec::new();
-    loop {
-        match std::fs::canonicalize(existing) {
-            Ok(canon) => {
-                let mut out = canon;
-                for component in rest.iter().rev() {
-                    out.push(component);
-                }
-                return Ok(normalize(&out));
-            }
-            Err(source) => match (existing.parent(), existing.file_name()) {
-                (Some(parent), Some(name)) => {
-                    rest.push(name.to_os_string());
-                    existing = parent;
-                }
-                _ => {
-                    return Err(PolicyError::Io {
-                        path: path.to_path_buf(),
-                        source,
-                    });
-                }
-            },
-        }
-    }
-}
-
-/// Removes `.` and resolves `..` lexically (only used on the non-existing tail).
+/// Preserve the entered link names but skip directories cancelled by `..`.
 fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for component in path.components() {

@@ -9,14 +9,15 @@
 
 use std::ffi::c_void;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use vint_pe::ImageInfo;
 use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
 use windows_sys::Win32::System::Memory::{
-    MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_READWRITE,
-    VirtualAlloc, VirtualProtect,
+    MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READWRITE, PAGE_READWRITE, VirtualAlloc, VirtualProtect,
 };
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+use crate::thunks::Allocation;
 
 const SCN_MEM_EXECUTE: u32 = 0x2000_0000;
 const TLS64_ADDRESS_OF_INDEX: usize = 16;
@@ -36,6 +37,22 @@ pub fn title_tls_index() -> Option<u32> {
     (index != u32::MAX).then_some(index)
 }
 
+/// The title's thread-local block on this thread, if it has one.
+pub(crate) fn title_block() -> Option<usize> {
+    let index = title_tls_index()?;
+    let array: usize;
+    // SAFETY: the thread's TLS array pointer (TEB+0x58), a plain load.
+    unsafe {
+        std::arch::asm!("mov {}, gs:[0x58]", out(reg) array, options(nostack, readonly, preserves_flags))
+    };
+    if array == 0 {
+        return None;
+    }
+    // SAFETY: the array has a slot for every TLS index of the process.
+    let block = unsafe { ((array + index as usize * 8) as *const usize).read() };
+    (block != 0).then_some(block)
+}
+
 /// Redirects the image's TLS-array loads if the OS gave it an index other
 /// than 0. Returns the number of loads patched.
 ///
@@ -50,11 +67,12 @@ pub(crate) unsafe fn redirect(base: usize, info: &ImageInfo) -> Result<usize> {
     } as *mut u32;
     // SAFETY: as above.
     let index = unsafe { index_at.read() };
-    TITLE_INDEX.store(index, std::sync::atomic::Ordering::Relaxed);
     if index == 0 {
+        TITLE_INDEX.store(index, std::sync::atomic::Ordering::Relaxed);
         return Ok(0);
     }
-    let thunks = thunks(near(base, info.size_of_image as usize)?, index)?;
+    let block = Allocation::near(base, info.size_of_image as usize, 4096)?;
+    thunks(&block, index)?;
     let mut patched = 0;
     for section in info
         .sections
@@ -73,7 +91,7 @@ pub(crate) unsafe fn redirect(base: usize, info: &ImageInfo) -> Result<usize> {
         }
         // SAFETY: writable now, and no title code runs yet.
         let code = unsafe { std::slice::from_raw_parts_mut(start as *mut u8, len) };
-        patched += patch(code, start, thunks);
+        patched += patch(code, start, block.base() as usize);
         // SAFETY: restoring the protection we changed; flushing our own code.
         unsafe {
             VirtualProtect(start as _, len, old, &mut old);
@@ -82,6 +100,9 @@ pub(crate) unsafe fn redirect(base: usize, info: &ImageInfo) -> Result<usize> {
     }
     // SAFETY: see `index_at`; `.data` is writable.
     unsafe { index_at.write(0) };
+    // A failed redirect unloads the image. Publish its slot only on success.
+    block.publish();
+    TITLE_INDEX.store(index, std::sync::atomic::Ordering::Relaxed);
     tracing::debug!(index, patched, "static TLS: redirected");
     Ok(patched)
 }
@@ -120,7 +141,7 @@ fn patch(code: &mut [u8], at: usize, thunks: usize) -> usize {
 
 /// Fills `block` with one thunk per register: `mov r, gs:[0x58];
 /// lea r, [r + index * 8]; ret` (flags untouched, like the load it replaces).
-fn thunks(block: *mut u8, index: u32) -> Result<usize> {
+fn thunks(block: &Allocation, index: u32) -> Result<()> {
     let disp = (index * 8).to_le_bytes();
     for reg in 0..16u8 {
         let (r, low) = (reg >> 3, reg & 7);
@@ -135,24 +156,12 @@ fn thunks(block: *mut u8, index: u32) -> Result<usize> {
         unsafe {
             std::ptr::copy_nonoverlapping(
                 code.as_ptr(),
-                block.add(usize::from(reg) * THUNK_SIZE),
+                block.base().add(usize::from(reg) * THUNK_SIZE),
                 code.len(),
             )
         };
     }
-    let mut old = 0;
-    // SAFETY: `block` is our allocation of one page.
-    if unsafe { VirtualProtect(block as _, 4096, PAGE_EXECUTE_READ, &mut old) } == 0 {
-        bail!(
-            "VirtualProtect(TLS thunks) failed: {}",
-            std::io::Error::last_os_error()
-        );
-    }
-    // The block now contains executable code; flush it before the first call.
-    unsafe {
-        FlushInstructionCache(GetCurrentProcess(), block as _, 4096);
-    }
-    Ok(block as usize)
+    block.seal().context("making TLS thunks executable")
 }
 
 /// One writable page within `rel32` reach of `[base, base + size)`. Leaked:

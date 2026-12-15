@@ -68,6 +68,14 @@ impl Opt {
     /// When a change takes effect in this run. One of the layer's own
     /// options does not go through the title's settings manager.
     fn when(&self, live: bool) -> When {
+        self.when_with_grid(
+            live,
+            vint_gpu::dlss::live(),
+            vint_gpu::dlss::grid_restart_required(),
+        )
+    }
+
+    fn when_with_grid(&self, live: bool, upscaler_live: bool, grid_locked: bool) -> When {
         match self.def.when {
             When::Now | When::Reset if !live && self.def.target.in_block() => {
                 When::Start("no hook of the condition of the settings manager's update")
@@ -76,9 +84,17 @@ impl Opt {
                 if matches!(
                     self.def.target,
                     Target::Upscaler | Target::UpscalePreset | Target::FsrVersion
-                ) && !vint_gpu::dlss::live() =>
+                ) =>
             {
-                When::Start("neither DLSS nor FSR is there, or no hook of the title's frame reset")
+                if grid_locked {
+                    When::Start("FSR Frame Generation + Ray Regeneration")
+                } else if !upscaler_live {
+                    When::Start(
+                        "neither DLSS nor FSR is there, or no hook of the title's frame reset",
+                    )
+                } else {
+                    When::Reset
+                }
             }
             w => w,
         }
@@ -99,7 +115,9 @@ impl Opt {
     fn display_text(&self, pick: Pick) -> String {
         match pick {
             Some(i) => display_choice(self.def.target, self.def.choices[i].text),
-            None if self.def.target == Target::UpscalePreset => display_choice(self.def.target, "auto"),
+            None if self.def.target == Target::UpscalePreset => {
+                display_choice(self.def.target, "auto")
+            }
             None if let Some(ours) = self.def.target.layer_default() => {
                 let default_word = vint_core::i18n::text("menu.value.default");
                 let ours_label = match self.def.target {
@@ -300,16 +318,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
                 .find(|c| c.text.eq_ignore_ascii_case(t))
                 .map(|c| c.value),
         },
-        Target::Language => {
-            let trimmed = text.trim();
-            if trimmed.eq_ignore_ascii_case("auto") || trimmed.eq_ignore_ascii_case("system") {
-                Some(-1.0)
-            } else {
-                vint_core::i18n::language_tag(trimmed)
-                    .and_then(|tag| s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(tag)))
-                    .map(|c| c.value)
-            }
-        }
+        Target::Language => language_value(s, &text),
     };
     match value {
         Some(v) => Some((text.trim().to_owned(), v)),
@@ -320,11 +329,40 @@ fn env(s: &Setting) -> Option<(String, f64)> {
     }
 }
 
+// Settings carry choices as numbers. An explicit OS-language request
+// must survive this round trip. The unset choice means English.
+const SYSTEM_LANGUAGE: f64 = -1.0;
+
+fn language_value(setting: &Setting, text: &str) -> Option<f64> {
+    let name = text.trim();
+    if name.eq_ignore_ascii_case("auto") || name.eq_ignore_ascii_case("system") {
+        return Some(SYSTEM_LANGUAGE);
+    }
+    let tag = vint_core::i18n::language_tag(name)?;
+    setting
+        .choices
+        .iter()
+        .find(|c| c.text.eq_ignore_ascii_case(tag))
+        .map(|c| c.value)
+}
+
+fn language_request(setting: &Setting, value: Option<f64>) -> Option<&'static str> {
+    let value = value?;
+    if value == SYSTEM_LANGUAGE {
+        return Some("auto");
+    }
+    setting
+        .choices
+        .iter()
+        .find(|c| c.value == value)
+        .map(|c| c.text)
+}
+
 /// Gives the layer the value of one of its own options that takes effect
 /// while the title runs (`None`: its default); nothing for the others.
-fn ours(target: Target, value: Option<f64>) {
+fn ours(def: &Setting, value: Option<f64>) {
     use vint_gpu::reflex::{self, Mode};
-    match target {
+    match def.target {
         Target::Reflex => reflex::set(match value {
             Some(0.0) => Mode::Off,
             Some(2.0) => Mode::Boost,
@@ -389,12 +427,7 @@ fn ours(target: Target, value: Option<f64>) {
             crate::modules::gameinput::set_dualsense_effects(value.is_none_or(|v| v >= 0.5))
         }
         Target::Language => {
-            const LANG_TAGS: [&str; 7] = ["en", "de", "fr", "pl", "tr", "zh-CN", "zh-TW"];
-            let tag = match value {
-                Some(v) if v >= 0.0 => LANG_TAGS.get(v as usize).copied(),
-                _ => None,
-            };
-            vint_core::i18n::set_language(tag);
+            vint_core::i18n::set_language(language_request(def, value));
         }
         Target::Field { .. } | Target::OutputSize { .. } => {}
     }
@@ -500,7 +533,10 @@ fn ours_status(target: Target) -> String {
 /// Writes the file's text, through a new file put in its place.
 /// The launcher reads the file while the game runs (when its window comes back): a moment's lock by it, or by an
 /// antivirus scan, is waited out (a few tries 50 ms apart) rather than losing the change.
-fn save(path: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn save(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent)?;
+    }
     let new = path.with_extension("ini.new");
     let mut tries = 0;
     loop {
@@ -514,29 +550,21 @@ fn save(path: &Path, text: &str) -> std::io::Result<()> {
     }
 }
 
-/// Reads the settings file at `path`, writing it with its defaults first
-/// if there is none, and says in the log what it changes. Call before the
-/// title runs.
 /// Returns the explicitly requested output resolution `(width, height)` from
 /// `VINT_RESOLUTION` or `settings.ini`, or `None` when left at default.
 pub fn requested_resolution() -> Option<(u32, u32)> {
     let guard = state();
-    let s = guard.as_ref()?;
-    for o in &s.opts {
-        if matches!(o.def.target, Target::OutputSize { .. }) {
-            let val = o
-                .env
-                .as_ref()
-                .map(|(_, v)| *v)
-                .or_else(|| o.running.map(|i| o.def.choices[i].value));
-            if let Some(v) = val {
-                return Some(size_of(v));
-            }
-        }
-    }
-    None
+    guard
+        .as_ref()?
+        .opts
+        .iter()
+        .find(|o| matches!(o.def.target, Target::OutputSize { .. }))
+        .and_then(Opt::written)
+        .map(size_of)
 }
 
+/// Loads the title's settings and the F9/F10 preferences beside them
+/// before title input starts. A missing settings file gets the defaults.
 pub fn load(path: PathBuf) {
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
@@ -605,7 +633,7 @@ pub fn load(path: PathBuf) {
     for o in &mut opts {
         o.running = o.wanted;
         if o.def.target != Target::Language || o.written().is_some() {
-            ours(o.def.target, o.written());
+            ours(o.def, o.written());
         }
     }
     let set: Vec<String> = opts
@@ -652,7 +680,12 @@ pub fn load(path: PathBuf) {
         println!("resolution     the title's output size this run: {given}");
     }
     menu::load_hud(&path);
-    *state() = Some(State {
+    crate::modules::gameinput::padcfg::load(&path);
+    let mut current = state();
+    if let Some(previous) = current.as_mut() {
+        menu::reset_previous(previous);
+    }
+    *current = Some(State {
         path,
         file,
         opts,
@@ -661,6 +694,7 @@ pub fn load(path: PathBuf) {
         live: false,
         applied: false,
     });
+    drop(current);
     // The size the file asks for (F10's or the launcher's, which no longer passes VINT_RESOLUTION) is the display's
     // mode the title is told, as the switch's was; not under the ultrawide mod, which sizes the output itself.
     if std::env::var_os("VINT_ULTRAWIDE_DLL").is_none_or(|p| p.is_empty())
@@ -847,7 +881,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
 /// layer's own options.
 ///
 /// # Safety
-/// As [`write`].
+/// As [`write()`].
 unsafe fn put(block: *mut u8, target: Target, v: f64) {
     // SAFETY: the caller's block; the offsets lie inside it (the table).
     unsafe {
@@ -1055,4 +1089,26 @@ fn thread() -> String {
     // SAFETY: a plain query.
     let id = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
     format!("thread {id}")
+}
+
+#[cfg(test)]
+mod language_tests {
+    use super::*;
+
+    #[test]
+    fn system_locale_survives_the_settings_override() {
+        let setting = SETTINGS
+            .iter()
+            .find(|s| s.target == Target::Language)
+            .unwrap();
+        let request = |text| language_request(setting, language_value(setting, text));
+        assert_eq!(language_request(setting, None), None);
+        assert_eq!(request(" System "), Some("auto"));
+        assert_eq!(request("auto"), Some("auto"));
+        assert_eq!(request("de-DE"), Some("de"));
+        assert_eq!(request("unavailable"), None);
+        for choice in setting.choices {
+            assert_eq!(request(choice.text), Some(choice.text));
+        }
+    }
 }

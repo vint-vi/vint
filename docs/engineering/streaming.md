@@ -2,7 +2,7 @@
 id: "streaming"
 title: "Texture streaming, residency and pipeline stalls"
 kind: "source"
-revision: "e85cce67c6f06a273961fc61a66f14807c87d52225e3b60fa1eff0c3e499a40d"
+revision: "3b97bc37fdca6be84b7e2a239c64eaed615ffdb5cedb55a688f199f4e58b2e28"
 tags: ["mips","texture","storage","residency","vram","pipeline","shaders","descriptors","stutter"]
 symbols: ["Host::texture_send","with_mips","take_into","Store::trim","Figures::target","pipeline_wait_budget","VINT_FLIGHT_STACKS","dump_stacks_with_cpu"]
 ---
@@ -11,18 +11,18 @@ symbols: ["Host::texture_send","with_mips","take_into","Store::trim","Figures::t
 
 ## From asset request to visible texture
 
-Trace [storage submit](../../crates/vint-hle/src/modules/dstorage.rs#L1129), [read](../../crates/vint-hle/src/modules/dstorage.rs#L1475) and [unpack](../../crates/vint-hle/src/modules/dstorage.rs#L1369) separately from graphics submission. [Mip handles](../../crates/vint-gpu/src/mips.rs#L1) represent streamed levels. Once bytes arrive, the data is detiled into upload memory. Changes complete in order, preserving levels held by the earlier texture. Correlate by handle **and generation** across reuse.
+Trace [storage submit](../../crates/vint-hle/src/modules/dstorage.rs#L1142), [read](../../crates/vint-hle/src/modules/dstorage.rs#L1488) and [unpack](../../crates/vint-hle/src/modules/dstorage.rs#L1382) separately from graphics submission. [Mip handles](../../crates/vint-gpu/src/mips.rs#L1) represent streamed levels. Once bytes arrive, the data is detiled into upload memory. Changes complete in order, preserving levels held by the earlier texture. Correlate by handle **and generation** across reuse.
 
-[Host::texture_send](../../crates/vint-gpu/src/host.rs#L8812) runs under the submission lock. The useful measurements are acquisition and hold time for the [MIPS mutex](../../crates/vint-gpu/src/mips.rs#L513), [submission trimming](../../crates/vint-gpu/src/mips.rs#L2082), the [OPS queue swap](../../crates/vint-gpu/src/mips.rs#L554), texture-event draining, command recording and [graphics execution plus descriptor changes](../../crates/vint-gpu/src/host.rs#L9215). Distinguish uploads, on-card reuse copies and handle changes. Count operations, subresources, bytes, resource creations, barriers and mirrored slots.
+[Host::texture_send](../../crates/vint-gpu/src/host.rs#L8681) runs under the submission lock. The useful measurements are acquisition and hold time for the [MIPS mutex](../../crates/vint-gpu/src/mips.rs#L513), [submission trimming](../../crates/vint-gpu/src/mips.rs#L2082), the [OPS queue swap](../../crates/vint-gpu/src/mips.rs#L554), texture-event draining, command recording and [graphics execution plus descriptor changes](../../crates/vint-gpu/src/host.rs#L9070). Distinguish uploads, on-card reuse copies and handle changes. Count operations, subresources, bytes, resource creations, barriers and mirrored slots.
 
 Two attribution traps matter for the [observed slowdown](observations.md).
 
-- `cpu profile` field `tex` covers [TextureSend through the next stage](../../crates/vint-gpu/src/host.rs#L12131), including open buffer use processing. A wider `tex` stage can originate outside texture uploads.
-- `cpu profile2` field `mips` includes taking operations plus an [estimated share of the common tail](../../crates/vint-gpu/src/host.rs#L9351). Mixed work splits the tail in half. Compare `cpu profile3` operations, find, recording, execution and post times with direct tracing before assigning a cost. CPU execution time around `ExecuteCommandLists` does not time GPU completion.
+- `cpu profile` field `tex` covers [TextureSend through the next stage](../../crates/vint-gpu/src/host.rs#L11990), including open buffer use processing. A wider `tex` stage can originate outside texture uploads.
+- `cpu profile2` field `mips` includes taking operations plus an [estimated share of the common tail](../../crates/vint-gpu/src/host.rs#L9206). Mixed work splits the tail in half. Compare `cpu profile3` operations, find, recording, execution and post times with direct tracing before assigning a cost. CPU execution time around `ExecuteCommandLists` does not time GPU completion.
 
 ## Memory pressure
 
-[video_memory](../../crates/vint-gpu/src/host.rs#L17590) queries local and nonlocal usage and budgets. [Figures::target](../../crates/vint-gpu/src/cardmem.rs#L122) leaves the larger of 256 MiB and 1/16 of the effective budget free. Placement has [additional limits](../../crates/vint-gpu/src/cardmem.rs#L320). The raw CSV budget can differ from the effective budget under `--card-budget`. This is separate from the title's `--stream-budget`.
+[video_memory](../../crates/vint-gpu/src/host.rs#L17443) queries local and nonlocal usage and budgets. [Figures::target](../../crates/vint-gpu/src/cardmem.rs#L122) leaves the larger of 256 MiB and 1/16 of the effective budget free. Placement has [additional limits](../../crates/vint-gpu/src/cardmem.rs#L320). The raw CSV budget can differ from the effective budget under `--card-budget`. This is separate from the title's `--stream-budget`.
 
 [Store::trim](../../crates/vint-gpu/src/mips.rs#L1988) removes the oldest kept textures under pressure and considers pending releases. The [default kept ceiling](../../crates/vint-gpu/src/mips.rs#L3201) is target/24 clamped to 128–512 MiB. `VINT_KEPT_MIPS_MB=0` removes this ceiling only. It does not disable caching. Correlate free space, nonlocal growth, evictions, re-creations, reuse distance and visible mip changes. Shared usage alone is insufficient to establish paging. Validate paging with a residency trace. Check the [kept texture diagnostic](../../crates/vint-gpu/src/mips.rs#L2095) in a separate diagnostics build when changing reuse.
 
@@ -30,9 +30,15 @@ For traversal spikes, compare the same path after warm-up and after sustained st
 
 ## Pipeline and rendering controls
 
-[Pipeline readiness](../../crates/vint-gpu/src/pipeline/make.rs#L681) decides whether work can run. [Smooth compilation](../../crates/vint-gpu/src/pipeline/make.rs#L785) may omit repeatable draws beyond a wait budget while one-time work still waits. Inspect [PipelineWaitUs](../../crates/vint-gpu/src/pipeline/make.rs#L2092), `dropped`, `pipelines_making` and differences in cumulative shader cache counts. Use a cold/warm pair with the same save, resolution, replacements and shader flags. Reject a speedup from missing work.
+[Pipeline readiness](../../crates/vint-gpu/src/pipeline/make.rs#L681) decides whether work can run. [Smooth compilation](../../crates/vint-gpu/src/pipeline/make.rs#L785) may omit repeatable draws beyond a wait budget while one-time work still waits. Inspect [PipelineWaitUs](../../crates/vint-gpu/src/pipeline/make.rs#L2098), `dropped`, `pipelines_making` and differences in cumulative shader cache counts. Use a cold/warm pair with the same save, resolution, replacements and shader flags. Reject a speedup from missing work.
 
-For persistent slow scenes with full queues, compare [card zone reports](../../crates/vint-gpu/src/cardzones.rs#L1142) by pass and pipeline. Change only internal resolution in a separate diagnostic run. If draw or dispatch duration tracks pixels while host and copy stalls remain stable, investigate translated shader cost, pass count and barriers. Restore image settings for acceptance.
+For persistent slow scenes with full queues, compare [card zone reports](../../crates/vint-gpu/src/cardzones.rs#L1145) by pass and pipeline. Change only internal resolution in a separate diagnostic run. If draw or dispatch duration tracks pixels while host and copy stalls remain stable, investigate translated shader cost, pass count and barriers. Restore image settings for acceptance.
+
+## Concurrent cache writers
+
+[Pipeline blobs](../../crates/vint-gpu/src/pipeline/blobs.rs#L926) publish from a separate temporary file for each writer in the destination directory. The [created-pipeline journal](../../crates/vint-gpu/src/pipeline/created.rs#L397) allows other readers on Windows and excludes competing writers. [Saving a batch](../../crates/vint-gpu/src/pipeline/created.rs#L499) acquires both files before draining recipes, checks for stale disk state and retries queued work in order after contention. A capture from one process may lag another until the next successful save.
+
+The [offline conversion cache](../../crates/vint-pipeline/src/cache.rs#L86) also checks the resolved shard path and publishes immutable entries. A concurrent winner counts as success only after a byte comparison. Keep compiler options in the cache identity. Equivalent translations should keep the previous key.
 
 ## High-speed traversal and multi-second gaps
 
@@ -63,8 +69,8 @@ For `VINT_KEPT_MIPS_ADAPTIVE=1`, see [adaptive sizing](adaptive.md). An explicit
 Resolve the actual directory from the launch log and [launcher](../../release/vint.ps1#L125). On this Windows installation the default is `%LOCALAPPDATA%\vint\cache`. Copy the complete tree once to an empty directory outside the checkout with the installed instance closed. Set `VINT_CACHE_DIR` only on the test child. Keep the same test directory across warm repeats. Do not mirror the installation back over new entries.
 
 1. The [shader key](../../crates/vint-gpu/src/shader_cache.rs#L64) includes translator sources, version, host settings and translation switches. Compiled [pipeline blobs](../../crates/vint-gpu/src/pipeline/blobs.rs#L3) depend on translated code, root signature and state. A driver can also refuse a matching blob. Preserve the original keys.
-2. The [usage list](../../crates/vint-gpu/src/pipeline/created.rs#L63) informs [compute preloading](../../crates/vint-gpu/src/pipeline/make.rs#L1353). With [no history](../../crates/vint-gpu/src/pipeline/make.rs#L1390), even unused compute pipelines qualify. This requires empty usage, drawn, hot, learned, opening and legacy slow sets. Check the count of previously used pipelines on relaunch. A listed creation does not guarantee a worker compiled it.
-3. Record `loaded_with_blob`, `made_without`, `no_entry`, `damaged`, `refused` and `write_failed` from the [blob counters](../../crates/vint-gpu/src/pipeline/blobs.rs#L959). They are cumulative snapshots. Reads and completed creations can be in flight at different times. A blob hit still invokes the driver. Check actual creation times and watch for the menu's [timeout](../../crates/vint-gpu/src/pipeline/make.rs#L1947).
+2. The [usage list](../../crates/vint-gpu/src/pipeline/created.rs#L65) informs [compute preloading](../../crates/vint-gpu/src/pipeline/make.rs#L1353). With [no history](../../crates/vint-gpu/src/pipeline/make.rs#L1390), even unused compute pipelines qualify. This requires empty usage, drawn, hot, learned, opening and legacy slow sets. Check the count of previously used pipelines on relaunch. A listed creation does not guarantee a worker compiled it.
+3. Record `loaded_with_blob`, `made_without`, `no_entry`, `damaged`, `refused` and `write_failed` from the [blob counters](../../crates/vint-gpu/src/pipeline/blobs.rs#L1017). They are cumulative snapshots. Reads and completed creations can be in flight at different times. A blob hit still invokes the driver. Check actual creation times and watch for the menu's [timeout](../../crates/vint-gpu/src/pipeline/make.rs#L1953).
 4. Warm the target scene as well as the menu. Check that a new launch actually reuses the cache, and inspect pipeline backlog, missing draws and indirect drops during scoring. Exclude compilation runs from gameplay comparisons.
 
 ## Cold creation during a warm flight
@@ -79,4 +85,4 @@ On build `4e2335d7e81649d7…`, the isolated 45 m/s route at 1440p with FSR 4 Qu
 
 For bench builds only, `VINT_FLIGHT_STACKS=1` on the isolated flight enables the [reporter](../../crates/vint-hle/src/benchfly.rs#L1819) after frame callbacks start. A [watch](../../crates/vint-hle/src/benchfly/stalls.rs) polls their count at the existing 100 ms cadence. After 500 ms of observed inactivity it asks for a snapshot, then one more after at least another 500 ms of inactivity on that frame. There are at most eight per flight. Advances restart the delay. A long GPU frame need not halt the callbacks immediately.
 
-Use the sample numbers and Unix timestamps in standard error. The [process-local stack walk](../../crates/vint-loader/src/stacks.rs#L113) emits a clock line where Windows provides the thread ID, creation time and cumulative kernel and user ticks. Match the ID **and** creation time. Divide the sum of the two CPU deltas by 10,000 to get CPU ms. The threads are sampled in sequence. Check the reported walk duration before attributing waits. Stack collection briefly suspends each inspected thread. Treat these runs as diagnostics, keep the files private and unset the switch for comparisons.
+Use the sample numbers and Unix timestamps in standard error. The [process-local stack walk](../../crates/vint-loader/src/stacks.rs#L94) emits a clock line where Windows provides the thread ID, creation time and cumulative kernel and user ticks. Match the ID **and** creation time. Divide the sum of the two CPU deltas by 10,000 to get CPU ms. The threads are sampled in sequence. Check the reported walk duration before attributing waits. Stack collection briefly suspends each inspected thread. Treat these runs as diagnostics, keep the files private and unset the switch for comparisons.

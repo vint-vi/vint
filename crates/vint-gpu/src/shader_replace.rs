@@ -1,7 +1,7 @@
 //! Our own compiled shaders in place of the translator's output, chosen by
 //! the title program's hash (the binding contract: `shaders/replace/README.md`).
 //!
-//! The folder ([`folder`]) is `VINT_SHADER_REPLACE=<folder>` when that is
+//! The folder (`folder`) is `VINT_SHADER_REPLACE=<folder>` when that is
 //! set, else the first that exists of `shader-replace` in the executable's
 //! folder (a distribution's layout) and `..\..\shader-replace` from it (the
 //! build tree: the executable is `target\<target>\<profile>\vint.exe`,
@@ -24,7 +24,7 @@
 //! declare, leaves the translation in place.
 //!
 //! Beside a container, `<hash>.<stage>.views` declares the structure views
-//! the replacement traces with ray queries ([`View`]): what the translation
+//! the replacement traces with ray queries (`View`): what the translation
 //! of a program in `sites::TABLE` declares when its walk is substituted, for
 //! a program whose walk is not. [`apply`] adds them to the translation's
 //! interface. A view declared with `positions` also has its top level's
@@ -35,7 +35,7 @@
 //! "heap slots").
 //!
 //! A program that does not translate has no interface to take. Its
-//! replacement comes with `<hash>.<stage>.interface` ([`Interface`]): the
+//! replacement comes with `<hash>.<stage>.interface` (`Interface`): the
 //! interface is made from the console's layout and that file
 //! ([`without_translation`]).
 
@@ -782,9 +782,9 @@ fn apply_file(
             return None;
         }
     };
-    let undeclared = file.bindings.iter().find_map(|b| {
+    let undeclared = file.bindings.iter().find(|b| {
         let unbounded = b.upper < b.lower || b.upper - b.lower >= 256;
-        (unbounded || (b.lower..=b.upper).any(|r| !declared(&with, b, r))).then_some(b)
+        unbounded || (b.lower..=b.upper).any(|r| !declared(&with, b, r))
     });
     if let Some(b) = undeclared {
         REFUSED.fetch_add(1, Relaxed);
@@ -871,7 +871,7 @@ pub fn untranslated(hash: &str, stage: &str) {
 /// - root descriptors (`Descriptor` parameters) as root views `b`, `t` or
 ///   `u<root parameter> space1` by the kind the used-resource list gives (a
 ///   root UAV gets no bias dword: the replacement reads it from its start);
-/// - what the file adds ([`Interface`]).
+/// - what the file adds (`Interface`).
 ///
 /// A program with a spilled user-data table is refused (its parameters'
 /// dwords are not where the layout says), as is a layout parameter of another

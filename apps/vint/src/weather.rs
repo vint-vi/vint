@@ -516,6 +516,16 @@ unsafe fn query_story_min_rank(t: &At) -> i32 {
 // Detour implementations
 // ---------------------------------------------------------------------------
 
+/// A negative offset wraps forward to the same day in a positive-length
+/// season. Positive offsets can refer to later cycles and must stay intact.
+fn forward_day_offset(offset: i32, days: i32) -> i32 {
+    if offset < 0 {
+        offset.rem_euclid(days)
+    } else {
+        offset
+    }
+}
+
 /// Fix 2a: Season-suffix / runtime `DayPattern` lookup + non-negative `day_offset`.
 extern "system" fn hook_find_weather_in_season(
     type_idx: i32,
@@ -589,14 +599,11 @@ extern "system" fn hook_find_weather_in_season(
             let sets = get::<*const SetEntry>(t.g(g.weather_sets_ptr));
             let num_days = i32::from((*(*sets.add(ci)).cycles.add(si)).count);
             if num_days > 0 {
-                let mut day_off = *out_day_off;
-                while day_off < 0 {
-                    day_off += num_days;
-                }
+                let mut day_off = forward_day_offset(*out_day_off, num_days);
                 let clk = get::<DateTime>(t.g(g.clock));
                 let raw_days = t.days_since_year(&clk, 1970);
-                if raw_days + day_off <= 0 && *out_time_off < 0.0 {
-                    day_off += num_days;
+                if i64::from(raw_days) + i64::from(day_off) <= 0 && *out_time_off < 0.0 {
+                    day_off = day_off.saturating_add(num_days);
                 }
                 *out_day_off = day_off;
             }
@@ -631,6 +638,12 @@ extern "system" fn hook_handoff_to_dynamic(type_idx: i32, allow_fallback: u8) {
 /// Fix 2c: Also clear `persist_after_over` when `CLEAR_WEATHER_TYPE_PERSIST`
 /// runs mid-overtime transition.
 extern "system" fn hook_clear_weather_persist() {
+    // Reset and the watchdog can also call this directly, even if the
+    // clear detour failed. Its original address is then still zero.
+    let original = ORIG_CLEAR_WEATHER_PERSIST.load(Ordering::Acquire);
+    if original == 0 {
+        return;
+    }
     let t = at();
     unsafe {
         let g = &t.w.globals;
@@ -642,8 +655,8 @@ extern "system" fn hook_clear_weather_persist() {
             tracing::debug!("weather: cleared mid-overtime persist flag for type #{over}");
         }
     }
-    let orig: extern "system" fn() =
-        unsafe { std::mem::transmute(ORIG_CLEAR_WEATHER_PERSIST.load(Ordering::Acquire)) };
+    // SAFETY: a successful detour published the original function.
+    let orig: extern "system" fn() = unsafe { std::mem::transmute(original) };
     orig();
 }
 
@@ -718,7 +731,7 @@ extern "system" fn hook_get_prev_day_pattern(state: *const SeasonDayState) -> us
                 tracing::debug!("weather: day-0 previous-day wraparound prevented ({n}x)");
             }
         }
-        let prev_idx = (s.day_idx + num_days - 1) % num_days;
+        let prev_idx = s.day_idx.checked_sub(1).unwrap_or(num_days - 1) % num_days;
         let pat_idx = *cyc.days.add(prev_idx as usize) as usize;
         let pat_count = usize::from(get::<u16>(t.g(g.day_patterns_count)));
         if pat_idx >= pat_count {
@@ -754,7 +767,7 @@ extern "system" fn hook_update_overtime(allow_complete: u8) -> u8 {
 
         // Guard against 0/0 NaN if duration <= 0 or NaN.
         let mut dur_ms = get::<f32>(t.g(g.over_dur_ms));
-        if !(dur_ms > 0.0) {
+        if dur_ms.is_nan() || dur_ms <= 0.0 {
             dur_ms = 1.0;
             put::<f32>(t.g(g.over_dur_ms), dur_ms);
             put::<f32>(t.g(g.over_rem_ms), 0.0);
@@ -775,9 +788,13 @@ extern "system" fn hook_update_overtime(allow_complete: u8) -> u8 {
                 && get::<i32>(t.g(g.force_type_idx)) >= 0
                 && get::<i32>(t.g(g.over_type_idx)) == -1
             {
-                let handoff: extern "system" fn(i32, u8) =
-                    std::mem::transmute(ORIG_HANDOFF_TO_DYNAMIC.load(Ordering::Acquire));
-                handoff(over_before, 1);
+                // The handoff is separately detoured. Its absence leaves
+                // the residual-force fallback below available.
+                let original = ORIG_HANDOFF_TO_DYNAMIC.load(Ordering::Acquire);
+                if original != 0 {
+                    let handoff: extern "system" fn(i32, u8) = std::mem::transmute(original);
+                    handoff(over_before, 1);
+                }
                 if get::<i32>(t.g(g.force_type_idx)) >= 0 && get::<i32>(t.g(g.over_type_idx)) == -1
                 {
                     t.clear_forced_weather();
@@ -1247,4 +1264,22 @@ pub fn install(blake3_hex: &str, base: usize) {
     }
 
     tracing::info!("weather: dynamic weather & season fixes installed ({placed}/11 hooks)");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_clear_detour_is_safe_for_direct_callers() {
+        hook_clear_weather_persist();
+    }
+
+    #[test]
+    fn only_negative_offsets_wrap_into_the_current_season() {
+        assert_eq!(forward_day_offset(-1, 7), 6);
+        assert_eq!(forward_day_offset(-14, 7), 0);
+        assert_eq!(forward_day_offset(i32::MIN, 7), 5);
+        assert_eq!(forward_day_offset(14, 7), 14);
+    }
 }

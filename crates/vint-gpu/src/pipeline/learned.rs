@@ -180,14 +180,11 @@ impl History {
                 body.extend_from_slice(key.as_bytes());
             }
         }
-        let tmp = dir.join(format!("{FILE}.{}.tmp", std::process::id()));
-        {
-            let mut out = fs::File::create(&tmp)?;
+        super::blobs::publish(&dir.join(FILE), |out| {
             out.write_all(blake3::hash(&body).as_bytes())?;
             out.write_all(&body)?;
-            out.sync_data()?;
-        }
-        fs::rename(tmp, dir.join(FILE))?;
+            out.sync_data()
+        })?;
         let (compute, masks) = merged.counts();
         tracing::info!(
             added,

@@ -2,7 +2,7 @@
 id: "observations"
 title: "RX 9070 XT evidence from an earlier run"
 kind: "observation"
-revision: "7f9a30373fc712ffde3bdec0cd7f7dc26ae4c5e5"
+revision: "3b97bc37fdca6be84b7e2a239c64eaed615ffdb5cedb55a688f199f4e58b2e28"
 tags: ["rdna4","historical","baseline","frame-time","mip","stutter","workload"]
 symbols: ["TEX_PARTS","COPY_STATS","intervals_line","perf_reports"]
 ---
@@ -24,7 +24,7 @@ python tools/perf_reports.py $log --min-draws 5000 --max-draws 6999
 rg 'intervals_line|SUBMISSION_US|TEX_PARTS|COPY_STATS' crates/vint-gpu/src/host.rs
 ```
 
-[Parser](../../tools/perf_reports.py) reads the five relevant text lines per report and emits JSON. Windows start with the present distribution. `p50`, `p95`, `p99`, `maximum` and stage costs cover roughly five seconds. `fps`, `frame`, `prep`, `copy`, `copy_mb`, `wait`, `back`, `draws`, `drops` and `making` are from **only the final roughly one-second bucket**. Timing fields are milliseconds, most costs per frame. Compare historical `host.rs` lines 13364–13434, 13596 and 13730–13790 with the [current meter](../../crates/vint-gpu/src/host.rs#L16065). `tex_residual` subtracts four rounded subfields per report and is approximate.
+[Parser](../../tools/perf_reports.py) reads the five relevant text lines per report and emits JSON. Windows start with the present distribution. `p50`, `p95`, `p99`, `maximum` and stage costs cover roughly five seconds. `fps`, `frame`, `prep`, `copy`, `copy_mb`, `wait`, `back`, `draws`, `drops` and `making` are from **only the final roughly one-second bucket**. Timing fields are milliseconds, most costs per frame. Compare historical `host.rs` lines 13364–13434, 13596 and 13730–13790 with the [current meter](../../crates/vint-gpu/src/host.rs#L15917). `tex_residual` subtracts four rounded subfields per report and is approximate.
 
 ## What the reports show
 
@@ -46,6 +46,6 @@ Split at a report p99 of 33.33 ms as a diagnostic threshold. The two groups have
 | Buffer copy sends, MiB/frame | 27.35 | 29.05 |
 | List recycling, ms/frame | 3.3 | 3.5 |
 
-The increase in mip activity survives a coarse draw-count restriction. Scene, speed, asset mix and visibility remain uncontrolled. The [mip estimate](../../crates/vint-gpu/src/host.rs#L9351) allocates shared time heuristically. A 0.70 ms difference in **average** stage cost cannot be subtracted from a difference in **tail** intervals.
+The increase in mip activity survives a coarse draw-count restriction. Scene, speed, asset mix and visibility remain uncontrolled. The [mip estimate](../../crates/vint-gpu/src/host.rs#L9206) allocates shared time heuristically. A 0.70 ms difference in **average** stage cost cannot be subtracted from a difference in **tail** intervals.
 
 At 17:13:38 UTC one report showed p99 759.5 ms and maximum 1,053.1 ms with final-bucket wait 0.0 ms. The stall context is unknown. This illustrates why the [investigation](plan.md) needs individual frame events. Prioritise texture-stage attribution and independently test the [new copy ordering](queues.md). The older run cannot measure a change introduced later.

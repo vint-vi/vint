@@ -2,7 +2,7 @@
 id: "frame-generation"
 title: "FSR presets and frame generation"
 kind: "source"
-revision: "e85cce67c6f06a273961fc61a66f14807c87d52225e3b60fa1eff0c3e499a40d"
+revision: "3b97bc37fdca6be84b7e2a239c64eaed615ffdb5cedb55a688f199f4e58b2e28"
 tags: ["FSR 4","frame generation","F10","AMD","presets","resolution","Native AA","Quality","interpolation"]
 symbols: ["GameLink","LaunchPlan","UpscalePreset","preset_size","ask_preset","ask_line","Preference","pinned_version","Made","FSR_RUNS","fsr_version"]
 ---
@@ -13,7 +13,7 @@ symbols: ["GameLink","LaunchPlan","UpscalePreset","preset_size","ask_preset","as
 
 Output resolution, the preset and the generation provider are separate choices. [Overview and Display](../../launcher/Options.cs) edit the same `UpscaleQuality` entry. The [launcher mapping](../../launcher/GameSettings.cs) sends it to `upscaler_mode` in the [Picture menu](picture-menu.md). The desktop launcher imports a subsequent menu change on return unless the player made a newer launcher edit. The stored tokens `Profile` and `native` display as Auto and Native AA. A legacy custom Ultra Quality entry in the launcher becomes Native AA to preserve detail.
 
-The [settings table](../../crates/vint-game/src/settings.rs#L375) uses [AMD's five ratios](https://gpuopen.com/manuals/fsr_sdk/techniques/super-resolution-ml/). The [renderer](../../crates/vint-gpu/src/dlss.rs#L325) takes the new preset at a frame reset and rounds each axis to the nearest multiple of 16 without exceeding the output. Auto follows the output height. Through 1080 it uses Native AA, from 2160 it uses Performance and in between it uses Quality. XeSS shares the size choice. The game renderer uses its own path.
+The [settings table](../../crates/vint-game/src/settings.rs#L346) uses [AMD's five ratios](https://gpuopen.com/manuals/fsr_sdk/techniques/super-resolution-ml/). The [renderer](../../crates/vint-gpu/src/dlss.rs#L383) takes the new preset at a frame reset and rounds each axis to the nearest multiple of 16 without exceeding the output. Auto follows the output height. Through 1080 it uses Native AA, from 2160 it uses Performance and in between it uses Quality. XeSS shares the size choice. The game renderer uses its own path.
 
 | FSR preset | Output divided by | Actual input for 2560 × 1440 |
 |---|---:|---:|
@@ -40,9 +40,31 @@ For a new measurement verify `max_render` and `max_upscale` in the most recent a
 
 The [launch plan](../../launcher/LaunchPlan.cs) sets `VINT_FRAME_GENERATOR=fsr` and `VINT_FRAME_GENERATION=2x` for the three FSR choices. Auto on older GPUs retains a 3.1 preference. An explicit `VINT_FSR_FG_VERSION` in advanced settings supplies the launch preference for Auto. The upscaler's `VINT_FSR_VERSION` and `fsr_version` setting remain independent. The launcher can select FSR to supply the inputs needed by generation. XeSS generation requires enabling it at launch.
 
-The [live choice](../../crates/vint-gpu/src/dlssfg.rs#L254) enters the [feature key](../../crates/vint-gpu/src/dlssfg.rs#L985). Changing between FSR families replaces the generation context and resets the interpolation history even at the same resolution. [Provider selection](../../crates/vint-gpu/src/fsrfg.rs#L117) matches whole version components. A missing or rejected pin falls back to AMD's selection. Read the active provider from the newly created context in the [HUD](../../crates/vint-gpu/src/overlay/perf.rs#L1510) or `FSR frame generation: context made` in the log. An offered version alone proves only availability. An unsuccessful creation leaves original frames available.
+The [live choice](../../crates/vint-gpu/src/dlssfg.rs#L251) enters the [feature key](../../crates/vint-gpu/src/dlssfg.rs#L982). Changing between FSR families replaces the generation context and resets the interpolation history even at the same resolution. [Provider selection](../../crates/vint-gpu/src/fsrfg.rs#L120) matches whole version components. A missing or rejected pin falls back to AMD's selection. Read the active provider from the newly created context in the [HUD](../../crates/vint-gpu/src/overlay/perf.rs#L1521) or `FSR frame generation: context made` in the log. An offered version alone proves only availability. An unsuccessful creation leaves original frames available.
 
-## Radeon verification on 15 December 2026
+## Changing the render grid while generating frames
+
+A preset change can recreate the title's upscaler without resizing the window. [Accepting a new choice](../../crates/vint-gpu/src/dlss.rs#L326) distinguishes a live change from the initial selection and an unchanged setting. With the generator running, the [input reset](../../crates/vint-gpu/src/dlssfg.rs#L1756) marks camera history invalid, uses the existing bounded generator fence wait, and clears pending and submitted depth and motion inputs plus cached copies. The pacer can still display pictures composed for the same window. Publishing an empty pending queue and its fast-path flag takes the same lock as recording new inputs.
+
+On the RX 9070 XT, switching between Quality and Native AA in either direction intermittently caused device removal with both FSR frame generation and [Ray Regeneration](ray-regeneration.md) active. The last partially completed list often included an indirect lighting dispatch. The recently freed allocation named by DRED varied. That evidence does not identify a particular texture or shader. Both the binding pool and an input reset on their own proved insufficient.
+
+Even a full stop of the interpolation context passed six changes on one launch and failed on the next launch. After the two effects have run together, [the renderer](../../crates/vint-gpu/src/dlss.rs#L117) therefore keeps the current render grid for the rest of that process. The [F10 menu](../../crates/vint-hle/src/settings.rs#L78) saves preset and upscaler edits for the next start. The reason appears with the active choice and restart hint. Turning off either effect later in the session does not clear the safeguard. Frame generation and denoiser controls remain live. If either effect stays off throughout the run, preset changes remain live when the reset hook is available.
+
+Verify on an isolated save and cache. Start at Quality with FSR 4 upscaling, generation on Auto and Ray Regeneration on All. After both are active, select Native AA. Check that the file changed, F10 still names Quality for this run and the active render size stays at 1712 × 960. Restart through the launcher with no newer launcher edit and check for a 2560 × 1440 input. Check provider changes and both manual and exit profile footers. Repeat a live preset switch with Ray Regeneration off from startup as a control.
+
+## Release candidate checks on 15 December 2026
+
+Three isolated launches used the packaged local runner `42629fecdb28782d44bfef3710615a0fdc6e55f618595d8b6a0c3a38e8975477` on the RX 9070 XT. Each ran Smooth mode, VISE and NoFilter at 2560 × 1440. All three changed the generation preference from Auto to FSR 4, 3.1, 4 and back to Auto, with the expected providers in the log. All six recording footers were complete with zero lost records and swap errors. These checks include background intervals and do not measure foreground FPS.
+
+| Start | Ray Regeneration | F10 result | Manual stop, frames | Exit, frames | GPU memory diagnostics |
+|---|---|---|---:|---:|---:|
+| Quality | All | Native AA saved, rendered at 1712 × 960 | 572 | 275 | 0 |
+| Native AA from the previous launch | All | Quality saved, rendered at 2560 × 1440 | 475 | 232 | 0 |
+| Quality | Off | Live change to Native AA and back to Quality | 617 | 229 | 26 |
+
+All three exited with code zero and no device removal. The control reported GPU-owned buffer overlap and read diagnostics. Each title also exceeded the one-second suspension wait on close. The safeguard avoids the observed trigger. The underlying memory lifetime question remains open.
+
+## Earlier Radeon verification on 15 December 2026
 
 Windows release build, RX 9070 XT, warm copied cache and isolated free-roam house save. Runner SHA-256 `279daffc922c42e7bc001396524a5d9015cf2c39fdad70cec0085a59ee9939c7`, generation DLL `e6843252f58b0341a0d80f6a20bc0d840643ee95bc48c22cac08745344577bb6`. This provider check preceded the monitor override removal and explicitly disabled that fallback. The 2560 × 1440 output used Quality, 1712 × 960 input, FSR upscaling 4.1.2, Complete, VISE off and Ray Regeneration off.
 

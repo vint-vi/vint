@@ -40,7 +40,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString};
+use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -356,6 +358,8 @@ pub(crate) fn waiting(learned_only: bool) -> bool {
 /// its last whole record, the pipelines with a quad mask variant, and
 /// the pipelines actually drawn with.
 struct Disk {
+    recipes_stamp: Stamp,
+    shaders_stamp: Stamp,
     keys: HashSet<String>,
     whole: u64,
     shaders: HashSet<String>,
@@ -368,14 +372,58 @@ struct Disk {
 
 static DISK: Mutex<Option<Disk>> = Mutex::new(None);
 
-/// Writes `bodies`, each behind its length, at `whole` of the file at
-/// `path` (behind `tag` in a new file); the file's length then.
+/// File lengths alone miss replacements of equal size. The keys are
+/// content hashes, never offsets into the files. A change of either stamp
+/// causes the next writer to rebuild both sets of hashes.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+struct Stamp {
+    len: u64,
+    created: u64,
+    written: u64,
+}
+
+fn stamp(file: &File) -> std::io::Result<Stamp> {
+    let metadata = file.metadata()?;
+    Ok(Stamp {
+        len: metadata.len(),
+        created: metadata.creation_time(),
+        written: metadata.last_write_time(),
+    })
+}
+
+/// Sharing permits readers of the complete prefix. Another writer or a
+/// replacement fails immediately, including one from an older build.
+/// Closing the handle releases the exclusion even on failure or exit.
+fn writer(path: &Path) -> std::io::Result<File> {
+    const FILE_SHARE_READ: u32 = 1;
+    File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(path)
+}
+
+/// Read through the held writer. Even a short read without an I/O error
+/// must abort the save before we try to repair a torn tail.
+fn contents(file: &mut File, stamp: Stamp) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    if bytes.len() as u64 != stamp.len {
+        return Err(std::io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(bytes)
+}
+
+/// Appends each body behind its length, starting just past the last
+/// complete record at `whole` (behind `tag` in a new file).
 fn append(
-    path: &Path,
+    file: &mut File,
     whole: u64,
     tag: &[u8; 8],
     bodies: &[(String, Vec<u8>)],
-) -> std::io::Result<u64> {
+) -> std::io::Result<Stamp> {
     let mut out = Vec::new();
     if whole == 0 {
         out.extend_from_slice(tag);
@@ -384,16 +432,15 @@ fn append(
         out.extend_from_slice(&(body.len() as u32).to_le_bytes());
         out.extend_from_slice(body);
     }
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path)?;
-    file.set_len(whole)?;
-    file.seek(SeekFrom::End(0))?;
+    // The caller holds both writers. Only a fresh parse under these
+    // handles can authorize shortening a file to repair a torn tail.
+    if file.seek(SeekFrom::End(0))? != whole {
+        file.set_len(whole)?;
+        file.seek(SeekFrom::Start(whole))?;
+    }
     file.write_all(&out)?;
     file.sync_data()?;
-    Ok(whole + out.len() as u64)
+    stamp(file)
 }
 
 /// Appends what was put aside and the files lack: the containers first,
@@ -421,19 +468,21 @@ pub(crate) fn save() -> Option<std::io::Result<(usize, usize)>> {
 }
 
 impl Disk {
-    fn read(dir: &Path) -> std::io::Result<Self> {
-        // A temporary read error must never turn into truncation of a valid
-        // shader store or recipe list when append() repairs a torn tail.
-        let read = |file| match std::fs::read(dir.join(file)) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-            result => result,
-        };
-        let (records, whole) = parse(&read(FILE)?);
+    fn read(
+        dir: &Path,
+        recipes: &mut File,
+        recipes_stamp: Stamp,
+        containers: &mut File,
+        shaders_stamp: Stamp,
+    ) -> std::io::Result<Self> {
+        let (records, whole) = parse(&contents(recipes, recipes_stamp)?);
         let mut shaders = HashSet::new();
-        let shaders_whole = visit_shaders(&read(SHADERS_FILE)?, |hash, _| {
+        let shaders_whole = visit_shaders(&contents(containers, shaders_stamp)?, |hash, _| {
             shaders.insert(hash.to_hex()[..16].to_owned());
         });
         Ok(Disk {
+            recipes_stamp,
+            shaders_stamp,
             keys: records.iter().map(Listed::key).collect(),
             whole,
             shaders,
@@ -448,26 +497,43 @@ impl Disk {
 
 impl Batch {
     fn save(&mut self, dir: &Path, disk: &mut Option<Disk>) -> std::io::Result<(usize, usize)> {
+        // Acquire both before draining anything. On contention save()
+        // requeues the whole batch in order for the next normal save.
+        let mut recipes = writer(&dir.join(FILE))?;
+        let mut shaders = writer(&dir.join(SHADERS_FILE))?;
+        let recipes_stamp = stamp(&recipes)?;
+        let shaders_stamp = stamp(&shaders)?;
         let disk = match disk {
-            Some(disk) => disk,
-            None => disk.insert(Disk::read(dir)?),
+            Some(disk)
+                if disk.recipes_stamp == recipes_stamp
+                    && disk.shaders_stamp == shaders_stamp
+                    && disk.whole == recipes_stamp.len
+                    && disk.shaders_whole == shaders_stamp.len =>
+            {
+                disk
+            }
+            _ => disk.insert(Disk::read(
+                dir,
+                &mut recipes,
+                recipes_stamp,
+                &mut shaders,
+                shaders_stamp,
+            )?),
         };
         self.shaders
             .retain(|(hash, _)| !disk.shaders.contains(hash));
         if !self.shaders.is_empty() {
-            disk.shaders_whole = append(
-                &dir.join(SHADERS_FILE),
-                disk.shaders_whole,
-                SHADERS_TAG,
-                &self.shaders,
-            )?;
+            disk.shaders_stamp =
+                append(&mut shaders, disk.shaders_whole, SHADERS_TAG, &self.shaders)?;
+            disk.shaders_whole = disk.shaders_stamp.len;
             disk.shaders
                 .extend(self.shaders.drain(..).map(|(hash, _)| hash));
         }
         self.keys.retain(|(key, _)| !disk.keys.contains(key));
         let count = self.keys.len();
         if count != 0 {
-            disk.whole = append(&dir.join(FILE), disk.whole, TAG, &self.keys)?;
+            disk.recipes_stamp = append(&mut recipes, disk.whole, TAG, &self.keys)?;
+            disk.whole = disk.recipes_stamp.len;
             disk.keys.extend(self.keys.drain(..).map(|(key, _)| key));
         }
         for (file, fresh, saved) in [
@@ -802,10 +868,123 @@ mod tests {
     use super::*;
 
     #[test]
+    fn overlapping_saves_retry_without_truncating_another_writers_records() -> std::io::Result<()> {
+        use std::fs;
+
+        fn recipe(data: &[u8]) -> Batch {
+            let hash = blake3::hash(data).to_hex()[..16].to_owned();
+            let mut body = vec![1, 5]; // one compute shader
+            body.extend_from_slice(&u64::from_str_radix(&hash, 16).unwrap().to_le_bytes());
+            body.push(0);
+            Batch {
+                keys: vec![(listed(&body).unwrap().key(), body)],
+                shaders: vec![(hash, data.to_vec())],
+                ..Batch::default()
+            }
+        }
+
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+        let dir = std::env::temp_dir().join(format!(
+            "vint-created-{}-{}",
+            std::process::id(),
+            now.as_nanos()
+        ));
+        fs::create_dir(&dir)?;
+        let (mut a, mut b) = (None, None);
+        assert_eq!(recipe(b"one").save(&dir, &mut a)?, (1, 1));
+        assert_eq!(recipe(b"two").save(&dir, &mut b)?, (1, 2));
+
+        // Simulate the other process holding a writer open. Readers can
+        // still observe the complete prefix. No part of a blocked batch
+        // should be drained before both binary files are available.
+        let held = writer(&dir.join(FILE))?;
+        let prefix = fs::read(dir.join(SHADERS_FILE))?;
+        let mut retry = recipe(b"three");
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    assert!(retry.save(&dir, &mut a).is_err());
+                })
+                .join()
+                .unwrap();
+        });
+        assert_eq!(retry.shaders.len(), 1);
+        assert_eq!(retry.keys.len(), 1);
+        assert_eq!(fs::read(dir.join(SHADERS_FILE))?, prefix);
+        let recipes = fs::read(dir.join(FILE))?;
+        assert_eq!(parse(&recipes).0.len(), 2);
+        drop(held);
+
+        // The first writer still remembers only "one". Retrying must
+        // preserve "two" in both files, including its original key.
+        assert_eq!(retry.save(&dir, &mut a)?, (1, 3));
+        assert_eq!(recipe(b"three").save(&dir, &mut b)?, (0, 3));
+        let all = fs::read(dir.join(FILE))?;
+        assert!(all.starts_with(&recipes));
+        assert_eq!(parse(&all).0.len(), 3);
+        let shaders = fs::read(dir.join(SHADERS_FILE))?;
+        assert!(shaders.starts_with(&prefix));
+        let mut bodies = Vec::new();
+        let whole = visit_shaders(&shaders, |_, data| bodies.push(data));
+        assert_eq!(whole, shaders.len() as u64);
+        assert_eq!(bodies, [b"one".as_slice(), b"two", b"three"]);
+        assert_eq!(
+            a.as_ref().unwrap().recipes_stamp,
+            stamp(&File::open(dir.join(FILE))?)?
+        );
+        assert_eq!(
+            a.as_ref().unwrap().shaders_stamp,
+            stamp(&File::open(dir.join(SHADERS_FILE))?)?
+        );
+
+        // The last record is replaced with another of equal size. Make
+        // its timestamp unambiguous even on a coarse filesystem clock.
+        let other = recipe(b"other");
+        for (file, bytes, tail) in [
+            (FILE, &all, &other.keys[0].1),
+            (SHADERS_FILE, &shaders, &other.shaders[0].1),
+        ] {
+            let mut file = writer(&dir.join(file))?;
+            file.seek(SeekFrom::Start((bytes.len() - tail.len()) as u64))?;
+            file.write_all(tail)?;
+            file.set_modified(
+                std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000),
+            )?;
+        }
+        assert_eq!(recipe(b"three").save(&dir, &mut a)?, (1, 4));
+
+        // A partial length word left by a killed writer can be repaired,
+        // preserving the intact prefix across both appends.
+        for file in [FILE, SHADERS_FILE] {
+            File::options()
+                .append(true)
+                .open(dir.join(file))?
+                .write_all(&[1, 0])?;
+        }
+        assert_eq!(recipe(b"five").save(&dir, &mut a)?, (1, 5));
+        let all = fs::read(dir.join(FILE))?;
+        assert_eq!(parse(&all).1, all.len() as u64);
+        let shaders = fs::read(dir.join(SHADERS_FILE))?;
+        let mut bodies = Vec::new();
+        let whole = visit_shaders(&shaders, |_, data| bodies.push(data));
+        assert_eq!(whole, shaders.len() as u64);
+        assert_eq!(
+            bodies,
+            [b"one".as_slice(), b"two", b"other", b"three", b"five"]
+        );
+        fs::remove_file(dir.join(FILE))?;
+        fs::remove_file(dir.join(SHADERS_FILE))?;
+        fs::remove_dir(dir)
+    }
+
+    #[test]
     fn pipeline_learning_retry_keeps_all_unwritten_keys_and_preserves_order() {
         let dir = std::env::temp_dir().join(format!("vint-learning-retry-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
-        let mut disk = Some(Disk::read(&dir).unwrap());
+        let mut disk = None;
+        Batch::default().save(&dir, &mut disk).unwrap();
         let key = "a".repeat(32);
         let next = "b".repeat(32);
         let mut batch = Batch::default();
@@ -827,7 +1006,9 @@ mod tests {
         batch.retry(&mut later);
         assert_eq!(later.save(&dir, &mut disk).unwrap(), (0, 0));
         assert!(!later.waiting());
-        let loaded = Disk::read(&dir).unwrap();
+        let mut loaded = None;
+        Batch::default().save(&dir, &mut loaded).unwrap();
+        let loaded = loaded.unwrap();
         assert!(loaded.used.contains(&key));
         assert!(loaded.drawn.contains(&key));
         assert_eq!(

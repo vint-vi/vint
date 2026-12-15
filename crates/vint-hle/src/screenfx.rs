@@ -276,6 +276,25 @@ pub unsafe fn install(blake3_hex: &str, base: usize) {
     }
 }
 
+/// Seed the compositing and settings paths with the same launcher default.
+pub fn from_env() {
+    ask_vignette(None);
+}
+
+/// Without the title hook, preserve the inherited composite rather than
+/// switching just the shader and claiming the whole effect changed.
+pub(crate) fn ask_vignette(value: Option<bool>) {
+    let value = value.filter(|_| HOOKED.load(Ordering::Acquire));
+    vint_gpu::picture::ask(vint_gpu::picture::Effect::Vignette, value);
+}
+
+pub(crate) fn vignette_status() -> String {
+    if !HOOKED.load(Ordering::Acquire) {
+        return vint_core::i18n::text("status.picture_no_hook").to_owned();
+    }
+    vint_gpu::picture::status(vint_gpu::picture::Effect::Vignette)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -395,23 +414,4 @@ mod tests {
         unsafe { restore_vignettes(table.as_mut_ptr(), &were) };
         assert_eq!(table, before);
     }
-}
-
-/// Seed the compositing and settings paths with the same launcher default.
-pub fn from_env() {
-    ask_vignette(None);
-}
-
-/// Without the title hook, preserve the inherited composite rather than
-/// switching just the shader and claiming the whole effect changed.
-pub(crate) fn ask_vignette(value: Option<bool>) {
-    let value = value.filter(|_| HOOKED.load(Ordering::Acquire));
-    vint_gpu::picture::ask(vint_gpu::picture::Effect::Vignette, value);
-}
-
-pub(crate) fn vignette_status() -> String {
-    if !HOOKED.load(Ordering::Acquire) {
-        return vint_core::i18n::text("status.picture_no_hook").to_owned();
-    }
-    vint_gpu::picture::status(vint_gpu::picture::Effect::Vignette)
 }

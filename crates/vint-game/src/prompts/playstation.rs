@@ -584,25 +584,40 @@ fn look(movie: &Movie, shape: u16) -> Option<(Room, [u8; 4])> {
 /// keeps its picture.
 fn redrawn(
     movie: &Movie,
-    redraw: Redraw,
+    number: u32,
     shapes: &[u16],
     glyphs: &HashMap<char, Glyph>,
     stick_disc: Option<f64>,
 ) -> Option<Vec<ShapeBody>> {
-    let [back, .., front] = *shapes else {
+    let redraw = redraw(controls(number)?)?;
+    let back_look = shapes.first().and_then(|&id| look(movie, id));
+    let front_look = shapes.last().and_then(|&id| look(movie, id));
+    // Keep diagnostics for unreadable icons too. Looking up a shape scans
+    // the movie's tags, so reuse both results for drawing below.
+    #[cfg(windows)]
+    tracing::info!(
+        icon = number,
+        ?redraw,
+        shapes = shapes.len(),
+        back = ?back_look.map(|(_, rgba)| rgba),
+        front = ?front_look.map(|(_, rgba)| rgba),
+        "prompts: PlayStation icon"
+    );
+    let [back, ref between @ .., front] = *shapes else {
         return None;
     };
-    let (frame, frame_rgba) = look(movie, back)?;
-    let (room, rgba) = look(movie, front)?;
+    let (frame, frame_rgba) = back_look?;
+    let (room, rgba) = front_look?;
     let drawn = |contours: &[Contour<Twips>]| gfx::shape(front, rgba, &rounded(contours));
     // The face symbols' disc, from the letter's height.
     let disc = (room[3] - room[1]) / LETTER_IN_DISC;
     let across = (frame[2] - frame[0]).min(frame[3] - frame[1]);
-    // The shapes between the back and the front, drawn empty.
-    let between = || {
-        shapes[1..shapes.len() - 1]
-            .iter()
-            .map(|&shape| gfx::shape(shape, rgba, &[]))
+    // Unused shapes must stay in the movie with an empty drawing.
+    let clear = |bodies: &mut Vec<ShapeBody>, unused: &[u16]| {
+        for &id in unused {
+            bodies.push(gfx::shape(id, rgba, &[])?);
+        }
+        Some(())
     };
     Some(match redraw {
         Redraw::Face(face) => vec![drawn(&symbol(face, middle(frame), disc))?],
@@ -619,7 +634,7 @@ fn redrawn(
                 )?,
                 drawn(&lettering(text, glyphs, room)?.concat())?,
             ];
-            bodies.extend(between().collect::<Option<Vec<_>>>()?);
+            clear(&mut bodies, between)?;
             bodies
         }
         Redraw::Touchpad => {
@@ -630,14 +645,14 @@ fn redrawn(
             let shrunk = touchpad_grown(middle(frame), across, -across * TOUCHPAD_RING);
             let outline = ring(silhouette.clone(), &shrunk);
             let mut bodies = vec![gfx::shape(back, frame_rgba, &rounded(&[silhouette]))?];
-            bodies.extend(between().collect::<Option<Vec<_>>>()?);
+            clear(&mut bodies, between)?;
             bodies.push(gfx::shape(front, rgba, &rounded(&outline))?);
             bodies
         }
         Redraw::Options => {
             let button = options(middle(frame), across);
             let mut bodies = vec![gfx::shape(back, frame_rgba, &rounded(&button))?];
-            bodies.extend(between().collect::<Option<Vec<_>>>()?);
+            clear(&mut bodies, between)?;
             bodies.push(gfx::shape(front, rgba, &[])?);
             bodies
         }
@@ -656,7 +671,7 @@ fn redrawn(
                     .collect()
             };
             let mut bodies = vec![gfx::shape(back, DPAD_IDLE, &rounded(&arrows(false)))?];
-            bodies.extend(between().collect::<Option<Vec<_>>>()?);
+            clear(&mut bodies, between)?;
             bodies.push(gfx::shape(front, DPAD_PRESSED, &rounded(&arrows(true)))?);
             bodies
         }
@@ -669,22 +684,15 @@ fn redrawn(
             ];
             // The first shape between, when there is one, outlines the tag in the
             // letters' colour; the others go.
-            let mut spare = shapes[1..shapes.len() - 1].iter();
-            if let Some(&shape) = spare.next() {
+            if let Some((&shape, rest)) = between.split_first() {
                 bodies.push(gfx::shape(shape, rgba, &rounded(&outline))?);
+                clear(&mut bodies, rest)?;
             }
-            bodies.extend(
-                spare
-                    .map(|&shape| gfx::shape(shape, rgba, &[]))
-                    .collect::<Option<Vec<_>>>()?,
-            );
             bodies
         }
         Redraw::Trigger(text) => {
             // The two front shapes, left one first.
-            let [.., _, next, _] = *shapes else {
-                return None;
-            };
+            let (&next, rest) = between.split_last()?;
             let (other, other_rgba) = look(movie, next)?;
             let mut pair = [(next, other, other_rgba), (front, room, rgba)];
             pair.sort_by(|a, b| middle(a.1)[0].total_cmp(&middle(b.1)[0]));
@@ -699,8 +707,8 @@ fn redrawn(
             // are white discs. (Filled with the back shape's black, it was a black box
             // with black letters.) With no shape between, the back shape is the tag,
             // in a colour the letters stand out on.
-            let rest = &shapes[1..shapes.len() - 2];
-            let mut bodies = match rest.first() {
+            let mut spare = rest.iter();
+            let mut bodies = match spare.next() {
                 Some(&body) => {
                     let body_rgba = look(movie, body).map_or(frame_rgba, |(_, rgba)| rgba);
                     let fill = tag_fill(left_rgba, &[body_rgba, frame_rgba]);
@@ -722,12 +730,7 @@ fn redrawn(
             };
             bodies.push(gfx::shape(left, left_rgba, &rounded(&first))?);
             bodies.push(gfx::shape(right, right_rgba, &rounded(&second))?);
-            bodies.extend(
-                rest.iter()
-                    .skip(1)
-                    .map(|&shape| gfx::shape(shape, rgba, &[]))
-                    .collect::<Option<Vec<_>>>()?,
-            );
+            clear(&mut bodies, spare.as_slice())?;
             bodies
         }
     })
@@ -761,25 +764,7 @@ pub(crate) fn playstation(
         .map(|(room, _)| (room[2] - room[0]).min(room[3] - room[1]));
     let bodies: Vec<ShapeBody> = icons
         .iter()
-        .filter_map(|(number, shapes)| {
-            let redraw = redraw(controls(*number)?)?;
-            // What each redrawn icon was made of, once (the title reads the movie once): a
-            // shape drawn in a colour that does not suit it is found from here.
-            let colour = |shape: Option<&u16>| {
-                shape
-                    .and_then(|&shape| look(&movie, shape))
-                    .map(|(_, rgba)| rgba)
-            };
-            tracing::info!(
-                icon = number,
-                ?redraw,
-                shapes = shapes.len(),
-                back = ?colour(shapes.first()),
-                front = ?colour(shapes.last()),
-                "prompts: PlayStation icon"
-            );
-            redrawn(&movie, redraw, shapes, &glyphs, stick_disc)
-        })
+        .filter_map(|(number, shapes)| redrawn(&movie, *number, shapes, &glyphs, stick_disc))
         .flatten()
         .collect();
     if bodies.is_empty() {
@@ -793,8 +778,8 @@ mod tests {
     use vint_core::pad::PadControl;
     use vint_formats::gfx::{self, Contour, Edge, Movie, Point, ShapeLook};
 
-    use super::super::fixtures::{icon_movie, known_icons};
-    use super::super::{Glyph, ICONS, Refusal, controls};
+    use super::super::fixtures::{icon_movie, known_icons, square};
+    use super::super::{ICONS, Refusal, controls};
     use super::{
         Redraw, Symbol, Twips, arrow, inset, options, playstation, polygon, redraw, ring, rounded,
         rounded_box, symbol, tag_fill, touchpad, triangle_corners, turning,
@@ -864,19 +849,6 @@ mod tests {
             })
             .collect();
         movie.replace_shapes(&bodies).unwrap()
-    }
-
-    /// A square half an em wide on the baseline, clockwise with y up.
-    fn square(_: char) -> Option<Glyph> {
-        Some(Glyph {
-            contours: vec![Contour {
-                start: [0.0, 0.0],
-                edges: [[0.0, 0.5], [0.5, 0.5], [0.5, 0.0], [0.0, 0.0]]
-                    .map(Edge::Line)
-                    .to_vec(),
-            }],
-            advance_ems: 0.6,
-        })
     }
 
     /// Each shape's look in a movie, by id.

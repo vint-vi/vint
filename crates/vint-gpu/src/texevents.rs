@@ -1,7 +1,7 @@
 //! Textures driven by the title's events: placed views, and texture
 //! objects the title fills. Textures the host writes hold what the host
 //! wrote (`crate::texture`), but for a lock of the title's that writes one
-//! ([`lock_written`]).
+//! (`lock_written`).
 //!
 //! A texture the title places in memory and views with device method 0x230
 //! changes only at an event of the title's: the view's creation
@@ -9,38 +9,38 @@
 //! level, and the release of its memory (a placed chunk's release, the
 //! pager's unmap). Here:
 //!
-//! - At a 0x230 call with a texture view ([`placed`]) the host texture
+//! - At a 0x230 call with a texture view (`placed`) the host texture
 //!   holding exactly the levels the view shows is described (a registry
 //!   entry by start address), or the entry's own is to be filled again for
 //!   the same description and first level, and its upload is queued in
 //!   event order. After the call the texture is made by the first that
-//!   needs it ([`Hosted`]), and the levels' bytes are read from the address
+//!   needs it (`Hosted`), and the levels' bytes are read from the address
 //!   the view names and detiled into upload memory, by the layer's texture
-//!   thread or by the drain that reaches the upload first ([`Late`]): the
+//!   thread or by the drain that reaches the upload first (`Late`): the
 //!   title keeps the memory a view names as it is until it releases it.
 //! - A submission puts the queued copies on the host queue ahead of its
-//!   lists (`Host::texture_send`, [`take`]), then makes the slots the events
+//!   lists (`Host::texture_send`, `take`), then makes the slots the events
 //!   wrote. A slot that shows the same texture at other levels keeps
 //!   showing it until every list that can read the slot is ordered after
-//!   the new texture's copy ([`hold`], on every path that makes a slot).
-//! - Every host view of such a record ([`lookup`]) is the entry's texture,
+//!   the new texture's copy (`hold`, on every path that makes a slot).
+//! - Every host view of such a record (`lookup`) is the entry's texture,
 //!   found by address and description; no title memory is read for it.
 //! - A release takes the entries starting in the range out, and the slots
 //!   showing their textures are made null at the next drain. Releases: a
 //!   placed chunk's, the pager's unmap, and a mip handle's release.
 //!
 //! A view of memory where a texture object lies (one the title created at
-//! that address, or one the host writes) is not the registry's ([`takes`]):
+//! that address, or one the host writes) is not the registry's (`takes`):
 //! its texture is the one `crate::resource::texture_at` makes for it, filled
 //! at that object's events (below), or brought from the texture the host
 //! writes there (`crate::texture::alias`).
 //!
 //! Streamed mip levels are held under handles (`crate::mips`), not in title
 //! memory. A handle's shown texture is an entry of the registry keyed by
-//! the handle (no address is a handle): [`lookup`], [`hold`] and [`linger`]
+//! the handle (no address is a handle): `lookup`, `hold` and `linger`
 //! serve its views as any entry's; a texture given to a handle
 //! before any drain sent its copies waits behind the entry until one does
-//! ([`handle_shows`]). Its uploads and card copies
+//! (`handle_shows`). Its uploads and card copies
 //! are `crate::mips`' own; no title memory is read for it. One host texture
 //! may be the entry of several handles at once, or leave the registry and
 //! come back under another handle (`crate::mips`, the kept textures): its
@@ -54,13 +54,13 @@
 //! (`crate::resource` `evented`), and so do the textures made for views
 //! the title places at the memory of its own object there. A host copy of
 //! such a texture is filled whole from its memory when it is made
-//! ([`object_made`]: at its first use; when it has both a statement and a
-//! slot of the view heap waiting for it, whichever comes second, [`feed`]
+//! (`object_made`: at its first use; when it has both a statement and a
+//! slot of the view heap waiting for it, whichever comes second, `feed`
 //! and `crate::descriptor` `WAITING`; the memory holds what the texture's
 //! last event left, the initial data its creation tiled in for the first),
 //! and again at each event:
 //! the last Unmap of the Maps open on it after a lock that may have
-//! written ([`object_unmapped`], the lock's mode left by the detour on
+//! written (`object_unmapped`, the lock's mode left by the detour on
 //! `tex_unlock`), and the video write-back. Video planes are texture
 //! objects the decoder writes through pointers it keeps, with no lock: at
 //! the player's write-back of a decoded set ([`video_written`], a detour on
@@ -69,7 +69,7 @@
 //! the textures the title fills at the address (the title's own object and
 //! the textures placed views of its memory show), ahead of the next
 //! submission's lists (`Host::object_send`,
-//! [`take_objects`]); from it a host copy is fed ([`serves`]). Until its
+//! `take_objects`); from it a host copy is fed (`serves`). Until its
 //! first event a host copy holds zeros.
 //!
 //! A texture whose contents are the host's (a target or unordered access
@@ -79,10 +79,10 @@
 //! texture's memory holds its contents then, whoever wrote it before; the
 //! memory goes up whole into the texture's own host copy as for a texture
 //! the title fills, and a host copy made after it is filled from it
-//! ([`lock_written`]). The texture stays the host's otherwise.
+//! (`lock_written`). The texture stays the host's otherwise.
 //!
 //! The registry's host textures are made in the copy state and leave each
-//! drain in their resting state ([`Hosted::rest`]: shader read; for a
+//! drain in their resting state (`Hosted::rest`: shader read; for a
 //! loaded handle's, shader read and copy source). No barrier of the title's
 //! is passed to them and no list moves them, but for a loaded handle's
 //! texture under a resource object of the title's (`crate::resource`
@@ -91,7 +91,7 @@
 //!
 //! The queue's lock protects the queue: upload memory is made with no lock
 //! held and installed under the lock afterwards, what was decided before
-//! decided again there ([`upload_then`]).
+//! decided again there (`upload_then`).
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
@@ -3356,7 +3356,7 @@ thread_local! {
 /// The calling thread enters `tex_unlock` 0x144E8ABE0 with a lock of
 /// `mode` (`rage_tex_lock` +60: 1 read, 2 write, 3 read-write, 4 discard,
 /// 5 no-overwrite), or (`None`) has left it. The Unmap it makes takes the
-/// mode ([`object_unmapped`]).
+/// mode (`object_unmapped`).
 pub fn unlocking(mode: Option<u8>) {
     UNLOCKING.set(mode.unwrap_or(0));
 }
@@ -4020,7 +4020,7 @@ fn stated(address: u64, fill: Fill, from: u32) {
 /// texture, and detiled into upload memory for every title texture there
 /// that has a host copy (the title's own object, and the textures placed
 /// views of its memory show); the copies go ahead of the next submission's
-/// lists ([`take_objects`]). No event is skipped as a repeat.
+/// lists (`take_objects`). No event is skipped as a repeat.
 pub fn video_written(
     windows: crate::streamed::Windows,
     player: usize,

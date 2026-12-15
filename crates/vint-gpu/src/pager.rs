@@ -41,7 +41,7 @@
 //! **The shapes.** As the title's pager hands them out:
 //! - A chunk of over 61441 bytes gets a block of its own: 64 KiB pages, a
 //!   power of two of them, aligned to the block's size, from a buddy
-//!   allocator over the arena's pages ([`Buddy`]); the lowest free address
+//!   allocator over the arena's pages (`Buddy`); the lowest free address
 //!   that fits is taken.
 //! - A smaller chunk gets 4 KiB slots in a small page (one 64 KiB page of 16
 //!   slots); a chunk of the CPU (a resource map's virtual chunk) and one of
@@ -61,7 +61,7 @@
 //! counter stands at the budget. The peak is kept. This module keeps its
 //! own count from what it holds, for the frame line beside the title's.
 //!
-//! **The loan.** A budget [`lower_budget`] lowered holds the title to less
+//! **The loan.** A budget `lower_budget` lowered holds the title to less
 //! than its console gives it, and while the game runs the title copes by
 //! its own means (its fit, its pressure levels). It cannot while it holds
 //! the game until the streaming around a point is in (its streaming pause,
@@ -74,12 +74,12 @@
 //! pause is held: `int3`, exception 0x80000003 at title+0x2279daa in build
 //! 1.0.2.1, with `al` = 2 (the pause byte) at the break (#1523). So in that
 //! pause a hand-out the lowered budget refuses raises the budget instead
-//! (a loan, [`Locked::lend`]): by what the hand-out needs and [`LOAN_STEP`]
+//! (a loan, `Locked::lend`): by what the hand-out needs and `LOAN_STEP`
 //! more, up to a ceiling of the pool's use and the card's room under its
-//! target, at most the title's own budget ([`loan_ceiling`]), which every
-//! new look at the card in the pause may lower ([`Locked::pause_ceiling`]).
+//! target, at most the title's own budget (`loan_ceiling`), which every
+//! new look at the card in the pause may lower (`Locked::pause_ceiling`).
 //! The ceiling bounds all the pool's growth in the pause: the budget the
-//! title sees stands at most at it, never under the use ([`Locked::settle`]),
+//! title sees stands at most at it, never under the use (`Locked::settle`),
 //! so a hand-out under the lowered budget and the title's own reservations
 //! from the pool are held to the card's room too. The budget is settled so as
 //! a hand-out starts, again before each of its loans, and as a hand-out or a
@@ -89,10 +89,10 @@
 //! taken at the next. With no figures of the card nothing is lent and
 //! nothing held. A map refused after its loans (a
 //! later chunk that finds no room, the arena not open) takes them back
-//! ([`Locked::unlend`]): only what is handed out stays lent. Once the pause
+//! (`Locked::unlend`): only what is handed out stays lent. Once the pause
 //! is over the budget goes back to the lowered one at every hand-out and
 //! release: at once where the pause held it under, with the use where it
-//! lent past ([`repaid`]), never under the use.
+//! lent past (`repaid`), never under the use.
 //!
 //! **The GPU side.** Nothing of the arena is on the card: a buffer whose
 //! memory lies in it has a piece of the layer's buffers (`crate::pieces`),
@@ -118,7 +118,7 @@
 //! taken from free space only, so two live ones cannot overlap; every
 //! release is checked against what is live there (a block of that shape, or
 //! slots all handed out), and one that does not match is refused and said
-//! loudly ([`breach`]).
+//! loudly (`breach`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering::Relaxed};
@@ -149,7 +149,7 @@ pub struct Title {
     pub budget: usize,
     pub starved: usize,
     pub peak: usize,
-    /// `g_mem_stream_category_budgets`: [`CATEGORIES`] budgets of eight
+    /// `g_mem_stream_category_budgets`: `CATEGORIES` budgets of eight
     /// bytes each.
     pub categories: usize,
     /// `g_sys_pause_q`, the title's pause reasons (a byte), of which
@@ -273,7 +273,7 @@ pub(crate) fn in_arena(at: usize, len: usize) -> bool {
 /// The front end replaced the pager's entry points; `title` is where the
 /// title keeps its lock and counters, `in_flight` whether a storage read
 /// still writes a range, `budget` the pool budget the launch asked for in
-/// place of the title's ([`lower_budget`]). Call before the title runs.
+/// place of the title's (`lower_budget`). Call before the title runs.
 pub fn install(title: Title, in_flight: fn(usize, usize) -> bool, budget: Option<u64>) {
     let _ = TITLE.set(title);
     let _ = IN_FLIGHT.set(in_flight);
@@ -1011,7 +1011,7 @@ impl Buddy {
         while at < pages {
             let order = (0..=MAX_ORDER as u32)
                 .rev()
-                .find(|&k| at % (1 << k) == 0 && at as u64 + (1u64 << k) <= pages as u64)
+                .find(|&k| at.is_multiple_of(1 << k) && at as u64 + (1u64 << k) <= pages as u64)
                 .unwrap_or(0);
             free[order as usize].insert(at);
             at += 1 << order;
@@ -1340,7 +1340,7 @@ impl State {
             return;
         };
         let slot = ((address - self.address(page)) / SLOT) as u32;
-        if n == 0 || slot + n > 16 || address % SLOT != 0 {
+        if n == 0 || slot + n > 16 || !address.is_multiple_of(SLOT) {
             breach(format_args!(
                 "{what}: {n} slots from {address:#x} do not lie in one small page; nothing is given back"
             ));
@@ -1677,7 +1677,7 @@ fn trim(st: &mut State, t: &Locked, at: usize, size: u64, kept: u16) {
 }
 
 /// Something the allocator was asked that does not match what it holds:
-/// said loudly (the first [`SAID`] of them), counted for the report.
+/// said loudly (the first `SAID` of them), counted for the report.
 fn breach(what: std::fmt::Arguments) {
     const SAID: u64 = 64;
     let n = BREACHES.fetch_add(1, Relaxed);

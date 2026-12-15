@@ -2,7 +2,7 @@
 id: "adaptive"
 title: "Adaptive retained textures and descriptor costs"
 kind: "observation"
-revision: "7f9a30373fc712ffde3bdec0cd7f7dc26ae4c5e5"
+revision: "3b97bc37fdca6be84b7e2a239c64eaed615ffdb5cedb55a688f199f4e58b2e28"
 tags: ["streaming","texture","descriptor","VRAM","flight","throughput","cache","profiling"]
 symbols: ["VINT_KEPT_MIPS_ADAPTIVE","VINT_KEPT_MIPS_MB","AdaptiveLimit","Store::trim","HostHeap::make_from","desc_total","kept_hits"]
 ---
@@ -45,9 +45,9 @@ Full and filtered FPS are reciprocal mean present intervals for the indicated po
 
 ## Where submission time went
 
-On adaptive flights, [immediate mirrors](../../crates/vint-gpu/src/host.rs#L9345) took 2.72 and 3.03 ms per present, about 53–54% of the raw texture envelope. They processed 418 and 442 handles per present. Recording mip regions took 0.94 and 0.98 ms. Delayed flips took 0.15 ms each flight. Scanning lingering slots and unmaking expired ones together took 0.10–0.11 ms. Scratch clearing, unbind enqueue and event upload retirement together took under 0.004 ms. The first nonempty trim including its telemetry took about 0.012 ms per present. The outer stage residual was 0.14–0.15 ms including initial drains, uninstrumented work, rounding and tracing.
+On adaptive flights, [immediate mirrors](../../crates/vint-gpu/src/host.rs#L9200) took 2.72 and 3.03 ms per present, about 53–54% of the raw texture envelope. They processed 418 and 442 handles per present. Recording mip regions took 0.94 and 0.98 ms. Delayed flips took 0.15 ms each flight. Scanning lingering slots and unmaking expired ones together took 0.10–0.11 ms. Scratch clearing, unbind enqueue and event upload retirement together took under 0.004 ms. The first nonempty trim including its telemetry took about 0.012 ms per present. The outer stage residual was 0.14–0.15 ms including initial drains, uninstrumented work, rounding and tracing.
 
-Across all instrumented drain paths, [descriptor creation and updates](../../crates/vint-gpu/src/descriptor/host.rs#L1891) consumed 3.07 and 3.39 ms for 449 and 474 calls per present. These aggregates overlap the above stages. The biggest measured substage was [hold](../../crates/vint-gpu/src/texevents.rs#L2316) at 1.12 and 1.22 ms, followed by made-slot lock acquisition at 0.58 and 0.66 ms and event creation with bookkeeping at 0.56 and 0.60 ms. Record lookup and backing-resource updates were each about 0.11–0.13 ms. Lock acquisition includes uncontended calls and scheduling. Hold includes registry access and decisions.
+Across all instrumented drain paths, [descriptor creation and updates](../../crates/vint-gpu/src/descriptor/host.rs#L1889) consumed 3.07 and 3.39 ms for 449 and 474 calls per present. These aggregates overlap the above stages. The biggest measured substage was [hold](../../crates/vint-gpu/src/texevents.rs#L2316) at 1.12 and 1.22 ms, followed by made-slot lock acquisition at 0.58 and 0.66 ms and event creation with bookkeeping at 0.56 and 0.60 ms. Record lookup and backing-resource updates were each about 0.11–0.13 ms. Lock acquisition includes uncontended calls and scheduling. Hold includes registry access and decisions.
 
 Under 100 ms with ≥500 publications, adaptive flights had 123 and 140 intervals. Mirrors averaged 7.92 and 10.51 ms in these bursts, lock acquisition alone 2.64 and 3.62 ms across drain calls, and copy recording 5.39 and 5.56 ms. Per-present attribution uses completion timestamps. The intervals can include work for other frames.
 

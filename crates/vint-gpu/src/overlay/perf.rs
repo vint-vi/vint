@@ -1,5 +1,5 @@
 //! The performance panel, in the output's top left corner
-//! ([`super::show_in_corner`]): the title's frame rate and frame time over
+//! (`super::show_in_corner`): the title's frame rate and frame time over
 //! the last second (with the rate frame generation presents at, while it
 //! runs, in brackets after the title's) and a graph of the last frames'
 //! times, the same pair
@@ -13,9 +13,9 @@
 //! settings menu, in the middle, shows beside it.
 //!
 //! Hidden, a present reads one atomic here. Shown, each of the title's
-//! frames at the host's present notes its time ([`frame`]), and four times a
+//! frames at the host's present notes its time (`frame`), and four times a
 //! second the panel is made anew from counts kept elsewhere: atomics, the
-//! frame line's per-second figures ([`second`]) and the system's memory
+//! frame line's per-second figures (`second`) and the system's memory
 //! queries; no lock of the submission path is taken.
 
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -40,14 +40,18 @@ fn toggles() -> u32 {
 const STATES: u32 = 4;
 
 /// F9: the compact panel, then the full one, then the frame rate alone, then nothing, and around again.
-/// [`TOGGLES`] counts the presses (the panel's state is its count modulo [`STATES`]; a sampler is made again at each
+/// `TOGGLES` counts the presses (the panel's state is its count modulo `STATES`; a sampler is made again at each
 /// change of count).
 pub fn toggle() {
     toggles();
     // Under the sampler's lock, so that a panel being made as it is hidden
     // is not shown after.
     let _sampler = sampler::lock();
-    if TOGGLES.fetch_add(1, Ordering::AcqRel).wrapping_add(1) % STATES == 0 {
+    if TOGGLES
+        .fetch_add(1, Ordering::AcqRel)
+        .wrapping_add(1)
+        .is_multiple_of(STATES)
+    {
         super::hide_corner();
     }
 }
@@ -82,7 +86,7 @@ pub fn set_state(n: u32) {
         return;
     }
     TOGGLES.fetch_add(presses, Ordering::AcqRel);
-    if n % STATES == 0 {
+    if n.is_multiple_of(STATES) {
         super::hide_corner();
     }
 }
@@ -181,7 +185,7 @@ fn pad_line(v: u32) -> Option<(String, super::Tone)> {
     let tone = match (percent, power) {
         (0..=15, 1) => Tone::Rgb([235, 96, 96]),
         (16..=30, 1) => Tone::Later,
-        (_, 2 | 3 | 4) => Tone::Rgb([132, 204, 148]),
+        (_, 2..=4) => Tone::Rgb([132, 204, 148]),
         _ => Tone::Value,
     };
     Some((text, tone))
@@ -276,12 +280,12 @@ mod sampler {
     /// One of the title's frames reached the host's present (on either
     /// path).
     pub(crate) fn frame() {
-        if toggles() % STATES == 0 {
+        if toggles().is_multiple_of(STATES) {
             return;
         }
         let mut held = lock();
         let t = TOGGLES.load(Ordering::Acquire);
-        if t % STATES == 0 {
+        if t.is_multiple_of(STATES) {
             return;
         }
         let now = Instant::now();
@@ -353,7 +357,11 @@ mod sampler {
     fn recording_row(rows: &mut Vec<Row>) {
         if crate::play_profile::active() {
             let p = crate::play_profile::status();
-            rows.push(line("REC", format!("{}   #{}", p.elapsed(), p.marks), Tone::Now));
+            rows.push(line(
+                "REC",
+                format!("{}   #{}", p.elapsed(), p.marks),
+                Tone::Now,
+            ));
         }
     }
 
@@ -388,7 +396,10 @@ mod sampler {
             vint_core::i18n::set_language(Some(lang));
             let mut rows = Vec::new();
             pipeline_rows(&mut rows, [123_456, 123_456, 123_456, 24, 123_456]);
-            crate::overlay::check_pipeline_panel(&fit(Panel { columns: COLUMNS, rows }));
+            crate::overlay::check_pipeline_panel(&fit(Panel {
+                columns: COLUMNS,
+                rows,
+            }));
         }
         vint_core::i18n::set_language(Some(original));
     }
@@ -409,7 +420,7 @@ mod sampler {
         assert_eq!(rows[0].spans[1].text, "94401");
     }
 
-    /// The panel as narrow as its rows let it be, at least [`NARROWEST`] columns: what the HUD tab turned off takes
+    /// The panel as narrow as its rows let it be, at least `NARROWEST` columns: what the HUD tab turned off takes
     /// its room with it, the rows' height and the width the longest left needs. The width only grows while the same
     /// parts show in the same state (a figure a character shorter at the next refresh does not make it jump), and
     /// starts again from what is needed when they change. Spans that end at the right edge move with it.
@@ -469,7 +480,7 @@ mod sampler {
     }
 
     /// A frame time as the rate it makes and itself, in the columns every
-    /// such row shares: "<rate> fps  <time> ms", the time with a decimal
+    /// such row shares: `<rate> fps  <time> ms`, the time with a decimal
     /// under 100 ms.
     fn rate_and_time(ms: f32) -> String {
         let time = if ms < 99.95 {
@@ -1444,7 +1455,7 @@ mod sampler {
             };
             let major = |v: &str| v.trim().split('.').next().unwrap_or("?").to_owned();
             if on(RENDER) {
-                if let Some(console) = std::env::var("VINT_CONSOLE_SHOWN").ok() {
+                if let Ok(console) = std::env::var("VINT_CONSOLE_SHOWN") {
                     rows.push(line("PROFILE", console, Tone::Value));
                 }
                 rows.push(line("RT", rt_line.0, rt_line.1));

@@ -2,7 +2,7 @@
 id: "releases"
 title: "Windows releases"
 kind: "runbook"
-revision: "4f46f624a077cf74c1db0e7157a9d18cd962e4eea7bb9ec290c3346ab30cb827"
+revision: "3b97bc37fdca6be84b7e2a239c64eaed615ffdb5cedb55a688f199f4e58b2e28"
 tags: ["GitHub Actions","Windows","releases","packaging","SHA-256","CI","automatic updates","launcher","rollback"]
 symbols: ["VINT_BUILD_VERSION","release_date","release_assets","version_resource","RUNTIME","VENDORED","RunnerAsset","RunnerUpdate","GitHubReleases","AutoUpdate","CheckRunnerAsync"]
 ---
@@ -28,7 +28,7 @@ python tools/package_vint.py --runtime "$stage/bin" --output "$stage/dist" --ver
 
 ## Check and publish
 
-The [workflow](../../.github/workflows/windows.yml) fetches the public event commit in the matching Git object format. Its read-only Windows job runs the [engineering check](../../tools/kb.py), Python, launcher and Rust tests, then builds, stamps and packages. Main, pull requests and manual runs exercise packaging without publishing. The isolated tests run serially in scratch directories. The hosted checks do not need game files or exercise a GPU workload.
+The [workflow](../../.github/workflows/windows.yml) fetches the public event commit in the matching Git object format. Its read-only Windows job runs the [engineering check](../../tools/kb.py), Python, launcher and Rust tests, then builds, stamps and packages. Main, pull requests and manual runs exercise packaging without publishing. The workspace run includes integration and documentation tests. CI copies the independent bench plugin into a fresh temporary directory and runs its offline release tests. The isolated profile and menu tests run serially in scratch directories. See [release QA](quality.md) for local commands and coverage. The hosted checks do not need game files or exercise a GPU workload.
 
 To publish, check that main passed, then push a new lightweight tag of the form `vYYYY.MM.DD.N` on that tested commit. Verify that its version is newer than the latest stable release. Only a matching tag push on the canonical repository transfers the three outputs to the write-enabled publish job. That job runs no project code. It checks both hashes and the tag target, creates a draft with all assets and publishes it. Examine the public [release list](https://github.com/vint-vi/vint/releases), verify the runner digest and check an isolated extraction before distributing it. For a faulty public build, publish a higher revision with the correction. Do not move an existing release tag.
 

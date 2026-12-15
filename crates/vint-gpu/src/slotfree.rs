@@ -16,8 +16,8 @@
 //! list sent before reads the texture's piece of the heap as it was left.
 //!
 //! So the push waits: [`defer`] (from the detour of `desc_view_pool_free`,
-//! on the title's thread) queues the slot, and it is pushed ([`send`], and
-//! at each later free) when [`FRAMES`] frames have begun since and every
+//! on the title's thread) queues the slot, and it is pushed (`send`, and
+//! at each later free) when `FRAMES` frames have begun since and every
 //! submission started by then has finished. The frames counted are the
 //! title's submit thread's (`crate::frame::current`: the frame-begin items it
 //! has processed), not its render thread's, and a frame's lists are all
@@ -39,14 +39,14 @@
 //! The same wait keeps the host slot: a slot freed while it showed a texture
 //! of `crate::texevents`' registry keeps showing it while the slot waits here
 //! (`crate::texevents::freed_held`), for the lists above, which may run up to
-//! the push. Just before the push [`send`] ends that hold, and the host slot
+//! the push. Just before the push `send` ends that hold, and the host slot
 //! is made from its record, null (`crate::texevents::slot_returning`): after
 //! the push the pool may give the slot to a view on any thread at once, and
 //! that view's making must find the hold over. So no record is ever written
 //! in a slot whose hold stands, and one clock, this module's, ends both.
 //!
 //! The pool has no count of its own and `desc_view_pool_alloc` returns 0
-//! from an empty list, untested by its callers. More than [`LIMIT`] slots
+//! from an empty list, untested by its callers. More than `LIMIT` slots
 //! waiting is taken as a fault of this module's: the oldest are pushed
 //! early, their holds ended first all the same, counted and said once.
 //!

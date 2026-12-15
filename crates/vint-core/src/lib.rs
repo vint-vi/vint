@@ -1,9 +1,10 @@
-//! Shared plumbing for every vint crate and tool.
+//! Configuration, output checks and common services for VINT crates and tools.
 //!
-//! * [`config`]: where the user's files live (never inside the repository).
-//! * [`policy`]: the runtime half of rule #1, refusing to write
-//!   game-derived data into the source tree.
-//! * [`logging`]: one tracing setup for all binaries.
+//! * [`config`] locates title files, caches and persistent data.
+//! * [`policy`] keeps game-derived output outside marked source trees.
+//! * [`logging`] configures tracing and counts visible warnings and errors.
+//! * [`i18n`] selects and formats translated UI messages.
+//! * [`pad`] maps gamepad controls to fallback keyboard bindings.
 
 pub mod config;
 pub mod i18n;

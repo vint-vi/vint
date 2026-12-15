@@ -36,13 +36,64 @@ pub(crate) fn keyed(path: &str, text: &'static str) -> Cow<'static, str> {
         // Only this source also changed how it visits the key inputs.
         return Cow::Borrowed(include_str!("../key-sources/lib.rs.txt"));
     }
-    // Key bytes only. Environment reads always use the new switch names.
-    Cow::Owned(text.replace("VINT_", "JAXE_").replace("vint", "jaxe"))
+    // Both substitutions preserve byte offsets and cannot overlap. Use the
+    // original match positions to avoid a second whole-file allocation.
+    let mut key = text.replace("VINT_", "JAXE_");
+    for (at, name) in text.match_indices("vint") {
+        key.replace_range(at..at + name.len(), "jaxe");
+    }
+    Cow::Owned(key)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{fs, path::Path};
+
+    #[test]
+    fn translator_sources_are_accounted_for() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut dirs = vec![root.clone()];
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(dir).unwrap() {
+                let entry = entry.unwrap();
+                let path = entry.path();
+                if entry.file_type().unwrap().is_dir() {
+                    dirs.push(path);
+                    continue;
+                }
+                if path.extension().is_none_or(|ext| ext != "rs") {
+                    continue;
+                }
+                let file = path.strip_prefix(&root).unwrap();
+                // Rule tables are keyed per program by emit::rules_for.
+                if file == Path::new("key_sources.rs")
+                    || file == Path::new("emit/sites/table.rs")
+                    || file.starts_with("emit/by_hash")
+                {
+                    continue;
+                }
+                let text = fs::read_to_string(&path).unwrap();
+                // The shipped source list omitted this pass. Catch edits in
+                // tests until the next translator revision can include it.
+                if file == Path::new("emit/bitcode/uniform.rs") {
+                    assert_eq!(
+                        blake3::hash(text.as_bytes()).to_hex().as_str(),
+                        "8e6cc579a03304cb37c32f04e3cf98664ac422d9046f8c3fd11afe1ea29a806b",
+                        "add uniform.rs to OWN_SOURCES and remove this check"
+                    );
+                    continue;
+                }
+                assert!(
+                    crate::OWN_SOURCES
+                        .iter()
+                        .any(|&(name, source)| file == Path::new(name) && text == source),
+                    "add {} to OWN_SOURCES",
+                    file.display()
+                );
+            }
+        }
+    }
 
     #[test]
     fn only_the_reviewed_files_are_remapped() {

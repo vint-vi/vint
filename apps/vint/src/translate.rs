@@ -2,11 +2,12 @@
 //! what it cannot handle yet is tallied (decision 0003).
 
 use std::collections::{BTreeMap, HashSet};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use vint_shader::emit::host::{self, Host};
 use vint_shader::emit::{self, validator::Validator};
 use vint_shader::structure::{self, Atom, LaneExit};
@@ -15,8 +16,16 @@ use vint_shader::{
 };
 use vint_shader::{io, resource};
 
-use crate::shader::{MAX_FILE, Source, sources};
+use crate::shader::{Source, read_input, sources};
 use vint_hle::modules::d3d12x::shader_replace;
+
+#[derive(Default)]
+struct Emission {
+    programs: usize,
+    emitted: usize,
+    validated: usize,
+    pipelines: usize,
+}
 
 #[derive(Default)]
 struct Tally {
@@ -54,22 +63,8 @@ struct Tally {
     exports: BTreeMap<&'static str, usize>,
     /// Exports still packed as f16 pairs after the export patch.
     compressed: usize,
-    /// Vertex and pixel programs every earlier stage handled, and how far
-    /// emission got with them.
-    emit_programs: usize,
-    emitted: usize,
-    validated: usize,
-    pipelines: usize,
-    /// The same for compute programs.
-    cs_programs: usize,
-    cs_emitted: usize,
-    cs_validated: usize,
-    cs_pipelines: usize,
-    /// The same for mesh programs.
-    ms_programs: usize,
-    ms_emitted: usize,
-    ms_validated: usize,
-    ms_pipelines: usize,
+    /// Graphics (VS/PS), compute and mesh, in report order.
+    emission: [Emission; 3],
     /// Programs whose code was replaced by our own (`shader_replace`).
     replaced: usize,
     /// Pixel programs emitted whose killed lanes go on with their quad, their kills (a quad
@@ -90,6 +85,15 @@ struct Tally {
 }
 
 impl Tally {
+    fn stage(&mut self, stage: HwStage) -> &mut Emission {
+        let index = match stage {
+            HwStage::Cs => 1,
+            HwStage::Ms => 2,
+            _ => 0,
+        };
+        &mut self.emission[index]
+    }
+
     fn fail(&mut self, reason: String, example: impl FnOnce() -> String) {
         if self.list {
             let e = example();
@@ -131,18 +135,12 @@ impl Tally {
         self.interpolated += other.interpolated;
         self.vertex_values += other.vertex_values;
         self.compressed += other.compressed;
-        self.emit_programs += other.emit_programs;
-        self.emitted += other.emitted;
-        self.validated += other.validated;
-        self.pipelines += other.pipelines;
-        self.cs_programs += other.cs_programs;
-        self.cs_emitted += other.cs_emitted;
-        self.cs_validated += other.cs_validated;
-        self.cs_pipelines += other.cs_pipelines;
-        self.ms_programs += other.ms_programs;
-        self.ms_emitted += other.ms_emitted;
-        self.ms_validated += other.ms_validated;
-        self.ms_pipelines += other.ms_pipelines;
+        for (total, part) in self.emission.iter_mut().zip(other.emission) {
+            total.programs += part.programs;
+            total.emitted += part.emitted;
+            total.validated += part.validated;
+            total.pipelines += part.pipelines;
+        }
         self.replaced += other.replaced;
         self.live_quads += other.live_quads;
         self.live_quad_kills[0] += other.live_quad_kills[0];
@@ -161,10 +159,58 @@ impl Tally {
     }
 }
 
-/// The optional checks after emission, one set per thread.
-struct Checks {
+/// The device and stub are read-only. Each worker owns its validator because
+/// validation edits the container in place and requires exclusive access.
+struct Checks<'a> {
     validator: Option<Validator>,
-    host: Option<(Host, emit::HostShader)>,
+    host: Option<&'a (Host, emit::HostShader)>,
+    dump: Option<&'a Dumps>,
+}
+
+/// Before scheduling a file, grow the pool to the number of workers it needs.
+/// A failed setup must never silently turn a requested check off.
+fn workers_for<T>(
+    pool: &mut Vec<T>,
+    count: usize,
+    mut create: impl FnMut() -> Result<T>,
+) -> Result<&mut [T]> {
+    while pool.len() < count {
+        pool.push(
+            create().with_context(|| format!("preparing translation worker {}", pool.len() + 1))?,
+        );
+    }
+    Ok(&mut pool[..count])
+}
+
+struct Dumps {
+    dir: PathBuf,
+    samples: Mutex<BTreeMap<String, usize>>,
+}
+
+impl Dumps {
+    /// Program tallies are temporary. Reserve sample names across all files
+    /// and workers so one rejection cannot overwrite another's diagnostic.
+    fn sample(&self, error: &str) -> Option<PathBuf> {
+        let prefix: String = error
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .take(40)
+            .collect();
+        let mut samples = lock(&self.samples);
+        let count = samples.entry(prefix.clone()).or_default();
+        if *count >= 3 {
+            return None;
+        }
+        let path = self.dir.join(format!("{prefix}_{count}"));
+        *count += 1;
+        Some(path)
+    }
+}
+
+fn write_dump(path: &Path, bytes: &[u8]) -> Result<()> {
+    // A file inside an otherwise safe output directory may itself be a link.
+    vint_core::ensure_outside_repo(path)?;
+    std::fs::write(path, bytes).with_context(|| format!("writing {}", path.display()))
 }
 
 pub fn run(
@@ -172,7 +218,7 @@ pub fn run(
     validate: bool,
     pipelines: bool,
     list: bool,
-    jobs: Option<usize>,
+    jobs: Option<NonZeroUsize>,
 ) -> Result<()> {
     let paths = crate::default_paths(paths)?;
     // As the layer does, with our replacements (`shader_replace`).
@@ -185,65 +231,86 @@ pub fn run(
     {
         vint_shader::emit::set_host_max_wave(n);
     }
-    let dll = validate.then(Validator::default_path).flatten();
-    if validate {
-        Validator::load(dll.as_deref()).map_err(anyhow::Error::msg)?;
-        println!(
-            "validator    {}",
-            dll.as_ref()
-                .map_or("dxil.dll".into(), |p| p.display().to_string())
+    let dump = std::env::var_os("VINT_EMIT_DUMP")
+        .filter(|v| (validate || list) && !v.is_empty())
+        .map(|v| Dumps {
+            dir: v.into(),
+            samples: Mutex::default(),
+        });
+    if let Some(dump) = &dump {
+        vint_core::ensure_outside_repo(&dump.dir)?;
+        anyhow::ensure!(
+            dump.dir.is_dir(),
+            "VINT_EMIT_DUMP is not a directory: {}",
+            dump.dir.display()
         );
     }
-    if pipelines {
-        Host::new().map_err(anyhow::Error::msg)?;
+    let dll = validate.then(Validator::default_path).flatten();
+    let host = pipelines
+        .then(Host::new)
+        .transpose()
+        .map_err(anyhow::Error::msg)?
+        .map(|device| (device, host::stub_ps()));
+    let worker = || {
+        let validator = validate
+            .then(|| Validator::load(dll.as_deref()))
+            .transpose()
+            .map_err(anyhow::Error::msg)?;
+        Ok((
+            Tally {
+                list,
+                ..Tally::default()
+            },
+            Checks {
+                validator,
+                host: host.as_ref(),
+                dump: dump.as_ref(),
+            },
+        ))
+    };
+    // Keep the initial check for empty inputs and reuse it on the first file.
+    let mut pool = vec![worker()?];
+    if validate {
+        println!(
+            "validator    {}",
+            dll.as_deref().unwrap_or(Path::new("dxil.dll")).display()
+        );
     }
-    let threads =
-        jobs.unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get()));
+    let threads = jobs
+        .or_else(|| std::thread::available_parallelism().ok())
+        .map_or(4, NonZeroUsize::get);
     let seen = Mutex::new(HashSet::new());
-    let total = Mutex::new(Tally::default());
     for root in &paths {
-        for entry in walkdir::WalkDir::new(root)
-            .into_iter()
-            .filter_map(Result::ok)
-        {
-            if !entry.file_type().is_file() || entry.metadata().map_or(0, |m| m.len()) > MAX_FILE {
-                continue;
-            }
-            let Ok(data) = std::fs::read(entry.path()) else {
+        for entry in crate::files(root) {
+            let entry = entry?;
+            let Some(data) = read_input(&entry)? else {
                 continue;
             };
             let jobs = sources(&data);
             let next = AtomicUsize::new(0);
-            let named = AtomicUsize::new(0);
-            std::thread::scope(|s| {
-                for _ in 0..threads.min(jobs.len()) {
-                    s.spawn(|| {
-                        if vint_tracy::ON {
-                            let n = named.fetch_add(1, Ordering::Relaxed);
-                            vint_tracy::thread_name(&format!("vint-translate-{n}"));
-                        }
-                        let mut t = Tally {
-                            list,
-                            ..Tally::default()
-                        };
-                        let mut checks = Checks {
-                            validator: validate
-                                .then(|| Validator::load(dll.as_deref()).ok())
-                                .flatten(),
-                            host: pipelines
-                                .then(|| Host::new().ok().map(|h| (h, host::stub_ps())))
-                                .flatten(),
-                        };
-                        while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
-                            translate(job, entry.path(), &seen, &mut t, &mut checks);
-                        }
-                        lock(&total).merge(t);
-                    });
+            let workers = workers_for(&mut pool, threads.min(jobs.len()), worker)?;
+            std::thread::scope(|s| -> Result<()> {
+                let (jobs, next, seen, path) = (&jobs, &next, &seen, entry.path());
+                for (n, (tally, checks)) in workers.iter_mut().enumerate() {
+                    std::thread::Builder::new()
+                        .spawn_scoped(s, move || {
+                            if vint_tracy::ON {
+                                vint_tracy::thread_name(&format!("vint-translate-{n}"));
+                            }
+                            while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                                translate(job, path, seen, tally, checks);
+                            }
+                        })
+                        .context("starting a translation worker")?;
                 }
-            });
+                Ok(())
+            })?;
         }
     }
-    let t = total.into_inner().unwrap_or_else(|e| e.into_inner());
+    let mut t = Tally::default();
+    for (tally, _) in pool {
+        t.merge(tally);
+    }
     println!(
         "containers   {} ({} duplicates skipped)",
         t.containers, t.duplicates
@@ -280,18 +347,15 @@ pub fn run(
          {} vertex values; exports {:?}, {} still f16 pairs)",
         t.io_raised, t.io_programs, t.interpolated, t.vertex_values, t.exports, t.compressed
     );
-    println!(
-        "DXIL         {} emitted of {} vertex and pixel programs; {} validated, {} pipelines",
-        t.emitted, t.emit_programs, t.validated, t.pipelines
-    );
-    println!(
-        "             {} emitted of {} compute programs; {} validated, {} pipelines",
-        t.cs_emitted, t.cs_programs, t.cs_validated, t.cs_pipelines
-    );
-    println!(
-        "             {} emitted of {} mesh programs; {} validated, {} pipelines",
-        t.ms_emitted, t.ms_programs, t.ms_validated, t.ms_pipelines
-    );
+    for ((label, kind), counts) in [("DXIL", "vertex and pixel"), ("", "compute"), ("", "mesh")]
+        .into_iter()
+        .zip(&t.emission)
+    {
+        println!(
+            "{label:<13}{} emitted of {} {kind} programs; {} validated, {} pipelines",
+            counts.emitted, counts.programs, counts.validated, counts.pipelines
+        );
+    }
     println!(
         "live quads   {} pixel programs whose killed lanes go on with their quad ({} kills a quad \
          without a live lane leaves at, {} every lane goes on past; listed with --list); {} \
@@ -326,7 +390,7 @@ fn translate(
     path: &Path,
     seen: &Mutex<HashSet<blake3::Hash>>,
     t: &mut Tally,
-    checks: &mut Checks,
+    checks: &mut Checks<'_>,
 ) {
     let example = || format!("{}{}", path.display(), source.label());
     let Some(bytes) = source.bytes() else {
@@ -369,7 +433,7 @@ fn translate_programs(
     programs: Vec<NativeProgram>,
     example: &dyn Fn() -> String,
     t: &mut Tally,
-    checks: &mut Checks,
+    checks: &mut Checks<'_>,
 ) {
     for p in programs {
         // A pixel program whose killed lanes go on with their quad and does not translate so:
@@ -423,7 +487,7 @@ fn translate_program(
     p: &NativeProgram,
     example: &dyn Fn() -> String,
     t: &mut Tally,
-    checks: &mut Checks,
+    checks: &mut Checks<'_>,
 ) -> bool {
     let _zone = vint_tracy::zone!("translate program", "{:?}", p.stage);
     t.programs += 1;
@@ -490,10 +554,10 @@ fn translate_program(
             };
             if let (Some(r), Some(i), Some(s)) = (res, raised, structured) {
                 let label = || format!("{} {:?}", example(), p.stage);
-                *counter(t, p.stage, 0) += 1;
+                t.stage(p.stage).programs += 1;
                 match emit::emit(container, p, &program, &s, &i, &r) {
                     Ok(mut shader) => {
-                        *counter(t, p.stage, 1) += 1;
+                        t.stage(p.stage).emitted += 1;
                         emitted = true;
                         // Kills whose killed lanes go on with their quad.
                         let [by_quad, on] = emit::live_quads_lowered();
@@ -581,7 +645,7 @@ fn translate_program(
 fn check(
     mut shader: emit::HostShader,
     t: &mut Tally,
-    checks: &mut Checks,
+    checks: &mut Checks<'_>,
     label: impl Fn() -> String,
 ) {
     if t.list && !shader.half_views.is_empty() {
@@ -605,18 +669,20 @@ fn check(
     }
     // `VINT_EMIT_DUMP` with `--list`: every emitted shader as a file.
     if t.list
-        && let Ok(dir) = std::env::var("VINT_EMIT_DUMP")
+        && let Some(dump) = checks.dump
     {
         let name: String = label()
             .chars()
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
             .collect();
-        let _ = std::fs::write(
-            format!("{dir}/{}.dxil", &name[name.len().saturating_sub(100)..]),
-            &shader.dxil,
-        );
+        let path = dump
+            .dir
+            .join(format!("{}.dxil", &name[name.len().saturating_sub(100)..]));
+        if let Err(e) = write_dump(&path, &shader.dxil) {
+            t.fail(format!("dump: {e:#}"), &label);
+        }
     }
-    if let Some((h, stub_ps)) = &checks.host {
+    if let Some((h, stub_ps)) = checks.host {
         let made = match shader.stage {
             HwStage::Vs => h.pipeline(&shader, stub_ps).map(drop),
             HwStage::Cs => h.compute_pipeline(&shader).map(drop),
@@ -625,7 +691,7 @@ fn check(
         };
         match made {
             Ok(()) => {
-                *counter(t, shader.stage, 3) += 1;
+                t.stage(shader.stage).pipelines += 1;
                 if t.list {
                     t.lines.push(format!("{}  pipeline created", label()));
                 }
@@ -638,7 +704,7 @@ fn check(
     };
     match v.validate(&mut shader.dxil) {
         Ok(()) => {
-            *counter(t, shader.stage, 2) += 1;
+            t.stage(shader.stage).validated += 1;
             if t.list {
                 t.lines.push(format!("{}  validated", label()));
             }
@@ -649,53 +715,17 @@ fn check(
                 .find(|l| l.contains("error"))
                 .unwrap_or(text.lines().next().unwrap_or(""))
                 .to_owned();
-            if let Ok(dir) = std::env::var("VINT_EMIT_DUMP") {
-                let n = t
-                    .failed
-                    .get(&format!("validator: {first}"))
-                    .map_or(0, |f| f.0);
-                if n < 3 {
-                    let name = format!(
-                        "{dir}/{}_{n}",
-                        first
-                            .chars()
-                            .filter(char::is_ascii_alphanumeric)
-                            .take(40)
-                            .collect::<String>()
-                    );
-                    let _ = std::fs::write(format!("{name}.dxil"), &shader.dxil);
-                    let _ = std::fs::write(format!("{name}.txt"), format!("{}\n{text}", label()));
+            if let Some(path) = checks.dump.and_then(|dump| dump.sample(&first)) {
+                let detail = format!("{}\n{text}", label());
+                for (ext, data) in [("dxil", shader.dxil.as_slice()), ("txt", detail.as_bytes())] {
+                    if let Err(e) = write_dump(&path.with_extension(ext), data) {
+                        t.fail(format!("dump: {e:#}"), &label);
+                    }
                 }
             }
             t.fail(format!("validator: {first}"), label);
         }
     }
-}
-
-/// Emission counts of `stage`'s kind: 0 programs, 1 emitted, 2 validated,
-/// 3 pipelines.
-fn counter(t: &mut Tally, stage: HwStage, k: usize) -> &mut usize {
-    let [a, b, c, d] = match stage {
-        HwStage::Cs => [
-            &mut t.cs_programs,
-            &mut t.cs_emitted,
-            &mut t.cs_validated,
-            &mut t.cs_pipelines,
-        ],
-        HwStage::Ms => [
-            &mut t.ms_programs,
-            &mut t.ms_emitted,
-            &mut t.ms_validated,
-            &mut t.ms_pipelines,
-        ],
-        _ => [
-            &mut t.emit_programs,
-            &mut t.emitted,
-            &mut t.validated,
-            &mut t.pipelines,
-        ],
-    };
-    [a, b, c, d].into_iter().nth(k).expect("0 to 3")
 }
 
 fn tally_io(r: &io::Io, t: &mut Tally) {
@@ -848,4 +878,89 @@ fn tally_structured(program: &ir::Program, s: &structure::Structured, t: &mut Ta
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_later_worker_failure_stops_the_batch_before_scheduling() {
+        let mut workers = vec![1];
+        let error =
+            workers_for(&mut workers, 2, || anyhow::bail!("validator unavailable")).unwrap_err();
+        assert!(format!("{error:#}").contains("validator unavailable"));
+        assert_eq!(workers, [1]);
+    }
+
+    #[test]
+    fn workers_survive_small_and_empty_files() {
+        let mut created = 0;
+        let mut workers = Vec::new();
+        for count in [1, 3, 0, 2, 3] {
+            let active = workers_for(&mut workers, count, || {
+                created += 1;
+                Ok(created)
+            })
+            .unwrap();
+            assert_eq!(active, &[1, 2, 3][..count]);
+        }
+        assert_eq!(created, 3);
+    }
+
+    #[test]
+    fn emission_merge_preserves_stage_totals() {
+        let mut t = Tally::default();
+        t.stage(HwStage::Vs).programs = 1;
+        let mut part = Tally::default();
+        part.stage(HwStage::Ps).programs = 1;
+        part.stage(HwStage::Cs).emitted = 2;
+        part.stage(HwStage::Ms).validated = 3;
+        part.stage(HwStage::Ms).pipelines = 4;
+        t.merge(part);
+        let [graphics, compute, mesh] = t.emission;
+        assert_eq!(graphics.programs, 2);
+        assert_eq!(compute.emitted, 2);
+        assert_eq!((mesh.validated, mesh.pipelines), (3, 4));
+    }
+
+    #[test]
+    fn diagnostic_samples_reserve_distinct_names_across_workers() {
+        let dumps = Dumps {
+            dir: PathBuf::new(),
+            samples: Mutex::default(),
+        };
+        let paths = std::thread::scope(|s| {
+            let handles: Vec<_> = (0..6).map(|_| s.spawn(|| dumps.sample("error!"))).collect();
+            handles
+                .into_iter()
+                .filter_map(|h| h.join().unwrap())
+                .collect::<HashSet<_>>()
+        });
+        assert_eq!(paths.len(), 3);
+        assert!(dumps.sample("error!").is_none());
+    }
+
+    #[test]
+    #[ignore = "requires the Windows SDK DXIL validator"]
+    fn sdk_validator_can_be_reused_by_successive_scoped_threads() {
+        let mut checks = Checks {
+            validator: Some(Validator::load(Validator::default_path().as_deref()).unwrap()),
+            host: None,
+            dump: None,
+        };
+        let mut t = Tally::default();
+        for _ in 0..2 {
+            std::thread::scope(|s| {
+                s.spawn(|| check(host::stub_ps(), &mut t, &mut checks, || "stub".to_owned()));
+            });
+        }
+        assert_eq!(t.emission[0].validated, 2, "{:?}", t.failed);
+    }
+
+    #[test]
+    fn shader_dump_inside_source_tree_is_refused() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("test-dump.dxil");
+        assert!(write_dump(&path, &[]).is_err());
+    }
 }

@@ -258,7 +258,7 @@ pub(crate) struct Pending {
     made: OnceLock<Option<Variants>>,
     /// What identifies it across runs (shader containers and state).
     key: String,
-    /// The frame a draw or dispatch first asked for it in ([`first_ask`]).
+    /// The first frame in which a draw or dispatch requested this pipeline.
     asked: AtomicU64,
     /// It was made with nothing asking for it and released
     /// ([`Pending::make`]): the title's creation of it queues it no more
@@ -1812,7 +1812,11 @@ pub(crate) fn precompile() -> u64 {
     // The last few can be compiles the driver takes minutes over (or never ends): after 60 s without one finished,
     // the rest is left to the game, and the count of those said.
     // (Shaders being translated ahead count as progress: none of the pipelines finishes meanwhile.)
-    let mut moved = (WAITING.load(Ordering::Relaxed), TRANSLATING.load(Ordering::Relaxed), Instant::now());
+    let mut moved = (
+        WAITING.load(Ordering::Relaxed),
+        TRANSLATING.load(Ordering::Relaxed),
+        Instant::now(),
+    );
     println!("precompile: {total} pipeline jobs including cache checks");
     loop {
         let left = WAITING.load(Ordering::Relaxed);
@@ -1838,7 +1842,9 @@ pub(crate) fn precompile() -> u64 {
             if left == 0 {
                 println!("precompile: done — {done} / {total} ({pct:.0}%), {elapsed:.0}s");
             } else if done == 0 && translating > 0 {
-                println!("precompile: translating shaders first ({translating} so far, once after an update), {elapsed:.0}s");
+                println!(
+                    "precompile: translating shaders first ({translating} so far, once after an update), {elapsed:.0}s"
+                );
             } else if eta > 60.0 {
                 println!(
                     "precompile: {done} / {total} ({pct:.0}%), {rate:.1}/s, ETA {:.0}m{:.0}s",
@@ -1904,7 +1910,7 @@ fn finished() {
 /// Starts the thread that shows the queue's progress across the top of
 /// the picture while pipelines are being made, a bar and "made / of" for
 /// the batch since the queue was last empty (while the title is held, and
-/// later for a batch of [`SHOWN_FROM`] or more), and that ends the hold.
+/// later for a batch of `SHOWN_FROM` or more), and that ends the hold.
 fn progress() {
     /// A batch smaller than this after the hold is not shown: a handful
     /// made in play would flash the bar.
@@ -2127,7 +2133,10 @@ fn wait_budgeted(p: &Pending, frame: u64, budget: Duration) {
 #[cfg(feature = "bench")]
 fn trace_pipeline(p: &Pending, name: &'static str) -> crate::streamtrace::Span {
     let key = if crate::streamtrace::enabled() {
-        p.key.get(..16).and_then(|s| u64::from_str_radix(s, 16).ok()).unwrap_or(0)
+        p.key
+            .get(..16)
+            .and_then(|s| u64::from_str_radix(s, 16).ok())
+            .unwrap_or(0)
     } else {
         0
     };
@@ -2935,7 +2944,10 @@ mod tests {
         let mut hot_quad = 0;
         let mut extra = 0;
         for listed in &list {
-            let shaders = listed.shaders.iter().map(|(stage, hash)| stored.resolve(stage, hash));
+            let shaders = listed
+                .shaders
+                .iter()
+                .map(|(stage, hash)| stored.resolve(stage, hash));
             let Some(shaders) = shaders.collect::<Option<Vec<_>>>() else {
                 absent += 1;
                 continue;
@@ -3088,7 +3100,12 @@ mod tests {
         assert_eq!(later.rows.len(), 3);
         assert_eq!(later.rows[2].spans[1].text, "94401");
         let empty = progress_panel(Progress::batch(0, 0, 0, 0), true);
-        assert!(empty.rows[0].spans.iter().all(|s| !s.text.contains("0 / 0")));
+        assert!(
+            empty.rows[0]
+                .spans
+                .iter()
+                .all(|s| !s.text.contains("0 / 0"))
+        );
         assert!(matches!(&empty.rows[1].band, Band::Meter { parts, .. } if parts[0].0 == 0));
     }
 

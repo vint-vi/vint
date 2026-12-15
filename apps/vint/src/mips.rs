@@ -1145,10 +1145,9 @@ extern "system" fn release_levels(texinfo: u64, entry: u64) -> u64 {
         let size = t.round_size(u32::from(class.pages(class.first(entry.cur()))) << 12);
         // 0x140121EE7: `xmem_mip_free_gpu_only`; 0x140121F02 the count.
         if let Some(bytes) = release_whole(entry.memory(), size).or((!small(size)).then_some(size))
+            && bytes != 0
         {
-            if bytes != 0 {
-                t.pool_release(u64::from(bytes));
-            }
+            t.pool_release(u64::from(bytes));
         }
     } else if n >= w {
         // 0x140121CD4: the old in-place memory (in place -> whole).
@@ -1329,11 +1328,11 @@ extern "system" fn slot_free_memory(texinfo: u64, at_texture: u64) -> u64 {
             let owner = slot.texture();
             let given = release_whole(memory(owner), size).or((!small(size)).then_some(size));
             set_memory(owner, 0);
-            if let Some(bytes) = given {
-                if bytes != 0 {
-                    // 0x14516B69D
-                    t.pool_release(u64::from(bytes));
-                }
+            if let Some(bytes) = given
+                && bytes != 0
+            {
+                // 0x14516B69D
+                t.pool_release(u64::from(bytes));
             }
         }
     }
@@ -2248,11 +2247,7 @@ struct Measures {
 /// `to` is writable for `len` bytes.
 unsafe fn lay_out(image: &layer::CpuImage, m: Measures, to: *mut u8, len: usize, what: &str) {
     let slice = image.row_bytes as usize * image.rows as usize;
-    let slices = if slice != 0 {
-        image.bytes.len() / slice
-    } else {
-        0
-    };
+    let slices = image.bytes.len().checked_div(slice).unwrap_or(0);
     if image.row_bytes != m.row || image.rows != m.rows || slices < m.depth as usize {
         warn(Warn::LoadedImage, || {
             format!(
@@ -2411,8 +2406,9 @@ extern "system" fn layout_copy(layout: *const PlainLayout, to: *mut u8, from: *c
     // SAFETY: as above; the title's caller passes images of the plain size.
     unsafe {
         let bytes = (*layout).slice as usize * (*layout).depth as usize;
-        if to as *const u8 != from && bytes != 0 {
-            std::ptr::copy_nonoverlapping(from, to, bytes);
+        if !std::ptr::eq(to, from) && bytes != 0 {
+            // The title may pass two views into the same allocation.
+            std::ptr::copy(from, to, bytes);
         }
     }
     1
@@ -2533,7 +2529,7 @@ fn fill(index: usize) {
                 }
                 let texture = t.call0(call) as usize;
                 let other = t.call0(call) as usize;
-                if texture == 0 {
+                if texture == 0 || other == 0 {
                     return;
                 }
                 (texture, other)
@@ -2927,49 +2923,21 @@ fn rows_memory(handle: u64, len: usize) -> std::sync::Arc<[u8]> {
     bytes
 }
 
-extern "system" fn fill0() -> u64 {
-    fill(0);
-    0
-}
-extern "system" fn fill1() -> u64 {
-    fill(1);
-    0
-}
-extern "system" fn fill2() -> u64 {
-    fill(2);
-    0
-}
-extern "system" fn fill3() -> u64 {
-    fill(3);
-    0
-}
-extern "system" fn fill4() -> u64 {
-    fill(4);
-    0
-}
-extern "system" fn fill5() -> u64 {
-    fill(5);
-    0
-}
-extern "system" fn fill6() -> u64 {
-    fill(6);
-    0
-}
-extern "system" fn fill7() -> u64 {
-    fill(7);
+extern "system" fn fill_entry<const INDEX: usize>() -> u64 {
+    fill(INDEX);
     0
 }
 
 /// The fills in the table's order, and the title's names for them.
 const FILLS: [(&str, extern "system" fn() -> u64); 8] = [
-    ("tex_cpu_view_fill_rgba8_256x128_q", fill0),
-    ("tex_cpu_view_fill_heightmap_bc7_q", fill1),
-    ("tex_cpu_view_fill_watersystemheightmap_q", fill2),
-    ("tex_cpu_view_fill_efc05bbf_q", fill3),
-    ("tex_cpu_view_fill_9eaefcc6_q", fill4),
-    ("tex_cpu_view_fill_98d5b7cd_q", fill5),
-    ("tex_cpu_view_fill_f8abfe2d_q", fill6),
-    ("tex_cpu_view_fill_230beef4_q", fill7),
+    ("tex_cpu_view_fill_rgba8_256x128_q", fill_entry::<0>),
+    ("tex_cpu_view_fill_heightmap_bc7_q", fill_entry::<1>),
+    ("tex_cpu_view_fill_watersystemheightmap_q", fill_entry::<2>),
+    ("tex_cpu_view_fill_efc05bbf_q", fill_entry::<3>),
+    ("tex_cpu_view_fill_9eaefcc6_q", fill_entry::<4>),
+    ("tex_cpu_view_fill_98d5b7cd_q", fill_entry::<5>),
+    ("tex_cpu_view_fill_f8abfe2d_q", fill_entry::<6>),
+    ("tex_cpu_view_fill_230beef4_q", fill_entry::<7>),
 ];
 
 /// `gctx_texture_readback_sync_level_q(texture, level, copy out) -> item`:
@@ -3325,4 +3293,32 @@ pub fn install(blake3_hex: &str, base: usize) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_copies_whole_rows_with_slice_padding_within_the_destination() {
+        let image = layer::CpuImage {
+            bytes: (1..=8).collect::<Vec<u8>>().into(),
+            width: 2,
+            height: 2,
+            depth: 2,
+            row_bytes: 2,
+            rows: 2,
+        };
+        let mut out = [0u8; 12];
+        let measures = Measures {
+            row: 2,
+            rows: 2,
+            slice: 6,
+            depth: 2,
+        };
+        // SAFETY: the first nine bytes are writable. Leave the final row
+        // out of bounds to check that a partial row is never copied.
+        unsafe { lay_out(&image, measures, out.as_mut_ptr(), 9, "test") };
+        assert_eq!(out, [1, 2, 3, 4, 0, 0, 5, 6, 0, 0, 0, 0]);
+    }
 }

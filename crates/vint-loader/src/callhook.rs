@@ -20,14 +20,12 @@
 //! put the real return address in, and returns there with `rax` and xmm0
 //! as the function left them.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
-use windows_sys::Win32::System::Memory::{
-    PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, VirtualProtect,
-};
+use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+use crate::thunks::Allocation;
 
 /// Stack layout at the callback, lowest address first. Keep this in sync
 /// with the thunk's push order. A callback can replace `ret` for [`after_stub`].
@@ -108,26 +106,15 @@ fn after_code(after: usize) -> Vec<u8> {
 }
 
 /// Our code on a fresh page near `near_to`, made executable.
-fn place(near_to: usize, code: &[u8]) -> Result<usize> {
+fn place(near_to: usize, code: &[u8]) -> Result<Allocation> {
     if code.len() > 4096 {
         bail!("hook thunk too large");
     }
-    let page = crate::tls::near(near_to, 0)?;
+    let page = Allocation::near(near_to, 0, 4096)?;
     // SAFETY: a fresh writable page of ours, 4096 bytes.
-    unsafe { std::ptr::copy_nonoverlapping(code.as_ptr(), page, code.len()) };
-    let mut old = 0;
-    // SAFETY: our page.
-    if unsafe { VirtualProtect(page as _, 4096, PAGE_EXECUTE_READ, &mut old) } == 0 {
-        bail!(
-            "VirtualProtect(hook thunk) failed: {}",
-            std::io::Error::last_os_error()
-        );
-    }
-    // The page now contains executable code; make the generated thunk visible to the CPU.
-    unsafe {
-        FlushInstructionCache(GetCurrentProcess(), page as _, code.len());
-    }
-    Ok(page as usize)
+    unsafe { std::ptr::copy_nonoverlapping(code.as_ptr(), page.base(), code.len()) };
+    page.seal().context("making hook thunk executable")?;
+    Ok(page)
 }
 
 /// Writes `bytes` over the code at `at`.
@@ -174,9 +161,11 @@ pub unsafe fn redirect_call(site: usize, target: usize, before: Before) -> Resul
     }
     let thunk = place(site, &before_thunk(before as usize, &[], target))?;
     let mut call = vec![0xE8];
-    call.extend(rel32(site + 5, thunk)?);
+    call.extend(rel32(site + 5, thunk.base() as usize)?);
     // SAFETY: the caller's promise.
-    unsafe { write_code(site, &call) }
+    unsafe { write_code(site, &call) }?;
+    thunk.publish();
+    Ok(())
 }
 
 /// Turns the function entry at `entry`, whose first bytes must be
@@ -205,10 +194,12 @@ pub unsafe fn hook_entry(entry: usize, prologue: &[u8], before: Before) -> Resul
         &before_thunk(before as usize, prologue, entry + prologue.len()),
     )?;
     let mut jump = vec![0xE9];
-    jump.extend(rel32(entry + 5, thunk)?);
+    jump.extend(rel32(entry + 5, thunk.base() as usize)?);
     jump.resize(prologue.len(), 0x90);
     // SAFETY: the caller's promise.
-    unsafe { write_code(entry, &jump) }
+    unsafe { write_code(entry, &jump) }?;
+    thunk.publish();
+    Ok(())
 }
 
 /// Writes `new` over the code at `at` if the bytes there are `expected`
@@ -217,6 +208,9 @@ pub unsafe fn hook_entry(entry: usize, prologue: &[u8], before: Before) -> Resul
 /// # Safety
 /// `at` is mapped title code that no thread runs yet.
 pub unsafe fn patch_bytes(at: usize, expected: &[u8], new: &[u8]) -> Result<()> {
+    if new.len() > expected.len() {
+        bail!("patch at {at:#x} extends beyond the verified bytes");
+    }
     // SAFETY: the caller's mapped code.
     let found = unsafe { std::slice::from_raw_parts(at as *const u8, expected.len()) };
     if found != expected {
@@ -230,18 +224,13 @@ pub unsafe fn patch_bytes(at: usize, expected: &[u8], new: &[u8]) -> Result<()> 
 /// routine, made once.
 pub fn after_stub(after: After) -> Result<usize> {
     static MADE: std::sync::Mutex<Vec<(usize, usize)>> = std::sync::Mutex::new(Vec::new());
-    static NEAR: AtomicUsize = AtomicUsize::new(0);
     let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(&(_, stub)) = made.iter().find(|m| m.0 == after as usize) {
         return Ok(stub);
     }
     // Anywhere does: the stub is reached by a return, not a rel32.
-    let near_to = match NEAR.load(Ordering::Relaxed) {
-        0 => after as usize,
-        n => n,
-    };
-    let stub = place(near_to, &after_code(after as usize))?;
-    NEAR.store(stub, Ordering::Relaxed);
+    let near_to = made.last().map_or(after as usize, |&(_, stub)| stub);
+    let stub = place(near_to, &after_code(after as usize))?.publish();
     made.push((after as usize, stub));
     Ok(stub)
 }
@@ -250,6 +239,7 @@ pub fn after_stub(after: After) -> Result<usize> {
 mod tests {
     use super::*;
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     static SEEN: Mutex<Vec<Regs>> = Mutex::new(Vec::new());
     static ENTRY_SEEN: Mutex<Vec<Regs>> = Mutex::new(Vec::new());
@@ -287,15 +277,13 @@ mod tests {
         unsafe { *slot = ret };
     }
 
-    /// Writable code of ours near `to`: `bytes` at its start.
-    fn code_page(to: usize, bytes: &[u8]) -> usize {
-        let page = crate::tls::near(to, 0).unwrap();
-        // SAFETY: our fresh page.
-        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), page, bytes.len()) };
-        let mut old = 0;
-        // SAFETY: our page.
-        unsafe { VirtualProtect(page as _, 4096, PAGE_EXECUTE_READ, &mut old) };
-        page as usize
+    #[test]
+    fn a_patch_cannot_extend_past_the_verified_bytes() {
+        let mut bytes = [1u8, 2, 3];
+        // SAFETY: a private test buffer with no other access during the call.
+        let result = unsafe { patch_bytes(bytes.as_mut_ptr() as usize, &[1], &[0, 0]) };
+        assert!(result.is_err());
+        assert_eq!(bytes, [1, 2, 3]);
     }
 
     #[test]
@@ -318,13 +306,12 @@ mod tests {
         let mut code = vec![
             0x48, 0x83, 0xEC, 0x28, 0xE8, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x28, 0xC3,
         ];
-        let probe = crate::tls::near(t, 0).unwrap() as usize;
+        let page = Allocation::near(t, 0, 4096).unwrap();
+        let probe = page.base() as usize;
         code[5..9].copy_from_slice(&rel32(probe + 9, t).unwrap());
         // SAFETY: our fresh page.
-        unsafe { std::ptr::copy_nonoverlapping(code.as_ptr(), probe as *mut u8, code.len()) };
-        let mut old = 0;
-        // SAFETY: our page.
-        unsafe { VirtualProtect(probe as _, 4096, PAGE_EXECUTE_READ, &mut old) };
+        unsafe { std::ptr::copy_nonoverlapping(code.as_ptr(), page.base(), code.len()) };
+        page.seal().unwrap();
         let site = probe + 4;
         // SAFETY: our executable page with that four-argument Win64 routine.
         let f: extern "C" fn(u64, u64, u64, u64) -> u64 = unsafe { std::mem::transmute(probe) };
@@ -355,7 +342,8 @@ mod tests {
         code.extend([
             0x48, 0x8D, 0x04, 0x11, 0x48, 0x83, 0xC4, 0x20, 0x5B, 0x5F, 0x5E, 0xC3,
         ]);
-        let entry = code_page(record as *const () as usize, &code);
+        let page = place(record as *const () as usize, &code).unwrap();
+        let entry = page.base() as usize;
         STUB.store(after_stub(returned).unwrap(), Ordering::Relaxed);
         // SAFETY: our page, not running.
         assert!(

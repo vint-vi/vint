@@ -26,7 +26,7 @@
 //! heap outside a live allocation (the title's after a free, or one of
 //! ours of a buffer just released) faults here; the handler commits the
 //! page and has the instruction run again, and the count is in the memory
-//! line ([`figures`]).
+//! line (`figures`).
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;

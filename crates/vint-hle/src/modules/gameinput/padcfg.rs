@@ -1,13 +1,13 @@
 //! F10 > Pad (`crate::settings::menu`): the pad's buttons as the player binds them, its vibration strength and a
 //! stick dead zone, kept in pad.ini beside the settings file; and what the pad is and how full its battery is, for
-//! the menu and the F3 panel (`vint_gpu::overlay::perf::set_pad`).
+//! the menu and the F9 panel (`vint_gpu::overlay::perf::set_pad`).
 //!
 //! The binds are a permutation of the pad's fourteen buttons (a bind swaps two): no button is ever lost, and the
 //! layer's own menu keeps reading the buttons as they are on the pad (only what the title gets is bound).
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use super::{
@@ -60,7 +60,7 @@ static MAP: AtomicU64 = AtomicU64::new(IDENTITY);
 const IDENTITY: u64 = {
     let mut m = 0u64;
     let mut i = 0;
-    while i < 14 {
+    while i < BUTTONS.len() {
         m |= (i as u64) << (i * 4);
         i += 1;
     }
@@ -70,7 +70,7 @@ static LAYOUT: AtomicU32 = AtomicU32::new(0);
 static VIBRATION: AtomicU32 = AtomicU32::new(100);
 static DEAD_ZONE: AtomicU32 = AtomicU32::new(0);
 /// pad.ini, beside the settings file ([`load`]).
-static FILE: OnceLock<PathBuf> = OnceLock::new();
+static FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 fn source_of(map: u64, target: usize) -> usize {
     ((map >> (target * 4)) & 0xF) as usize
@@ -198,13 +198,11 @@ pub fn button_in(buttons: u32) -> Option<usize> {
 /// Reads pad.ini beside the settings file at `settings`; no file, the defaults.
 pub fn load(settings: &Path) {
     let path = settings.with_file_name("pad.ini");
+    reset();
     if let Ok(text) = std::fs::read_to_string(&path) {
         let mut map = IDENTITY;
-        for line in text.lines() {
-            let line = line.trim();
-            if line.starts_with(';') || line.starts_with('#') {
-                continue;
-            }
+        for line in text.trim_start_matches('\u{FEFF}').lines() {
+            let line = line.split([';', '#']).next().unwrap_or_default();
             let Some((key, value)) = line.split_once('=') else {
                 continue;
             };
@@ -237,7 +235,7 @@ pub fn load(settings: &Path) {
                 }
             }
         }
-        // A file edited by hand into something that is not a permutation: the binds are left as they were.
+        // A hand-edited file that aliases two buttons keeps the identity map.
         let mut seen = 0u32;
         for t in 0..BUTTONS.len() {
             seen |= 1 << source_of(map, t);
@@ -252,12 +250,13 @@ pub fn load(settings: &Path) {
             path.display()
         );
     }
-    let _ = FILE.set(path);
+    *super::lock(&FILE) = Some(path);
 }
 
 /// Writes pad.ini; its name, or why it was not written.
 pub fn save() -> Result<String, String> {
-    let Some(path) = FILE.get() else {
+    let file = super::lock(&FILE);
+    let Some(path) = file.as_ref() else {
         return Err("pad.ini".to_owned());
     };
     let mut text =
@@ -268,16 +267,8 @@ pub fn save() -> Result<String, String> {
     for (t, b) in BUTTONS.iter().enumerate() {
         text.push_str(&format!("{} = {}\n", b.1, BUTTONS[bound(t)].1));
     }
-    let name = path
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned();
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    std::fs::write(path, text)
-        .map(|()| name)
+    crate::settings::save(path, &text)
+        .map(|()| "pad.ini".to_owned())
         .map_err(|e| e.to_string())
 }
 
@@ -365,7 +356,7 @@ pub fn info() -> Info {
     super::lock(&INFO).clone().unwrap_or_default()
 }
 
-/// Looks at the pad every five seconds from the first poll on, for the menu and the F3 panel.
+/// Looks at the pad every five seconds from the first poll on, for the menu and the F9 panel.
 fn start_battery_watch() {
     static STARTED: AtomicBool = AtomicBool::new(false);
     if STARTED.swap(true, Ordering::Relaxed) {
@@ -489,7 +480,7 @@ fn xinput() -> Option<Info> {
     None
 }
 
-/// The F3 panel's PAD line, as `perf::set_pad` takes it: `MAX` for no pad; else the percent (255 none), the power
+/// The F9 panel's PAD line, as `perf::set_pad` takes it: `MAX` for no pad; else the percent (255 none), the power
 /// above it, the kind above that and 1 << 16 for an approximate level.
 fn hud_value(i: &Info) -> u32 {
     if i.kind == Kind::None {

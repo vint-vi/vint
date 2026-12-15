@@ -1560,6 +1560,10 @@ pub extern "system" fn XMemTransferMemory(kind: u32, size: usize) -> BOOL {
         return 0;
     };
     let standard = vint_gpu::console::current().title_memory().1;
+    #[allow(
+        deprecated,
+        reason = "AtomicUsize::try_update requires Rust 1.95, MSRV is 1.88"
+    )]
     let moved = kind == TITLE_TO_SYSTEM
         && TRANSFERRED
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |t| {
@@ -1620,7 +1624,7 @@ pub mod low_bank {
     /// The bank's placeholders, by start: their lengths.
     static BANK: Mutex<BTreeMap<usize, usize>> = Mutex::new(BTreeMap::new());
 
-    /// Reserves the free low space (above [`LEFT_FREE`]) as placeholders.
+    /// Reserves the free low space (above `LEFT_FREE`) as placeholders.
     /// Called first thing in the process, before any library or thread of
     /// ours.
     pub fn reserve() {

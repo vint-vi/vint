@@ -1,9 +1,8 @@
 //! Platform-level data formats, shared by every Xbox Series title.
 //!
-//! Each module is pure (bytes in, bytes out, no I/O): [`texture`] (the
-//! GPU's tiled texture layouts and copies to and from linear rows). Planned:
-//! BCPack textures, audio codecs (XMA2, Opus), and the zlib streams used by
-//! hardware decompression.
+//! [`texture`] computes GPU layouts and copies between tiled and linear rows.
+//! [`bcpack`] unpacks compressed texture blocks, [`xma`] decodes XMA2 audio
+//! and [`gfx`] reads and rewrites vector shapes in Scaleform movies.
 
 pub mod bcpack;
 pub mod gfx;

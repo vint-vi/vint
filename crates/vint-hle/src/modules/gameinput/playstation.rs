@@ -2,7 +2,7 @@
 //! revisions and Sony's wireless adapter) and the PS5's DualSense and
 //! DualSense Edge. They are not XInput devices, so without a remapper (Steam
 //! Input, DS4Windows) XInput never lists them. Reports can be USB or
-//! Bluetooth. A scan thread looks for new pads every [`SCAN`]; each pad has a
+//! Bluetooth. A scan thread looks for new pads every two seconds. Each pad has a
 //! reader thread that keeps its latest state until the pad goes away, and
 //! sends the pad the motor speeds the title last asked for. By default XInput
 //! has priority over HID, since a remapper can present the same pad twice.
@@ -16,7 +16,7 @@
 //! FrancescoGelosoEterea/VIscosity, commit d8db7a0 (`gameinput/hid.rs`, by
 //! marquezini), GPL-3.0 like this crate. Its report layouts are the ones
 //! Linux's `hid-playstation` and `hid-sony` drivers read and write. This
-//! reader opens Sony's pads only; other HID pads are [`super::generic`]'s.
+//! reader opens Sony's pads only. SDL and XInput handle other pads.
 
 use super::{
     A, B, DOWN, LEFT, LEFT_SHOULDER, LEFT_STICK, MENU, PadState, RIGHT, RIGHT_SHOULDER,
@@ -1987,8 +1987,7 @@ mod host {
         None
     }
 
-    /// The device paths of the HID devices present, without terminators
-    /// (also [`super::super::generic`]'s scan).
+    /// The device paths of present HID devices, without terminators.
     pub(in super::super) fn hid_paths() -> Vec<Vec<u16>> {
         let mut paths = Vec::new();
         // SAFETY: plain queries into buffers we own; the list is destroyed

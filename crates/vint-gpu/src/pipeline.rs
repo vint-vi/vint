@@ -1029,6 +1029,7 @@ pub(crate) mod host;
 mod learned;
 mod make;
 mod opening;
+#[cfg(test)]
 mod samplers;
 mod variants;
 
@@ -1058,7 +1059,7 @@ pub fn use_pipeline_cache(dir: std::path::PathBuf) {
 }
 
 /// The title's watchdog heartbeat is at `at` (`vint_loader::watchdog_heartbeat`):
-/// while the title's threads wait for pipelines it is fed ([`make`]).
+/// while the title's threads wait for pipelines it is fed (`make`).
 pub fn feed_watchdog_at(at: usize) {
     make::feed_watchdog_at(at);
 }

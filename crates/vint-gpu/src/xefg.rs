@@ -121,31 +121,45 @@ const _: () = {
     assert!(size_of::<Properties>() == 40);
 };
 
+type Procedure = unsafe extern "system" fn() -> isize;
+type CreateFn = unsafe extern "C" fn(*mut c_void, *mut Handle) -> i32;
+type SetLoggingFn = unsafe extern "C" fn(Handle, u32, LogFn, *mut c_void) -> i32;
+type SetLatencyFn = unsafe extern "C" fn(Handle, Handle) -> i32;
+type InitFromDescFn = unsafe extern "C" fn(
+    Handle,
+    HWND,
+    *const DXGI_SWAP_CHAIN_DESC1,
+    *const c_void,
+    *mut c_void,
+    *mut c_void,
+    *const InitParams,
+) -> i32;
+type SwapChainPtrFn = unsafe extern "C" fn(Handle, *const GUID, *mut *mut c_void) -> i32;
+type PropertiesFn = unsafe extern "C" fn(Handle, *mut Properties) -> i32;
+type HandleValueFn = unsafe extern "C" fn(Handle, u32) -> i32;
+type TagResourceFn = unsafe extern "C" fn(Handle, *mut c_void, u32, *const ResourceData) -> i32;
+type TagConstantsFn = unsafe extern "C" fn(Handle, u32, *const FrameConstants) -> i32;
+type LastStatusFn = unsafe extern "C" fn(Handle, *mut PresentStatus) -> i32;
+type XellSleepModeFn = unsafe extern "C" fn(Handle, *const SleepParams) -> i32;
+type XellMarkerFn = unsafe extern "C" fn(Handle, u32, u32) -> i32;
+
 struct Api {
-    create: unsafe extern "C" fn(*mut c_void, *mut Handle) -> i32,
-    set_logging: unsafe extern "C" fn(Handle, u32, LogFn, *mut c_void) -> i32,
-    set_latency: unsafe extern "C" fn(Handle, Handle) -> i32,
-    init_from_desc: unsafe extern "C" fn(
-        Handle,
-        HWND,
-        *const DXGI_SWAP_CHAIN_DESC1,
-        *const c_void,
-        *mut c_void,
-        *mut c_void,
-        *const InitParams,
-    ) -> i32,
-    swap_chain_ptr: unsafe extern "C" fn(Handle, *const GUID, *mut *mut c_void) -> i32,
-    properties: unsafe extern "C" fn(Handle, *mut Properties) -> i32,
-    set_interpolated: unsafe extern "C" fn(Handle, u32) -> i32,
-    set_enabled: unsafe extern "C" fn(Handle, u32) -> i32,
-    tag_resource: unsafe extern "C" fn(Handle, *mut c_void, u32, *const ResourceData) -> i32,
-    tag_constants: unsafe extern "C" fn(Handle, u32, *const FrameConstants) -> i32,
-    set_present_id: unsafe extern "C" fn(Handle, u32) -> i32,
-    last_status: unsafe extern "C" fn(Handle, *mut PresentStatus) -> i32,
-    xell_create: unsafe extern "C" fn(*mut c_void, *mut Handle) -> i32,
-    xell_sleep_mode: unsafe extern "C" fn(Handle, *const SleepParams) -> i32,
-    xell_marker: unsafe extern "C" fn(Handle, u32, u32) -> i32,
-    xell_sleep: unsafe extern "C" fn(Handle, u32) -> i32,
+    create: CreateFn,
+    set_logging: SetLoggingFn,
+    set_latency: SetLatencyFn,
+    init_from_desc: InitFromDescFn,
+    swap_chain_ptr: SwapChainPtrFn,
+    properties: PropertiesFn,
+    set_interpolated: HandleValueFn,
+    set_enabled: HandleValueFn,
+    tag_resource: TagResourceFn,
+    tag_constants: TagConstantsFn,
+    set_present_id: HandleValueFn,
+    last_status: LastStatusFn,
+    xell_create: CreateFn,
+    xell_sleep_mode: XellSleepModeFn,
+    xell_marker: XellMarkerFn,
+    xell_sleep: HandleValueFn,
 }
 
 static API: OnceLock<Result<Api, String>> = OnceLock::new();
@@ -224,41 +238,45 @@ fn load() -> Result<Api, String> {
     };
     let xell = open("libxell.dll")?;
     let fg = open("libxess_fg.dll")?;
-    let find = |m, name: &CStr| -> Result<usize, String> {
+    let find = |m, name: &CStr| -> Result<Procedure, String> {
         // SAFETY: a loaded module and a terminated name.
         unsafe { GetProcAddress(m, name.as_ptr().cast()) }
-            .map(|f| f as usize)
             .ok_or_else(|| format!("no {}", name.to_string_lossy()))
     };
     macro_rules! f {
-        ($m:expr, $n:literal) => {
+        ($m:expr, $n:literal, $signature:ty) => {
             // SAFETY: the SDK's export of the field's signature.
-            unsafe { std::mem::transmute::<usize, _>(find($m, $n)?) }
+            unsafe { std::mem::transmute::<Procedure, $signature>(find($m, $n)?) }
         };
     }
     let mut v = Version::default();
-    let get_version: unsafe extern "C" fn(*mut Version) -> i32 = f!(fg, c"xefgSwapChainGetVersion");
+    type VersionFn = unsafe extern "C" fn(*mut Version) -> i32;
+    let get_version = f!(fg, c"xefgSwapChainGetVersion", VersionFn);
     // SAFETY: room for the answer.
     if unsafe { get_version(&mut v) } == SUCCESS {
         let _ = VERSION.set(format!("{}.{}.{}", v.major, v.minor, v.patch));
     }
     Ok(Api {
-        create: f!(fg, c"xefgSwapChainD3D12CreateContext"),
-        set_logging: f!(fg, c"xefgSwapChainSetLoggingCallback"),
-        set_latency: f!(fg, c"xefgSwapChainSetLatencyReduction"),
-        init_from_desc: f!(fg, c"xefgSwapChainD3D12InitFromSwapChainDesc"),
-        swap_chain_ptr: f!(fg, c"xefgSwapChainD3D12GetSwapChainPtr"),
-        properties: f!(fg, c"xefgSwapChainGetProperties"),
-        set_interpolated: f!(fg, c"xefgSwapChainSetNumInterpolatedFrames"),
-        set_enabled: f!(fg, c"xefgSwapChainSetEnabled"),
-        tag_resource: f!(fg, c"xefgSwapChainD3D12TagFrameResource"),
-        tag_constants: f!(fg, c"xefgSwapChainTagFrameConstants"),
-        set_present_id: f!(fg, c"xefgSwapChainSetPresentId"),
-        last_status: f!(fg, c"xefgSwapChainGetLastPresentStatus"),
-        xell_create: f!(xell, c"xellD3D12CreateContext"),
-        xell_sleep_mode: f!(xell, c"xellSetSleepMode"),
-        xell_marker: f!(xell, c"xellAddMarkerData"),
-        xell_sleep: f!(xell, c"xellSleep"),
+        create: f!(fg, c"xefgSwapChainD3D12CreateContext", CreateFn),
+        set_logging: f!(fg, c"xefgSwapChainSetLoggingCallback", SetLoggingFn),
+        set_latency: f!(fg, c"xefgSwapChainSetLatencyReduction", SetLatencyFn),
+        init_from_desc: f!(
+            fg,
+            c"xefgSwapChainD3D12InitFromSwapChainDesc",
+            InitFromDescFn
+        ),
+        swap_chain_ptr: f!(fg, c"xefgSwapChainD3D12GetSwapChainPtr", SwapChainPtrFn),
+        properties: f!(fg, c"xefgSwapChainGetProperties", PropertiesFn),
+        set_interpolated: f!(fg, c"xefgSwapChainSetNumInterpolatedFrames", HandleValueFn),
+        set_enabled: f!(fg, c"xefgSwapChainSetEnabled", HandleValueFn),
+        tag_resource: f!(fg, c"xefgSwapChainD3D12TagFrameResource", TagResourceFn),
+        tag_constants: f!(fg, c"xefgSwapChainTagFrameConstants", TagConstantsFn),
+        set_present_id: f!(fg, c"xefgSwapChainSetPresentId", HandleValueFn),
+        last_status: f!(fg, c"xefgSwapChainGetLastPresentStatus", LastStatusFn),
+        xell_create: f!(xell, c"xellD3D12CreateContext", CreateFn),
+        xell_sleep_mode: f!(xell, c"xellSetSleepMode", XellSleepModeFn),
+        xell_marker: f!(xell, c"xellAddMarkerData", XellMarkerFn),
+        xell_sleep: f!(xell, c"xellSleep", HandleValueFn),
     })
 }
 

@@ -11,7 +11,7 @@
 //!
 //! `VINT_CORES` says what is done:
 //! - `fast`, the default: the threads that run the title are bound to the
-//!   host's better cores ([`better`]), with the layer's threads that do a
+//!   host's better cores (`better`), with the layer's threads that do a
 //!   frame's work beside them, and the title's masks are not passed on: the
 //!   host's scheduler spreads those threads over those cores. Every other
 //!   thread runs on all the processors the process was started with, so
@@ -291,9 +291,9 @@ fn mode() -> Mode {
     })
 }
 
-/// Reads the mode and, in [`Mode::Fast`], which processors threads are
+/// Reads the mode and, in `Mode::Fast`, which processors threads are
 /// bound to, and has the layer's frame threads bound and optionally raised
-/// as they start ([`frame_thread`]). Called once, before any title code runs.
+/// as they start (`frame_thread`). Called once, before any title code runs.
 pub fn start() {
     if bound_to().is_some() || recording_on() {
         vint_gpu::on_frame_thread(frame_thread);
@@ -569,7 +569,7 @@ pub extern "system" fn CreateThread(
     thread
 }
 
-/// A title image's mask for a thread: in [`Mode::Fast`] not passed on (the
+/// A title image's mask for a thread: in `Mode::Fast` not passed on (the
 /// module's text; the answer is the mask the thread is taken to have, the
 /// better cores); in the other modes the host's call as it is.
 pub extern "system" fn SetThreadAffinityMask(thread: *mut c_void, mask: usize) -> usize {

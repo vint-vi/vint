@@ -16,7 +16,7 @@
 //!
 //! Which upscaler answers (the title's own, DLSS or FSR), and at what part
 //! of the output size the title renders for DLSS or FSR, is asked for at any
-//! time ([`ask_upscaler`], [`ask_scale`]: the layer's settings) and taken up
+//! time ([`ask_upscaler`], [`ask_preset`]) and taken up
 //! where the title takes up its own
 //! settings: at its start and at its frame reset, which makes the
 //! render-size targets, the upscaler and its context again from sizes it
@@ -40,7 +40,7 @@
 //! NGX is called by function pointer from the driver's core library
 //! (`_nvngx.dll`), not linked: nothing of NVIDIA's is part of this program.
 //! Its parameter maps are a C++ interface, called through its table of
-//! virtual functions, whose layout is checked at start ([`Layout`]).
+//! virtual functions, whose layout is checked at start (`Layout`).
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
@@ -93,6 +93,30 @@ static RESET_REQUEST: AtomicUsize = AtomicUsize::new(0);
 /// The title's render thread tells its frames' begins
 /// ([`render_frame_begins`]); without them the request is not raised.
 static RENDER_THREAD: AtomicBool = AtomicBool::new(false);
+
+// Live grid changes after a frame used both AMD effects have caused
+// intermittent device loss, even when the presenter stopped interpolation
+// and waited for its fence first. Keep title-initiated resets on this grid
+// until the process restarts. A configured but unused provider is harmless.
+static GRID_LOCKED: AtomicBool = AtomicBool::new(false);
+
+fn record_generation(locked: &AtomicBool, generator: crate::dlssfg::Generator, ray: bool) {
+    if generator == crate::dlssfg::Generator::Fsr && ray {
+        locked.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
+pub(crate) fn generated_frame(generator: crate::dlssfg::Generator) {
+    if !GRID_LOCKED.load(Relaxed) {
+        record_generation(&GRID_LOCKED, generator, crate::ray_regeneration::enabled());
+    }
+}
+
+/// F10 must save upscaler changes for the next launch after FSR frame
+/// generation and Ray Regeneration have run together in this process.
+pub fn grid_restart_required() -> bool {
+    GRID_LOCKED.load(std::sync::atomic::Ordering::Acquire)
+}
 
 /// Why neither DLSS nor FSR answers in this run, where neither can.
 static NOT_USED: OnceLock<String> = OnceLock::new();
@@ -156,7 +180,7 @@ pub fn asked_upscaler_now() -> Option<u32> {
     }
 }
 
-/// Asks for an upscaler: [`OWN`], [`DLSS`] or [`FSR`]; `None` (or any other
+/// Asks for an upscaler: [`OWN`], [`DLSS`], [`FSR`] or [`XESS`]. `None` (or any other
 /// number) for the default. From any thread, taken at the title's frame
 /// reset (module comment).
 pub fn ask_upscaler(which: Option<u32>) {
@@ -166,7 +190,7 @@ pub fn ask_upscaler(which: Option<u32>) {
     ASKED_UPSCALER.store(which, Relaxed);
 }
 
-/// `upscaler` ([`DLSS`] or [`FSR`]) cannot answer in this run: why, for
+/// Why `upscaler` ([`DLSS`], [`FSR`] or [`XESS`]) cannot answer in this run, for
 /// [`status`].
 pub fn missing(upscaler: u32, why: &str) {
     if let Some(slot) = upscaler
@@ -201,7 +225,10 @@ pub fn not_used(why: &str) {
 
 /// What is asked for is taken while the title runs.
 pub fn live() -> bool {
-    NOT_USED.get().is_none() && RESET_REQUEST.load(Relaxed) != 0 && RENDER_THREAD.load(Relaxed)
+    NOT_USED.get().is_none()
+        && RESET_REQUEST.load(Relaxed) != 0
+        && RENDER_THREAD.load(Relaxed)
+        && !grid_restart_required()
 }
 
 /// For the settings menu: how the upscaler stands against what was asked
@@ -270,7 +297,7 @@ fn taken() -> u64 {
 pub fn render_frame_begins() {
     let request = RESET_REQUEST.load(Relaxed);
     let taken = TAKEN.load(Relaxed);
-    if request != 0 && taken != NOT_TAKEN && taken != asked_for() {
+    if request != 0 && taken != NOT_TAKEN && taken != asked_for() && !grid_restart_required() {
         // SAFETY: the title's global in its mapped image, a byte its own
         // code sets to 1 (`frame_reset_request`) and reads on its update
         // and render threads.
@@ -294,13 +321,44 @@ pub(crate) fn on() -> bool {
     upscaler() != OWN
 }
 
+// The first choice has no earlier frame. A general title reset can also
+// repeat the current choice without changing the generator's inputs.
+fn take_choice(
+    previous: &AtomicU64,
+    choice: u64,
+    locked: bool,
+    generating: bool,
+    reset_inputs: impl FnOnce(),
+) -> bool {
+    if locked {
+        // Another setting or the title itself can request a reset between
+        // the menu edit and this callback. Preserve the original grid.
+        return previous
+            .compare_exchange(NOT_TAKEN, choice, Relaxed, Relaxed)
+            .is_ok();
+    }
+    let was = previous.swap(choice, Relaxed);
+    if was == choice {
+        return false;
+    }
+    if was != NOT_TAKEN && generating {
+        reset_inputs();
+    }
+    true
+}
+
 /// The title's frame reset is about to set its output and render size, the
 /// first thing it makes again: what is asked is taken from here on.
 pub fn resetting() {
     crate::slotfree::frame_reset();
     let asked = asked_for();
-    let was = TAKEN.swap(asked, Relaxed);
-    if was != asked {
+    if take_choice(
+        &TAKEN,
+        asked,
+        grid_restart_required(),
+        crate::dlssfg::generated_each() != 0,
+        crate::dlssfg::render_reset,
+    ) {
         tracing::info!(
             upscaler = name(upscaler_of(asked)),
             preset_ratio = ?((asked as u32 != 0).then(|| f32::from_bits(asked as u32))),
@@ -317,7 +375,7 @@ pub fn answers() -> bool {
 
 /// The render size on the path DLSS or FSR answers for an output of `width` x
 /// `height`: each side the scale taken of the output's, to the nearest
-/// line of the title's grid ([`GRID`]) that is not past the output's.
+/// line of the title's 16-pixel grid that is not past the output's.
 pub fn render_size(width: i32, height: i32) -> (i32, i32) {
     preset_size(width, height, f32::from_bits(taken() as u32))
 }
@@ -343,7 +401,93 @@ fn preset_size(width: i32, height: i32, preset: f32) -> (i32, i32) {
 
 #[cfg(test)]
 mod preset_tests {
-    use super::preset_size;
+    use super::*;
+
+    #[test]
+    fn combined_fsr_frames_require_a_new_process_for_a_new_grid() {
+        use crate::dlssfg::Generator;
+        let locked = AtomicBool::new(false);
+        record_generation(&locked, Generator::Dlss, true);
+        record_generation(&locked, Generator::Fsr, false);
+        assert!(!locked.load(Relaxed));
+        record_generation(&locked, Generator::Fsr, true);
+        record_generation(&locked, Generator::Fsr, false);
+        assert!(locked.load(Relaxed));
+
+        let previous = AtomicU64::new(NOT_TAKEN);
+        assert!(take_choice(&previous, 1, true, false, || unreachable!()));
+        assert!(!take_choice(&previous, 2, true, true, || unreachable!()));
+        assert_eq!(previous.load(Relaxed), 1);
+    }
+
+    #[test]
+    fn only_changing_an_active_generation_stream_resets_its_inputs() {
+        let previous = AtomicU64::new(NOT_TAKEN);
+        let quality = (u64::from(FSR) << UPSCALER_SHIFT) | u64::from((1.0_f32 / 1.5).to_bits());
+        let native = (u64::from(FSR) << UPSCALER_SHIFT) | u64::from(1.0_f32.to_bits());
+        let mut resets = Vec::new();
+        for (choice, enabled, changed) in [
+            (quality, true, true),
+            (quality, true, false),
+            (native, true, true),
+            (native, true, false),
+            (quality, true, true),
+            (native, false, true),
+            (native, true, false),
+        ] {
+            assert_eq!(
+                take_choice(&previous, choice, false, enabled, || resets.push(choice)),
+                changed
+            );
+            assert_eq!(previous.load(Relaxed), choice);
+        }
+        assert_eq!(resets, [native, quality]);
+    }
+
+    #[test]
+    fn null_arguments_are_rejected_without_calling_a_runtime() {
+        use std::ptr::{null, null_mut};
+        let mut slot = null_mut();
+        // SAFETY: every argument is null or the address of a live empty slot.
+        unsafe {
+            assert_eq!(create_context(&mut slot, null(), null()), FFX_PARAMETER);
+            assert_eq!(destroy_context(&mut slot, null()), FFX_PARAMETER);
+            assert_eq!(destroy_context(null_mut(), null()), FFX_PARAMETER);
+            assert_eq!(query(&mut slot, null_mut()), FFX_PARAMETER);
+            assert_eq!(dispatch(&mut slot, null()), FFX_PARAMETER);
+        }
+        assert!(slot.is_null());
+    }
+
+    #[test]
+    fn context_free_phase_query_writes_only_its_output() {
+        #[repr(C)]
+        struct PhaseCount {
+            kind: u64,
+            next: *const c_void,
+            render: u32,
+            display: u32,
+            out: *mut i32,
+        }
+        let mut output = [-1; 3];
+        let mut desc = PhaseCount {
+            kind: QUERY_PHASE_COUNT,
+            next: std::ptr::null(),
+            render: 0,
+            display: 2560,
+            out: &mut output[1],
+        };
+        let ask = |d: &mut PhaseCount| {
+            // SAFETY: the C layout and the live output slot match this
+            // query, which accepts a null context.
+            unsafe { query(std::ptr::null_mut(), std::ptr::from_mut(d).cast()) }
+        };
+        assert_eq!(ask(&mut desc), FFX_PARAMETER);
+        assert_eq!(output, [-1; 3]);
+        desc.render = 1280;
+        assert_eq!(ask(&mut desc), FFX_OK);
+        assert_eq!(output, [-1, 32, -1]);
+    }
 
     #[test]
     fn fsr_presets_resolve_on_the_title_grid() {
@@ -1033,11 +1177,17 @@ fn read<T: Copy>(desc: *const u8, offset: usize) -> T {
 }
 
 /// `ffxCreateContext(context, description, allocator)`: a context for the
-/// upscaler taken ([`upscaler_of`]), fixed for its life; with the title's
+/// upscaler selected at [`resetting`], fixed for its life. With the title's
 /// own taken (the title took the FidelityFX path itself), for the default.
 /// A context is written whatever the runtime answered: the title does not
 /// test the result (`gctx_ffx_fsr_create_context_q`).
-pub extern "system" fn create_context(
+///
+/// # Safety
+/// A non-null `context` must point to an aligned, writable output slot.
+/// A non-null `desc` and its chain must be readable for their declared
+/// FidelityFX types. Destroy each context written to the slot exactly once
+/// with [`destroy_context`], including one returned alongside a runtime error.
+pub unsafe extern "system" fn create_context(
     context: *mut *mut c_void,
     desc: *const u8,
     _alloc: *const c_void,
@@ -1092,7 +1242,15 @@ pub extern "system" fn create_context(
 }
 
 /// `ffxDestroyContext(context, allocator)`.
-pub extern "system" fn destroy_context(context: *mut *mut c_void, _alloc: *const c_void) -> u32 {
+///
+/// # Safety
+/// A non-null `context` must point to an exclusively accessible, aligned
+/// slot containing null or a live handle from [`create_context`]. No calls
+/// may still be using the handle, including through another copy of it.
+pub unsafe extern "system" fn destroy_context(
+    context: *mut *mut c_void,
+    _alloc: *const c_void,
+) -> u32 {
     if context.is_null() {
         return FFX_PARAMETER;
     }
@@ -1122,8 +1280,14 @@ fn halton(index: i32, base: i32) -> f32 {
 }
 
 /// `ffxQuery(context, description)`: on an FSR context the runtime's
-/// answer ([`crate::fsr::query`]), else answered here.
-pub extern "system" fn query(context: *mut *mut c_void, desc: *mut u8) -> u32 {
+/// answer, else answered here.
+///
+/// # Safety
+/// A non-null `context` must point to an aligned, readable slot containing
+/// null or a handle from [`create_context`] that stays live during the call.
+/// A non-null `desc` must match the declared FidelityFX query layout,
+/// including valid chain links and writable, aligned output pointers.
+pub unsafe extern "system" fn query(context: *mut *mut c_void, desc: *mut u8) -> u32 {
     if desc.is_null() {
         return FFX_PARAMETER;
     }
@@ -1383,10 +1547,16 @@ pub(crate) fn output_resource<'a>(
     crate::resource::host_resource(resource)
 }
 
-/// `ffxDispatch(context, description)`: on an FSR context the runtime's
-/// dispatch ([`crate::fsr::dispatch`]), else DLSS evaluated where the
-/// title's list stands.
-pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u32 {
+/// `ffxDispatch(context, description)` records the selected upscaler in
+/// the title's command list.
+///
+/// # Safety
+/// A non-null `context` must point to an aligned, readable slot containing
+/// null or a handle from [`create_context`] that stays live during the call.
+/// A non-null `desc` and its chain must be readable for their declared
+/// FidelityFX types and name an open list and live resources that the
+/// caller may use for this dispatch.
+pub unsafe extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u32 {
     let _zone = vint_tracy::zone!("upscaler: evaluate");
     if context.is_null() || desc.is_null() {
         return FFX_PARAMETER;

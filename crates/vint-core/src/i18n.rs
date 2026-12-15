@@ -25,8 +25,8 @@ impl Catalog {
 
 include!(concat!(env!("OUT_DIR"), "/locales.rs"));
 
-const UNSET: usize = usize::MAX;
-static SELECTED: AtomicUsize = AtomicUsize::new(UNSET);
+// Only the generated English index or an index found in CATALOGS is stored.
+static SELECTED: AtomicUsize = AtomicUsize::new(ENGLISH);
 
 fn find_index(tag: &str) -> Option<usize> {
     let tag = tag.trim().split(['.', '@']).next().unwrap_or_default();
@@ -62,14 +62,15 @@ pub fn language_name(tag: &str) -> Option<&'static str> {
     find_index(tag).map(|idx| CATALOGS[idx].name)
 }
 
+fn non_empty(s: Option<&str>) -> Option<&str> {
+    s.map(str::trim).filter(|tag| !tag.is_empty())
+}
+
 fn select_index<T: AsRef<str>>(
     explicit: Option<&str>,
     env: Option<&str>,
     system: impl IntoIterator<Item = T>,
 ) -> usize {
-    fn non_empty(s: Option<&str>) -> Option<&str> {
-        s.map(str::trim).filter(|tag| !tag.is_empty())
-    }
     // English unless a language is asked for; `auto` or `system` asks for the OS language.
     let idx = match non_empty(explicit).or_else(|| non_empty(env)) {
         Some(tag) if !tag.eq_ignore_ascii_case("auto") && !tag.eq_ignore_ascii_case("system") => {
@@ -81,31 +82,26 @@ fn select_index<T: AsRef<str>>(
     idx.unwrap_or(ENGLISH)
 }
 
-pub fn initialize(explicit: Option<&str>) {
-    let specified = explicit.map(str::trim).filter(|tag| !tag.is_empty());
-    let env = specified
-        .is_none()
-        .then(|| std::env::var(LANGUAGE).ok())
-        .flatten();
+fn select(explicit: Option<&str>, env: Option<&str>) {
+    // Query the OS only for an explicit auto/system request.
     let system = std::iter::once_with(system_languages).flatten();
-    let idx = select_index(specified, env.as_deref(), system);
+    let idx = select_index(explicit, env, system);
     SELECTED.store(idx, Ordering::Release);
 }
 
+/// Uses the command line first, then `VINT_LANGUAGE`, then English.
+pub fn initialize(explicit: Option<&str>) {
+    let env = non_empty(explicit)
+        .is_none()
+        .then(|| std::env::var(LANGUAGE).ok())
+        .flatten();
+    select(explicit, env.as_deref());
+}
+
 /// Switches the active language at runtime (for example from the F10 settings menu).
-/// `None` is English (the default); `"auto"` or `"system"` the OS language.
+/// `None` restores English even if `VINT_LANGUAGE` is set. Use `"auto"` or `"system"` for the OS language.
 pub fn set_language(tag: Option<&str>) {
-    let idx = match tag.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(t) if !t.eq_ignore_ascii_case("auto") && !t.eq_ignore_ascii_case("system") => {
-            find_index(t).unwrap_or(ENGLISH)
-        }
-        Some(_) => system_languages()
-            .into_iter()
-            .find_map(|t| find_index(&t))
-            .unwrap_or(ENGLISH),
-        None => ENGLISH,
-    };
-    SELECTED.store(idx, Ordering::Release);
+    select(tag, None);
 }
 
 #[cfg(windows)]
@@ -158,31 +154,22 @@ fn system_languages() -> Vec<String> {
         .collect()
 }
 
-fn current_catalog() -> &'static Catalog {
-    let idx = SELECTED.load(Ordering::Acquire);
-    if idx < CATALOGS.len() {
-        &CATALOGS[idx]
-    } else {
-        &CATALOGS[ENGLISH]
-    }
-}
-
 pub fn language() -> &'static str {
-    current_catalog().tag
+    CATALOGS[SELECTED.load(Ordering::Acquire)].tag
 }
 
 pub fn lookup(key: &str) -> Option<&'static str> {
-    lookup_in(current_catalog(), key)
+    let selected = SELECTED.load(Ordering::Acquire);
+    let found = CATALOGS[selected].message(key);
+    if found.is_none() && selected != ENGLISH {
+        CATALOGS[ENGLISH].message(key)
+    } else {
+        found
+    }
 }
 
 pub fn text(key: &str) -> &str {
     lookup(key).unwrap_or(key)
-}
-
-fn lookup_in(selected: &'static Catalog, key: &str) -> Option<&'static str> {
-    selected
-        .message(key)
-        .or_else(|| CATALOGS[ENGLISH].message(key))
 }
 
 fn format_template(mut message: &str, args: &[&dyn Display]) -> String {
@@ -280,11 +267,27 @@ mod tests {
             "zh-CN"
         );
         assert_eq!(tag(select_index(None, Some("SYSTEM"), ["de-DE"])), "de");
+        assert_eq!(tag(select_index(None, None, ["de-DE"])), "en");
         // An unknown explicit tag falls back to English rather than picking a different language.
         assert_eq!(
             tag(select_index(Some("xx-YY"), Some("zh-CN"), ["zh-CN"])),
             "en"
         );
+    }
+
+    #[test]
+    fn live_selection_uses_aliases_and_unknown_messages_keep_the_key() {
+        set_language(Some("zh-HK"));
+        assert_eq!(language(), "zh-TW");
+        let &(key, translation) = CATALOGS[find_index("zh-TW").unwrap()]
+            .messages
+            .first()
+            .unwrap();
+        assert_eq!(lookup(key), Some(translation));
+        assert_eq!(text("unknown.key"), "unknown.key");
+        set_language(None);
+        assert_eq!(language(), "en");
+        assert_eq!(lookup("unknown.key"), None);
     }
 
     #[test]

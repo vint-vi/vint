@@ -2,22 +2,22 @@
 id: "picture-menu"
 title: "Live picture controls in the F10 menu"
 kind: "source"
-revision: "e85cce67c6f06a273961fc61a66f14807c87d52225e3b60fa1eff0c3e499a40d"
+revision: "3b97bc37fdca6be84b7e2a239c64eaed615ffdb5cedb55a688f199f4e58b2e28"
 tags: ["picture quality","F10","live settings","depth of field","vignette","motion blur","temporal history","scene TAA","heat haze","ray regeneration","shader variants","gamepad"]
 symbols: ["ray_regeneration","dof","vignette","motion_blur","motion_blur_limit","motion_blur_scale","temporal_aa","heat_haze","taa","picture::frame_boundary","Variants::selected","shader_replace::apply_vignette","nodof::disabled_container","screenfx::ask_vignette","temporal_aa::disabled_container","heat_haze::disabled_container","queue_reset","verify_picture_variants_on_private_catalog"]
 ---
 
 # Live picture controls in the F10 menu
 
-Open **F10 → Picture** or press **View + Menu** together. Move with Up/Down, press Enter or A to edit, choose with Left/Right, then confirm with Enter or A. Escape or B cancels an edit. The same button closes the menu when browsing. The [selected row](../../crates/vint-hle/src/settings/menu.rs#L1349) checks for status changes four times per second while the menu is open. This includes pending preset, upscaler and frame generation changes. A requested effect can still be waiting for a matching pass.
+Open **F10 → Picture** or press **View + Menu** together. Move with Up/Down, press Enter or A to edit, choose with Left/Right, then confirm with Enter or A. Escape or B cancels an edit. The same button closes the menu when browsing. The [selected row](../../crates/vint-hle/src/settings/menu.rs#L1389) checks for status changes four times per second while the menu is open. This includes pending preset, upscaler and frame generation changes. A requested effect can still be waiting for a matching pass.
 
 ## Controls and defaults
 
-The [settings table](../../crates/vint-game/src/settings.rs#L402) defines the `[picture]` section of `settings.ini`. Confirming a choice [writes that one setting](../../crates/vint-hle/src/settings/menu.rs#L856). The live overrides offer **Default**, **Off** and **On** in that order. Default restores the value at process launch. The [launcher](launcher.md) reasserts its preferences for keys it writes as `default` before launch. The environment supplies defaults without locking these rows.
+The [settings table](../../crates/vint-game/src/settings.rs#L373) defines the `[picture]` section of `settings.ini`. Confirming a choice [writes that one setting](../../crates/vint-hle/src/settings/menu.rs#L858). The live overrides offer **Default**, **Off** and **On** in that order. Default restores the value at process launch. The [launcher](launcher.md) reasserts its preferences for keys it writes as `default` before launch. The environment supplies defaults without locking these rows.
 
 | Control | Key | What changes |
 | --- | --- | --- |
-| [FSR preset](frame-generation.md) | `upscaler_mode` | Auto or a named input size. The renderer applies it at reset. The title's separate scale control stays hidden. |
+| [FSR preset](frame-generation.md) | `upscaler_mode` | Auto or a named input size. After both FSR frame generation and Ray Regeneration run together, preset and upscaler edits apply at the next start. Otherwise the renderer applies them at reset. |
 | FSR upscaling | `fsr_version` | Selects the upscaling provider independently of frame generation. Off uses the game's upscaler. |
 | [Frame generation](frame-generation.md) | `frame_gen` | FSR Auto, 4 and 3.1 switch at presentation. Check the active provider below the requested choice. XeSS requires a compatible launch. |
 | [FSR Ray Regeneration](ray-regeneration.md) | `ray_regeneration` | Requests AMD denoising within the runtime's eligible surface scope. Off returns to the game's denoiser. `VINT_RAY_REGENERATION=1` requests On at launch. F10 does not expand the scope to experimental surfaces. Read the status line for actual bindings. |
@@ -30,13 +30,13 @@ The [settings table](../../crates/vint-game/src/settings.rs#L402) defines the `[
 
 ## Rendering path
 
-The [menu](../../crates/vint-hle/src/settings/menu.rs#L1232) passes live layer preferences through [the HLE settings dispatch](../../crates/vint-hle/src/settings.rs#L368). [Presentation](../../crates/vint-gpu/src/queue.rs#L1032) publishes the latest [picture request](../../crates/vint-gpu/src/picture.rs) and [Ray Regeneration request](../../crates/vint-gpu/src/ray_regeneration.rs) at a frame boundary. The menu thread creates no GPU resources. The layer reports when a picture program is selected. Only the Ray Regeneration status tracks recent consumer bindings. Neither establishes that the scene contains visible blur, distortion or reflections.
+The [menu](../../crates/vint-hle/src/settings/menu.rs#L1272) passes live layer preferences through [the HLE settings dispatch](../../crates/vint-hle/src/settings.rs#L406). [Presentation](../../crates/vint-gpu/src/queue.rs#L1032) publishes the latest [picture request](../../crates/vint-gpu/src/picture.rs) and [Ray Regeneration request](../../crates/vint-gpu/src/ray_regeneration.rs) at a frame boundary. The menu thread creates no GPU resources. The layer reports when a picture program is selected. Only the Ray Regeneration status tracks recent consumer bindings. Neither establishes that the scene contains visible blur, distortion or reflections.
 
 The [pipeline worker](../../crates/vint-gpu/src/pipeline/make.rs) creates the optional [shader and host pipeline variants](../../crates/vint-gpu/src/pipeline/variants.rs) only when retaining a matching title pipeline. The title recipe and preload identity remain unchanged. The translation cache uses container content, and the host cache uses the resulting shader code. A disk-only warmup can therefore leave first-use work for a new variant. Both host objects stay alive across switches. An unsupported variant leaves a working primary, logs the failure and reports the unavailable override.
 
 - [Depth of field](../../crates/vint-gpu/src/nodof.rs) changes recognized circle-of-confusion clamps in a private copy. A classification or indirect-argument pass that has no clamp needs no alternate. The renderer keeps the dispatches, focus calculation and temporal outputs.
 - [Vignette](../../crates/vint-hle/src/screenfx.rs) uses a checked title hook and the same frame preference as the [composite shader](../../crates/vint-gpu/src/shader_replace.rs). The hook restores the title's values on return. The `vignette` subfolder beside the stock composite must ship with the replacements. A missing title hook leaves the inherited choice. A missing or rejected alternate shader leaves the base composite.
-- [Motion blur](../../crates/vint-game/src/settings.rs#L432) uses the [settings manager](../../crates/vint-hle/src/settings.rs#L981) at its existing update boundary. The old numeric `taa` key remains readable for compatibility. Keep `taa=default` with FSR. Forcing mode 0 can produce black or blurred frames, so the raw mode is hidden in F10. The [post-load renderer reset](../../crates/vint-hle/src/settings/menu.rs#L240) briefly changes it in memory and restores the requested value about two seconds later. A simultaneous menu save cannot persist the temporary mode.
+- [Motion blur](../../crates/vint-game/src/settings.rs#L403) uses the [settings manager](../../crates/vint-hle/src/settings.rs#L1015) at its existing update boundary. The old numeric `taa` key remains readable for compatibility. Keep `taa=default` with FSR. Forcing mode 0 can produce black or blurred frames, so the raw mode is hidden in F10. The [post-load renderer reset](../../crates/vint-hle/src/settings/menu.rs#L245) briefly changes it in memory and restores the requested value about two seconds later. A simultaneous menu save cannot persist the temporary mode.
 - [Scene TAA](../../crates/vint-gpu/src/temporal_aa.rs#L28) selects the title's existing current-sample branch while retaining both outputs. Four programs also compute a focus radius. Each supports the original, each override independently and a joint variant. The original digest must match before the history edit. The focus edit then operates on this private copy.
 - [Heat haze](../../crates/vint-gpu/src/heat_haze.rs#L15) changes the four mask values before their existing export. The [program checks](../../crates/vint-gpu/src/picture_program.rs) reject an unexpected digest, stage or instruction pattern. The shared scattering pass remains in place.
 
@@ -71,7 +71,7 @@ The diagnostic `vint.exe` build used `diagnostics,bench`, SHA-256 `30115151155bc
 
 ## Reproduction and limits
 
-Use an independent, writable copy of the [house save](walking.md) and the same camera, render resolution, lighting and exposure. For [scripted input](../../crates/vint-hle/src/modules/gameinput/script.rs#L25), append both lines below to `VINT_INPUT_LIVE` in a single write. This exercises the [same controller chord](../../crates/vint-hle/src/modules/gameinput.rs#L572) without moving keyboard focus.
+Use an independent, writable copy of the [house save](walking.md) and the same camera, render resolution, lighting and exposure. For [scripted input](../../crates/vint-hle/src/modules/gameinput/script.rs#L25), append both lines below to `VINT_INPUT_LIVE` in a single write. This exercises the [same controller chord](../../crates/vint-hle/src/modules/gameinput.rs#L574) without moving keyboard focus.
 
 ```text
 press VIEW 150

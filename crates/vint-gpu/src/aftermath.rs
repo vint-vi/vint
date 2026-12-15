@@ -79,33 +79,42 @@ type AddDescription = unsafe extern "C" fn(u32, *const c_char);
 /// `GFSDK_Aftermath_GpuCrashDumpDescriptionCb`.
 type DescriptionCb = unsafe extern "C" fn(AddDescription, *mut c_void);
 
+type Procedure = unsafe extern "system" fn() -> isize;
+type InitializeFn = unsafe extern "C" fn(u32, u32, *mut c_void) -> u32;
+type StatusFn = unsafe extern "C" fn(*mut u32) -> u32;
+type IdentifierFn = unsafe extern "C" fn(u32, *const c_void, u32, *mut [u64; 2]) -> u32;
+type CreateDecoderFn = unsafe extern "C" fn(u32, *const c_void, u32, *mut *mut c_void) -> u32;
+type DestroyDecoderFn = unsafe extern "C" fn(*mut c_void) -> u32;
+type GenerateJsonFn = unsafe extern "C" fn(
+    *mut c_void,
+    u32,
+    u32,
+    *const c_void,
+    *const c_void,
+    *const c_void,
+    *mut c_void,
+    *mut u32,
+) -> u32;
+type GetJsonFn = unsafe extern "C" fn(*mut c_void, u32, *mut c_char) -> u32;
+
 /// The library with crash dumps enabled, and the dumps' folder.
 struct Lib {
     folder: PathBuf,
     /// `GFSDK_Aftermath_DX12_Initialize(version, flags, device)`.
-    initialize: unsafe extern "C" fn(u32, u32, *mut c_void) -> u32,
+    initialize: InitializeFn,
     /// `GFSDK_Aftermath_GetCrashDumpStatus(out status)`.
-    status: unsafe extern "C" fn(*mut u32) -> u32,
+    status: StatusFn,
     /// `GFSDK_Aftermath_GetShaderDebugInfoIdentifier(version, data, size, out id)`.
-    identifier: unsafe extern "C" fn(u32, *const c_void, u32, *mut [u64; 2]) -> u32,
+    identifier: IdentifierFn,
     /// `GFSDK_Aftermath_GpuCrashDump_CreateDecoder(version, dump, size, out decoder)`.
-    create_decoder: unsafe extern "C" fn(u32, *const c_void, u32, *mut *mut c_void) -> u32,
+    create_decoder: CreateDecoderFn,
     /// `GFSDK_Aftermath_GpuCrashDump_DestroyDecoder(decoder)`.
-    destroy_decoder: unsafe extern "C" fn(*mut c_void) -> u32,
+    destroy_decoder: DestroyDecoderFn,
     /// `GFSDK_Aftermath_GpuCrashDump_GenerateJSON(decoder, decoder flags,
     /// format flags, three lookup callbacks, user pointer, out size)`.
-    generate_json: unsafe extern "C" fn(
-        *mut c_void,
-        u32,
-        u32,
-        *const c_void,
-        *const c_void,
-        *const c_void,
-        *mut c_void,
-        *mut u32,
-    ) -> u32,
+    generate_json: GenerateJsonFn,
     /// `GFSDK_Aftermath_GpuCrashDump_GetJSON(decoder, buffer size, buffer)`.
-    get_json: unsafe extern "C" fn(*mut c_void, u32, *mut c_char) -> u32,
+    get_json: GetJsonFn,
 }
 
 static LIB: OnceLock<Lib> = OnceLock::new();
@@ -187,12 +196,12 @@ pub(crate) fn enable() {
     }
     // An export of the library as the function its header declares.
     macro_rules! export {
-        ($name:literal) => {{
+        ($name:literal, $signature:ty) => {{
             // SAFETY: a null-terminated name, a module that stays loaded.
             match unsafe { GetProcAddress(module, concat!($name, "\0").as_ptr()) } {
                 // SAFETY: the export has the signature the header gives
                 // it, which the place this goes to declares.
-                Some(export) => unsafe { std::mem::transmute(export) },
+                Some(export) => unsafe { std::mem::transmute::<Procedure, $signature>(export) },
                 None => {
                     tracing::warn!(path = %path.display(), "Aftermath: the library has no {}; off", $name);
                     return;
@@ -203,7 +212,7 @@ pub(crate) fn enable() {
     // `GFSDK_Aftermath_EnableGpuCrashDumps(version, watched APIs, flags,
     // dump callback, debug information callback, description callback,
     // marker callback, user pointer)`.
-    let enable: unsafe extern "C" fn(
+    type EnableFn = unsafe extern "C" fn(
         u32,
         u32,
         u32,
@@ -212,16 +221,23 @@ pub(crate) fn enable() {
         Option<DescriptionCb>,
         *const c_void,
         *mut c_void,
-    ) -> u32 = export!("GFSDK_Aftermath_EnableGpuCrashDumps");
+    ) -> u32;
+    let enable = export!("GFSDK_Aftermath_EnableGpuCrashDumps", EnableFn);
     let lib = Lib {
         folder: folder.clone(),
-        initialize: export!("GFSDK_Aftermath_DX12_Initialize"),
-        status: export!("GFSDK_Aftermath_GetCrashDumpStatus"),
-        identifier: export!("GFSDK_Aftermath_GetShaderDebugInfoIdentifier"),
-        create_decoder: export!("GFSDK_Aftermath_GpuCrashDump_CreateDecoder"),
-        destroy_decoder: export!("GFSDK_Aftermath_GpuCrashDump_DestroyDecoder"),
-        generate_json: export!("GFSDK_Aftermath_GpuCrashDump_GenerateJSON"),
-        get_json: export!("GFSDK_Aftermath_GpuCrashDump_GetJSON"),
+        initialize: export!("GFSDK_Aftermath_DX12_Initialize", InitializeFn),
+        status: export!("GFSDK_Aftermath_GetCrashDumpStatus", StatusFn),
+        identifier: export!("GFSDK_Aftermath_GetShaderDebugInfoIdentifier", IdentifierFn),
+        create_decoder: export!(
+            "GFSDK_Aftermath_GpuCrashDump_CreateDecoder",
+            CreateDecoderFn
+        ),
+        destroy_decoder: export!(
+            "GFSDK_Aftermath_GpuCrashDump_DestroyDecoder",
+            DestroyDecoderFn
+        ),
+        generate_json: export!("GFSDK_Aftermath_GpuCrashDump_GenerateJSON", GenerateJsonFn),
+        get_json: export!("GFSDK_Aftermath_GpuCrashDump_GetJSON", GetJsonFn),
     };
     // SAFETY: the call as the header declares it; the callbacks are
     // functions of ours that live as long as the process. None comes

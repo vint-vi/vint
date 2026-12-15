@@ -246,7 +246,7 @@ pub fn view_slot_freeing(handle: u64) {
 /// of the slot's record, where our tag is, was cleared for it
 /// (`crate::slotfree`, which holds the slot back from the pool and lets the
 /// title's function store the free list's link there later). The record
-/// names no view from there on ([`view`]), and this is the only word of
+/// names no view from there on (`view`), and this is the only word of
 /// it: what keeps, from pass to pass, what a slot
 /// holding a buffer view reads (`crate::draw`'s pass over the buffer views
 /// shaders pick by index) is told the slot changed.
@@ -925,7 +925,7 @@ impl Views {
         let _ = page[at % SHAPE_PAGE].set(shape);
         self.shapes += 1;
         // Every 2^16 new shapes, said (they should level off; a count that keeps climbing to the cap is the leak).
-        if self.shapes % (1 << 16) == 0 {
+        if self.shapes.is_multiple_of(1 << 16) {
             tracing::info!(
                 shapes = self.shapes,
                 cap = SHAPES,

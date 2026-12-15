@@ -2,7 +2,7 @@
 id: "memory"
 title: "Which copy owns the bytes?"
 kind: "source"
-revision: "7f9a30373fc712ffde3bdec0cd7f7dc26ae4c5e5"
+revision: "3b97bc37fdca6be84b7e2a239c64eaed615ffdb5cedb55a688f199f4e58b2e28"
 tags: ["uma","shadow","gpu-upload","write-watch","coherent","copyback","readback","aliasing"]
 symbols: ["Shadow::update","ask_once","gpu_writes","merge_piece","store_runs","plan_card_order","direct_wanted"]
 ---
@@ -14,10 +14,14 @@ A title GPU address can also be a CPU address. Identify the actual backing and t
 ## Follow a buffer range
 
 1. [Shadow](../../crates/vint-gpu/src/shadow.rs#L1) associates a title range with host storage. [Raw address translation](../../crates/vint-gpu/src/memory.rs#L1) points shaders into the same copies, including windows outside ordinary buffers. Inspect the buffer identity, title interval, offset and backing, not just the resource handle.
-2. [Write tracking](../../crates/vint-gpu/src/watch.rs#L1) journals 4 KiB write-watch pages so overlapping copies see changes even after a query clears kernel state. Section views instead use first-write protection on 64 KiB blocks. [Remapping](../../crates/vint-gpu/src/watch.rs#L1498) invalidates old assumptions. Check guard faults, query cost and remap waits separately.
-3. [AskOnce](../../crates/vint-gpu/src/host.rs#L11918) spans refreshes per shadow and includes sources of planned GPU work. [ask_once](../../crates/vint-gpu/src/watch.rs#L175) batches queries. [Shadow::update](../../crates/vint-gpu/src/shadow.rs#L3154) refreshes ranges. [Cold skipping](../../crates/vint-gpu/src/shadow/cold_skip.rs#L27) defaults on. If this stage is hot compare `VINT_COLD_SKIP=0` with default in separate processes. Measure bytes requested, span covered, pages examined, dirty bytes and time. Sparse spans can be expensive even with little copied.
-4. [GPU write declarations](../../crates/vint-gpu/src/shadow.rs#L2514) keep overlapping in-flight ranges closed. [plan_card_order](../../crates/vint-gpu/src/host.rs#L6064) can arrange on-card copies, including [aliased refreshes](../../crates/vint-gpu/src/host.rs#L5911). When a source changes, [recheck and stale handling](../../crates/vint-gpu/src/host.rs#L11976) may wait and query again. A wait after a dirty scan can be a real dependency.
-5. The [relay](../../crates/vint-gpu/src/host.rs#L10781) merges results, releases each flight and only then advances title-visible completion. [merge_piece and store_runs](../../crates/vint-gpu/src/shadow.rs#L700) preserve intervening CPU writes by storing changed runs. [Texture readback](../../crates/vint-gpu/src/copyback.rs#L1) can instead expose a dedicated buffer to a title reader. Its cost need not appear as a shadow copy-back.
+2. [Write tracking](../../crates/vint-gpu/src/watch.rs#L1) journals 4 KiB write-watch pages so overlapping copies see changes even after a query clears kernel state. Section views instead use first-write protection on 64 KiB blocks. [Remapping](../../crates/vint-gpu/src/watch.rs#L1513) invalidates old assumptions. Check guard faults, query cost and remap waits separately.
+3. [AskOnce](../../crates/vint-gpu/src/host.rs#L11778) spans refreshes per shadow and includes sources of planned GPU work. [ask_once](../../crates/vint-gpu/src/watch.rs#L218) batches queries. [Shadow::update](../../crates/vint-gpu/src/shadow.rs#L3171) refreshes ranges. [Cold skipping](../../crates/vint-gpu/src/shadow/cold_skip.rs#L29) defaults on. If this stage is hot compare `VINT_COLD_SKIP=0` with default in separate processes. Measure bytes requested, span covered, pages examined, dirty bytes and time. Sparse spans can be expensive even with little copied.
+4. [GPU write declarations](../../crates/vint-gpu/src/shadow.rs#L2529) keep overlapping in-flight ranges closed. [plan_card_order](../../crates/vint-gpu/src/host.rs#L5968) can arrange on-card copies, including [aliased refreshes](../../crates/vint-gpu/src/host.rs#L5815). When a source changes, [recheck and stale handling](../../crates/vint-gpu/src/host.rs#L11836) may wait and query again. A wait after a dirty scan can be a real dependency.
+5. The [relay](../../crates/vint-gpu/src/host.rs#L10641) merges results, releases each flight and only then advances title-visible completion. [merge_piece and store_runs](../../crates/vint-gpu/src/shadow.rs#L716) preserve intervening CPU writes by storing changed runs. [Texture readback](../../crates/vint-gpu/src/copyback.rs#L1) can instead expose a dedicated buffer to a title reader. Its cost need not appear as a shadow copy-back.
+
+## When a cold chunk can be skipped
+
+The [write snapshot](../../crates/vint-gpu/src/watch.rs#L74) copies the changed pages and their chunk marks under one journal lock. Sampling them separately can hide a write when two views of the same storage refresh in different orders. Each [shadow history](../../crates/vint-gpu/src/shadow/cold_skip.rs#L57) advances independently. A chunk contains 32 pages of 64 KiB. Only an unchanged **whole** chunk covered by the request is eligible. A partial edge, a new write or missing history still requires page checks. Compare two overlapping copies against a full page walk, including a dirty run ending exactly where a chunk is skipped.
 
 ## Graphics heap and staging
 

@@ -2,7 +2,7 @@
 id: "osd-typography"
 title: "VINT overlay typography"
 kind: "source"
-revision: "ca22c250266723a9f9a19901e5e6a71368d00e81d420cf5181e477da5bc30a6f"
+revision: "3b97bc37fdca6be84b7e2a239c64eaed615ffdb5cedb55a688f199f4e58b2e28"
 tags: ["OSD","HUD","Kumbh Sans","font","DPI","localisation","themes","Mocha","startup"]
 symbols: ["Grid","Text","Cache","text_grid","raster","pick_palette","VINT_THEME","VINT_THEME_ACCENT","VINT_THEME_BG"]
 ---
@@ -27,9 +27,9 @@ Verify the original files with `git hash-object assets/fonts/kumbh-sans/<file>` 
 
 ## Layout and cost
 
-[Grid::paint](../../crates/vint-osd/src/lib.rs#L151) uses the existing 12-pixel logical columns and scales the TrueType outlines for each output. Emit spans in increasing column order. Labels have proportional spacing, digits keep a fixed advance, and a value ending at the panel edge stays right aligned. The first span of a head row uses double size. [Windows fallback](../../crates/vint-osd/src/fallback.rs#L61) handles missing characters and distinguishes traditional and simplified Chinese. Coverage depends on installed fallback fonts.
+[Grid::paint](../../crates/vint-osd/src/lib.rs#L162) uses the existing 12-pixel logical columns and scales the TrueType outlines for each output. Emit spans in increasing column order. Labels have proportional spacing, digits keep a fixed advance, and a value ending at the panel edge stays right aligned. The first span of a head row uses double size. [Windows fallback](../../crates/vint-osd/src/fallback.rs#L61) handles missing characters and distinguishes traditional and simplified Chinese. Coverage depends on installed fallback fonts.
 
-The [per-thread cache](../../crates/vint-osd/src/lib.rs#L128) reuses greyscale masks by character, size, weight and fallback choice. It clears at 2,048 entries or 4 MiB of masks. The [picture cache](../../crates/vint-gpu/src/overlay.rs#L709) still skips unchanged panels. Output encoding, submission and [pipeline accounting](pipeline-counts.md) stay separate from typography.
+The [per-thread cache](../../crates/vint-osd/src/lib.rs#L127) reuses greyscale masks by character, size, weight and fallback choice. It clears when the next insertion would exceed 2,048 entries or 4 MiB of masks. Oversized masks bypass the cache. The Windows fallback uses the metrics of the replacement glyph (`?`) when the requested glyph is missing. The [picture cache](../../crates/vint-gpu/src/overlay.rs#L716) still skips unchanged panels. Output encoding, submission and [pipeline accounting](pipeline-counts.md) stay separate from typography.
 
 ## Mocha accents
 

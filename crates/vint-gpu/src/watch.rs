@@ -17,7 +17,10 @@
 //! A system call writing into a guarded block fails (none is known to).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::sync::Mutex;
+
+use crate::shadow::cold_skip::CHUNK_PAGES;
 
 /// The unit tracked and copied: 64 KiB, the console's page (the kernel's
 /// 4 KiB pages fold into it). Finer units made the checks of the world's
@@ -26,6 +29,7 @@ pub(crate) const PAGE: usize = 64 << 10;
 /// The kernel's page, the unit of its answers.
 const KERNEL_PAGE: usize = 4096;
 
+#[derive(Default)]
 struct Journal {
     /// Numbers the askings; 0 is "never".
     asked: u64,
@@ -45,6 +49,45 @@ struct Journal {
     /// other ahead asking is made, and `ahead` stays, until
     /// [`ask_once_end`].
     kept: bool,
+}
+
+/// Pages and chunk marks from one journal lock. Reading the marks later can
+/// certify an old page snapshot with the generation of a newer write.
+pub(crate) struct Changes {
+    pub(crate) now: u64,
+    pub(crate) written: Vec<(usize, u64)>,
+    /// None means every page must be examined, even after a previous walk
+    /// with chunk skipping enabled. Some(empty) means no writes were seen.
+    pub(crate) marks: Option<Vec<(usize, u64)>>,
+}
+
+impl Journal {
+    fn note(&mut self, page: usize, now: u64) {
+        self.written.insert(page, now);
+        self.chunk_marks.insert(page / CHUNK_PAGES, now);
+    }
+
+    fn pages(&self, range: Range<usize>) -> Vec<(usize, u64)> {
+        self.written.range(range).map(|(&p, &w)| (p, w)).collect()
+    }
+
+    fn snapshot(&self, now: u64, bytes: Range<usize>, skip: bool) -> Changes {
+        const CHUNK: usize = CHUNK_PAGES * PAGE;
+        // Only whole 2 MiB chunks are eligible. The journal is indexed by
+        // page and chunk numbers, never by byte addresses.
+        let first = bytes.start.div_ceil(CHUNK);
+        let end = bytes.end / CHUNK;
+        Changes {
+            now,
+            written: self.pages(bytes.start / PAGE..bytes.end.div_ceil(PAGE)),
+            marks: (skip && first < end).then(|| {
+                self.chunk_marks
+                    .range(first..end)
+                    .map(|(&c, &m)| (c, m))
+                    .collect()
+            }),
+        }
+    }
 }
 
 static JOURNAL: Mutex<Journal> = Mutex::new(Journal {
@@ -258,8 +301,7 @@ pub(crate) fn wrote(at: usize, len: usize) {
     let now = j.asked;
     j.ahead_asked = now;
     for page in at / PAGE..at.saturating_add(len).div_ceil(PAGE) {
-        j.written.insert(page, now);
-        j.chunk_marks.insert(page / crate::shadow::cold_skip::CHUNK_PAGES, now);
+        j.note(page, now);
     }
 }
 
@@ -331,8 +373,7 @@ fn ask_kernel(j: &mut Journal, first: usize, last: usize) -> bool {
         let page = j.found[k] / PAGE;
         if page != prev_page {
             prev_page = page;
-            j.written.insert(page, now);
-            j.chunk_marks.insert(page / crate::shadow::cold_skip::CHUNK_PAGES, now);
+            j.note(page, now);
         }
     }
     true
@@ -349,25 +390,7 @@ pub(crate) fn asked(start: usize, end: usize) -> Option<(u64, Vec<(usize, u64)>)
     j.ahead
         .iter()
         .any(|&(a, b)| a <= first && last <= b)
-        .then(|| {
-            (
-                j.ahead_asked,
-                j.written
-                    .range(first..last)
-                    .map(|(&p, &w)| (p, w))
-                    .collect(),
-            )
-        })
-}
-
-/// The chunk marks of `[start, end)` (page range) for
-/// [`crate::shadow::cold_skip`]: `(chunk number, asking)` in chunk order.
-pub(crate) fn chunk_marks_for(first: usize, last: usize) -> Vec<(usize, u64)> {
-    use crate::shadow::cold_skip::CHUNK_PAGES;
-    let j = journal();
-    let lo = first / CHUNK_PAGES;
-    let hi = (last + 1).div_ceil(CHUNK_PAGES);
-    j.chunk_marks.range(lo..hi).map(|(&c, &m)| (c, m)).collect()
+        .then(|| (j.ahead_asked, j.pages(first..last)))
 }
 
 /// The pages of `[start, end)` (whole pages) as last written, for pages
@@ -376,6 +399,12 @@ pub(crate) fn chunk_marks_for(first: usize, last: usize) -> Vec<(usize, u64)> {
 /// kernel just reported. `None` if the memory is neither write-watched nor
 /// view memory, which is guarded.
 pub(crate) fn writes(start: usize, end: usize) -> Option<(u64, Vec<(usize, u64)>)> {
+    let changes = changes(start, end, false)?;
+    Some((changes.now, changes.written))
+}
+
+/// [`writes`] with the chunk marks a refresh can use to skip unchanged pages.
+pub(crate) fn changes(start: usize, end: usize, skip: bool) -> Option<Changes> {
     let _zone = vint_tracy::zone_fine!("write watch: writes in a range");
     use windows_sys::Win32::System::Memory::GetWriteWatch;
     const WRITE_WATCH_FLAG_RESET: u32 = 1;
@@ -384,13 +413,7 @@ pub(crate) fn writes(start: usize, end: usize) -> Option<(u64, Vec<(usize, u64)>
     let j = &mut *j;
     // Asked ahead with the submission's other ranges: the journal has it.
     if j.ahead.iter().any(|&(a, b)| a <= first && last <= b) {
-        return Some((
-            j.ahead_asked,
-            j.written
-                .range(first..last)
-                .map(|(&p, &w)| (p, w))
-                .collect(),
-        ));
+        return Some(j.snapshot(j.ahead_asked, start..end, skip));
     }
     let mut count = (last - first) * PAGE / KERNEL_PAGE;
     j.found.resize(count.max(j.found.len()), 0);
@@ -456,24 +479,16 @@ pub(crate) fn writes(start: usize, end: usize) -> Option<(u64, Vec<(usize, u64)>
         let page = j.found[k] / PAGE;
         if page != prev_page {
             prev_page = page;
-            j.written.insert(page, now);
-            j.chunk_marks.insert(page / crate::shadow::cold_skip::CHUNK_PAGES, now);
+            j.note(page, now);
         }
     }
     for page in guarded {
         if page != prev_page {
             prev_page = page;
-            j.written.insert(page, now);
-            j.chunk_marks.insert(page / crate::shadow::cold_skip::CHUNK_PAGES, now);
+            j.note(page, now);
         }
     }
-    Some((
-        now,
-        j.written
-            .range(first..last)
-            .map(|(&p, &w)| (p, w))
-            .collect(),
-    ))
+    Some(j.snapshot(now, start..end, skip))
 }
 
 /// Guarded blocks of view memory.
@@ -1862,6 +1877,47 @@ pub(crate) mod calls {
             "  write watch calls by the range asked, per frame {:.1} over {distinct} distinct ranges; the most asked: {}",
             total as f64 / frames,
             words.join("; "),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snapshots_pair_dirty_pages_with_whole_chunk_marks() {
+        let mut journal = Journal::default();
+        const CHUNK: usize = PAGE * CHUNK_PAGES;
+        let start = 0x4000_0000_0000;
+        let page = start / PAGE;
+        let chunk = start / CHUNK;
+        journal.note(page - 1, 1);
+        journal.note(page, 2);
+        journal.note(page + 1, 3);
+        journal.note(page + CHUNK_PAGES, 4);
+        let bytes = start - 1..start + CHUNK + 1;
+        let snapshot = journal.snapshot(4, bytes.clone(), true);
+        journal.note(page, 5);
+        assert_eq!(snapshot.marks, Some(vec![(chunk, 3)]));
+        assert_eq!(
+            snapshot.written,
+            [
+                (page - 1, 1),
+                (page, 2),
+                (page + 1, 3),
+                (page + CHUNK_PAGES, 4)
+            ]
+        );
+        let next = journal.snapshot(5, start..start + CHUNK, true);
+        assert_eq!(next.marks, Some(vec![(chunk, 5)]));
+        assert_eq!(next.written, [(page, 5), (page + 1, 3)]);
+        assert!(journal.snapshot(5, bytes, false).marks.is_none());
+        assert!(
+            journal
+                .snapshot(5, start + 1..start + CHUNK, true)
+                .marks
+                .is_none()
         );
     }
 }

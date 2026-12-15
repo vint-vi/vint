@@ -340,13 +340,13 @@ pub(crate) fn unordered(queue: usize, pairs: [u64; 3]) {
     let _ = (queue, pairs);
 }
 
-/// Kinds of the title's bottom-of-pipe writes ([`write`]): a value of 32
+/// Kinds of the title's bottom-of-pipe writes ([`write()`]): a value of 32
 /// or 64 bits, the GPU clock, the system clock.
 pub(crate) const WRITE_VALUE32: usize = 0;
 pub(crate) const WRITE_VALUE64: usize = 1;
 pub(crate) const WRITE_GPU_CLOCK: usize = 2;
 pub(crate) const WRITE_SYSTEM_CLOCK: usize = 3;
-/// What became of a value write ([`write`]): at memory a value wait has
+/// What became of a value write ([`write()`]): at memory a value wait has
 /// named; of those, the host list ended at it, the write joined to the
 /// host list before (nothing recorded between), left to its flight's end
 /// for want of a host list.

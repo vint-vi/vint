@@ -89,10 +89,9 @@ pub fn event(name: &'static str, id: u64, detail: u64, us: u64) {
                 detail,
             })
             .is_err()
+            && DROPS.fetch_add(1, Relaxed) == 0
         {
-            if DROPS.fetch_add(1, Relaxed) == 0 {
-                tracing::warn!("stream trace dropped events");
-            }
+            tracing::warn!("stream trace dropped events");
         }
     }
 }

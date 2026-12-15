@@ -113,7 +113,7 @@ impl Pool {
     /// The mark of the page at `memory`, if it is a page of the pool.
     fn mark(&self, memory: usize) -> Option<&AtomicUsize> {
         let offset = memory.wrapping_sub(self.base);
-        if offset % self.page != 0 {
+        if !offset.is_multiple_of(self.page) {
             return None;
         }
         self.marks.get(offset / self.page)
@@ -170,9 +170,11 @@ impl Marks {
         if base == 0 || page == 0 || count == 0 {
             return None;
         }
-        let marks = (0..count).map(|_| AtomicUsize::new(0)).collect();
-        let _ = self.pool.set(Pool { base, page, marks });
-        self.pool.get()
+        Some(self.pool.get_or_init(|| Pool {
+            base,
+            page,
+            marks: (0..count).map(|_| AtomicUsize::new(0)).collect(),
+        }))
     }
 }
 
@@ -220,7 +222,7 @@ extern "system" fn flipping() -> u64 {
         // cursors are those of the ending frame.
         unsafe { flip_ranges(t, *image) };
         let flips = FLIPS.fetch_add(1, Ordering::Relaxed) + 1;
-        if flips % FLIPS_PER_LINE == 0 {
+        if flips.is_multiple_of(FLIPS_PER_LINE) {
             print_seen();
         }
     }

@@ -10,19 +10,19 @@
 //! every list begin and kick.
 //! The front end detours both fill functions; after the
 //! title's own fill each leaves a note for its thread ([`filled`]), which
-//! the bind call of that very address takes ([`noted`]).
+//! the bind call of that very address takes (`noted`).
 //!
 //! The persistent tables of the title's global blocks are bound by address
 //! with no fill before the bind. Each is a table object made once at the
 //! title's init with its address and its layout (the same layout type), and
 //! the objects stand in one array of the title's, read here once the title
-//! has made them ([`persistent`]). Their entries are written only through
+//! has made them (`persistent`). Their entries are written only through
 //! the device's `CopyDescriptorsSimple` (`crate::descriptor::copy_simple`),
-//! which tells each write here ([`written`]): a table's count of writes is
+//! which tells each write here (`written`): a table's count of writes is
 //! what a list built from it stands under.
 //!
 //! A bind call's address is so described in one of two ways or not at all
-//! ([`Described`]); the lists made from a description are `crate::draw`'s
+//! (`Described`); the lists made from a description are `crate::draw`'s
 //! (`State::table_lists`), which drops a draw that reads a table nothing
 //! described: there is no derivation from title memory to fall back on.
 

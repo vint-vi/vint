@@ -466,7 +466,9 @@ fn perf_key(mut keys: Vec<KeyState>) -> Vec<KeyState> {
     static TWO_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     static SWALLOW_TWO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let held = keys.iter().any(|k| k.virtual_key == F9);
-    let shift = keys.iter().any(|k| matches!(k.virtual_key, 0x10 | 0xA0 | 0xA1));
+    let shift = keys
+        .iter()
+        .any(|k| matches!(k.virtual_key, 0x10 | 0xA0 | 0xA1));
     if HELD.swap(held, Ordering::Relaxed) != held && held && !mnk::capturing_rebind() {
         // Ctrl: either one, or the generic code (0x11, 0xA2, 0xA3).
         if keys
@@ -1099,7 +1101,9 @@ impl State {
         let now = now();
         let mut events = std::mem::take(&mut self.pending);
         let any_pad = pads.iter().any(Option::is_some);
-        let mnk_active = mnk::enabled() || native_mouse::native_mouse_enabled();
+        // Native hooks also require mnk::enabled(). A single snapshot
+        // keeps the legacy and native paths consistent for this poll.
+        let mnk_active = mnk::enabled();
         let typed = if crate::settings::menu_open() || vint_gpu::pipeline::holding_input() {
             PadState::default()
         } else if mnk_active {
@@ -2176,18 +2180,24 @@ mod keyboard_value_tests {
     #[test]
     #[ignore = "uses process-wide capture and hotkeys, run alone from an isolated folder"]
     fn play_profile_hotkeys_and_shutdown() {
-        use vint_gpu::play_profile::{self as profile, Phase};
         use std::time::{Duration, Instant};
+        use vint_gpu::play_profile::{self as profile, Phase};
         vint_core::policy::ensure_outside_repo(&std::env::current_dir().unwrap()).unwrap();
         let wait = |expected| {
             let start = Instant::now();
             while profile::status().phase != expected {
-                assert!(start.elapsed() < Duration::from_secs(5), "expected {expected:?}");
+                assert!(
+                    start.elapsed() < Duration::from_secs(5),
+                    "expected {expected:?}"
+                );
                 std::thread::sleep(Duration::from_millis(10));
             }
         };
         let chord = |modifier| {
-            let keys = [modifier, 0x78].map(|virtual_key| KeyState { virtual_key, ..key_a() });
+            let keys = [modifier, 0x78].map(|virtual_key| KeyState {
+                virtual_key,
+                ..key_a()
+            });
             for _ in 0..4 {
                 let kept = perf_key(keys.to_vec());
                 assert_eq!(kept.len(), 1);
@@ -2205,7 +2215,10 @@ mod keyboard_value_tests {
             let path = std::path::Path::new("logs/profiles").join(profile::status().file);
             let reason = if i == 0 {
                 let start = Instant::now();
-                while !std::fs::read_to_string(&path).unwrap().contains("\"stall\"") {
+                while !std::fs::read_to_string(&path)
+                    .unwrap()
+                    .contains("\"stall\"")
+                {
                     assert!(start.elapsed() < Duration::from_secs(4));
                     std::thread::sleep(Duration::from_millis(30));
                 }
@@ -2218,7 +2231,12 @@ mod keyboard_value_tests {
             wait(Phase::Saved);
             let data = std::fs::read_to_string(path).unwrap();
             assert_eq!(data.matches("\"type\":\"mark\"").count(), 1);
-            assert!(data.lines().last().unwrap().contains(&format!("\"reason\":\"{reason}\"")));
+            assert!(
+                data.lines()
+                    .last()
+                    .unwrap()
+                    .contains(&format!("\"reason\":\"{reason}\""))
+            );
             assert_eq!(vint_gpu::overlay::perf::state(), mode);
         }
     }

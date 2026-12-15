@@ -74,7 +74,7 @@ impl Cutter {
 fn packed(size: u64) -> bool {
     size <= MOST
 }
-const _: () = assert!(MOST % STEP == 0);
+const _: () = assert!(MOST.is_multiple_of(STEP));
 
 /// The heap being filled.
 struct Filling {
@@ -142,7 +142,7 @@ pub(crate) fn buffer(
 
 /// Copies placed, heaps made and places refused, since the start (for the
 /// copies' lines).
-#[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
+#[cfg(feature = "diagnostics")]
 pub(crate) fn counts() -> [u64; 3] {
     [
         PLACED.load(Relaxed),

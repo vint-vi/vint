@@ -677,7 +677,6 @@ dependencies = [
  "tracing",
  "vint-core",
  "vint-pe",
- "vint-tracy",
  "windows-sys",
 ]
 

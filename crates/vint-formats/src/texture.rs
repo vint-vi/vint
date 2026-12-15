@@ -179,7 +179,7 @@ pub struct Layout {
     pub mips: Vec<Mip>,
     /// Byte offsets inside a block of each element coordinate bit, per
     /// axis; empty for linear and unsupported modes.
-    pattern: [Vec<u32>; 3],
+    pattern: [&'static [u32]; 3],
 }
 
 /// Micro tile (256 bytes) patterns by log2 of the element size: for each
@@ -212,10 +212,23 @@ const MICRO: [[&[u8; 16]; 5]; 3] = [
     ],
 ];
 
-/// For each axis, the address bit each coordinate bit lands on.
-fn pattern(kind: usize, element_log2: u32, block_log2: u32) -> [Vec<u32>; 3] {
+/// The larger blocks only append high address bits. Each smaller block
+/// uses a prefix of the same per-axis offsets, shared by all layouts and
+/// their relocated copies.
+fn pattern(kind: usize, element_log2: usize, block: [u32; 3]) -> [&'static [u32]; 3] {
+    use std::sync::OnceLock;
+
+    static PATTERNS: [[OnceLock<[Vec<u32>; 3]>; 5]; 3] =
+        [const { [const { OnceLock::new() }; 5] }; 3];
+    let offsets = PATTERNS[kind][element_log2]
+        .get_or_init(|| pattern_bits(kind, element_log2).map(|bits| spread(&bits)));
+    std::array::from_fn(|i| &offsets[i][..block[i] as usize])
+}
+
+/// For each axis, the address bit each coordinate bit lands on in 64 KiB.
+fn pattern_bits(kind: usize, element_log2: usize) -> [Vec<u32>; 3] {
     let mut axes: [Vec<u32>; 3] = Default::default();
-    let micro = MICRO[kind][element_log2 as usize];
+    let micro = MICRO[kind][element_log2];
     for bit in 0..8u32 {
         let (axis, index) = (micro[2 * bit as usize], micro[2 * bit as usize + 1]);
         let axis = match axis {
@@ -232,7 +245,7 @@ fn pattern(kind: usize, element_log2: u32, block_log2: u32) -> [Vec<u32>; 3] {
         to[index] = bit;
     }
     let order: &[usize] = if kind == 2 { &[1, 0, 2] } else { &[1, 0] };
-    for (bit, axis) in (8..block_log2).zip(order.iter().cycle()) {
+    for (bit, axis) in (8..16).zip(order.iter().cycle()) {
         axes[*axis].push(bit);
     }
     axes
@@ -297,7 +310,7 @@ impl Layout {
         let bpe = u64::from(d.element_bytes);
         let align = 256 / d.element_bytes;
         let three_d = d.dimension == Dimension::Tex3d;
-        let mut mips = vec![];
+        let mut mips = Vec::with_capacity(d.mips as usize);
         let mut offset = 0;
         for i in (0..d.mips).rev() {
             let h = padded_dim(d.height, i, d.block);
@@ -312,7 +325,7 @@ impl Layout {
                 offset,
                 tail: None,
             });
-            offset += u64::from(pitch) * u64::from(h) * bpe;
+            offset += u64::from(pitch) * u64::from(h) * bpe * u64::from(d.samples);
         }
         mips.reverse();
         Layout {
@@ -374,7 +387,7 @@ impl Layout {
             } else {
                 usize::from(d.swizzle.display())
             };
-            pattern(kind, element_log2, block_log2).map(|bits| spread(&bits))
+            pattern(kind, element_log2 as usize, block)
         } else {
             Default::default()
         };
@@ -430,7 +443,6 @@ impl Layout {
                 fixed[0] /= b[0] / BLOCK_256_2D[2][0];
                 fixed[1] /= b[1] / BLOCK_256_2D[2][1];
             }
-            let mut sizes = vec![];
             for i in 0..d.mips {
                 let (w, h) = padded(i);
                 if w <= fixed[0]
@@ -439,20 +451,14 @@ impl Layout {
                     && d.mips - i <= max_in_tail
                 {
                     first_tail_mip = i;
-                    slice_size += if thick {
-                        block_bytes
-                    } else {
-                        block_bytes / u64::from(block[2])
-                    };
+                    slice_size += block_bytes;
                     break;
                 }
                 let pitch = w.next_multiple_of(block[0]);
                 let rows = h.next_multiple_of(block[1]);
                 let depth = mip_depth(i).next_multiple_of(block[2]);
-                let one = u64::from(pitch) * u64::from(rows) * bpe;
-                let mip_bytes = one * u64::from(depth);
-                slice_size += if thick { mip_bytes } else { one };
-                sizes.push(if thick { mip_bytes } else { one });
+                // Thin blocks have depth one. Thick mips cover all their slabs.
+                slice_size += u64::from(pitch) * u64::from(rows) * u64::from(depth) * bpe;
                 mips.push(Mip {
                     width: width(i),
                     height: height(i),
@@ -460,19 +466,14 @@ impl Layout {
                     pitch,
                     rows,
                     depth_pitch: if three_d { depth } else { 1 },
-                    offset: 0,
+                    offset: slice_size,
                     tail: None,
                 });
             }
-            // Standard mips from the smallest up, after the tail block.
-            let mut offset = if first_tail_mip < d.mips {
-                block_bytes
-            } else {
-                0
-            };
-            for i in (0..first_tail_mip as usize).rev() {
-                mips[i].offset = offset;
-                offset += sizes[i];
+            // Turn each running end into a start measured from the other
+            // end of the slice. This leaves the tail block at offset zero.
+            for mip in &mut mips {
+                mip.offset = slice_size - mip.offset;
             }
             let micro = if thick {
                 let b = BLOCK_256_3D[element_log2 as usize];
@@ -486,14 +487,7 @@ impl Layout {
                 let offset = if m > 6 { 16 << m } else { m << 8 };
                 // Address bits 8.. of the offset, odd ones x, even ones y.
                 let bits = |from: u32| (0..6).map(|b| ((offset >> (from + 2 * b)) & 1) << b).sum();
-                let (mut x, mut y): (u32, u32) = (bits(9), bits(8));
-                if block_log2 & 1 != 0 {
-                    std::mem::swap(&mut x, &mut y);
-                    if element_log2 & 1 != 0 {
-                        y = (y << 1) | (x & 1);
-                        x >>= 1;
-                    }
-                }
+                let (x, y): (u32, u32) = (bits(9), bits(8));
                 let tx = x * micro[0];
                 let ty = y * micro[1];
                 let tz = 0;
@@ -567,7 +561,8 @@ impl Layout {
     /// differ). Titles use them for render targets and depth, which the
     /// host renders; add them when a title copies into or out of one.
     pub fn addressable(&self) -> bool {
-        self.desc.swizzle == Swizzle::LINEAR || !self.pattern[0].is_empty()
+        self.desc.samples == 1
+            && (self.desc.swizzle == Swizzle::LINEAR || !self.pattern[0].is_empty())
     }
 
     /// The slice and the depth inside it for `z` (an array slice or a 3D
@@ -751,7 +746,7 @@ impl Layout {
         } else {
             (dst.len(), src.len())
         };
-        if tiled_len < self.bytes_from(mip) as usize || linear_len < need {
+        if (tiled_len as u64) < self.bytes_from(mip) || linear_len < need {
             return Err(Error::TooSmall);
         }
         if self.desc.swizzle == Swizzle::LINEAR {
@@ -766,34 +761,24 @@ impl Layout {
             }
             return Ok(());
         }
-        // The row and depth contribute one common base to every column, so
-        // the same contiguous runs repeat on every row, including mip tails.
+        // Low consecutive X bits form equal runs. The first intervening
+        // Y/Z bit separates adjacent runs everywhere in the block. Tail X
+        // starts on a micro tile, so only the final run can be partial.
+        let x = self.pattern[0];
+        let elements = (1..x.len())
+            .find(|&i| x[i] as usize != i * n)
+            .unwrap_or(x.len());
+        let chunk = elements * n;
+        let count = bytes / chunk;
+        let remainder = bytes % chunk;
+        let tail = (remainder != 0).then(|| self.column(m, (count * elements) as u32) as usize);
         thread_local! {
-            static RUNS: std::cell::RefCell<Vec<(usize, usize, usize)>> =
+            static RUNS: std::cell::RefCell<Vec<usize>> =
                 const { std::cell::RefCell::new(Vec::new()) };
         }
-        RUNS.with(|runs| {
-            let mut runs = runs.borrow_mut();
+        RUNS.with_borrow_mut(|runs| {
             runs.clear();
-            let mut first_linear = 0;
-            let mut first_tiled = self.column(m, 0) as usize;
-            for x in 1..m.width {
-                let offset = self.column(m, x) as usize;
-                let at = x as usize * n;
-                if offset != first_tiled + (at - first_linear) {
-                    runs.push((first_tiled, first_linear, at - first_linear));
-                    first_tiled = offset;
-                    first_linear = at;
-                }
-            }
-            runs.push((first_tiled, first_linear, bytes - first_linear));
-            // A mip can end partway through the last run. Check the other runs
-            // once so each row can copy them as fixed-size chunks.
-            let (body, last) = runs.split_at(runs.len().saturating_sub(1));
-            let chunk_size = body.first().map(|run| run.2).filter(|&size| {
-                body.iter()
-                    .all(|&(offset, _, len)| len == size && offset.is_multiple_of(size))
-            });
+            runs.extend((0..count).map(|i| self.column(m, (i * elements) as u32) as usize));
             let slab = u64::from(m.pitch) * u64::from(m.rows) * u64::from(self.block[2]) * n as u64;
             for z in 0..depth {
                 let (s, inner) = self.split(first + z);
@@ -805,25 +790,32 @@ impl Layout {
                 for y in 0..m.height {
                     let linear_row = z as usize * depth_pitch + y as usize * row_pitch;
                     let tiled_row = (base + self.row(m, y, inner)) as usize;
-                    match chunk_size {
-                        Some(8) if tiled_row.is_multiple_of(8) => {
-                            copy_runs::<8, DETILE>(src, dst, body, tiled_row, linear_row)
+                    match chunk {
+                        4 => copy_runs::<4, DETILE>(src, dst, runs, tiled_row, linear_row),
+                        8 => copy_runs::<8, DETILE>(src, dst, runs, tiled_row, linear_row),
+                        16 => copy_runs::<16, DETILE>(src, dst, runs, tiled_row, linear_row),
+                        32 => copy_runs::<32, DETILE>(src, dst, runs, tiled_row, linear_row),
+                        _ => {
+                            for (i, &offset) in runs.iter().enumerate() {
+                                copy_run::<DETILE>(
+                                    src,
+                                    dst,
+                                    tiled_row + offset,
+                                    linear_row + i * chunk,
+                                    chunk,
+                                );
+                            }
                         }
-                        Some(16) if tiled_row.is_multiple_of(16) => {
-                            copy_runs::<16, DETILE>(src, dst, body, tiled_row, linear_row)
-                        }
-                        Some(32) if tiled_row.is_multiple_of(32) => {
-                            copy_runs::<32, DETILE>(src, dst, body, tiled_row, linear_row)
-                        }
-                        Some(64) if tiled_row.is_multiple_of(64) => {
-                            copy_runs::<64, DETILE>(src, dst, body, tiled_row, linear_row)
-                        }
-                        Some(128) if tiled_row.is_multiple_of(128) => {
-                            copy_runs::<128, DETILE>(src, dst, body, tiled_row, linear_row)
-                        }
-                        _ => copy_runs::<0, DETILE>(src, dst, body, tiled_row, linear_row),
                     }
-                    copy_runs::<0, DETILE>(src, dst, last, tiled_row, linear_row);
+                    if let Some(offset) = tail {
+                        copy_run::<DETILE>(
+                            src,
+                            dst,
+                            tiled_row + offset,
+                            linear_row + bytes - remainder,
+                            remainder,
+                        );
+                    }
                 }
             }
         });
@@ -848,29 +840,25 @@ fn copy_run<const DETILE: bool>(
 
 /// A row of equal runs is contiguous in linear memory. Treat it as a
 /// slice of arrays so only the tiled chunk needs a bounds check per copy.
-/// Use the byte ranges for irregular runs and the last run of each row.
+/// Start chunking at the row because a relocated mip can have an unaligned base.
 fn copy_runs<const N: usize, const DETILE: bool>(
     src: &[u8],
     dst: &mut [u8],
-    runs: &[(usize, usize, usize)],
+    runs: &[usize],
     tiled_row: usize,
     linear_row: usize,
 ) {
-    if N == 0 {
-        for &(tiled, linear, len) in runs {
-            copy_run::<DETILE>(src, dst, tiled_row + tiled, linear_row + linear, len);
-        }
-    } else if DETILE {
-        let tiled = src.as_chunks::<N>().0;
+    if DETILE {
+        let tiled = src[tiled_row..].as_chunks::<N>().0;
         let linear = dst[linear_row..][..runs.len() * N].as_chunks_mut::<N>().0;
-        for (out, &(offset, ..)) in linear.iter_mut().zip(runs) {
-            *out = tiled[(tiled_row + offset) / N];
+        for (out, &offset) in linear.iter_mut().zip(runs) {
+            *out = tiled[offset / N];
         }
     } else {
-        let tiled = dst.as_chunks_mut::<N>().0;
+        let tiled = dst[tiled_row..].as_chunks_mut::<N>().0;
         let linear = src[linear_row..][..runs.len() * N].as_chunks::<N>().0;
-        for (input, &(offset, ..)) in linear.iter().zip(runs) {
-            tiled[(tiled_row + offset) / N] = *input;
+        for (input, &offset) in linear.iter().zip(runs) {
+            tiled[offset / N] = *input;
         }
     }
 }
@@ -1009,6 +997,89 @@ impl Texture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Exercise every addressable micro tile, including partial runs, padding
+    /// and the unaligned origins used when a GPU upload relocates a mip.
+    #[test]
+    fn tiled_runs_match_individual_element_addresses() {
+        for (dimension, swizzles) in [
+            (Dimension::Tex2d, &[1, 2, 5, 6, 9, 10][..]),
+            (Dimension::Tex3d, &[5, 9][..]),
+        ] {
+            for &swizzle in swizzles {
+                for element_bytes in [1, 2, 4, 8, 16] {
+                    let mut layout = Layout::new(&Desc {
+                        dimension,
+                        width: 67,
+                        height: 11,
+                        depth: 3,
+                        mips: 6,
+                        element_bytes,
+                        block: 1,
+                        samples: 1,
+                        swizzle: Swizzle(swizzle),
+                    })
+                    .unwrap();
+                    layout.size += 3;
+                    for m in &mut layout.mips {
+                        m.offset += 3;
+                    }
+                    let n = element_bytes as usize;
+                    let mut tiled = vec![0xcc; layout.size as usize];
+                    let mut expected = tiled.clone();
+                    for (level, m) in layout.mips.iter().enumerate() {
+                        let level = level as u32;
+                        let row = m.width as usize * n + 7;
+                        let plane = row * m.height as usize + 3;
+                        let mut src = vec![0xaa; plane * m.depth as usize];
+                        for z in 0..m.depth {
+                            for y in 0..m.height {
+                                for x in 0..m.width {
+                                    let at = layout.offset(level, x, y, z).unwrap() as usize;
+                                    let i = z as usize * plane + y as usize * row + x as usize * n;
+                                    src[i..i + n].fill((x + 3 * y + 7 * z + level) as u8);
+                                    expected[at..at + n].copy_from_slice(&src[i..i + n]);
+                                }
+                            }
+                        }
+                        layout.tile(&mut tiled, level, 0, &src, row, plane).unwrap();
+                        assert!(
+                            tiled == expected,
+                            "swizzle {swizzle}, {n} bytes, mip {level}"
+                        );
+                        let mut out = vec![0xaa; src.len()];
+                        layout
+                            .detile(&tiled, level, 0, &mut out, row, plane)
+                            .unwrap();
+                        assert_eq!(out, src);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn linear_multisample_layout_counts_every_sample_but_cannot_copy_them() {
+        let layout = Layout::new(&Desc {
+            dimension: Dimension::Tex2d,
+            width: 17,
+            height: 3,
+            depth: 2,
+            mips: 1,
+            element_bytes: 4,
+            block: 1,
+            samples: 4,
+            swizzle: Swizzle::LINEAR,
+        })
+        .unwrap();
+        assert_eq!(layout.slice_size, 256 * 3 * 4);
+        assert_eq!(layout.size, 2 * layout.slice_size);
+        assert_eq!(layout.offset(0, 0, 0, 0), Err(Error::Unsupported));
+        assert_eq!(
+            layout.tile(&mut [], 0, 0, &[], 0, 0),
+            Err(Error::Unsupported)
+        );
+    }
 
     #[test]
     fn thick_3d_mip_chain_shrinks_and_round_trips() {
@@ -1156,14 +1227,14 @@ mod tests {
             .unwrap();
             let mut tiled = vec![0xaa; layout.size as usize];
             let mut back = [0xcc; 12];
-            for pitch in [0, 5] {
+            for (row, pitch) in [(4, 0), (4, 5), (4, usize::MAX), (usize::MAX, 6)] {
                 assert_eq!(
-                    layout.tile(&mut tiled, 0, 0, &pixels, 4, pitch),
+                    layout.tile(&mut tiled, 0, 0, &pixels, row, pitch),
                     Err(Error::TooSmall)
                 );
                 assert!(tiled.iter().all(|&b| b == 0xaa));
                 assert_eq!(
-                    layout.detile(&tiled, 0, 0, &mut back, 4, pitch),
+                    layout.detile(&tiled, 0, 0, &mut back, row, pitch),
                     Err(Error::TooSmall)
                 );
                 assert_eq!(back, [0xcc; 12]);

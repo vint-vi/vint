@@ -276,7 +276,7 @@ fn l4() -> &'static ID3D12GraphicsCommandList4_Vtbl {
 
 /// One replaced method: what it counts, then the host's own.
 macro_rules! counted {
-    ($name:ident($this:ident $(, $arg:ident: $ty:ty)*) -> $ret:ty, $host:expr, $count:block) => {
+    ($name:ident($this:ident $(, $arg:ident: $ty:ty)* $(,)?) -> $ret:ty, $host:expr, $count:block) => {
         unsafe extern "system" fn $name($this: *mut c_void $(, $arg: $ty)*) -> $ret {
             $count
             // SAFETY: the call as it was made, to the method it was made for.
@@ -290,21 +290,56 @@ counted!(close(this) -> HRESULT, l0().Close, {
     // what was recorded stays until the reset: the submission reads it
     with(this, |pass| *pass = Pass { list: this as usize, said: pass.said, ..Default::default() });
 });
-counted!(reset(this, allocator: *mut c_void, pipeline: *mut c_void) -> HRESULT, l0().Reset, {
-    forget(this);
-});
-counted!(draw_instanced(this, a: u32, b: u32, c: u32, d: u32) -> (), l0().DrawInstanced, { draw(this) });
-counted!(draw_indexed(this, a: u32, b: u32, c: u32, d: i32, e: u32) -> (), l0().DrawIndexedInstanced, {
-    draw(this)
-});
-counted!(dispatch_mesh(this, a: u32, b: u32, c: u32) -> (), original().base__.DispatchMesh, { draw(this) });
-counted!(dispatch(this, a: u32, b: u32, c: u32) -> (), l0().Dispatch, {
-    end(this, DISPATCH);
-    *GROUPS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().entry((a, b, c)).or_default() += 1;
-});
-counted!(dispatch_rays(this, desc: *const D3D12_DISPATCH_RAYS_DESC) -> (), l4().DispatchRays, { end(this, RAYS) });
 counted!(
-    execute_indirect(this, signature: *mut c_void, count: u32, arguments: *mut c_void, at: u64, counts: *mut c_void, counts_at: u64) -> (),
+    reset(this, allocator: *mut c_void, pipeline: *mut c_void) -> HRESULT,
+    l0().Reset,
+    {
+        forget(this);
+    }
+);
+counted!(
+    draw_instanced(this, a: u32, b: u32, c: u32, d: u32) -> (),
+    l0().DrawInstanced,
+    { draw(this) }
+);
+counted!(
+    draw_indexed(this, a: u32, b: u32, c: u32, d: i32, e: u32) -> (),
+    l0().DrawIndexedInstanced,
+    { draw(this) }
+);
+counted!(
+    dispatch_mesh(this, a: u32, b: u32, c: u32) -> (),
+    original().base__.DispatchMesh,
+    { draw(this) }
+);
+counted!(
+    dispatch(this, a: u32, b: u32, c: u32) -> (),
+    l0().Dispatch,
+    {
+        end(this, DISPATCH);
+        *GROUPS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_default()
+            .entry((a, b, c))
+            .or_default() += 1;
+    }
+);
+counted!(
+    dispatch_rays(this, desc: *const D3D12_DISPATCH_RAYS_DESC) -> (),
+    l4().DispatchRays,
+    { end(this, RAYS) }
+);
+counted!(
+    execute_indirect(
+        this,
+        signature: *mut c_void,
+        count: u32,
+        arguments: *mut c_void,
+        at: u64,
+        counts: *mut c_void,
+        counts_at: u64,
+    ) -> (),
     l0().ExecuteIndirect,
     {
         let kind = SIGNATURES
@@ -324,20 +359,44 @@ counted!(
     }
 );
 counted!(
-    copy_buffer(this, to: *mut c_void, to_at: u64, from: *mut c_void, from_at: u64, bytes: u64) -> (),
+    copy_buffer(
+        this,
+        to: *mut c_void,
+        to_at: u64,
+        from: *mut c_void,
+        from_at: u64,
+        bytes: u64,
+    ) -> (),
     l0().CopyBufferRegion,
     { suspend(this, COPY_BUFFER) }
 );
 counted!(
-    copy_texture(this, to: *const D3D12_TEXTURE_COPY_LOCATION, x: u32, y: u32, z: u32, from: *const D3D12_TEXTURE_COPY_LOCATION, part: *const D3D12_BOX) -> (),
+    copy_texture(
+        this,
+        to: *const D3D12_TEXTURE_COPY_LOCATION,
+        x: u32,
+        y: u32,
+        z: u32,
+        from: *const D3D12_TEXTURE_COPY_LOCATION,
+        part: *const D3D12_BOX,
+    ) -> (),
     l0().CopyTextureRegion,
     { suspend(this, COPY_TEXTURE) }
 );
-counted!(copy_resource(this, to: *mut c_void, from: *mut c_void) -> (), l0().CopyResource, {
-    end(this, COPY_RESOURCE)
-});
 counted!(
-    resolve(this, to: *mut c_void, to_part: u32, from: *mut c_void, from_part: u32, format: DXGI_FORMAT) -> (),
+    copy_resource(this, to: *mut c_void, from: *mut c_void) -> (),
+    l0().CopyResource,
+    { end(this, COPY_RESOURCE) }
+);
+counted!(
+    resolve(
+        this,
+        to: *mut c_void,
+        to_part: u32,
+        from: *mut c_void,
+        from_part: u32,
+        format: DXGI_FORMAT,
+    ) -> (),
     l0().ResolveSubresource,
     { end(this, RESOLVE) }
 );
@@ -361,7 +420,12 @@ counted!(
                         .pResource
                         .as_ref()
                         .is_some_and(|r| r.GetDesc().Dimension == D3D12_RESOURCE_DIMENSION_BUFFER);
-                    (first.Type.0, entry.StateBefore.0, entry.StateAfter.0, buffer)
+                    (
+                        first.Type.0,
+                        entry.StateBefore.0,
+                        entry.StateAfter.0,
+                        buffer,
+                    )
                 } else {
                     (first.Type.0, 0, 0, false)
                 }
@@ -373,17 +437,27 @@ counted!(
         }
     }
 );
-counted!(barrier(this, count: u32, groups: *const D3D12_BARRIER_GROUP) -> (), original().Barrier, {
-    let cause = BY.replace(0).checked_sub(1).unwrap_or(BARRIER_OTHER);
-    // SAFETY: the call's groups, as the host reads them.
-    if unsafe { no_op(count, groups) } {
-        NOOP_BARRIERS.fetch_add(1, Relaxed);
-    } else {
-        end(this, cause);
-    }
-});
 counted!(
-    set_targets(this, count: u32, colour: *const D3D12_CPU_DESCRIPTOR_HANDLE, one_range: BOOL, depth: *const D3D12_CPU_DESCRIPTOR_HANDLE) -> (),
+    barrier(this, count: u32, groups: *const D3D12_BARRIER_GROUP) -> (),
+    original().Barrier,
+    {
+        let cause = BY.replace(0).checked_sub(1).unwrap_or(BARRIER_OTHER);
+        // SAFETY: the call's groups, as the host reads them.
+        if unsafe { no_op(count, groups) } {
+            NOOP_BARRIERS.fetch_add(1, Relaxed);
+        } else {
+            end(this, cause);
+        }
+    }
+);
+counted!(
+    set_targets(
+        this,
+        count: u32,
+        colour: *const D3D12_CPU_DESCRIPTOR_HANDLE,
+        one_range: BOOL,
+        depth: *const D3D12_CPU_DESCRIPTOR_HANDLE,
+    ) -> (),
     l0().OMSetRenderTargets,
     {
         let mut targets = [0usize; 9];
@@ -393,7 +467,11 @@ counted!(
             }
             // SAFETY: `count` handles, or one handle starting a range of `count`.
             *target = unsafe {
-                if one_range.as_bool() { (*colour).ptr + i } else { (*colour.add(i)).ptr }
+                if one_range.as_bool() {
+                    (*colour).ptr + i
+                } else {
+                    (*colour.add(i)).ptr
+                }
             };
         }
         if !depth.is_null() {
@@ -411,43 +489,95 @@ counted!(
     }
 );
 counted!(
-    clear_depth(this, view: D3D12_CPU_DESCRIPTOR_HANDLE, flags: D3D12_CLEAR_FLAGS, depth: f32, stencil: u8, rects: u32, rect: *const RECT) -> (),
+    clear_depth(
+        this,
+        view: D3D12_CPU_DESCRIPTOR_HANDLE,
+        flags: D3D12_CLEAR_FLAGS,
+        depth: f32,
+        stencil: u8,
+        rects: u32,
+        rect: *const RECT,
+    ) -> (),
     l0().ClearDepthStencilView,
     { clear(this, view.ptr) }
 );
 counted!(
-    clear_colour(this, view: D3D12_CPU_DESCRIPTOR_HANDLE, colour: *const f32, rects: u32, rect: *const RECT) -> (),
+    clear_colour(
+        this,
+        view: D3D12_CPU_DESCRIPTOR_HANDLE,
+        colour: *const f32,
+        rects: u32,
+        rect: *const RECT,
+    ) -> (),
     l0().ClearRenderTargetView,
     { clear(this, view.ptr) }
 );
 counted!(
-    clear_uint(this, table: D3D12_GPU_DESCRIPTOR_HANDLE, view: D3D12_CPU_DESCRIPTOR_HANDLE, resource: *mut c_void, values: *const u32, rects: u32, rect: *const RECT) -> (),
+    clear_uint(
+        this,
+        table: D3D12_GPU_DESCRIPTOR_HANDLE,
+        view: D3D12_CPU_DESCRIPTOR_HANDLE,
+        resource: *mut c_void,
+        values: *const u32,
+        rects: u32,
+        rect: *const RECT,
+    ) -> (),
     l0().ClearUnorderedAccessViewUint,
     { end(this, CLEAR_UAV) }
 );
 counted!(
-    clear_float(this, table: D3D12_GPU_DESCRIPTOR_HANDLE, view: D3D12_CPU_DESCRIPTOR_HANDLE, resource: *mut c_void, values: *const f32, rects: u32, rect: *const RECT) -> (),
+    clear_float(
+        this,
+        table: D3D12_GPU_DESCRIPTOR_HANDLE,
+        view: D3D12_CPU_DESCRIPTOR_HANDLE,
+        resource: *mut c_void,
+        values: *const f32,
+        rects: u32,
+        rect: *const RECT,
+    ) -> (),
     l0().ClearUnorderedAccessViewFloat,
     { end(this, CLEAR_UAV) }
 );
-counted!(begin_query(this, heap: *mut c_void, kind: D3D12_QUERY_TYPE, index: u32) -> (), l0().BeginQuery, {
-    suspend(this, QUERY)
-});
-counted!(end_query(this, heap: *mut c_void, kind: D3D12_QUERY_TYPE, index: u32) -> (), l0().EndQuery, {
-    suspend(this, QUERY)
-});
 counted!(
-    resolve_query(this, heap: *mut c_void, kind: D3D12_QUERY_TYPE, first: u32, count: u32, to: *mut c_void, at: u64) -> (),
+    begin_query(this, heap: *mut c_void, kind: D3D12_QUERY_TYPE, index: u32) -> (),
+    l0().BeginQuery,
+    { suspend(this, QUERY) }
+);
+counted!(
+    end_query(this, heap: *mut c_void, kind: D3D12_QUERY_TYPE, index: u32) -> (),
+    l0().EndQuery,
+    { suspend(this, QUERY) }
+);
+counted!(
+    resolve_query(
+        this,
+        heap: *mut c_void,
+        kind: D3D12_QUERY_TYPE,
+        first: u32,
+        count: u32,
+        to: *mut c_void,
+        at: u64,
+    ) -> (),
     l0().ResolveQueryData,
     { suspend(this, RESOLVE_QUERY) }
 );
 counted!(
-    write_immediate(this, count: u32, writes: *const D3D12_WRITEBUFFERIMMEDIATE_PARAMETER, modes: *const D3D12_WRITEBUFFERIMMEDIATE_MODE) -> (),
+    write_immediate(
+        this,
+        count: u32,
+        writes: *const D3D12_WRITEBUFFERIMMEDIATE_PARAMETER,
+        modes: *const D3D12_WRITEBUFFERIMMEDIATE_MODE,
+    ) -> (),
     l2().WriteBufferImmediate,
     { suspend(this, WRITE_IMMEDIATE) }
 );
 counted!(
-    build(this, desc: *const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC, infos: u32, info: *const D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_DESC) -> (),
+    build(
+        this,
+        desc: *const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC,
+        infos: u32,
+        info: *const D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_DESC,
+    ) -> (),
     l4().BuildRaytracingAccelerationStructure,
     { suspend(this, BUILD) }
 );

@@ -1297,11 +1297,18 @@ fn take_mouse_delta_at(block_addr: usize, now_us: u64) -> (i32, i32) {
 }
 
 pub fn register_raw_mouse(hwnd: windows_sys::Win32::Foundation::HWND) {
-    use windows_sys::Win32::UI::Input::{RAWINPUTDEVICE, RegisterRawInputDevices};
-    if !native_mouse_hooks_wanted() || hwnd.is_null() {
+    if hwnd.is_null() {
         return;
     }
+    if !native_mouse_hooks_wanted() {
+        return super::mouse::register_raw_mouse(hwnd);
+    }
     GAME_HWND.store(hwnd as usize, Ordering::Relaxed);
+    register_device(hwnd);
+}
+
+pub(super) fn register_device(hwnd: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::UI::Input::{RAWINPUTDEVICE, RegisterRawInputDevices};
     let rid = RAWINPUTDEVICE {
         usUsagePage: 0x01,
         usUsage: 0x02,

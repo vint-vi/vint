@@ -100,7 +100,7 @@
 //! at its address, so a request's end names its own buffer.
 //!
 //! **Kept textures.** A mip handle's texture is named by its content
-//! ([`Name`]): the hash of its mip file's path (the file record's +36), the
+//! (`Name`): the hash of its mip file's path (the file record's +36), the
 //! texinfo's index in that file, and the first title level it holds; what
 //! names the bytes of a level set for the whole run.
 //! Not the file's index or the texinfo's address (reused
@@ -110,9 +110,9 @@
 //! host texture of a description and first level is one shape,
 //! `crate::texevents::handle_shape`; the kind and `shifted` change only
 //! where the read's bytes lie, which the detiling undoes). That is a
-//! premise, checked by `VINT_KEPT_CHECK` ([`kept_check`]).
+//! premise, checked by `VINT_KEPT_CHECK` (`kept_check`).
 //!
-//! The store ([`Store`], under the handles' lock) indexes every complete
+//! The store (`Store`, under the handles' lock) indexes every complete
 //! such texture on the card by its name, with its users: the handles that
 //! show it and the open changes that took it. A texture enters it when a
 //! change that made it completes with every piece of its levels in it (its
@@ -169,7 +169,7 @@
 //! textures went in six seconds with the use unchanged, and nothing was
 //! kept after). Looked
 //! at once a frame, where a texture is kept or a submission is sent
-//! ([`submission`]); the bytes dropped count as free until their textures
+//! (`submission`); the bytes dropped count as free until their textures
 //! can have gone. Nothing a user holds is dropped. The title's pool count never holds a kept texture: the release
 //! counts as before.
 //!
@@ -190,10 +190,10 @@
 //! of the layer's names it: the field by the front end's word
 //! ([`field_names`]: once `tex_create_d3d_resource` returned, and at the
 //! replaced `tex_release`), an object from its making at the handle
-//! ([`object_asked`], `crate::resource` `at_handle`: its texture is the
+//! (`object_asked`, `crate::resource` `at_handle`: its texture is the
 //! handle's, which a list moves for a use its resting state does not hold
 //! and back before it closes, `HostList::own_use`) to its last Release
-//! ([`object_gone`]). One that nothing names when the field is first said
+//! (`object_gone`). One that nothing names when the field is first said
 //! is released there, counted.
 //!
 //! A CPU reader's image of a level ([`level_image`]) is made when it
@@ -204,12 +204,12 @@
 //! is the title's lists' to change.
 //!
 //! The arena pages that hold nothing but loaded textures' bytes are given
-//! up at the end of the place ([`placed_pages`], `crate::streamed::placed`):
+//! up at the end of the place (`placed_pages`, `crate::streamed::placed`):
 //! the ranges handed out on the placing thread are noted until then.
 //!
 //! **Premises.** What the design takes from the title and could be wrong is
 //! counted and said once per kind in every build, with the counts in the
-//! periodic line ([`line`]): a handle not known, or used after its release;
+//! periodic line (`line`): a handle not known, or used after its release;
 //! a view or object of another description than the handle's; bytes
 //! landing past a buffer, at a handle, or twice in a buffer (requests that
 //! overlap); a buffer never completed (a view naming levels whose
@@ -319,7 +319,7 @@ pub struct Range {
     /// title's cube view of a whole range (`desc_rewrite_texture_srv_mip_range`
     /// 0x144ECC6C6), whose faces lie one such image apart.
     pub shifted: bool,
-    /// What names its content but the first level ([`Name`]); none where
+    /// What names its content but the first level (`Name`); none where
     /// the front end found no file record for the texinfo.
     pub content: Option<Content>,
 }
@@ -748,7 +748,7 @@ pub fn set_levels(handle: u64, first: u32) {
 
 /// Whether the front end makes the storage reads of the handle's open
 /// change: not for one whose texture was found in the store (but with
-/// [`kept_check`], which reads it to compare). A handle not known reads, as
+/// `kept_check`, which reads it to compare). A handle not known reads, as
 /// before ([`read_into`] counts it).
 pub fn wants_reads(handle: u64) -> bool {
     with_mips(|m| match mip_record(m, handle) {
@@ -2203,7 +2203,7 @@ thread_local! {
 /// that texture from now on, and its level set never changes. The texture
 /// rests in the shader-read and copy-source states
 /// (`crate::texevents::Hosted::for_loaded`). Its range is noted for this
-/// thread's place ([`placed_pages`]). Never 0.
+/// thread's place (`placed_pages`). Never 0.
 pub fn hand_out_loaded(l: &Loaded) -> u64 {
     let _zone = vint_tracy::zone!("mips: a loaded texture handed out");
     add(LOADED_HANDED, 1);

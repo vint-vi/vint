@@ -1,7 +1,7 @@
 //! Hands the redrawn icon movie to the title.
 //!
 //! The UI runtime asks one title function, through a pointer, for the address
-//! of every movie it loads. [`install`] puts [`movie_address`] in that
+//! of every movie it loads. [`install`] puts `movie_address` in that
 //! pointer. The streaming store hands a movie over as an address in memory;
 //! when that movie is the icon movie, a redrawn copy is kept. A movie that
 //! later loads the icon movie by name is answered with the copy's address;
@@ -12,7 +12,7 @@ use std::cell::OnceCell;
 use std::ffi::{CString, c_char, c_void};
 use std::mem::offset_of;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use vint_formats::gfx;
 use vint_loader::{LoadedImage, SlotError};
@@ -81,13 +81,10 @@ type AssignString = unsafe extern "system" fn(*mut UiString, *const c_char);
 struct Title {
     build_address: BuildAddress,
     assign_string: AssignString,
+    style: Style,
 }
 
 static TITLE: OnceLock<Title> = OnceLock::new();
-
-/// What the icon movie is redrawn as, set once with the hook; key caps
-/// until then.
-static STYLE: OnceLock<Style> = OnceLock::new();
 
 /// Whether a movie has been answered with a copy yet, so that the first
 /// answer is logged.
@@ -121,7 +118,7 @@ struct Drawn {
 
 /// Where the store keeps a movie we have a redrawn copy of.
 struct Stored {
-    tag: String,
+    tag: Arc<str>,
     address: usize,
     len: usize,
     redrawn: &'static [u8],
@@ -130,10 +127,52 @@ struct Stored {
 /// The redrawn movies, one per distinct original; icon movies that could
 /// not be redrawn; and where the store keeps each original. A redrawn movie
 /// is never freed: the title may read it for as long as it runs.
+#[derive(Default)]
 struct Kept {
     drawn: Vec<Drawn>,
     refused: Vec<Box<[u8]>>,
     stored: Vec<Stored>,
+    loading: Vec<Arc<str>>,
+}
+
+impl Kept {
+    // Two loading threads can both see the last free slot before drawing.
+    // Recheck under the lock before keeping the copy for the title's lifetime.
+    fn publish(&mut self, original: Box<[u8]>, drawn: Box<[u8]>) -> Option<&'static [u8]> {
+        if self.drawn.len() >= MOST_DRAWN {
+            return None;
+        }
+        let redrawn: &'static [u8] = Box::leak(drawn);
+        self.drawn.push(Drawn { original, redrawn });
+        Some(redrawn)
+    }
+
+    // The store can reuse both the tag and its address. Invalidate the old
+    // drawing immediately and give only the newest load permission to publish.
+    fn begin(&mut self, tag: &str) -> Arc<str> {
+        self.stored.retain(|stored| stored.tag.as_ref() != tag);
+        self.loading.retain(|loading| loading.as_ref() != tag);
+        let ticket = Arc::from(tag);
+        self.loading.push(Arc::clone(&ticket));
+        ticket
+    }
+
+    fn finish(&mut self, tag: Arc<str>, memory: &InMemory, redrawn: Option<&'static [u8]>) {
+        let Some(i) = self.loading.iter().position(|load| Arc::ptr_eq(load, &tag)) else {
+            return;
+        };
+        self.loading.swap_remove(i);
+        let Some(redrawn) = redrawn else { return };
+        if self.stored.len() >= MOST_STORED {
+            self.stored.remove(0);
+        }
+        self.stored.push(Stored {
+            tag,
+            address: memory.address,
+            len: memory.len,
+            redrawn,
+        });
+    }
 }
 
 /// Held only to look up or change an entry: never across a call into the
@@ -142,6 +181,7 @@ static KEPT: Mutex<Kept> = Mutex::new(Kept {
     drawn: Vec::new(),
     refused: Vec::new(),
     stored: Vec::new(),
+    loading: Vec::new(),
 });
 
 fn kept() -> MutexGuard<'static, Kept> {
@@ -159,7 +199,7 @@ pub enum Refused {
     Slot(#[from] SlotError),
 }
 
-/// Replaces the title's movie address pointer with [`movie_address`], which
+/// Replaces the title's movie address pointer with `movie_address`, which
 /// answers with the icon movie redrawn in `style`. The pointer is read and
 /// checked, and the title's functions kept, before it is written.
 ///
@@ -190,10 +230,10 @@ pub unsafe fn install(
         Title {
             build_address: std::mem::transmute::<usize, BuildAddress>(build_address),
             assign_string: std::mem::transmute::<usize, AssignString>(assign_string),
+            style,
         }
     };
     TITLE.set(title).map_err(|_| Refused::AlreadyPlaced)?;
-    STYLE.set(style).map_err(|_| Refused::AlreadyPlaced)?;
     let hook: BuildAddress = movie_address;
     // SAFETY: no title thread runs, per the caller.
     unsafe { image.write_pointer(slot, hook as usize) }?;
@@ -217,6 +257,7 @@ impl<'a> InMemory<'a> {
         let mut fields = fields.split(',');
         let address = usize::from_str_radix(fields.next()?, 16).ok()?;
         let len: usize = fields.next()?.parse().ok()?;
+        address.checked_add(len)?;
         (address != 0 && (gfx::HEADER_BYTES..=LARGEST_MOVIE_BYTES).contains(&len)).then_some(Self {
             address,
             len,
@@ -308,7 +349,7 @@ unsafe fn copy_of(memory: &InMemory) -> Option<Box<[u8]>> {
 /// The redrawn copy of `original`, drawn once for each distinct original.
 /// `None` when it is not the icon movie or cannot be drawn; an icon movie
 /// that cannot be drawn is remembered, and not tried again.
-fn redrawn(original: Box<[u8]>) -> Option<&'static [u8]> {
+fn redrawn(original: Box<[u8]>, style: Style) -> Option<&'static [u8]> {
     let drawn_before = |kept: &Kept| {
         kept.drawn
             .iter()
@@ -331,7 +372,6 @@ fn redrawn(original: Box<[u8]>) -> Option<&'static [u8]> {
     }
     let fonts = OnceCell::new();
     let glyph = |character| fonts.get_or_init(Fonts::open).glyph(character);
-    let style = STYLE.get().copied().unwrap_or(Style::KeyCaps);
     let warning = match style.redraw(&original, &glyph) {
         Ok(drawn) => {
             let drawn = drawn.into_boxed_slice();
@@ -339,9 +379,12 @@ fn redrawn(original: Box<[u8]>) -> Option<&'static [u8]> {
             if let Some(redrawn) = drawn_before(&kept) {
                 return Some(redrawn);
             }
-            let redrawn: &'static [u8] = Box::leak(drawn);
-            kept.drawn.push(Drawn { original, redrawn });
+            let published = kept.publish(original, drawn);
             drop(kept);
+            let Some(redrawn) = published else {
+                warn_once(Warning::TooManyMovies);
+                return None;
+            };
             match style {
                 Style::KeyCaps => tracing::info!(
                     bytes = redrawn.len(),
@@ -373,23 +416,11 @@ fn redrawn(original: Box<[u8]>) -> Option<&'static [u8]> {
 /// # Safety
 ///
 /// `memory` names bytes the title holds readable for this call.
-unsafe fn keep(memory: &InMemory) {
+unsafe fn keep(memory: &InMemory, style: Style) {
+    let tag = kept().begin(memory.tag);
     // SAFETY: forwarded from the caller.
-    let redrawn = unsafe { copy_of(memory) }.and_then(redrawn);
-    let mut kept = kept();
-    kept.stored.retain(|stored| stored.tag != memory.tag);
-    let Some(redrawn) = redrawn else {
-        return;
-    };
-    if kept.stored.len() >= MOST_STORED {
-        kept.stored.remove(0);
-    }
-    kept.stored.push(Stored {
-        tag: memory.tag.to_owned(),
-        address: memory.address,
-        len: memory.len,
-        redrawn,
-    });
+    let redrawn = unsafe { copy_of(memory) }.and_then(|original| redrawn(original, style));
+    kept().finish(tag, memory, redrawn);
 }
 
 /// The redrawn copy of the movie the store keeps at `memory`.
@@ -398,7 +429,9 @@ fn served(memory: &InMemory) -> Option<&'static [u8]> {
         .stored
         .iter()
         .find(|stored| {
-            stored.tag == memory.tag && stored.address == memory.address && stored.len == memory.len
+            stored.tag.as_ref() == memory.tag
+                && stored.address == memory.address
+                && stored.len == memory.len
         })
         .map(|stored| stored.redrawn)
 }
@@ -418,7 +451,7 @@ fn serve(title: &Title, out: *mut UiString, name: UiString, memory: &InMemory) {
     // way the title's function has just assigned it; the text is copied.
     unsafe { (title.assign_string)(out, text.as_ptr()) };
     if !SERVED.swap(true, Ordering::Relaxed) {
-        match STYLE.get().copied().unwrap_or(Style::KeyCaps) {
+        match title.style {
             Style::KeyCaps => {
                 tracing::info!("prompts: the title loads the icon movie with key caps");
             }
@@ -460,7 +493,7 @@ extern "system" fn movie_address(this: *mut c_void, out: *mut UiString, location
     };
     match request {
         // SAFETY: the store has just read the movie into the bytes it names.
-        Request::HandedOver => unsafe { keep(&memory) },
+        Request::HandedOver => unsafe { keep(&memory, title.style) },
         Request::LoadedByAMovie => serve(title, out, name, &memory),
     }
 }
@@ -508,6 +541,7 @@ mod tests {
         for text in [
             "disk:/our/movie",
             "memory:$0000000000000000,10,0:tag",
+            "memory:$FFFFFFFFFFFFFFFE,10,0:tag",
             "memory:$00000000DEADBEEF,0,0:tag",
             "memory:$00000000DEADBEEF,7,0:tag",
             "memory:$00000000DEADBEEF,ten,0:tag",
@@ -519,6 +553,38 @@ mod tests {
         let too_large = format!("memory:$00000000DEADBEEF,{},0:tag", LARGEST_MOVIE_BYTES + 1);
         assert_eq!(InMemory::parse(&too_large), None);
         assert!(InMemory::parse("memory:$00000000DEADBEEF,8,0:tag").is_some());
+    }
+
+    #[test]
+    fn only_the_latest_load_of_a_reused_tag_can_serve_its_copy() {
+        let memory = InMemory::parse("memory:$1000,20,0:reused").unwrap();
+        let mut kept = super::Kept::default();
+        let first = kept.begin(memory.tag);
+        kept.finish(first, &memory, Some(b"first"));
+        let slow = kept.begin(memory.tag);
+        assert!(kept.stored.is_empty());
+        let latest = kept.begin(memory.tag);
+        kept.finish(latest, &memory, Some(b"latest"));
+        kept.finish(slow, &memory, Some(b"stale"));
+        assert_eq!(kept.stored.len(), 1);
+        assert_eq!(kept.stored[0].redrawn, b"latest");
+        let slow = kept.begin(memory.tag);
+        let replacement = kept.begin(memory.tag);
+        kept.finish(replacement, &memory, None);
+        kept.finish(slow, &memory, Some(b"stale"));
+        assert!(kept.stored.is_empty() && kept.loading.is_empty());
+    }
+
+    #[test]
+    fn a_concurrent_drawing_cannot_exceed_the_lifetime_limit() {
+        let mut kept = super::Kept::default();
+        // A second thread filled the last slot while this one was drawing.
+        kept.drawn.resize_with(super::MOST_DRAWN, || super::Drawn {
+            original: Box::new([]),
+            redrawn: b"already stored",
+        });
+        assert!(kept.publish(Box::new([1]), Box::new([2])).is_none());
+        assert_eq!(kept.drawn.len(), super::MOST_DRAWN);
     }
 
     #[test]
@@ -634,6 +700,7 @@ mod tests {
                 .set(Title {
                     build_address,
                     assign_string,
+                    style: super::Style::KeyCaps,
                 })
                 .is_ok()
         );

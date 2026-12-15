@@ -45,6 +45,8 @@ pub mod settings;
 pub mod switch;
 
 pub use host::HostPolicy;
+pub use modules::xmem::{alias_pool_pages, reserve_low_bank};
+pub use registry::{HleExport, HleModule, registry};
 pub use vint_gpu::antilag;
 pub use vint_gpu::bvh;
 pub use vint_gpu::cardmem;
@@ -77,8 +79,6 @@ pub use vint_gpu::wcheap;
 pub use vint_gpu::xess;
 pub use vint_gpu::{fence::wait_on_address, opt_fence_wait};
 pub use vint_gpu::{set_cursor_wanted, set_on_close};
-pub use modules::xmem::{alias_pool_pages, reserve_low_bank};
-pub use registry::{HleExport, HleModule, registry};
 
 use vint_loader::{ImportResolver, Provenance, Resolution};
 use vint_pe::ImportSymbol;

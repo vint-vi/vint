@@ -1,19 +1,19 @@
 //! Where the card's time goes: as zones in the profiler (builds that are
 //! its client, `vint_tracy::ON`), and in any build with
 //! `VINT_CARD_TIMES` set as sums by what ran, printed with the frame
-//! line ([`report`]). Nothing otherwise.
+//! line (`report`). Nothing otherwise.
 //!
 //! A host list recorded while a profiler is connected, or with the sums
 //! on, takes a timestamp
-//! of the card's clock at its start ([`START`]) and wherever the work
-//! recorded into it becomes another kind ([`mark`]): draws into another set of targets, dispatches of
+//! of the card's clock at its start (`START`) and wherever the work
+//! recorded into it becomes another kind (`mark`): draws into another set of targets, dispatches of
 //! another program, work of the layer's own, the title's next render
 //! phase ([`title_records`]). Each of these places ends the host's render
 //! pass anyway, or follows a call that did. The list's close takes the last
 //! one and copies them all into a buffer of the list's that stays mapped.
 //!
 //! Nothing waits for them. When the list's flight lands
-//! ([`landed`], the thread that lands flights) the values are there, and
+//! (`landed`, the thread that lands flights) the values are there, and
 //! each stretch between two of them goes to the profiler as a zone on the
 //! row of the host queue that ran the list, inside a zone for the title's
 //! phase where one was named.
@@ -21,22 +21,22 @@
 //! What a zone's length is: the time between two timestamps on one queue.
 //! The card runs both queues at once, so a zone holds whatever the other
 //! queue's work took from it.
-//! A list holds at most [`limit`] marks; what it records past them is in
+//! A list holds at most `limit` marks; what it records past them is in
 //! the last zone.
 //!
 //! The layer's own lists, those no title list is recorded into, take
-//! timestamps the same way ([`layer`]): each is one kind of work under a
+//! timestamps the same way (`layer`): each is one kind of work under a
 //! name of its own, its first timestamp at its start, the last at its
-//! close ([`layer_close`]). They are the sends ahead of a submission's
+//! close (`layer_close`). They are the sends ahead of a submission's
 //! lists on the graphics queue (uploads into texture objects, the texture
 //! events' uploads, readback objects' bytes,
 //! card copies brought up to date, copies between card copies), and among
 //! its lists on its queue the title's waits recorded again, the state
 //! preludes, the copies back behind the lists, the compare of card copies,
 //! and the present's copy. Their marks are kept on the thread that
-//! prepares the submission ([`LAYERS`]) and go with its flight
-//! ([`layers_sent`]), whose landing lands them in the order the queues ran
-//! them ([`layers_landed`]). The time between two lists' zones on a queue
+//! prepares the submission (`LAYERS`) and go with its flight
+//! (`layers_sent`), whose landing lands them in the order the queues ran
+//! them (`layers_landed`). The time between two lists' zones on a queue
 //! is the card idle, or lists that take no timestamps: the copy queue's
 //! (below), those of the layer's that are no flight's (the relay's fetch of card
 //! copies' pieces, frame generation's), and every list of a submission
@@ -52,9 +52,9 @@
 //! commands Vulkan allows on graphics and compute queues only. With them
 //! on the copy queue's lists the card stopped at the third frame on the
 //! NVIDIA driver. What the copy queue costs the host queues is in the time
-//! their submissions stand behind a wait for it ([`behind`]).
+//! their submissions stand behind a wait for it (`behind`).
 //!
-//! The sums (`VINT_CARD_TIMES`, [`times`]): each stretch between two
+//! The sums (`VINT_CARD_TIMES`, `times`): each stretch between two
 //! timestamps is added to its mark's name when the list lands, by queue, and
 //! the frame line is followed by the heaviest forty. Dispatches go under
 //! their program, and with the sums on so do draws, under their pipeline's
@@ -65,23 +65,23 @@
 //! start (`d3d12_command_list_EndQuery`). A stretch runs to the
 //! next mark, so it holds what the title recorded after the work it is
 //! named for (clears, copies, barriers) and the layer's own work there.
-//! Marks a full list could not take are counted ([`FULL`]): their work is
+//! Marks a full list could not take are counted (`FULL`): their work is
 //! in the stretch of the list's last mark. With the sums on, the time
 //! between the end of one list and the start of the next on a queue goes
-//! there too ([`BETWEEN`], [`between`]): what no timestamp accounts for.
-//! It is told apart by how the next list came to the queue ([`sending`]):
+//! there too (`BETWEEN`, `between`): what no timestamp accounts for.
+//! It is told apart by how the next list came to the queue (`sending`):
 //! between two lists of one submission, which the queue had together;
 //! before a submission's first list, the part before the submission was
 //! sent, where the queue had nothing to run, and the part after, where it
 //! had the list and did not begin it, by the waits the queue was told to
-//! make ahead of the submission ([`behind`]: for the copy queue's fence,
+//! make ahead of the submission (`behind`: for the copy queue's fence,
 //! the other queue's, the relay's fetch), with how long the submission
 //! had been sent when the list ahead of it ended: one sent long before
 //! did not stand for work that was sent just ahead of it. What else stands where the queue
 //! had the list: lists that take no timestamps, the host's own step from
 //! one list to the next, and the read-back of the list before, which is
 //! behind its last timestamp. That last is measured: one
-//! close in [`PROBE_EVERY`] reads its timestamps back twice with a
+//! close in `PROBE_EVERY` reads its timestamps back twice with a
 //! timestamp between, and the report scales what the first took.
 
 use crate::host::HostList;
@@ -408,7 +408,10 @@ fn close_on(list: &ID3D12GraphicsCommandList, zones: &OnList) {
     // One close in so many measures what the read-back takes: the same
     // read-back first, into the buffer's second half, and a timestamp
     // behind it. The read-back that counts then takes that timestamp too.
-    let probed = times() && PROBES.fetch_add(1, Ordering::Relaxed) % PROBE_EVERY == 0;
+    let probed = times()
+        && PROBES
+            .fetch_add(1, Ordering::Relaxed)
+            .is_multiple_of(PROBE_EVERY);
     // SAFETY: an open list, its own heap and read-back buffer.
     unsafe {
         list.EndQuery(&stamps.heap, D3D12_QUERY_TYPE_TIMESTAMP, count);

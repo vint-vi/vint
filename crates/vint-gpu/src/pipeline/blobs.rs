@@ -17,7 +17,7 @@
 //!   library's file: a header of ours (a tag, the blob's length and a hash
 //!   of it), then the host's blob. A file that is short, of another tag or
 //!   whose hash does not match is counted as damaged and taken as absent.
-//! - Entries are written once, by one writer thread below normal priority
+//! - Entries are written once, by one writer thread at normal priority
 //!   fed by a channel, to a temporary name and renamed when complete: a
 //!   file under an entry's name is always whole. The one lock shared with
 //!   creation is the map of blobs still queued, held for a lookup, an
@@ -39,12 +39,14 @@
 //!   writer (every 20 s, or 5 s for new in-world promotions), and at the end.
 
 use std::collections::{BTreeMap, HashMap};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use windows::Win32::Graphics::Direct3D::ID3DBlob;
 use windows::Win32::Graphics::Direct3D12::*;
 
 /// The cache's folder for pipelines: the entries in `blobs/` under it, the
@@ -84,6 +86,21 @@ fn entries() -> Option<PathBuf> {
     )
 }
 
+/// Borrow the driver's data only while its COM blob is alive. An empty
+/// blob need not have a non-null pointer, even for a zero-length slice.
+fn driver_bytes(blob: &ID3DBlob) -> &[u8] {
+    // SAFETY: the caller owns this live blob. The returned storage belongs
+    // to the blob and is borrowed for at most its lifetime.
+    unsafe {
+        let n = blob.GetBufferSize();
+        let data = blob.GetBufferPointer().cast::<u8>();
+        if n == 0 || data.is_null() {
+            return &[];
+        }
+        std::slice::from_raw_parts(data, n)
+    }
+}
+
 /// Under vkd3d-proton, what it takes a cached blob by, as 16 hex digits:
 /// a hash of the blob header's version, vendor and device, its build, its
 /// shader interface key and the driver's cache UUID
@@ -113,9 +130,7 @@ fn vkd3d_host() -> Option<&'static str> {
         };
         // SAFETY: a live pipeline; the header is copied out before the blob is let go.
         let header = unsafe { pso.GetCachedBlob() }.ok().and_then(|blob| {
-            // SAFETY: the blob's own bytes, alive until it is released.
-            let bytes =
-                unsafe { std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize()) };
+            let bytes = driver_bytes(&blob);
             // Version, vendor, device (12 bytes), a checksum of the
             // contents (4), then build, interface key and UUID (32).
             (bytes.len() >= 48).then(|| [&bytes[..12], &bytes[16..48]].concat())
@@ -474,10 +489,26 @@ fn on_disk(name: &str) -> bool {
     })
 }
 
+/// Queued entries are shared with the writer. A disk read already owns the
+/// bytes and only needs to keep them alive through pipeline creation.
+enum Blob {
+    Queued(Arc<[u8]>),
+    Disk(Vec<u8>),
+}
+
+impl Blob {
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Blob::Queued(data) => data,
+            Blob::Disk(file) => &file[HEADER..],
+        }
+    }
+}
+
 /// What [`read`] found for a pipeline.
 enum Found {
     /// The host's blob.
-    Blob(Arc<[u8]>),
+    Blob(Blob),
     /// No entry.
     Absent,
     /// An entry that is short, of another tag or whose hash does not match.
@@ -492,7 +523,7 @@ fn read(name: &str) -> Found {
         .as_ref()
         .and_then(|q| q.get(name))
     {
-        return Found::Blob(blob.clone());
+        return Found::Blob(Blob::Queued(blob.clone()));
     }
     let Some(dir) = entries() else {
         return Found::Absent;
@@ -503,21 +534,24 @@ fn read(name: &str) -> Found {
     let found = match bytes {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Found::Absent,
         Err(_) => Found::Damaged,
-        Ok(bytes) => {
-            let whole = bytes.len() >= HEADER
-                && &bytes[..8] == TAG
-                && u64::from_le_bytes(bytes[8..16].try_into().unwrap_or_default())
-                    == (bytes.len() - HEADER) as u64
-                && bytes[16..HEADER] == blake3::hash(&bytes[HEADER..]).as_bytes()[..16];
-            if whole {
-                Found::Blob(Arc::from(&bytes[HEADER..]))
-            } else {
-                Found::Damaged
-            }
-        }
+        Ok(bytes) => decode(bytes),
     };
     COUNTS.read.add(began.elapsed());
     found
+}
+
+fn decode(bytes: Vec<u8>) -> Found {
+    // The writer never publishes empty driver blobs. Check the cheap fields
+    // before hashing and keep the file buffer in place on a hit.
+    if bytes.len() > HEADER
+        && &bytes[..8] == TAG
+        && bytes[8..16] == ((bytes.len() - HEADER) as u64).to_le_bytes()
+        && bytes[16..HEADER] == blake3::hash(&bytes[HEADER..]).as_bytes()[..16]
+    {
+        Found::Blob(Blob::Disk(bytes))
+    } else {
+        Found::Damaged
+    }
 }
 
 /// A time measured many times: how many, the total and the longest, in
@@ -540,7 +574,7 @@ impl Timed {
         self.0[0].load(Relaxed)
     }
 
-    /// "<n> in <total> ms, longest <longest> ms".
+    /// `<n> in <total> ms, longest <longest> ms`.
     fn text(&self) -> String {
         let ms = |i: usize| self.0[i].load(Relaxed) as f64 / 1e3;
         format!("{} in {:.1} ms, longest {:.1} ms", self.n(), ms(1), ms(2))
@@ -665,10 +699,11 @@ pub(crate) fn pipeline(
     let began = Instant::now();
     let (found, replace) = match read(name) {
         Found::Blob(blob) => {
+            let blob = blob.bytes();
             let created = Instant::now();
             let made = {
                 let _call = call("load", name);
-                guarded("load", || create(Some(&blob)))
+                guarded("load", || create(Some(blob)))
             };
             match made {
                 Ok(pso) => {
@@ -735,13 +770,7 @@ pub(crate) fn pipeline(
     let asked = Instant::now();
     let getting = vint_tracy::zone!("pipeline blob: get from the host");
     // SAFETY: a live pipeline; the blob is copied out before it is let go.
-    let blob = unsafe { pso.GetCachedBlob() }.map(|blob| {
-        // SAFETY: the blob's own bytes, alive until it is released.
-        let bytes = unsafe {
-            std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize())
-        };
-        Arc::<[u8]>::from(bytes)
-    });
+    let blob = unsafe { pso.GetCachedBlob() }.map(|blob| Arc::<[u8]>::from(driver_bytes(&blob)));
     drop(getting);
     COUNTS.get_blob.add(asked.elapsed());
     match blob {
@@ -787,16 +816,21 @@ fn queue(name: &str, blob: Arc<[u8]>, replace: bool) {
         .fetch_max(COUNTS.queue.fetch_add(1, Relaxed) + 1, Relaxed);
     if !send(Job::Entry {
         name: name.to_owned(),
-        blob,
+        blob: blob.clone(),
         replace,
     }) {
-        forget(name);
+        forget(name, &blob);
     }
 }
 
-/// The entry named `name` is no longer in the queue.
-fn forget(name: &str) {
-    if let Some(queued) = QUEUED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+/// Another worker may have queued the same pipeline while this write was
+/// in progress. Keep its newer answer visible until its own job finishes.
+fn forget(name: &str, blob: &Arc<[u8]>) {
+    if let Some(queued) = QUEUED.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
+        && queued
+            .get(name)
+            .is_some_and(|latest| Arc::ptr_eq(latest, blob))
+    {
         queued.remove(name);
     }
     COUNTS.queue.fetch_sub(1, Relaxed);
@@ -828,7 +862,7 @@ fn send(job: Job) -> bool {
                 match job {
                     Job::Entry { name, blob, replace } => {
                         write(&name, &blob, replace);
-                        forget(&name);
+                        forget(&name, &blob);
                     }
                     Job::Created => {
                         save_created();
@@ -860,6 +894,33 @@ fn send(job: Job) -> bool {
     })
 }
 
+/// Publish one complete cache file beside its destination. Another process
+/// can write the same key, and a crashed writer can leave a temporary file.
+/// Only clean up a file this writer created exclusively.
+pub(super) fn publish(
+    path: &Path,
+    write: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
+) -> io::Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let pid = std::process::id();
+    let (tmp, mut file) = loop {
+        let id = NEXT.fetch_add(1, Relaxed);
+        let tmp = path.with_file_name(format!(".vint-{pid}-{id}.tmp"));
+        match std::fs::File::create_new(&tmp) {
+            Ok(file) => break (tmp, file),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    };
+    let written = write(&mut file);
+    drop(file);
+    let result = written.and_then(|()| std::fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(tmp);
+    }
+    result
+}
+
 /// Writes the entry named `name` (the writer's thread): to a temporary
 /// name beside it, renamed over it when whole.
 fn write(name: &str, blob: &[u8], replace: bool) {
@@ -870,17 +931,15 @@ fn write(name: &str, blob: &[u8], replace: bool) {
         return;
     }
     let began = Instant::now();
-    let tmp = path.with_extension("tmp");
     let written = path
         .parent()
         .map_or(Ok(()), std::fs::create_dir_all)
         .and_then(|()| {
-            use std::io::Write;
-            let mut file = std::fs::File::create(&tmp)?;
-            file.write_all(&header(blob))?;
-            file.write_all(blob)
-        })
-        .and_then(|()| std::fs::rename(&tmp, &path));
+            publish(&path, |file| {
+                file.write_all(&header(blob))?;
+                file.write_all(blob)
+            })
+        });
     COUNTS.write.add(began.elapsed());
     match written {
         Ok(()) => {
@@ -890,7 +949,6 @@ fn write(name: &str, blob: &[u8], replace: bool) {
                 .fetch_add((HEADER + blob.len()) as u64, Relaxed);
         }
         Err(e) => {
-            let _ = std::fs::remove_file(&tmp);
             if COUNTS.write_failed.fetch_add(1, Relaxed) == 0 {
                 tracing::warn!(error = %e, path = %path.display(), "pipeline blobs: an entry was not written");
             }
@@ -1020,4 +1078,79 @@ pub(crate) fn say(at: &str) {
 #[cfg(feature = "diagnostics")]
 pub(crate) fn report() {
     say("the diagnostics report");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn disk_hits_borrow_verified_bytes_from_the_original_file_buffer() {
+        let payload = b"driver blob";
+        let file = [header(payload).as_slice(), payload].concat();
+        let bytes = file.clone();
+        let data = bytes[HEADER..].as_ptr();
+        let Found::Blob(blob) = decode(bytes) else {
+            panic!("valid pipeline blob rejected");
+        };
+        assert_eq!(blob.bytes(), payload);
+        assert_eq!(blob.bytes().as_ptr(), data);
+
+        for len in 0..file.len() {
+            assert!(matches!(decode(file[..len].to_vec()), Found::Damaged));
+        }
+        assert!(matches!(decode(header(&[]).to_vec()), Found::Damaged));
+        for byte in [0, 8, 16, HEADER] {
+            let mut damaged = file.clone();
+            damaged[byte] ^= 1;
+            assert!(matches!(decode(damaged), Found::Damaged));
+        }
+    }
+
+    #[test]
+    fn overlapping_writers_publish_only_complete_files_and_clean_up_their_own_failures()
+    -> io::Result<()> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+        let dir = std::env::temp_dir().join(format!(
+            "vint-blobs-{}-{}",
+            std::process::id(),
+            now.as_nanos()
+        ));
+        fs::create_dir(&dir)?;
+        let path = dir.join("entry");
+        let legacy = path.with_extension("tmp");
+        fs::write(&legacy, b"someone else's write")?;
+        fs::write(&path, b"old")?;
+
+        // Interleave the two writers at the point where the old shared
+        // temporary name let the second truncate the first writer's file.
+        publish(&path, |outer| {
+            outer.write_all(b"partial")?;
+            assert_eq!(fs::read(&path)?, b"old");
+            publish(&path, |other| other.write_all(b"other"))?;
+            outer.write_all(b" complete")?;
+            assert_eq!(fs::read(&path)?, b"other");
+            Ok(())
+        })?;
+        assert_eq!(fs::read(&path)?, b"partial complete");
+
+        let failed = publish(&path, |file| {
+            file.write_all(b"interrupted")?;
+            Err(io::Error::other("injected write error"))
+        });
+        assert!(failed.is_err());
+        assert_eq!(fs::read(&path)?, b"partial complete");
+        let unreplaceable = dir.join("directory");
+        fs::create_dir(&unreplaceable)?;
+        assert!(publish(&unreplaceable, |file| file.write_all(b"rename error")).is_err());
+        assert_eq!(fs::read(&legacy)?, b"someone else's write");
+        fs::remove_file(legacy)?;
+        fs::remove_file(path)?;
+        fs::remove_dir(unreplaceable)?;
+        // Fails if either error path leaked a temporary file.
+        fs::remove_dir(dir)
+    }
 }

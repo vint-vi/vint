@@ -77,8 +77,14 @@ jobs:
           ./tools/test-inspect-fsr-package.ps1
       - name: Test the workspace and isolated profile controls
         run: |
-          cargo test --locked --workspace --lib --bins -- --test-threads=4
+          cargo test --locked --workspace -- --test-threads=4
           if ($LASTEXITCODE) { throw 'Workspace tests failed' }
+          # The optional bench plugin has its own workspace and no dependencies.
+          # Keep its generated lock file and test artifacts outside the checkout.
+          $plugin = New-Item -ItemType Directory "$env:RUNNER_TEMP\bench-plugin-tests"
+          Copy-Item -LiteralPath tools/vint-bench-plugin/Cargo.toml,tools/vint-bench-plugin/src -Destination $plugin.FullName -Recurse
+          cargo test --offline --manifest-path "$($plugin.FullName)/Cargo.toml" --release
+          if ($LASTEXITCODE) { throw 'Bench plugin tests failed' }
           $outputs = cargo test --locked --no-run --message-format=json -p vint-gpu -p vint-hle --lib
           if ($LASTEXITCODE) { throw 'Cannot locate test binaries' }
           $tests = @($outputs | ForEach-Object { $_ | ConvertFrom-Json } |

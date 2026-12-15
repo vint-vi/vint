@@ -11,15 +11,15 @@
 //! compressed source in flight. Each request reads its source (a file or
 //! memory), inflates zlib data and/or unpacks BCPack data, and writes the
 //! destination, an address (a request whose destination is physical pages
-//! fails, [`execute`]). Completion is what stays
+//! fails, `execute`). Completion is what stays
 //! in order: a status entry is written once every request enqueued before
 //! it on its queue has finished, with the first failure (in queue order)
 //! since the previous status entry, or success.
 //!
 //! A BCPack request from a file is served from the decoded-result store
 //! when it holds the same request's bytes, and its decoded bytes are kept
-//! there when not ([`store`]); every other request is decoded.
-//! Diagnostics builds count the requests and their time ([`stats`]).
+//! there when not (`store`). Every other request is decoded.
+//! Diagnostics builds count the requests and their time (`stats`).
 #![allow(non_snake_case)]
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
@@ -132,9 +132,15 @@ extern "system" fn open_file(_: Factory, path: *const u16, iid: *const Guid, out
     const GENERIC_READ: u32 = 0x8000_0000;
     const FILE_SHARE_READ: u32 = 1;
     const OPEN_EXISTING: u32 = 3;
-    if path.is_null() {
+    if path.is_null() || out.is_null() {
         return E_INVALIDARG;
     }
+    // Decode before opening so allocations cannot clobber GetLastError.
+    // SAFETY: the title passes a NUL-terminated path.
+    let name = unsafe {
+        let len = (0..).take_while(|&i| *path.add(i) != 0).count();
+        String::from_utf16_lossy(std::slice::from_raw_parts(path, len))
+    };
     // Goes through `files`, so paths on our virtual drives work too.
     let handle = super::files::CreateFileW(
         path,
@@ -145,11 +151,6 @@ extern "system" fn open_file(_: Factory, path: *const u16, iid: *const Guid, out
         0,
         std::ptr::null_mut(),
     );
-    // SAFETY: the title passes a NUL-terminated path.
-    let name = unsafe {
-        let len = (0..).take_while(|&i| *path.add(i) != 0).count();
-        String::from_utf16_lossy(std::slice::from_raw_parts(path, len))
-    };
     if handle as isize == -1 {
         let error = std::io::Error::last_os_error();
         tracing::warn!(path = name, %error, "dstorage: opening a file failed");
@@ -174,6 +175,9 @@ extern "system" fn create_status_array(
     iid: *const Guid,
     out: Out,
 ) -> HRESULT {
+    if out.is_null() {
+        return E_INVALIDARG;
+    }
     tracing::debug!(
         capacity,
         name = text(name),
@@ -205,6 +209,9 @@ extern "system" fn create_queue(
     iid: *const Guid,
     out: Out,
 ) -> HRESULT {
+    if out.is_null() {
+        return E_INVALIDARG;
+    }
     // SAFETY: the title passes its description (null tolerated).
     let Some(desc) = (unsafe { desc.as_ref() }) else {
         return E_INVALIDARG;
@@ -493,7 +500,7 @@ impl Scheduler {
 }
 
 /// Keeps BCPack requests' decoded bytes in `dir` (a folder of the cache)
-/// across runs ([`store`]).
+/// across runs (`store`).
 pub fn use_cache(dir: std::path::PathBuf) {
     store::open(dir);
 }
@@ -668,7 +675,8 @@ fn work(scheduler: &'static Scheduler) {
         stats::started(job.queued);
         let profile = vint_gpu::play_profile::StorageJob::begin(|| job.queued.micros());
         #[cfg(feature = "bench")]
-        let _job = vint_gpu::streamtrace::span("io", job.seq, job.request.destination_size as u64, 0);
+        let _job =
+            vint_gpu::streamtrace::span("io", job.seq, job.request.destination_size as u64, 0);
         #[cfg(feature = "bench")]
         vint_gpu::streamtrace::event("source", job.seq, job.request.source_size as u64, 0);
         let result = execute(&job.request, job.into.as_ref());
@@ -688,7 +696,12 @@ fn work(scheduler: &'static Scheduler) {
             profile.finish(job.request.destination_size as u64, result.is_ok());
         }
         #[cfg(feature = "bench")]
-        vint_gpu::streamtrace::event("served", job.seq, *result.as_ref().unwrap_or(&Served::Failed) as u64, 0);
+        vint_gpu::streamtrace::event(
+            "served",
+            job.seq,
+            *result.as_ref().unwrap_or(&Served::Failed) as u64,
+            0,
+        );
         // Release the file handle before taking the scheduler lock and before
         // `Lanes::finish` publishes status completion.
         job.request.release_file();
@@ -869,19 +882,19 @@ fn close_lane(id: u64) {
         return;
     };
     lane.closed = true;
-    // Requests never started: their file references are let go once the lock is (below).
-    let mut dropped = Vec::new();
-    for command in lane.unsubmitted.drain(..) {
+    // Detach whole batches. File and status references and potentially
+    // large mip holds all drop after releasing the scheduler lock.
+    let unsubmitted = std::mem::take(&mut lane.unsubmitted);
+    let reads = std::mem::take(&mut lane.reads);
+    let statuses = std::mem::take(&mut lane.statuses);
+    for command in &unsubmitted {
         if let Command::Read(r, _) = command {
             destinations.remove(r.address_destination());
-            dropped.push(r);
         }
     }
-    for (_, r, _, _) in lane.reads.drain(..) {
+    for (_, r, _, _) in &reads {
         destinations.remove(r.address_destination());
-        dropped.push(r);
     }
-    lane.statuses.clear(); // releases their arrays
     while lanes.lanes.get(&id).is_some_and(|l| !l.running.is_empty()) {
         lanes = scheduler
             .finished
@@ -891,7 +904,7 @@ fn close_lane(id: u64) {
     lanes.lanes.remove(&id);
     scheduler.finished.notify_all();
     drop(lanes);
-    drop(dropped);
+    drop((unsubmitted, reads, statuses));
 }
 
 /// A read request as the title builds it, 0x48 bytes.

@@ -40,10 +40,14 @@ def presentation(lo, hi, records):
             or abs(sum(times) - (hi-lo)/1000) > max(200, max(times)*1.1)):
         raise ValueError("invalid intervals or incomplete coverage")
     ordered = sorted(times)
+    # 1% low is the throughput over the slowest whole frames. Keep
+    # hitches in the sample and round up so short sections still have a low.
+    slowest = ordered[-math.ceil(len(ordered) / 100):]
+
     def q(p):
         return ordered[int((len(ordered)-1)*p+.5)]
     return dict(presents=len(times), seconds=(hi-lo)/1e6, frame_ms=stats.mean(times),
-                fps=1000/stats.mean(times), median_ms=stats.median(times),
+                fps=1000/stats.mean(times), low_1_fps=1000/stats.mean(slowest), median_ms=stats.median(times),
                 p95_ms=q(.95), p99_ms=q(.99), worst_ms=max(times),
                 over_33_pct=100*sum(t>100/3 for t in times)/len(times),
                 ge100ms=sum(t>=100 for t in times))
@@ -91,11 +95,19 @@ def settings(folder):
         if Path(env.pop(key)).resolve() != (folder / name).resolve():
             raise ValueError(f"mismatched run directory for {key}")
     fixed = dict(VINT_DRIVE_BENCH="1", VINT_DRIVE_LAPS="1", VINT_UPSCALER="fsr",
-                 VINT_UPSCALER_SCALE="0.6667", VINT_FSR_VERSION="4.1",
+                 VINT_FSR_VERSION="4.1",
                  VINT_RESOLUTION="2560x1440", VINT_FRAME_GENERATION="off",
                  VINT_KEPT_MIPS_ADAPTIVE="1", VINT_CARD_CLOCK="1", VINT_CARD_TIMES="0",
                  VINT_GPU_PROFILE="0", VINT_PIPELINE_SMOOTH="0", VINT_SUBRENDER_WORKERS="8",
                  VINT_PRODUCER_PROFILE="0", VINT_RENDER_AUDIT="0", VINT_COPY_TIMESTAMPS="0")
+    # The preset lives in the game's settings. A scale in the launch
+    # environment says nothing about what the current runner renders.
+    if env.get("VINT_HOUSE_WALK") == "1":
+        if data.get("game", {}).get("upscaler_mode") != "quality":
+            raise ValueError("expected the recorded Quality preset")
+    elif env.get("VINT_UPSCALER_SCALE") != "0.6667":
+        # The archived flight recordings predate named presets.
+        raise ValueError("unexpected historical flight scale")
     if any(env.get(k) != v for k, v in fixed.items()) or "VINT_CAPTURE" in env:
         raise ValueError("expected the timing-off preset")
     if not re.fullmatch(r"[a-f0-9]{64}", data["sha256"]):
@@ -153,7 +165,7 @@ def compare(a, b):
     if (a["workload"] != b["workload"] or a["digest"] != b["digest"] or a["worker_passes"]
             or not b["worker_passes"] or a["flagged_rows"] or b["flagged_rows"]):
         raise ValueError("expected a clean same-build pair in control, worker order")
-    keys = ("fps", "frame_ms", "p95_ms", "p99_ms", "index_ms", "draws", "card_idle_ms")
+    keys = ("fps", "low_1_fps", "frame_ms", "p95_ms", "p99_ms", "index_ms", "draws", "card_idle_ms")
     return {k: b[k]-a[k] for k in keys if k in a and k in b}
 
 

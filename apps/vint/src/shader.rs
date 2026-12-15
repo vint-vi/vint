@@ -4,13 +4,40 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use vint_game::sgd5;
 use vint_shader::gfx10::{self, Instruction};
 use vint_shader::{Container, DxilProgram, FourCC, HwStage, ShaderError, native_programs};
 
 /// Files above this size are skipped (read whole into memory for now).
-pub(crate) const MAX_FILE: u64 = 2 << 30;
+const MAX_FILE: u64 = 2 << 30;
+
+/// Both offline shader commands scan the same sources under the same limit.
+pub(crate) fn read_input(entry: &walkdir::DirEntry) -> Result<Option<Vec<u8>>> {
+    let path = entry.path();
+    match entry.metadata() {
+        Ok(metadata) if metadata.len() > MAX_FILE => {
+            eprintln!("skipping large file {}", path.display());
+            return Ok(None);
+        }
+        Ok(_) => {}
+        Err(e) if entry.depth() == 0 => return Err(e.into()),
+        Err(e) => {
+            eprintln!("skipping {e}");
+            return Ok(None);
+        }
+    }
+    match std::fs::read(path) {
+        Ok(data) => Ok(Some(data)),
+        Err(e) if entry.depth() == 0 => {
+            Err(e).with_context(|| format!("reading {}", path.display()))
+        }
+        Err(e) => {
+            eprintln!("skipping {}: {e}", path.display());
+            Ok(None)
+        }
+    }
+}
 
 /// A shader container in a file: as is, or packed in an SGD5 record.
 pub(crate) enum Source<'a> {
@@ -78,21 +105,12 @@ pub fn run(paths: Vec<PathBuf>, verbose: bool, disasm: bool) -> Result<()> {
     let paths = crate::default_paths(paths)?;
     let mut t = Totals::default();
     for root in &paths {
-        for entry in walkdir::WalkDir::new(root)
-            .into_iter()
-            .filter_map(Result::ok)
-        {
-            if !entry.file_type().is_file() {
-                continue;
-            }
-            let path = entry.path();
-            if entry.metadata().map(|m| m.len()).unwrap_or(0) > MAX_FILE {
-                eprintln!("skipping large file {}", path.display());
-                continue;
-            }
-            let Ok(data) = std::fs::read(path) else {
+        for entry in crate::files(root) {
+            let entry = entry?;
+            let Some(data) = read_input(&entry)? else {
                 continue;
             };
+            let path = entry.path();
             let mut found_here = 0;
             for source in sources(&data) {
                 let Some(bytes) = source.bytes() else {

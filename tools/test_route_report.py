@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from house_walk import CENTER, FRONT, LIVING, Pose, route_metrics
-from route_report import compare, house, pass_totals, presentation
+from route_report import compare, house, pass_totals, presentation, settings
 
 
 class RouteReport(unittest.TestCase):
@@ -23,6 +23,38 @@ class RouteReport(unittest.TestCase):
             presentation(0, 180000, frames[::-1])
         with self.assertRaises(ValueError):
             presentation(0, 2000000, frames[1:2])
+
+    def test_one_percent_low_uses_complete_slowest_intervals(self):
+        records = [(i*10000, 10000) for i in range(1, 100)]
+        records.extend([(1190000, 200000), (1240000, 50000)])
+        score = presentation(0, 1240000, records)
+        # Round the sample count up. Average the two frame times before inverting.
+        self.assertEqual(score["low_1_fps"], 8)
+        self.assertEqual(score["ge100ms"], 1)
+        self.assertEqual(presentation(0, 10000, records)["low_1_fps"], 100)
+
+    def test_scored_walk_requires_the_named_quality_preset(self):
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            env = dict(VINT_DATA_DIR=str(folder/"data"), VINT_INPUT_LIVE=str(folder/"pad.txt"),
+                       VINT_DRIVE_DIR=name, VINT_DRIVE_DONE=str(folder/"done.txt"),
+                       VINT_DRIVE_BENCH="1", VINT_DRIVE_LAPS="1", VINT_UPSCALER="fsr",
+                       VINT_FSR_VERSION="4.1", VINT_RESOLUTION="2560x1440", VINT_FRAME_GENERATION="off",
+                       VINT_KEPT_MIPS_ADAPTIVE="1", VINT_CARD_CLOCK="1", VINT_CARD_TIMES="0",
+                       VINT_GPU_PROFILE="0", VINT_PIPELINE_SMOOTH="0", VINT_SUBRENDER_WORKERS="8",
+                       VINT_PRODUCER_PROFILE="0", VINT_RENDER_AUDIT="0", VINT_COPY_TIMESTAMPS="0",
+                       VINT_PIPELINED_PICKS="0", VINT_HOUSE_WALK="1")
+            case = dict(sha256="b"*64, env=env, game={"upscaler_mode": "quality"})
+            manifest = folder/"manifest.json"
+            manifest.write_text(json.dumps(case))
+            self.assertEqual(settings(folder)[0], case["sha256"])
+            for game in ({}, {"upscaler_mode": "native"}, {"upscaler_mode": "auto"}):
+                manifest.write_text(json.dumps(case | {"game": game}))
+                with self.assertRaises(ValueError):
+                    settings(folder)
+            manifest.write_text(json.dumps(case | {"game": {}, "env": env | {"VINT_UPSCALER_SCALE": "0.6667"}}))
+            with self.assertRaises(ValueError):
+                settings(folder)
 
     def test_counts_are_totals_over_complete_rows(self):
         def row(ms, n, w, us, j, slots):

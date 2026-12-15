@@ -173,7 +173,7 @@ pub(crate) fn begin() {
 /// count).
 ///
 /// A buffer view's why ([`BUF_FIRST`] and after) is counted apart from
-/// textures' ([`buffer_line`]), for buffer views of title slots and of
+/// textures' ([`line()`]), for buffer views of title slots and of
 /// lists alike.
 pub(crate) fn note(why: u8, slot: u8, offset: u32, view: &View) {
     if why == MISMATCH {

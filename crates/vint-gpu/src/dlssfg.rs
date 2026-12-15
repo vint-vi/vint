@@ -1,6 +1,6 @@
 //! Frame generation between the title's presented frames, by one of two
 //! generators: NVIDIA's DLSS frame generation, or AMD's FSR frame
-//! generation ([`crate::fsrfg`]). How many frames are generated to each of
+//! generation (`crate::fsrfg`). How many frames are generated to each of
 //! the title's (none, or one, two or three: 2x to 4x) and by which
 //! generator are asked for at any time ([`ask`], [`ask_generator`], from the
 //! layer's settings: at the start and from its menu), within what the
@@ -17,22 +17,22 @@
 //! the same three things of each of the title's frames:
 //!
 //! - its depth and motion vectors, which the title names in its upscaler
-//!   dispatch and may write again before its present: [`dispatched`] copies
+//!   dispatch and may write again before its present: `dispatched` copies
 //!   them, in the title's list where the dispatch stands, into textures of
 //!   ours;
 //! - its camera, read from the title's viewport record at the same point
 //!   (through what `apps/vint` set with [`set_camera_source`]);
-//! - its final picture, which is what the title presents: [`present`].
+//! - its final picture, which is what the title presents: `present`.
 //!
 //! The title records a frame's dispatch, submits its lists and presents on
 //! different threads, and it records the next frame while this one is still
-//! to be presented; so what [`dispatched`] gathers waits by title list until
-//! that list is submitted ([`submitted`], on the thread that also presents).
+//! to be presented; so what `dispatched` gathers waits by title list until
+//! that list is submitted (`submitted`, on the thread that also presents).
 //!
 //! At a present the frames between the last picture and this one are
 //! generated on a list of ours and the first is shown at once; the others
 //! and the title's own picture, kept in a texture of ours, are shown at
-//! even steps of the title's frame time by a thread of ours ([`pacer`]).
+//! even steps of the title's frame time by a thread of ours (`pacer`).
 //! The title's present call never waits for any of it.
 //!
 //! Where the title presents more planes than its picture (`crate::planes`:
@@ -44,12 +44,12 @@
 //! ones carry the interface of the frame they lead up to, and no interface
 //! goes through the generation.
 //!
-//! A count asked for is taken at the title's next present ([`switch`]),
+//! A count asked for is taken at the title's next present (`switch`),
 //! the one point where nothing of ours is between two of its frames but
 //! what still waits to be shown of the last, which every present catches
 //! up with:
 //!
-//! - on: the presenting side ([`Presenting`]) is made there and the pacer
+//! - on: the presenting side (`Presenting`) is made there and the pacer
 //!   started; inputs gathered before are let go, so the first frame
 //!   generated to is one whose dispatch was copied after; the feature is
 //!   made at the first frame with inputs;
@@ -65,7 +65,7 @@
 //!   next frame with inputs, and the one before goes once the lists that
 //!   named it have run; the generation starts anew.
 //!
-//! A generator given up after failures ([`give_up`]) goes off at the next
+//! A generator given up after failures (`give_up`) goes off at the next
 //! present and stays off: a count asked of it later is not taken, and
 //! [`offered`] says why; unless one is named, the other generates if it
 //! can. A feature a generator refuses to make is not asked of it again
@@ -133,7 +133,7 @@ const FSR_MOST: u32 = 1;
 pub enum Generator {
     /// NVIDIA's, through NGX.
     Dlss,
-    /// AMD's, through its FidelityFX runtime ([`crate::fsrfg`]).
+    /// AMD's, through its FidelityFX runtime (`crate::fsrfg`).
     Fsr,
 }
 
@@ -238,10 +238,7 @@ pub fn ask(count: u32) -> u32 {
 /// title's next present.
 pub fn ask_generator(which: Option<u32>) {
     ASKED_GENERATOR.store(
-        match which {
-            Some(n @ (1 | 2)) => n,
-            _ => 0,
-        },
+        which.filter(|n| (1..=2).contains(n)).unwrap_or_default(),
         Relaxed,
     );
 }
@@ -250,7 +247,7 @@ pub fn ask_generator(which: Option<u32>) {
 /// 3 FSR 4, 4 FSR Auto, None restores the launch switches. Applied at
 /// the next present. XeSS's and the layer's own never run together (XeSS
 /// takes the upscaler's inputs only while the layer's is off). XeSS runs only where its swap chain was made at the
-/// start (`VINT_XESS_FG`, [`crate::xefg::can_run`]); FSR runs at once in any run with an upscaler of the layer's.
+/// start (`VINT_XESS_FG`, `crate::xefg::can_run`); FSR runs at once in any run with an upscaler of the layer's.
 pub fn ask_line(choice: Option<u32>) {
     // At load, the individual generator and count switches have already been read.
     static STARTED: OnceLock<(u32, u32)> = OnceLock::new();
@@ -1011,12 +1008,24 @@ fn frame_gen_provider_change_requires_fresh_history() {
         flags: 8,
         hdr10: false,
     };
-    let ml = Made { fsr: Preference::Fsr4, ..original };
-    let auto = Made { fsr: Preference::Auto, ..original };
+    let ml = Made {
+        fsr: Preference::Fsr4,
+        ..original
+    };
+    let auto = Made {
+        fsr: Preference::Auto,
+        ..original
+    };
     assert_ne!(ml, original);
     assert_ne!(ml, auto);
     assert_ne!(auto, original);
-    assert_eq!(Made { fsr: Preference::Fsr31, ..ml }, original);
+    assert_eq!(
+        Made {
+            fsr: Preference::Fsr31,
+            ..ml
+        },
+        original
+    );
 }
 
 enum Of {
@@ -1595,8 +1604,7 @@ fn evaluate(list: &ID3D12GraphicsCommandList, e: &Evaluation, index: u32) -> u32
     map.set_resource(c"DLSSG.Depth", inputs.copies.depth.as_raw());
     map.set_resource(
         c"DLSSG.HUDLess",
-        e.hudless
-            .map_or(std::ptr::null_mut(), |t| t.as_raw() as *mut c_void),
+        e.hudless.map_or(std::ptr::null_mut(), |t| t.as_raw()),
     );
     map.set_resource(c"DLSSG.UI", std::ptr::null_mut());
     map.set_resource(c"DLSSG.UIAlpha", std::ptr::null_mut());
@@ -1731,10 +1739,28 @@ fn give_up(generator: Generator, why: std::fmt::Arguments) {
 
 /// Inputs gathered so far are let go: no present takes them.
 fn forget_inputs() {
-    held(&PENDING).clear();
+    // Publish the empty state before another recorder can add its first
+    // entry. submitted() takes these two locks in the same order.
+    let mut pending = held(&PENDING);
+    pending.clear();
     PENDING_ANY.store(false, Relaxed);
     *held(&SUBMITTED) = None;
     *held(&COPIES) = None;
+}
+
+/// An upscaler change can replace the render grid without a swap-chain
+/// resize. Finish the old generation lists before the title replaces the
+/// inputs. Already composed pictures remain valid for the window and the
+/// pacer can show them. The next dispatch must supply fresh depth, motion
+/// and camera history even when the output dimensions are unchanged.
+pub(crate) fn render_reset() {
+    let mut presenting = held(&PRESENTING);
+    let Some(p) = presenting.as_mut() else { return };
+    p.anew = true;
+    p.earlier = None;
+    p.wait();
+    forget_inputs();
+    tracing::debug!("frame generation: reset inputs for a live upscaler change");
 }
 
 /// Takes up `wanted`, the generator and count asked for, at this present
@@ -1942,7 +1968,9 @@ pub(crate) fn present(
         return aside(p, failed);
     };
     let mut feature = p.feature.clone().filter(|f| f.made_for == wanted);
-    let reset = p.anew || inputs.reset || p.earlier.is_none()
+    let reset = p.anew
+        || inputs.reset
+        || p.earlier.is_none()
         || (generator == Generator::Fsr && feature.is_none());
     let earlier = p.earlier.unwrap_or(view);
     let mut made = None;
@@ -2193,6 +2221,7 @@ pub(crate) fn present(
     p.earlier = Some(view);
     RESETS.fetch_add(u64::from(reset), Relaxed);
     GENERATED[generator.index()].fetch_add(u64::from(each), Relaxed);
+    crate::dlss::generated_frame(generator);
     // The first generated frame now; the others and the title's own at
     // even steps of its frame time.
     p.show(host, Shown::Generated(0));

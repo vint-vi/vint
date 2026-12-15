@@ -55,9 +55,9 @@ const ZERO_BUDGET: u64 = 1 << 30;
 const REGION_USES: u32 = 4096;
 /// The lengths a `clwb` with a memory operand can have.
 const CLWB_LEN: std::ops::RangeInclusive<u64> = 4..=15;
-/// The bytes left in the faulting instruction's page from which the caller
-/// tells a `clwb` (it reads no further than the page).
-const CALLER_READS: u64 = 15;
+/// Plain write-backs that used the separate loop handler stay outside the
+/// emulation counters when this many bytes remain on the instruction's page.
+const WRITEBACK_WINDOW: u64 = 15;
 /// The emulated count from which every power of two is reported.
 const REPORT_FROM: u64 = 1 << 16;
 
@@ -90,8 +90,7 @@ enum Op {
     },
     Monitorx,
     Mwaitx,
-    /// `clwb`. `plain`: encoded as the caller's own handling knows it (`66`,
-    /// a REX prefix or none, `0F AE`).
+    /// `clwb`. The plain encoding starts with `66`, optional REX, `0F AE`.
     Clwb {
         plain: bool,
     },
@@ -368,6 +367,87 @@ fn cmp_flags(a: u64, b: u64) -> u32 {
     flags
 }
 
+/// A `clwb` write-back loop as the title's compilers build it, one cache line a
+/// pass (`base` and `limit` any registers):
+///
+/// ```text
+/// top: clwb [base]
+///      add  base, 0x40
+///      cmp  base, limit
+///      jbe  top
+/// ```
+///
+/// An exception costs about a microsecond and the title writes back whole
+/// buffers this way while it loads, so the loop is done in one: `clwb` has
+/// nothing to do on the PC, `base` ends past `limit` as the last pass leaves it.
+struct ClwbLoop {
+    base: u8,
+    limit: u8,
+    /// Bytes from `clwb` to the instruction after `jbe`.
+    len: usize,
+}
+
+fn clwb_loop(code: &[u8]) -> Option<ClwbLoop> {
+    // clwb [base]: 66 [40|41] 0f ae, ModRM mod 00, reg 6, no SIB or displacement.
+    let (rex, at) = match code.get(1)? {
+        0x40 | 0x41 => (code[1], 2),
+        _ => (0, 1),
+    };
+    if *code.first()? != 0x66 || code.get(at..at + 2)? != [0x0f, 0xae] {
+        return None;
+    }
+    let modrm = *code.get(at + 2)?;
+    let rm = modrm & 7;
+    if modrm >> 6 != 0 || (modrm >> 3) & 7 != 6 || rm == 4 || rm == 5 {
+        return None;
+    }
+    let base = rm | (rex & 1) << 3;
+    // add base, 0x40: REX.W(+B) 83 /0 ib.
+    let add = at + 3;
+    if *code.get(add..add + 4)? != [0x48 | base >> 3, 0x83, 0xc0 | (base & 7), 0x40] {
+        return None;
+    }
+    // cmp base, limit: REX.W 39 /r with base in r/m.
+    let cmp = add + 4;
+    let &[cmp_rex @ 0x48..=0x4f, 0x39, cmp_modrm] = code.get(cmp..cmp + 3)? else {
+        return None;
+    };
+    if cmp_modrm >> 6 != 3 || (cmp_modrm & 7 | (cmp_rex & 1) << 3) != base {
+        return None;
+    }
+    let limit = (cmp_modrm >> 3) & 7 | (cmp_rex & 4) << 1;
+    // jbe top.
+    let jump = cmp + 3;
+    let len = jump + 2;
+    if *code.get(jump)? != 0x76 || i64::from(*code.get(jump + 1)? as i8) != -(len as i64) {
+        return None;
+    }
+    (limit != base).then_some(ClwbLoop { base, limit, len })
+}
+
+/// A plain write-back that could not be replaced. A single hint needs no
+/// work on coherent memory. Skip a recognised loop only when its final
+/// comparison can be computed without wrapping the address.
+#[cfg(windows)]
+fn finish_writeback(ctx: &mut CONTEXT, code: &[u8], next: u64) {
+    let rip = ctx.Rip;
+    ctx.Rip = next;
+    let Some(pass) = clwb_loop(code) else { return };
+    let Some(limit) = gpr(ctx, pass.limit.into()).map(|r| *r) else {
+        return;
+    };
+    let Some(base) = gpr(ctx, pass.base.into()) else {
+        return;
+    };
+    let lines = limit.saturating_sub(*base) / LINE + 1;
+    let Some(after) = lines.checked_mul(LINE).and_then(|n| base.checked_add(n)) else {
+        return;
+    };
+    *base = after;
+    ctx.EFlags = (ctx.EFlags & !ARITHMETIC) | cmp_flags(after, limit);
+    ctx.Rip = rip + pass.len as u64;
+}
+
 /// A stretch of the zeroing loop's iterations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Run {
@@ -513,8 +593,8 @@ fn count_site(rip: u64, bit: u32) {
         k.fetch_add(1, Relaxed);
     }
     let key = rip | u64::from(bit.trailing_zeros()) << 56;
-    let mut i = (rip.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 55) as usize;
-    for _ in 0..16 {
+    let start = (rip.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 55) as usize;
+    for i in start..start + 16 {
         let (addr, n) = &SITES[i % SITES.len()];
         let a = addr.load(Relaxed);
         if a == key
@@ -526,7 +606,6 @@ fn count_site(rip: u64, bit: u32) {
             n.fetch_add(1, Relaxed);
             return;
         }
-        i += 1;
     }
 }
 
@@ -567,16 +646,19 @@ pub(crate) unsafe fn emulate(ctx: &mut CONTEXT) -> i32 {
     let rip = ctx.Rip;
     let mut bytes = [0u8; WINDOW];
     let room = (PAGE - (rip & (PAGE - 1))).min(WINDOW as u64) as usize;
-    // SAFETY: `room` bytes from `Rip` stay inside its page, which the
-    // processor fetched the instruction from.
-    unsafe { std::ptr::copy_nonoverlapping(rip as *const u8, bytes.as_mut_ptr(), room) };
-    let mut decoded = classify(bytes.get(..room).unwrap_or(&[]), rip);
-    if decoded.short && room < WINDOW && next_page_readable(rip) {
-        // SAFETY: the rest of the window lies in the page after `Rip`'s,
-        // which Windows said is readable.
-        unsafe { std::ptr::copy_nonoverlapping(rip as *const u8, bytes.as_mut_ptr(), WINDOW) };
-        decoded = classify(&bytes, rip);
-    }
+    let mut read = || {
+        // SAFETY: `room` bytes stay on the page the CPU fetched from.
+        unsafe { std::ptr::copy_nonoverlapping(rip as *const u8, bytes.as_mut_ptr(), room) };
+        let decoded = classify(&bytes[..room], rip);
+        if decoded.short && room < WINDOW && next_page_readable(rip) {
+            // SAFETY: Windows reported the next page readable.
+            unsafe { std::ptr::copy_nonoverlapping(rip as *const u8, bytes.as_mut_ptr(), WINDOW) };
+            classify(&bytes, rip)
+        } else {
+            decoded
+        }
+    };
+    let mut decoded = read();
     if patches() != 0 && matches!(decoded.op, None | Some(Op::Clzero { .. })) {
         // Read again once no thread is replacing code: this read may have met a replacement half written (a
         // `clzero` whose loop is gone, or nothing known).
@@ -585,18 +667,17 @@ pub(crate) unsafe fn emulate(ctx: &mut CONTEXT) -> i32 {
             std::hint::spin_loop();
             spins += 1;
         }
-        // SAFETY: as above.
-        unsafe { std::ptr::copy_nonoverlapping(rip as *const u8, bytes.as_mut_ptr(), room) };
-        decoded = classify(bytes.get(..room).unwrap_or(&[]), rip);
-        if decoded.short && room < WINDOW && next_page_readable(rip) {
-            // SAFETY: as above.
-            unsafe { std::ptr::copy_nonoverlapping(rip as *const u8, bytes.as_mut_ptr(), WINDOW) };
-            decoded = classify(&bytes, rip);
-        }
+        decoded = read();
     }
     let Some(op) = decoded.op else { return 0 };
     // SAFETY: forwarded from the caller.
     if !unsafe { apply(ctx, op, decoded.next) } {
+        if matches!(op, Op::Clwb { .. }) {
+            // Reuse the page-bounded snapshot. These hints have always
+            // been handled outside the per-instruction diagnostics.
+            finish_writeback(ctx, &bytes[..room], decoded.next);
+            return -1;
+        }
         return 0;
     }
     let (name, bit) = op.kind();
@@ -626,7 +707,8 @@ pub(crate) unsafe fn emulate(ctx: &mut CONTEXT) -> i32 {
 }
 
 /// Does `op`'s work on `ctx`, `next` the address after it. False when it
-/// cannot be done (memory that may not be written), `ctx` then unchanged.
+/// cannot be done or a plain `clwb` needs [`finish_writeback`]. On false,
+/// `ctx` is unchanged.
 ///
 /// # Safety
 /// As [`emulate`].
@@ -693,12 +775,7 @@ unsafe fn apply(ctx: &mut CONTEXT, op: Op, next: u64) -> bool {
             let len = next.saturating_sub(ctx.Rip) as usize;
             // SAFETY: the instruction's bytes, which the processor fetched.
             let replaced = unsafe { jump_over(ctx.Rip, len) };
-            // One that stays faults at every execution, and the title
-            // writes whole buffers back with a loop of them: the caller
-            // does such a loop in one exception, so it is left to the
-            // caller wherever the caller knows it: in its plain encoding,
-            // with enough of the page left for the caller to read.
-            if !replaced && plain && PAGE - (ctx.Rip & (PAGE - 1)) >= CALLER_READS {
+            if !replaced && plain && PAGE - (ctx.Rip & (PAGE - 1)) >= WRITEBACK_WINDOW {
                 return false;
             }
         }
@@ -1146,24 +1223,12 @@ unsafe fn replace_zero_loop(head: u64, limit: usize, end: u64) {
     {
         let mut new = [0xe9u8, 0, 0, 0, 0];
         new[1..].copy_from_slice(&jump.to_le_bytes());
-        let (mut mask, mut value) = (0u64, 0u64);
-        for (i, &b) in new.iter().enumerate() {
-            let shift = 8 * (offset as usize + i);
-            mask |= 0xff << shift;
-            value |= u64::from(b) << shift;
-        }
-        let mut protect = 0;
-        // SAFETY: the stub goes into our block first, then the jump to it into an aligned word of the loop's code,
-        // made writable while it changes and given its protection back.
+        // SAFETY: finish the stub before installing the jump to it.
         unsafe {
             std::ptr::copy_nonoverlapping(code.as_ptr(), stub as *mut u8, len);
             FlushInstructionCache(GetCurrentProcess(), stub as *const _, len);
             ARENA_USED.store(used + (len as u64).next_multiple_of(16), Relaxed);
-            if VirtualProtect(word as *const _, 8, PAGE_EXECUTE_READWRITE, &mut protect) != 0 {
-                let cell = AtomicU64::from_ptr(word as *mut u64);
-                let _ = cell.fetch_update(Relaxed, Relaxed, |v| Some((v & !mask) | value));
-                VirtualProtect(word as *const _, 8, protect, &mut protect);
-                FlushInstructionCache(GetCurrentProcess(), head as *const _, 5);
+            if replace_bytes(head, &new, new.len()) {
                 let n = LOOPS_REPLACED.fetch_add(1, Relaxed) + 1;
                 tracing::debug!(
                     at = format_args!("{head:#x}"),
@@ -1189,6 +1254,42 @@ unsafe fn replace_zero_loop(head: u64, limit: usize, end: u64) {
         );
     }
     REPLACING.store(false, std::sync::atomic::Ordering::Release);
+}
+
+/// Change bytes within one aligned word atomically. Preserve adjacent
+/// instructions, including concurrent changes elsewhere in the same word.
+///
+/// # Safety
+/// The caller holds `REPLACING` and `at` points to mapped code of `len` bytes.
+#[cfg(windows)]
+unsafe fn replace_bytes(at: u64, bytes: &[u8], len: usize) -> bool {
+    let word = at & !7;
+    let offset = (at - word) as usize;
+    if bytes.len() > len || bytes.len() > 8 - offset {
+        return false;
+    }
+    let mut protect = 0;
+    // SAFETY: the aligned word lies on the instruction's page. Restore the
+    // page protection before releasing the replacement lock.
+    unsafe {
+        if VirtualProtect(word as *const _, 8, PAGE_EXECUTE_READWRITE, &mut protect) == 0 {
+            return false;
+        }
+        let cell = AtomicU64::from_ptr(word as *mut u64);
+        let mut current = cell.load(Relaxed);
+        loop {
+            let mut updated = current.to_le_bytes();
+            updated[offset..offset + bytes.len()].copy_from_slice(bytes);
+            match cell.compare_exchange_weak(current, u64::from_le_bytes(updated), Relaxed, Relaxed)
+            {
+                Ok(_) => break,
+                Err(changed) => current = changed,
+            }
+        }
+        VirtualProtect(word as *const _, 8, protect, &mut protect);
+        FlushInstructionCache(GetCurrentProcess(), at as *const _, len);
+    }
+    true
 }
 
 /// Reads the settings the handler goes by, before it is installed.
@@ -1242,9 +1343,7 @@ unsafe fn skip_spin(at: u64, next: u64, wait: bool) {
     if old != [0x0f, 0x01, if wait { 0xfb } else { 0xfa }] {
         return;
     }
-    let word = at & !7;
-    let offset = (at - word) as usize;
-    let new: &[u8] = if wait && offset + 3 <= 8 {
+    let new: &[u8] = if wait && (at & 7) + 3 <= 8 {
         &[0xf3, 0x90, 0x90]
     } else {
         &[0xeb]
@@ -1252,29 +1351,15 @@ unsafe fn skip_spin(at: u64, next: u64, wait: bool) {
     if REPLACING.swap(true, std::sync::atomic::Ordering::Acquire) {
         return;
     }
-    let (mut mask, mut value) = (0u64, 0u64);
-    for (i, &b) in new.iter().enumerate() {
-        let shift = 8 * (offset + i);
-        mask |= 0xff << shift;
-        value |= u64::from(b) << shift;
-    }
-    let mut protect = 0;
-    // SAFETY: an aligned word of code, made writable while it changes and given its protection back; the store
-    // is atomic, so a thread running the code sees the old instruction or the new one.
-    unsafe {
-        if VirtualProtect(word as *const _, 8, PAGE_EXECUTE_READWRITE, &mut protect) != 0 {
-            let cell = AtomicU64::from_ptr(word as *mut u64);
-            let _ = cell.fetch_update(Relaxed, Relaxed, |v| Some((v & !mask) | value));
-            VirtualProtect(word as *const _, 8, protect, &mut protect);
-            FlushInstructionCache(GetCurrentProcess(), at as *const _, 3);
-            let n = SPINS_REPLACED.fetch_add(1, Relaxed) + 1;
-            tracing::debug!(
-                at = format_args!("{at:#x}"),
-                wait,
-                replaced = n,
-                "console instruction: spin-wait replaced in place"
-            );
-        }
+    // SAFETY: the three instruction bytes were checked above.
+    if unsafe { replace_bytes(at, new, 3) } {
+        let n = SPINS_REPLACED.fetch_add(1, Relaxed) + 1;
+        tracing::debug!(
+            at = format_args!("{at:#x}"),
+            wait,
+            replaced = n,
+            "console instruction: spin-wait replaced in place"
+        );
     }
     REPLACING.store(false, std::sync::atomic::Ordering::Release);
 }
@@ -1293,41 +1378,104 @@ unsafe fn skip_spin(at: u64, next: u64, wait: bool) {
 /// `len` bytes at `at` are code of the process.
 #[cfg(windows)]
 unsafe fn jump_over(at: u64, len: usize) -> bool {
-    let word = at & !7;
-    let shift = 8 * (at - word);
     // `EB rel8`: the displacement counts from the jump's end.
     let Some(Ok(displacement)) = len.checked_sub(2).map(i8::try_from) else {
         return false;
     };
-    if shift > 48 {
+    if at & 7 == 7 || REPLACING.swap(true, std::sync::atomic::Ordering::Acquire) {
         return false;
     }
-    if REPLACING.swap(true, std::sync::atomic::Ordering::Acquire) {
-        return false;
-    }
-    let jump = (0xeb | u64::from(displacement as u8) << 8) << shift;
-    let mask = 0xffff << shift;
-    let mut old = 0;
-    // SAFETY: an aligned word of code, made writable while it changes and
-    // given its protection back; the store is atomic, so a thread running
-    // the code sees the old instruction or the jump.
-    let replaced = unsafe {
-        let writable = VirtualProtect(word as *const _, 8, PAGE_EXECUTE_READWRITE, &mut old) != 0;
-        if writable {
-            let cell = AtomicU64::from_ptr(word as *mut u64);
-            let _ = cell.fetch_update(Relaxed, Relaxed, |v| Some((v & !mask) | jump));
-            VirtualProtect(word as *const _, 8, old, &mut old);
-            FlushInstructionCache(GetCurrentProcess(), at as *const _, 2);
-        }
-        writable
-    };
+    // SAFETY: a two-byte prefix of this instruction fits in one word.
+    let replaced = unsafe { replace_bytes(at, &[0xeb, displacement as u8], 2) };
     REPLACING.store(false, std::sync::atomic::Ordering::Release);
     replaced
 }
 
 #[cfg(test)]
-mod spin_tests {
+mod tests {
     use super::*;
+
+    // Keep the instruction inside one page but start on the last byte of
+    // an aligned word. A write-back here must take the software path.
+    #[repr(align(64))]
+    struct Window([u8; WINDOW + 7]);
+
+    impl Window {
+        fn new(bytes: &[u8]) -> Self {
+            let mut code = Self([0x90; WINDOW + 7]);
+            code.0[7..7 + bytes.len()].copy_from_slice(bytes);
+            code
+        }
+
+        fn run(&self, ctx: &mut CONTEXT) -> (i32, u64) {
+            let start = self.0[7..].as_ptr() as u64;
+            ctx.Rip = start;
+            // SAFETY: the synthetic instructions have a full readable window
+            // and none of the cases below can install a replacement.
+            let result = unsafe { emulate(ctx) };
+            (result, ctx.Rip - start)
+        }
+    }
+
+    #[test]
+    fn writeback_loop_includes_the_limit_and_preserves_other_flags() {
+        // clwb [rax], add rax,64, cmp rax,rcx, jbe to the start.
+        let code = Window::new(&[
+            0x66, 0x0f, 0xae, 0x30, 0x48, 0x83, 0xc0, 64, 0x48, 0x39, 0xc8, 0x76, 0xf3,
+        ]);
+        let mut ctx = CONTEXT {
+            EFlags: 0x202 | ARITHMETIC,
+            Rax: 64,
+            Rcx: 192,
+            ..CONTEXT::default()
+        };
+        assert_eq!(code.run(&mut ctx), (-1, 13));
+        assert_eq!((ctx.Rax, ctx.Rcx), (256, 192));
+        assert_eq!(ctx.EFlags, 0x202 | cmp_flags(256, 192));
+        // An overflowing loop must leave the arithmetic to the CPU.
+        ctx.Rax = 0;
+        ctx.Rcx = u64::MAX;
+        assert_eq!(code.run(&mut ctx), (-1, 4));
+        assert_eq!(ctx.Rax, 0);
+    }
+
+    #[test]
+    fn standalone_writeback_and_sse4a_use_the_decoded_length() {
+        let mut ctx = CONTEXT::default();
+        let hint = Window::new(&[0x66, 0x41, 0x0f, 0xae, 0x70, 0x40]);
+        assert_eq!(hint.run(&mut ctx), (-1, 6));
+        // SAFETY: the synthetic context holds saved XMM registers.
+        unsafe { ctx.Anonymous.FltSave.XmmRegisters[1].Low = 0xabcd };
+        let extract = Window::new(&[0x66, 0x0f, 0x78, 0xc1, 8, 4]);
+        assert_eq!(extract.run(&mut ctx), (-1, 6));
+        assert_eq!(unsafe { ctx.Anonymous.FltSave.XmmRegisters[1].Low }, 0xbc);
+        let insert = Window::new(&[0xf2, 0x0f, 0x78, 0xc1, 8, 8]);
+        assert_eq!(insert.run(&mut ctx), (-1, 6));
+        assert_eq!(unsafe { ctx.Anonymous.FltSave.XmmRegisters[0].Low }, 0xbc00);
+    }
+
+    #[test]
+    fn unwritable_zero_and_unknown_instructions_are_declined() {
+        let mut ctx = CONTEXT::default();
+        assert_eq!(Window::new(&[0x0f, 0x01, 0xfc]).run(&mut ctx), (0, 0));
+        assert_eq!(ctx.Rax, 0);
+        assert_eq!(Window::new(&[0x0f, 0x0b]).run(&mut ctx), (0, 0));
+    }
+
+    #[test]
+    fn short_jump_preserves_adjacent_bytes_and_declines_a_split_word() {
+        let page = crate::thunks::Allocation::new(4096).unwrap();
+        let base = page.base() as u64;
+        // SAFETY: only this test uses the freshly allocated page.
+        unsafe {
+            page.base().write_bytes(0x90, 16);
+            assert!(jump_over(base + 6, 5));
+            assert!(!jump_over(base + 7, 4));
+            let mut expected = [0x90; 16];
+            expected[6..8].copy_from_slice(&[0xeb, 3]);
+            assert_eq!(std::slice::from_raw_parts(page.base(), 16), expected);
+        }
+    }
 
     #[test]
     fn spin_waits_and_their_replacements() {

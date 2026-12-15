@@ -11,7 +11,7 @@
 //! FidelityFX (7). Off
 //! by default, as on the console.
 //!
-//! # The pass ([`record`])
+//! # The pass (`record`)
 //!
 //! NVIDIA's sources (Image Scaling SDK 1.0.3, MIT: `nis/LICENSE.txt`),
 //! unchanged, `NVSharpen` with the options NVIDIA's `NISOptimizer` gives

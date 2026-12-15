@@ -73,15 +73,19 @@ impl File {
     /// not have goes at the end of its section, a section it does not have
     /// at the end of the file.
     pub(super) fn set(&mut self, key: &str, value: &str, page: Page) {
-        let line = format!("{key} = {value}");
-        if let Some(i) = self
-            .lines
-            .iter()
-            .rposition(|l| entry(l).is_some_and(|(k, _)| k == key))
-        {
-            self.lines[i] = line;
-            return;
+        for line in self.lines.iter_mut().rev() {
+            if let Some((k, old)) = entry(line)
+                && k == key
+            {
+                // Only the value changes. Keep indentation and trailing
+                // comments, including comments on a previously empty key.
+                let (_, tail) = line.split_once('=').expect("entry has a value");
+                let start = line.len() - tail.trim_start().len();
+                line.replace_range(start..start + old.len(), value);
+                return;
+            }
         }
+        let line = format!("{key} = {value}");
         let header = format!("[{}]", section(page));
         match self.lines.iter().position(|l| l.trim() == header) {
             Some(start) => {
@@ -218,6 +222,19 @@ pub(super) fn default_text() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_setting_keeps_spacing_and_inline_comments() {
+        let mut file = File::parse(
+            "[picture]\nreflex = default\n  reflex=  off  # custom\nother= ; comment\n",
+        );
+        file.set("reflex", "boost", Page::Picture);
+        file.set("other", "on", Page::Picture);
+        assert_eq!(
+            file.text(),
+            "[picture]\nreflex = default\n  reflex=  boost  # custom\nother= on; comment\n"
+        );
+    }
 
     #[test]
     fn a_byte_order_mark_does_not_hide_the_first_line() {

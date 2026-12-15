@@ -111,13 +111,18 @@ impl Preference {
 /// AMD returns providers newest first. Match complete version components,
 /// so "4" accepts 4.0.2 but never a 3.x provider with patch number 4.
 fn matches_provider(name: &str, request: &str) -> bool {
-    name == request || name.strip_prefix(request).is_some_and(|s| s.starts_with('.'))
+    name == request
+        || name
+            .strip_prefix(request)
+            .is_some_and(|s| s.starts_with('.'))
 }
 
 fn pinned_version(preference: Preference) -> Option<u64> {
     let request = preference.request()?;
     let offered = ffx::versions(ffx::CREATE_FRAMEGENERATION);
-    let found = offered.iter().find(|(_, name)| matches_provider(name, &request));
+    let found = offered
+        .iter()
+        .find(|(_, name)| matches_provider(name, &request));
     if let Some((id, name)) = found {
         tracing::info!(%request, provider = %name, "FSR frame generation: selected provider");
         Some(*id)

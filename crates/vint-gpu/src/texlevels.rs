@@ -150,7 +150,7 @@ const BEFORE_NAMES: [&str; BEFORES] = [
 ];
 
 /// Since the last line: makings at once while exposed, by class, and of
-/// them bound by a list in flight ([0], [1]); holds begun while exposed,
+/// them bound by a list in flight (`[0]`, `[1]`); holds begun while exposed,
 /// and of them bound in flight (the reads the hold kept on the old
 /// texture); of "another texture", those whose view is the slot's old one
 /// but for its address (the same description and first level: a fresh

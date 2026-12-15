@@ -14,13 +14,8 @@
 use std::cell::RefCell;
 use std::sync::Mutex;
 
-use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
-use windows_sys::Win32::System::Memory::{
-    MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READ, PAGE_READWRITE, VirtualAlloc, VirtualProtect,
-};
-use windows_sys::Win32::System::Threading::GetCurrentProcess;
-
 use crate::detour::{DetourError, call_site};
+use crate::thunks::{Allocation, callback_stub};
 
 /// A site: the function its call named, and what runs after it (with the
 /// call's rcx and the site's cookie).
@@ -117,41 +112,58 @@ pub unsafe fn call_after(
     after: fn(usize, usize),
     cookie: usize,
 ) -> Result<(), DetourError> {
-    const STUB: usize = 24;
     let callee = (target + 5)
         .wrapping_add_signed(i32::from_le_bytes([old[1], old[2], old[3], old[4]]) as isize);
-    let site = {
-        let mut sites = SITES.lock().unwrap_or_else(|e| e.into_inner());
-        sites.push(Site {
-            callee,
-            after,
-            cookie,
-        });
-        sites.len() - 1
-    };
-    // `mov r11, site; mov rax, thunk; jmp rax`, in a page of its own.
-    let mut code = [0xCCu8; STUB];
-    code[..2].copy_from_slice(&[0x49, 0xBB]);
-    code[2..10].copy_from_slice(&(site as u64).to_le_bytes());
-    code[10..12].copy_from_slice(&[0x48, 0xB8]);
-    code[12..20].copy_from_slice(&(vint_after_thunk as *const () as u64).to_le_bytes());
-    code[20..22].copy_from_slice(&[0xFF, 0xE0]);
-    // SAFETY: a fresh allocation of ours, written and then made executable;
-    // the call is replaced as `call_site` requires, by contract.
-    unsafe {
-        let stub = VirtualAlloc(
-            std::ptr::null(),
-            STUB,
-            MEM_COMMIT | MEM_RESERVE,
-            PAGE_READWRITE,
-        ) as usize;
-        if stub == 0 {
-            return Err(DetourError::NoRoom(target));
+    // Reserve the index while installing the call. A failed installation
+    // must leave neither a dead site nor an executable page behind.
+    let mut sites = SITES.lock().unwrap_or_else(|e| e.into_inner());
+    let code = callback_stub(sites.len(), vint_after_thunk as *const () as usize);
+    let stub = Allocation::new(code.len()).map_err(|_| DetourError::NoRoom(target))?;
+    // SAFETY: the fresh allocation is writable and exactly the size of the code.
+    unsafe { std::ptr::copy_nonoverlapping(code.as_ptr(), stub.base(), code.len()) };
+    stub.seal()
+        .map_err(|_| DetourError::Protect(stub.base() as usize))?;
+    // SAFETY: the contract excludes concurrent title code. Keep the stub
+    // and its site for the lifetime of the installed call.
+    unsafe { call_site(target, old, stub.base() as usize) }?;
+    stub.publish();
+    sites.push(Site {
+        callee,
+        after,
+        cookie,
+    });
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_installed_callbacks_get_a_site_and_preserve_the_result() {
+        static SEEN: Mutex<Option<(usize, usize)>> = Mutex::new(None);
+        fn record(first: usize, cookie: usize) {
+            *SEEN.lock().unwrap() = Some((first, cookie));
         }
-        std::ptr::copy_nonoverlapping(code.as_ptr(), stub as *mut u8, STUB);
-        let mut was = 0u32;
-        VirtualProtect(stub as *const _, STUB, PAGE_EXECUTE_READ, &mut was);
-        FlushInstructionCache(GetCurrentProcess(), stub as *const _, STUB);
-        call_site(target, old, stub)
+        // A synthetic Win64 caller followed by a two-argument addition.
+        let bytes = [
+            0x48, 0x83, 0xec, 0x28, 0xe8, 5, 0, 0, 0, 0x48, 0x83, 0xc4, 0x28, 0xc3, 0x48, 0x8d,
+            0x04, 0x11, 0xc3,
+        ];
+        let page = Allocation::new(bytes.len()).unwrap();
+        // SAFETY: our fresh page, not running until the call below.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), page.base(), bytes.len()) };
+        page.seal().unwrap();
+        let call = page.base() as usize + 4;
+        let before = SITES.lock().unwrap().len();
+        // SAFETY: a five-byte call inside this test's private page.
+        unsafe {
+            assert!(call_after(call, &[0xe8, 6, 0, 0, 0], record, 1).is_err());
+            assert_eq!(SITES.lock().unwrap().len(), before);
+            call_after(call, &[0xe8, 5, 0, 0, 0], record, 7).unwrap();
+            let add: extern "C" fn(usize, usize) -> usize = std::mem::transmute(page.base());
+            assert_eq!(add(40, 2), 42);
+        }
+        assert_eq!(*SEEN.lock().unwrap(), Some((40, 7)));
     }
 }

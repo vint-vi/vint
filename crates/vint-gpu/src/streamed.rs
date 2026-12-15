@@ -1,6 +1,6 @@
 //! Streamed resources' physical chunks: written once by the loader, final
 //! from their placement to their release. The mechanism is
-//! `crate::finals` (class [`Class::Streamed`]); this module holds what the
+//! `crate::finals` (class `Class::Streamed`); this module holds what the
 //! pager says.
 //!
 //! **What the title says.** Every streamed resource is placed by its
@@ -40,11 +40,11 @@
 //! `xmem_pager_cpu_window_A` (0x149E1DAC0), `xmem_pager_window_size`
 //! (0x149E1DAC8) and `xmem_pager_gpu_window_B` (0x149E1DAD0); the arena is
 //! published as both windows (`crate::pager`). The registry holds ranges at
-//! the addresses the GPU is given ([`Windows::bound`]), for an arena
+//! the addresses the GPU is given (`Windows::bound`), for an arena
 //! address that reaches the card with no piece; host copies are keyed by
 //! the address bound.
 //!
-//! Diagnostics builds count it in the frame lines ([`report`]);
+//! Diagnostics builds count it in the frame lines (`report`);
 //! `VINT_STREAMED_FINAL_CHECK=1` checks the title's statement
 //! (`crate::finals`).
 
@@ -131,7 +131,7 @@ static TOLD: [std::sync::atomic::AtomicU64; 2] =
 /// (`crate::mips::hand_out_loaded`), and noted for this thread. Here the
 /// 4 KiB pages that lie wholly inside those of this place's chunks
 /// (`crate::mips::placed_pages`) have their content given up to the system
-/// with the range left committed ([`give_up`]). Nothing reads such a page
+/// with the range left committed (`give_up`). Nothing reads such a page
 /// after the place: its bytes are textures', whose views and objects are
 /// the handles' (a view or an object in a resource's chunk is counted,
 /// `crate::mips`); the write watch counts only writes; a final range is

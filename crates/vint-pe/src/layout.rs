@@ -3,6 +3,9 @@
 //! All offsets are relative to the start of the structure named in the
 //! constant's prefix. They follow the published PE/COFF specification.
 
+use object::pe::{ImageDosHeader, ImageNtHeaders64};
+use object::read::pe::ImageNtHeaders;
+
 /// Offset of `e_lfanew` (u32) in the DOS header.
 pub const DOS_E_LFANEW: usize = 0x3C;
 
@@ -64,27 +67,31 @@ pub mod subsystem {
     pub const XBOX_CODE_CATALOG: u16 = 17;
 }
 
-/// Offset of the optional header from the start of the file.
+// The directory count alone does not tell us whether the entries fit. Let
+// the same parser as ImageInfo check SizeOfOptionalHeader and the file bounds.
+fn headers(data: &[u8]) -> Option<(usize, usize)> {
+    let nt = ImageDosHeader::parse(data).ok()?.nt_headers_offset();
+    let (_, directories) = ImageNtHeaders64::parse(data, &mut u64::from(nt)).ok()?;
+    Some((nt as usize + NT_SIGNATURE_SIZE, directories.len()))
+}
+
+/// Offset of the optional header in a complete set of PE32+ headers.
 pub fn optional_header_offset(data: &[u8]) -> Option<usize> {
-    let lfanew = read_u32(data, DOS_E_LFANEW)? as usize;
-    lfanew.checked_add(NT_SIGNATURE_SIZE + FILE_HEADER_SIZE)
+    Some(file_header_offset(data)? + FILE_HEADER_SIZE)
 }
 
-/// Offset of the file header from the start of the file.
+/// Offset of the file header in a complete set of PE32+ headers.
 pub fn file_header_offset(data: &[u8]) -> Option<usize> {
-    let lfanew = read_u32(data, DOS_E_LFANEW)? as usize;
-    lfanew.checked_add(NT_SIGNATURE_SIZE)
+    Some(headers(data)?.0)
 }
 
-/// Offset of data directory `index` from the start of the file.
+/// Offset of directory entry `index`, including entries with a zero RVA.
 pub fn data_directory_offset(data: &[u8], index: usize) -> Option<usize> {
-    let opt = optional_header_offset(data)?;
-    let count = read_u32(data, opt.checked_add(OPT_NUMBER_OF_RVA_AND_SIZES)?)? as usize;
+    let (file, count) = headers(data)?;
     if index >= count {
         return None;
     }
-    opt.checked_add(OPT_DATA_DIRECTORY)?
-        .checked_add(index.checked_mul(DATA_DIRECTORY_SIZE)?)
+    Some(file + FILE_HEADER_SIZE + OPT_DATA_DIRECTORY + index * DATA_DIRECTORY_SIZE)
 }
 
 pub fn read_u32(data: &[u8], at: usize) -> Option<u32> {

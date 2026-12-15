@@ -472,6 +472,7 @@ fn every_rebound_stride_table_lives_until_the_list_is_released() {
     }
 }
 
+#[cfg(not(feature = "diagnostics"))]
 #[derive(Clone, Copy, Default)]
 struct RootResolved {
     addr: u64,
@@ -480,12 +481,14 @@ struct RootResolved {
     valid: bool,
 }
 
+#[cfg(not(feature = "diagnostics"))]
 #[derive(Default)]
 struct RootCache {
     key: (u64, (u64, u64), u64, u64, usize),
     slots: [Vec<[RootResolved; 3]>; 2],
 }
 
+#[cfg(not(feature = "diagnostics"))]
 impl RootCache {
     fn clear(&mut self) {
         self.key = (0, (0, 0), 0, 0, 0);
@@ -634,10 +637,7 @@ pub(crate) struct State {
     /// its array (`crate::tablefill`): a persistent table is bound again
     /// at whatever slot with no fill, and its list stands while nothing
     /// wrote into it.
-    persistent: Vec<Box<Built>>,
-    /// Indices into `persistent` that hold state (`made` or `words` capacity),
-    /// avoiding full-vec scans in `tables_done` and `clear`.
-    persistent_active: Vec<u32>,
+    persistent: PersistentLists,
     /// What stands in a list's place while [`State::stand`] has it: a list
     /// is taken out and put back by its pointer, at every bind of a table.
     lent: Option<Box<Built>>,
@@ -657,6 +657,7 @@ pub(crate) struct State {
     upload_min: u64,
     upload_max: u64,
     last_upload: usize,
+    #[cfg(not(feature = "diagnostics"))]
     root_cache: RootCache,
     /// The host lists the recording was continued on (cuts at waits).
     part: u64,
@@ -1217,11 +1218,6 @@ impl LocalScratch {
     }
 }
 
-/// Stage cache removed: 0.8% hit rate with too many match fields
-/// (plan_ptr, compute, list_id, part, heap, live, moved, refresh, textures, opened,
-/// num_tables, tables[], num_indexed, indexed[], view_ptr, num_made, made[]).
-/// Removal saves ~120ms/frame in State::table_lists cache misses.
-
 impl Scratch {
     fn clear(&mut self) {
         use crate::host::Reuse;
@@ -1312,9 +1308,7 @@ impl State {
             .iter_mut()
             .flatten()
             .for_each(|s| s.built.made = false);
-        for &i in &self.persistent_active {
-            self.persistent[i as usize].made = false;
-        }
+        self.persistent.invalidate();
         self.singles.1.clear();
         self.list_views.clear();
         self.last_list_view = (0, 0, 0);
@@ -1391,8 +1385,6 @@ const IDLE_RESETS: u8 = 16;
 struct Built {
     /// It holds a list.
     made: bool,
-    /// Whether this slot's index is present in `State::persistent_active`.
-    tracked: bool,
     /// List resets since it was last built ([`IDLE_RESETS`]).
     idle: u8,
     /// Where it stands: the part of the title's list, the host list
@@ -1450,17 +1442,57 @@ struct Built {
     found: Vec<u64>,
 }
 
-#[allow(dead_code)]
-impl Built {
-    /// Check if slot `k` is in the bytes bitset.
-    #[inline]
-    fn has_bytes(&self, k: u32) -> bool {
-        let idx = k as usize / 64;
-        self.bytes_bits
-            .get(idx)
-            .is_some_and(|w| w & (1u64 << (k % 64)) != 0)
+/// A high table index only reserves pointer slots. Allocate the larger
+/// `Built` on first use, and retire it after enough idle resets. Membership
+/// belongs to the slot so a temporary replacement during `State::stand`
+/// cannot register the same index twice.
+#[derive(Default)]
+struct PersistentLists {
+    slots: Vec<Option<Box<Built>>>,
+    active: Vec<u32>,
+}
+
+impl PersistentLists {
+    fn get_or_create(&mut self, i: u32) -> &mut Box<Built> {
+        let index = i as usize;
+        if self.slots.len() <= index {
+            self.slots.resize_with(index + 1, || None);
+        }
+        self.slots[index].get_or_insert_with(|| {
+            self.active.push(i);
+            Box::default()
+        })
     }
 
+    fn get(&self, i: u32) -> &Built {
+        self.slots[i as usize]
+            .as_deref()
+            .expect("table already built")
+    }
+
+    fn invalidate(&mut self) {
+        for &i in &self.active {
+            self.slots[i as usize].as_mut().expect("active table").made = false;
+        }
+    }
+
+    fn reset(&mut self) {
+        self.active.retain(|&i| {
+            let slot = &mut self.slots[i as usize];
+            let b = slot.as_mut().expect("active table");
+            if b.idle >= IDLE_RESETS {
+                *slot = None;
+                false
+            } else {
+                b.made = false;
+                b.idle += 1;
+                true
+            }
+        });
+    }
+}
+
+impl Built {
     /// Set slot `k` in the bytes bitset.
     #[inline]
     fn set_bytes(&mut self, k: u32) {
@@ -1477,12 +1509,6 @@ impl Built {
         self.bytes_bits.clear();
     }
 
-    /// Resize bytes bitset for `len` slots.
-    #[inline]
-    fn resize_bytes(&mut self, len: usize) {
-        self.bytes_bits.resize(len.div_ceil(64), 0);
-    }
-
     /// Check if slot `k` was in the before_bytes bitset.
     #[inline]
     fn before_has_bytes(&self, k: u32) -> bool {
@@ -1490,28 +1516,6 @@ impl Built {
         self.before_bytes_bits
             .get(idx)
             .is_some_and(|w| w & (1u64 << (k % 64)) != 0)
-    }
-
-    /// Set slot `k` in the before_bytes bitset.
-    #[inline]
-    fn before_set_bytes(&mut self, k: u32) {
-        let idx = k as usize / 64;
-        if idx >= self.before_bytes_bits.len() {
-            self.before_bytes_bits.resize(idx + 1, 0);
-        }
-        self.before_bytes_bits[idx] |= 1u64 << (k % 64);
-    }
-
-    /// Clear the before_bytes bitset.
-    #[inline]
-    fn before_clear_bytes(&mut self) {
-        self.before_bytes_bits.clear();
-    }
-
-    /// Resize before_bytes bitset for `len` slots.
-    #[inline]
-    fn before_resize_bytes(&mut self, len: usize) {
-        self.before_bytes_bits.resize(len.div_ceil(64), 0);
     }
 }
 
@@ -2260,6 +2264,7 @@ struct Picked {
     entry: Option<u32>,
 }
 
+#[cfg(feature = "bench")]
 impl Picked {
     /// Whether `other` is what `self` keeps: the same watch, entry, and copy
     /// over the same range.
@@ -2919,22 +2924,6 @@ fn vertices_fit(first: u32, count: u32, stride: u64, size: u64) -> bool {
         .is_some_and(|len| len <= size)
 }
 
-#[cfg(test)]
-mod ported_tests {
-    use super::{names_the_same, sized_for, vertices_fit};
-
-    #[test]
-    fn short_lists_and_wrapped_ranges_are_refused() {
-        let now: Vec<u32> = (0..7).collect();
-        assert!(!names_the_same(&now, &now, 6));
-        assert!(names_the_same(&now, &now, 7));
-        assert!(sized_for(7, 7, 7) && sized_for(0, 1, 1));
-        assert!(!sized_for(7, 6, 6) && !sized_for(7, 7, 6) && !sized_for(0, 0, 0));
-        assert!(!vertices_fit(0xFFFF_FFF0, 0x20, 4, 4096));
-        assert!(vertices_fit(100, 300, 16, 6400));
-    }
-}
-
 fn set(roots: &mut Vec<Root>, slot: u32, root: Root) {
     let slot = slot as usize;
     if roots.len() <= slot {
@@ -3017,7 +3006,6 @@ impl State {
             root_uav_slots,
             table_slots,
             persistent,
-            persistent_active,
             lent: _,
             singles,
             list_views,
@@ -3026,6 +3014,7 @@ impl State {
             upload_min,
             upload_max,
             last_upload,
+            #[cfg(not(feature = "diagnostics"))]
             root_cache,
             part,
             kept_list,
@@ -3040,7 +3029,7 @@ impl State {
             input_copies,
         } = self;
         if let Some(out) = dyn_out {
-            out.extend(dynamic.drain(..));
+            out.append(dynamic);
         } else {
             crate::descriptor::release_dynamic_batch(dynamic);
         }
@@ -3095,23 +3084,7 @@ impl State {
         root_uav_slots.reuse();
         // (Kept with their vectors' room: a list reset forgets them.)
         table_slots.iter_mut().flatten().for_each(SlotTable::forget);
-        // A copy unused for IDLE_RESETS resets (about half a second) is freed: each of the ~600 lists kept one of
-        // every persistent table it ever used (up to ~750 MB in long sessions). Every copy is built again after a
-        // reset anyway, so one freed costs nothing more when it comes back.
-        persistent_active.retain(|&idx| {
-            let b = &mut persistent[idx as usize];
-            b.made = false;
-            if b.idle < IDLE_RESETS {
-                b.idle += 1;
-                true
-            } else if b.words.capacity() != 0 {
-                **b = Built::default();
-                false
-            } else {
-                b.tracked = false;
-                false
-            }
-        });
+        persistent.reset();
         singles.0 = 0;
         singles.1.reuse();
         list_views.reuse();
@@ -3123,6 +3096,7 @@ impl State {
         *upload_min = 0;
         *upload_max = 0;
         *last_upload = 0;
+        #[cfg(not(feature = "diagnostics"))]
         root_cache.clear();
         *part = 0;
         *kept_list = 0;
@@ -4430,6 +4404,7 @@ impl State {
                     };
                     if srv {
                         let biased = plan.biased(slot);
+                        #[cfg(not(feature = "diagnostics"))]
                         let kind = 1 + usize::from(biased);
                         #[cfg(not(feature = "diagnostics"))]
                         if let Some(resolved) =
@@ -4648,8 +4623,7 @@ impl State {
         true
     }
 
-    /// The host address a root SRV at `address` is bound at
-    /// ([`root_srv_at`]): of its bytes in a block the list handed out
+    /// The host address bound for a root SRV at `address` comes from a block the list handed out
     /// (`UploadBlock`: the block's bytes in this host list's upload memory,
     /// no copy of title memory, nothing to bring up to date), or in the
     /// title buffer's host copy, brought up to date and held by the list
@@ -6810,8 +6784,12 @@ impl State {
             // An effect owns a word in the stage-local list only. Never
             // edit the title heap, its mirror or a shared Built in place.
             let reflection = if let Some(channel) = lighting
-                && slot == 0 && reach as usize > channel.entry()
-                && table_plan.named.get(channel.entry()).is_some_and(Option::is_some)
+                && slot == 0
+                && reach as usize > channel.entry()
+                && table_plan
+                    .named
+                    .get(channel.entry())
+                    .is_some_and(Option::is_some)
             {
                 if channel == crate::ray_regeneration::Surface::Glass {
                     self.single(heap_key, host).and_then(|index| {
@@ -6822,9 +6800,11 @@ impl State {
                     crate::ray_regeneration::surface(list, table, channel).and_then(|texture| {
                         let device = &crate::host::host()?.device;
                         let slot = self.single(heap_key, host)?;
+                        let target = host.cpu(slot);
                         // SAFETY: fresh dynamic slot and a shader-readable texture.
                         // Both are held by this list until GPU retirement.
-                        unsafe { device.CreateShaderResourceView(&texture, None, host.cpu(slot)) };
+                        unsafe { device.CreateShaderResourceView(&texture, None, target) };
+                        crate::shows::wrote(target, Some(&texture), "as a Ray Regeneration view");
                         Some((channel, slot))
                     })
                 }
@@ -6930,19 +6910,21 @@ impl State {
                         let bit = w.trailing_zeros() as usize;
                         let k = word_idx * 64 + bit;
                         w &= w - 1;
-                        if no_picks || reads.has(k as u32) {
-                            if let Some(entry_idx) =
+                        if (no_picks || reads.has(k as u32))
+                            && let Some(entry_idx) =
                                 built.at.get(k).copied().and_then(|a| a.checked_sub(1))
-                            {
-                                if let Some(&e) = built.entries.get(entry_idx as usize) {
-                                    viewed.push((k as u32, entry_kind(e)));
-                                }
-                            }
+                            && let Some(&e) = built.entries.get(entry_idx as usize)
+                        {
+                            viewed.push((k as u32, entry_kind(e)));
                         }
                     }
                 }
             }
-            if reflection.is_none() && twins.is_empty() && viewed.is_empty() && reach as usize <= len {
+            if reflection.is_none()
+                && twins.is_empty()
+                && viewed.is_empty()
+                && reach as usize <= len
+            {
                 let built = self.built_ref(compute, at);
                 starts.push(Placed {
                     slot,
@@ -7704,18 +7686,7 @@ impl State {
     fn built_mut(&mut self, compute: bool, at: At) -> &mut Box<Built> {
         match at {
             At::Slot(slot) => &mut self.table_slots[usize::from(compute)][usize::from(slot)].built,
-            At::Persistent(i) => {
-                let idx = i as usize;
-                if self.persistent.len() <= idx {
-                    self.persistent.resize_with(idx + 1, Box::default);
-                }
-                let b = &mut self.persistent[idx];
-                if !b.tracked {
-                    b.tracked = true;
-                    self.persistent_active.push(i);
-                }
-                b
-            }
+            At::Persistent(i) => self.persistent.get_or_create(i),
         }
     }
 
@@ -7723,7 +7694,7 @@ impl State {
     fn built_ref(&self, compute: bool, at: At) -> &Built {
         match at {
             At::Slot(slot) => &self.table_slots[usize::from(compute)][usize::from(slot)].built,
-            At::Persistent(i) => &self.persistent[i as usize],
+            At::Persistent(i) => self.persistent.get(i),
         }
     }
 
@@ -9283,7 +9254,6 @@ fn walked(entry: u32, found: &Entry) -> u32 {
         | (found.lasts as u32) << LASTS_SHIFT
 }
 
-#[allow(dead_code)]
 impl Built {
     /// Sets `owed` and `owing` by the entries that are [`OWED`].
     fn owe(&mut self) {
@@ -9561,7 +9531,7 @@ fn readable(
             if let Some(copy) = &side.copy {
                 // SAFETY: a live resource.
                 let d = unsafe { copy.texture.GetDesc() };
-                crate::skinstat::read(*resource as usize, &d);
+                crate::skinstat::read(*resource, &d);
                 if d.Flags.0 & 7 == 0 {
                     tracing::trace!(
                         resource = format_args!("{resource:#x}"),
@@ -9591,7 +9561,7 @@ fn readable(
                 drawstat::add(drawstat::TEXTURE_RESOLVED, 1);
                 // SAFETY: a live resource.
                 let d = unsafe { copy.texture.GetDesc() };
-                crate::skinstat::written(*resource as usize, &d);
+                crate::skinstat::written(*resource, &d);
             }
             if let Some(copy) = &side.copy {
                 list.uses(*resource as This, copy, UNORDERED_ACCESS);
@@ -9757,5 +9727,55 @@ pub(crate) fn depth_bounds(list: &HostList, min: f32, max: f32) {
             // SAFETY: an open list on a device that supports depth bounds.
             unsafe { l1.OMSetDepthBounds(min, max) };
         }
+    }
+}
+
+#[cfg(test)]
+mod ported_tests {
+    use super::{names_the_same, sized_for, vertices_fit};
+
+    #[test]
+    fn short_lists_and_wrapped_ranges_are_refused() {
+        let now: Vec<u32> = (0..7).collect();
+        assert!(!names_the_same(&now, &now, 6));
+        assert!(names_the_same(&now, &now, 7));
+        assert!(sized_for(7, 7, 7) && sized_for(0, 1, 1));
+        assert!(!sized_for(7, 6, 6) && !sized_for(7, 7, 6) && !sized_for(0, 0, 0));
+        assert!(!vertices_fit(0xFFFF_FFF0, 0x20, 4, 4096));
+        assert!(vertices_fit(100, 300, 16, 6400));
+    }
+
+    #[test]
+    fn persistent_tables_are_sparse_and_age_once_per_reset() {
+        use super::{Built, IDLE_RESETS, PersistentLists};
+        let mut tables = PersistentLists::default();
+        const HIGH: u32 = 4095;
+        let b = tables.get_or_create(HIGH);
+        b.words.push(11);
+        b.made = true;
+        assert_eq!(tables.slots.iter().flatten().count(), 1);
+        // Reproduce the temporary swap used by the bind path.
+        let held = std::mem::take(tables.get_or_create(HIGH));
+        *tables.get_or_create(HIGH) = held;
+        assert_eq!(tables.active, [HIGH]);
+        assert!(tables.get(HIGH).made);
+        tables.invalidate();
+        assert!(!tables.get(HIGH).made);
+        assert_eq!(tables.get(HIGH).words, [11]);
+        for _ in 0..IDLE_RESETS {
+            tables.reset();
+        }
+        assert_eq!(tables.get(HIGH).idle, IDLE_RESETS);
+        tables.get_or_create(2).made = true;
+        tables.reset();
+        assert_eq!(tables.active, [2]);
+        assert!(!tables.get(2).made);
+        assert!(tables.slots[HIGH as usize].is_none());
+        assert!(tables.get_or_create(HIGH).words.is_empty());
+        assert_eq!(tables.active, [2, HIGH]);
+        assert_eq!(
+            std::mem::size_of::<Option<Box<Built>>>(),
+            std::mem::size_of::<usize>()
+        );
     }
 }

@@ -14,12 +14,13 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result};
 use windows_sys::Win32::System::Diagnostics::Debug::{
     DebugBreak, FlushInstructionCache, IsDebuggerPresent,
 };
 use windows_sys::Win32::System::Memory::{
-    MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READ, PAGE_READWRITE, VirtualAlloc, VirtualProtect,
+    MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READ, PAGE_READWRITE, VirtualAlloc,
+    VirtualFree, VirtualProtect,
 };
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
@@ -70,20 +71,16 @@ extern "system" fn unimplemented_import(site: &'static ImportSite) -> u64 {
     }
 }
 
-const THUNK_SIZE: usize = 32;
-
-/// Executable memory holding one stub per unresolved import.
-pub(crate) struct ThunkBlock {
+/// A private allocation until its address is published. Failed setup frees
+/// it, but a published stub can be called for the rest of the process.
+pub(crate) struct Allocation {
     base: *mut u8,
     len: usize,
-    used: usize,
 }
 
-impl ThunkBlock {
-    /// Reserves room for `count` stubs (writable until [`Self::seal`]).
-    pub(crate) fn new(count: usize) -> Result<Self> {
-        let len = (count.max(1) * THUNK_SIZE).next_multiple_of(4096);
-        // SAFETY: fresh anonymous allocation; no existing memory is touched.
+impl Allocation {
+    pub(crate) fn new(len: usize) -> std::io::Result<Self> {
+        // SAFETY: fresh anonymous allocation.
         let base = unsafe {
             VirtualAlloc(
                 std::ptr::null(),
@@ -91,52 +88,124 @@ impl ThunkBlock {
                 MEM_COMMIT | MEM_RESERVE,
                 PAGE_READWRITE,
             )
-        } as *mut u8;
+        };
         if base.is_null() {
-            bail!(
-                "VirtualAlloc for import stubs failed: {}",
-                std::io::Error::last_os_error()
-            );
+            return Err(std::io::Error::last_os_error());
         }
-        Ok(ThunkBlock { base, len, used: 0 })
+        Ok(Self {
+            base: base.cast(),
+            len,
+        })
     }
 
-    /// Emits a stub for `site` and returns its address.
-    pub(crate) fn emit(&mut self, site: &'static ImportSite) -> Result<usize> {
-        if self.used + THUNK_SIZE > self.len {
-            bail!("import stub block is full");
+    pub(crate) fn near(base: usize, size: usize, len: usize) -> Result<Self> {
+        Ok(Self {
+            base: crate::tls::near_block(base, size, len)?,
+            len,
+        })
+    }
+
+    pub(crate) fn base(&self) -> *mut u8 {
+        self.base
+    }
+
+    pub(crate) fn seal(&self) -> std::io::Result<()> {
+        let mut old = 0;
+        // SAFETY: both operations cover only our own allocation.
+        unsafe {
+            if VirtualProtect(self.base.cast(), self.len, PAGE_EXECUTE_READ, &mut old) == 0
+                || FlushInstructionCache(GetCurrentProcess(), self.base.cast(), self.len) == 0
+            {
+                return Err(std::io::Error::last_os_error());
+            }
         }
+        Ok(())
+    }
+
+    pub(crate) fn publish(self) -> usize {
+        let address = self.base as usize;
+        std::mem::forget(self);
+        address
+    }
+}
+
+impl Drop for Allocation {
+    fn drop(&mut self) {
+        // SAFETY: an unpublished allocation is still exclusively ours.
+        unsafe { VirtualFree(self.base.cast(), 0, MEM_RELEASE) };
+    }
+}
+
+pub(crate) const CALLBACK_SIZE: usize = 24;
+
+/// Return and replay callbacks carry a site index or entry pointer in R11.
+/// Keep the same register layout and padding for both kinds of callback.
+pub(crate) fn callback_stub(site: usize, thunk: usize) -> [u8; CALLBACK_SIZE] {
+    let mut code = [0xCC; CALLBACK_SIZE];
+    code[..2].copy_from_slice(&[0x49, 0xBB]); // mov r11, site
+    code[2..10].copy_from_slice(&site.to_le_bytes());
+    code[10..12].copy_from_slice(&[0x48, 0xB8]); // mov rax, thunk
+    code[12..20].copy_from_slice(&thunk.to_le_bytes());
+    code[20..22].copy_from_slice(&[0xFF, 0xE0]); // jmp rax
+    code
+}
+
+/// Prepare every unresolved import before exposing any address. The sites
+/// stay in one fixed allocation so the stubs can keep their pointers.
+pub(crate) fn import_stubs(
+    sites: Vec<(u32, ImportSite)>,
+    slots: &mut Vec<(u32, usize)>,
+) -> Result<()> {
+    const THUNK_SIZE: usize = 32;
+    let sites = sites.into_boxed_slice();
+    let block = Allocation::new(sites.len() * THUNK_SIZE).context("allocating import stubs")?;
+    let handler = unimplemented_import as extern "system" fn(&'static ImportSite) -> u64;
+    for (i, (_, site)) in sites.iter().enumerate() {
         let mut code = [0xCC_u8; THUNK_SIZE]; // int3 padding
         code[0..2].copy_from_slice(&[0x48, 0xB9]);
         code[2..10].copy_from_slice(&(site as *const ImportSite as u64).to_le_bytes());
         code[10..12].copy_from_slice(&[0x48, 0xB8]);
-        let handler = unimplemented_import as extern "system" fn(&'static ImportSite) -> u64;
         code[12..20].copy_from_slice(&(handler as *const () as u64).to_le_bytes());
         code[20..22].copy_from_slice(&[0xFF, 0xE0]);
-        // SAFETY: `used + THUNK_SIZE <= len`, and the block is still writable.
-        let at = unsafe {
-            let at = self.base.add(self.used);
-            std::ptr::copy_nonoverlapping(code.as_ptr(), at, THUNK_SIZE);
-            at
+        // SAFETY: one slot per site in this writable allocation.
+        unsafe {
+            std::ptr::copy_nonoverlapping(code.as_ptr(), block.base.add(i * THUNK_SIZE), THUNK_SIZE)
         };
-        self.used += THUNK_SIZE;
-        Ok(at as usize)
     }
+    block.seal().context("making import stubs executable")?;
+    let base = block.publish();
+    for (i, (slot, _)) in Box::leak(sites).iter().enumerate() {
+        slots.push((*slot, base + i * THUNK_SIZE));
+    }
+    Ok(())
+}
 
-    /// Makes the block read+execute. The block is intentionally leaked:
-    /// title code may hold these addresses for the life of the process.
-    pub(crate) fn seal(self) -> Result<()> {
-        let mut old = 0;
-        // SAFETY: `base..base+len` is the allocation made in `new`.
-        let ok = unsafe { VirtualProtect(self.base as _, self.len, PAGE_EXECUTE_READ, &mut old) };
-        if ok == 0 {
-            bail!(
-                "VirtualProtect for import stubs failed: {}",
-                std::io::Error::last_os_error()
-            );
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unresolved_imports_keep_their_slots_and_return_policy() {
+        let sites = [24, 8].map(|slot| {
+            (
+                slot,
+                ImportSite {
+                    dll: "synthetic.dll".into(),
+                    symbol: format!("test_{slot}"),
+                    policy: UnimplementedPolicy::ReturnZero,
+                    calls: AtomicU64::new(0),
+                },
+            )
+        });
+        let mut slots = Vec::new();
+        import_stubs(Vec::from(sites), &mut slots).unwrap();
+        assert_eq!(slots.len(), 2);
+        assert_eq!((slots[0].0, slots[1].0), (24, 8));
+        assert_eq!(slots[1].1 - slots[0].1, 32);
+        for (_, address) in slots {
+            // SAFETY: the test has generated two zero-returning import stubs.
+            let stub: extern "system" fn() -> u64 = unsafe { std::mem::transmute(address) };
+            assert_eq!(stub(), 0);
         }
-        // SAFETY: flushing our own process's instruction cache for our own block.
-        unsafe { FlushInstructionCache(GetCurrentProcess(), self.base as _, self.len) };
-        Ok(())
     }
 }

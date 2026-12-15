@@ -3,11 +3,11 @@
 //! the card: its textures copied before and after it, its tables' constants
 //! as the title had them at the bind and at the submission and as the card
 //! reads them, and where it stands among the run's submissions. The title's
-//! clears are lines among them ([`clear`]).
+//! clears are lines among them (`clear`).
 //!
 //! Two ways to keep it:
 //! - The ring: the copies go into one buffer on the card, the records of the
-//!   last [`RING_FRAMES`] frames are kept, and nothing is read back
+//!   last `RING_FRAMES` frames are kept, and nothing is read back
 //!   until a trigger fires (a flash in the presented picture,
 //!   `VINT_RECORD_FLASH=1`). Then the ring is read back and saved as
 //!   `record-<frame>-<n>/`.
@@ -20,7 +20,7 @@
 //! a texture of the same format holds, row by row), as `PRB1` files hold
 //! them. The toggle's copies are not files of their own: a read-back chunk
 //! is one file and a frame's constants are one, and `packs.txt` says where
-//! each name lies in them ([`write_chunks`]). Nothing here changes a texture's layout for the title: a copy takes its
+//! each name lies in them (`write_chunks`). Nothing here changes a texture's layout for the title: a copy takes its
 //! texture from the layout the list's last use of it needs to the copy
 //! source layout and back (`crate::barriers::read_first`).
 

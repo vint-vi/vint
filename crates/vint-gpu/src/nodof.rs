@@ -50,7 +50,8 @@ fn count_clamps(bytes: &[u8]) -> Result<usize, &'static str> {
     let c = Container::parse(bytes).map_err(|_| "invalid DoF container")?;
     let part = c.part(FourCC::DXIL).ok_or("missing DoF program")?;
     let programs = vint_shader::native_programs(part.data).map_err(|_| "invalid DoF program")?;
-    Ok(programs.iter()
+    Ok(programs
+        .iter()
         .filter(|p| matches!(p.stage, HwStage::Ps | HwStage::Cs))
         .map(|p| clamps(&p.code).len() / 3)
         .sum())
@@ -59,7 +60,10 @@ fn count_clamps(bytes: &[u8]) -> Result<usize, &'static str> {
 /// A private copy only for recognized programs with an actual clamp. Verify the
 /// repacked bytes before admitting a second pipeline. A zero-clamp classification
 /// pass reads the neutral radius from an earlier pass and needs no variant.
-pub(crate) fn disabled_container(bytes: &[u8], hash: &str) -> Result<Option<Vec<u8>>, &'static str> {
+pub(crate) fn disabled_container(
+    bytes: &[u8],
+    hash: &str,
+) -> Result<Option<Vec<u8>>, &'static str> {
     if !matches(hash) {
         return Ok(None);
     }

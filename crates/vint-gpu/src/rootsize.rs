@@ -12,7 +12,7 @@
 //! **Carried, not looked up.** What a setter stored is kept for the thread
 //! that ran it and for its kind (compute or graphics), and the next root
 //! shader resource view bind of that kind on that thread takes it if it
-//! binds that very address, in the same frame or the next ([`bound`]); it
+//! binds that very address, in the same frame or the next (`bound`); it
 //! is then used up. The size travels with the bound root
 //! (`crate::draw::Root::View`) to every draw or dispatch that uses it. An
 //! address-to-size map, as this module first kept, gave sizes to binds the

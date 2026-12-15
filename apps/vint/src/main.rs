@@ -1,7 +1,6 @@
 //! `vint`: the command-line front end.
 //!
-//! Every command reads the user's own files and writes only to stdout or to
-//! the user's cache directory (outside the repository).
+//! Keep derived files, saved data and diagnostic output outside the repository.
 
 mod advisor;
 mod agility;
@@ -15,6 +14,8 @@ mod mods;
 #[cfg(windows)]
 mod nvprofile;
 mod pieces;
+#[cfg(test)]
+mod release_version;
 mod run;
 mod shader;
 mod subrender;
@@ -22,10 +23,11 @@ mod translate;
 mod weather;
 mod ziplogs;
 
-use std::path::PathBuf;
+use std::num::NonZeroUsize;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 
 /// The process's allocator: mimalloc, whose per-thread heaps keep the
 /// translation workers and the title's threads from queueing on the system
@@ -116,44 +118,15 @@ enum Command {
         list: bool,
         /// Worker threads (default: every logical core).
         #[arg(long)]
-        jobs: Option<usize>,
+        jobs: Option<NonZeroUsize>,
     },
     /// Prepare, map and bind a title executable; with --execute, run it.
-    Run {
-        exe: PathBuf,
-        /// What unimplemented imports do when called.
-        #[arg(long, value_enum, default_value_t = Unimplemented::Trap)]
-        unimplemented: Unimplemented,
-        /// Disable host pass-through (everything must be implemented by us).
-        #[arg(long)]
-        strict: bool,
-        /// Actually start the title. Without it, stop after binding.
-        #[arg(long)]
-        execute: bool,
-        /// The console model the title sees (device type, memory).
-        #[arg(long, value_enum, default_value_t = Console::SeriesX)]
-        console: Console,
-        /// The title's budget for streamed memory (texture levels and
-        /// geometry) in MB, in place of the one it sets for the console it
-        /// sees: for a card with less memory than that console. Lower
-        /// only; the title drops levels to fit.
-        #[arg(long, value_name = "MB")]
-        stream_budget: Option<u64>,
-        /// The budget of the card's memory the layer goes by, in MB, in
-        /// place of the system's where it is lower: for a card other
-        /// programs share, or to run as a smaller card.
-        #[arg(long, value_name = "MB")]
-        card_budget: Option<u64>,
-        /// Arguments for the title, after `--` (it reads the whole command
-        /// line; a title that relaunches itself passes some).
-        #[arg(last = true)]
-        title_args: Vec<String>,
-    },
+    Run(RunArgs),
     /// Show the paths the environment gives (`VINT_GAME_DIR`,
     /// `VINT_CACHE_DIR`, `VINT_DATA_DIR`) and check them.
     Config,
-    /// Bundle the latest logs and settings into a `.zip` with the Windows
-    /// username stripped out for safe bug reports.
+    /// Bundle logs and settings into a ZIP with Windows profile paths redacted.
+    /// Review the archive before sharing it.
     ZipLogs,
     /// Compile every shader pipeline earlier runs met, without the game (the launcher's Compile Shaders), on every
     /// core; they are kept on disk for the game's next start.
@@ -166,12 +139,44 @@ enum Command {
         #[arg(long, value_name = "MB")]
         mb: Option<u32>,
         /// Remove the "Vint (shader heap)" profile (requires Administrator).
-        #[arg(long)]
+        #[arg(long, conflicts_with = "mb")]
         remove: bool,
         /// Extra executable names to include alongside `vint.exe`.
         #[arg(long = "exe", value_name = "EXE")]
         exes: Vec<String>,
     },
+}
+
+#[derive(Args)]
+struct RunArgs {
+    exe: PathBuf,
+    /// What unimplemented imports do when called.
+    #[arg(long, value_enum, default_value_t = Unimplemented::Trap)]
+    unimplemented: Unimplemented,
+    /// Disable host pass-through (everything must be implemented by us).
+    #[arg(long)]
+    strict: bool,
+    /// Actually start the title. Without it, stop after binding.
+    #[arg(long)]
+    execute: bool,
+    /// The console model the title sees (device type, memory).
+    #[arg(long, value_enum, default_value_t = Console::SeriesX)]
+    console: Console,
+    /// The title's budget for streamed memory (texture levels and
+    /// geometry) in MB, in place of the one it sets for the console it
+    /// sees: for a card with less memory than that console. Lower
+    /// only; the title drops levels to fit.
+    #[arg(long, value_name = "MB", value_parser = clap::value_parser!(u64).range(..=(u64::MAX >> 20)))]
+    stream_budget: Option<u64>,
+    /// The budget of the card's memory the layer goes by, in MB, in
+    /// place of the system's where it is lower: for a card other
+    /// programs share, or to run as a smaller card.
+    #[arg(long, value_name = "MB", value_parser = clap::value_parser!(u64).range(..=(u64::MAX >> 20)))]
+    card_budget: Option<u64>,
+    /// Arguments for the title, after `--` (it reads the whole command
+    /// line; a title that relaunches itself passes some).
+    #[arg(last = true)]
+    title_args: Vec<String>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -226,49 +231,30 @@ fn main() -> Result<()> {
             }
             translate::run(paths, validate, pipelines, list, jobs)
         }
-        Command::Run {
-            exe,
-            unimplemented,
-            strict,
-            execute,
-            console,
-            stream_budget,
-            card_budget,
-            title_args,
-        } => {
+        Command::Run(args) => {
             // For the overlay's profile row (`vint_gpu::overlay::perf`).
             // SAFETY: at the start, before any other thread reads the environment.
             unsafe {
                 std::env::set_var(
                     "VINT_CONSOLE_SHOWN",
-                    match console {
+                    match args.console {
                         Console::SeriesX => "SERIES X",
                         Console::SeriesS => "SERIES S",
                     },
                 )
             };
-            if execute {
+            if args.execute {
                 advisor::check();
                 mods::load_mfg();
                 mods::load_mods();
             }
-            run::run(
-                &exe,
-                unimplemented,
-                strict,
-                execute,
-                console,
-                stream_budget,
-                card_budget,
-                &title_args,
-            )
+            run::run(&args)
         }
         Command::Config => show_config(),
         Command::ZipLogs => ziplogs::run(),
         Command::Precompile => {
             let cfg = vint_core::Config::load()?;
-            vint_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
-            vint_hle::modules::d3d12x::shader_replace::open().map_err(anyhow::Error::msg)?;
+            open_shaders(&cfg)?;
             let n = vint_hle::modules::d3d12x::precompile().map_err(anyhow::Error::msg)?;
             if n == 0 {
                 println!(
@@ -296,6 +282,12 @@ fn main() -> Result<()> {
     }
 }
 
+/// Play and Precompile must use the same cache and shader replacements.
+fn open_shaders(cfg: &vint_core::Config) -> Result<()> {
+    vint_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
+    vint_hle::modules::d3d12x::shader_replace::open().map_err(anyhow::Error::msg)
+}
+
 fn show_config() -> Result<()> {
     let cfg = vint_core::Config::load()?;
     let game = match &cfg.game_dir {
@@ -309,11 +301,17 @@ fn show_config() -> Result<()> {
     println!("game_dir    : {game}");
     println!("cache_dir   : {}", cfg.cache_dir.display());
     println!("data_dir    : {}", cfg.data_dir.display());
+    let mut valid = true;
     for p in cfg.game_dir.iter().chain([&cfg.cache_dir, &cfg.data_dir]) {
         if let Err(e) = vint_core::ensure_outside_repo(p) {
             println!("POLICY VIOLATION: {e}");
+            valid = false;
         }
     }
+    anyhow::ensure!(
+        valid,
+        "one or more configured paths violate the output policy"
+    );
     Ok(())
 }
 
@@ -330,14 +328,91 @@ pub(crate) fn default_paths(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
     Ok(game.into_iter().collect())
 }
 
+/// An inaccessible root is a command error. Report unreadable descendants
+/// and keep scanning the rest of a directory.
+fn files(root: &Path) -> impl Iterator<Item = Result<walkdir::DirEntry>> {
+    walkdir::WalkDir::new(root)
+        .into_iter()
+        .filter_map(|entry| match entry {
+            Ok(file) => file.file_type().is_file().then_some(Ok(file)),
+            Err(e) if e.depth() == 0 => Some(Err(e.into())),
+            Err(e) => {
+                eprintln!("skipping {e}");
+                None
+            }
+        })
+}
+
 /// Parses the diagnostic null-slot override. Trim shell-added whitespace, as other VINT switches do.
 fn view_limit_from_env(value: Option<&str>) -> Option<u32> {
     value.and_then(|value| value.trim().parse().ok())
 }
 
 #[cfg(test)]
-mod view_limit_tests {
-    use super::view_limit_from_env;
+mod tests {
+    use super::{Cli, Command, Parser, view_limit_from_env};
+
+    #[test]
+    fn a_missing_scan_root_is_an_error() {
+        let missing = super::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml/missing");
+        assert!(super::files(&missing).next().unwrap().is_err());
+    }
+
+    #[test]
+    fn translation_requires_at_least_one_worker() {
+        assert!(Cli::try_parse_from(["vint", "translate", "--jobs", "0"]).is_err());
+        let cli = Cli::try_parse_from([
+            "vint",
+            "translate",
+            "--jobs",
+            "1",
+            "--validate",
+            "--pipelines",
+        ])
+        .unwrap();
+        assert!(
+            matches!(cli.command, Command::Translate { jobs: Some(n), validate: true, pipelines: true, .. } if n.get() == 1)
+        );
+    }
+
+    #[test]
+    fn run_options_keep_title_arguments_separate() {
+        let cli = Cli::try_parse_from([
+            "vint",
+            "run",
+            "image.exe",
+            "--strict",
+            "--card-budget",
+            "4096",
+            "--",
+            "--execute",
+            "-a",
+        ])
+        .unwrap();
+        let Command::Run(args) = cli.command else {
+            panic!("expected run")
+        };
+        assert!(args.strict);
+        assert!(!args.execute);
+        assert_eq!(args.card_budget, Some(4096));
+        assert_eq!(args.title_args, ["--execute", "-a"]);
+    }
+
+    #[test]
+    fn budget_in_mebibytes_must_fit_in_bytes() {
+        for flag in ["--stream-budget", "--card-budget"] {
+            let parse =
+                |n: u64| Cli::try_parse_from(["vint", "run", "image.exe", flag, &n.to_string()]);
+            assert!(parse(u64::MAX >> 20).is_ok());
+            assert!(parse((u64::MAX >> 20) + 1).is_err());
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn driver_install_and_removal_are_mutually_exclusive() {
+        assert!(Cli::try_parse_from(["vint", "nv-profile", "--mb", "1024", "--remove"]).is_err());
+    }
 
     #[test]
     fn view_limit_accepts_shell_whitespace() {

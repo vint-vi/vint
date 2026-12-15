@@ -126,9 +126,42 @@ pub(crate) fn console(words: &[u32; 27]) -> D3D12_SAMPLER_DESC {
     .host()
 }
 
+/// `VINT_ANISOTROPY=<2..16>` (off unless set): samplers the title made
+/// anisotropic filter at this level at least (the console build asks for 2x
+/// to 8x): sharper ground and road textures at flat angles; other samplers
+/// stay as they are.
+pub(crate) fn anisotropy_floor() -> Option<u32> {
+    static FLOOR: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    *FLOOR.get_or_init(|| {
+        let floor = parse_floor(std::env::var("VINT_ANISOTROPY").ok().as_deref());
+        if let Some(n) = floor {
+            tracing::info!(
+                n,
+                "samplers: anisotropic ones filter at {n}x at least (VINT_ANISOTROPY)"
+            );
+        }
+        floor
+    })
+}
+
+fn parse_floor(text: Option<&str>) -> Option<u32> {
+    let n: u32 = text?.trim().trim_end_matches(['x', 'X']).parse().ok()?;
+    (2..=16).contains(&n).then_some(n)
+}
+
+/// The level a sampler filters at on the host: the title's `level`, raised
+/// to `floor` when the sampler is anisotropic (its filter says so and its
+/// level is over 1).
+pub(crate) fn raised(level: u32, anisotropic: bool, floor: Option<u32>) -> u32 {
+    match floor {
+        Some(n) if anisotropic && level > 1 => level.max(n).min(16),
+        _ => level,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{console, level_bias};
+    use super::{console, level_bias, parse_floor, raised};
 
     /// A console description with these two bias words and nothing else.
     fn described(first: f32, second: f32) -> [u32; 27] {
@@ -161,37 +194,18 @@ mod tests {
         assert_eq!(level_bias(f32::NAN, -2.0), -2.0);
         assert_eq!(level_bias(0.5, f32::INFINITY), 0.5);
     }
-}
 
-/// `VINT_ANISOTROPY=<2..16>` (off unless set): samplers the title made
-/// anisotropic filter at this level at least (the console build asks for 2x
-/// to 8x): sharper ground and road textures at flat angles; other samplers
-/// stay as they are.
-pub(crate) fn anisotropy_floor() -> Option<u32> {
-    static FLOOR: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
-    *FLOOR.get_or_init(|| {
-        let floor = parse_floor(std::env::var("VINT_ANISOTROPY").ok().as_deref());
-        if let Some(n) = floor {
-            tracing::info!(
-                n,
-                "samplers: anisotropic ones filter at {n}x at least (VINT_ANISOTROPY)"
-            );
+    #[test]
+    fn anisotropy_floor_applies_only_to_anisotropic_levels_above_one() {
+        for text in [None, Some("0"), Some("1"), Some("17"), Some("invalid")] {
+            assert_eq!(parse_floor(text), None);
         }
-        floor
-    })
-}
-
-fn parse_floor(text: Option<&str>) -> Option<u32> {
-    let n: u32 = text?.trim().trim_end_matches(['x', 'X']).parse().ok()?;
-    (2..=16).contains(&n).then_some(n)
-}
-
-/// The level a sampler filters at on the host: the title's `level`, raised
-/// to `floor` when the sampler is anisotropic (its filter says so and its
-/// level is over 1).
-pub(crate) fn raised(level: u32, anisotropic: bool, floor: Option<u32>) -> u32 {
-    match floor {
-        Some(n) if anisotropic && level > 1 => level.max(n).min(16),
-        _ => level,
+        assert_eq!(parse_floor(Some(" 8X ")), Some(8));
+        assert_eq!(parse_floor(Some("16x")), Some(16));
+        assert_eq!(raised(1, true, Some(8)), 1);
+        assert_eq!(raised(2, false, Some(8)), 2);
+        assert_eq!(raised(2, true, Some(8)), 8);
+        assert_eq!(raised(16, true, Some(8)), 16);
+        assert_eq!(raised(4, true, None), 4);
     }
 }

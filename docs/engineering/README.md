@@ -4,6 +4,8 @@ Start with the [indoor frame budget](indoor.md) and the [five-step investigation
 
 | Task | Read first |
 |---|---|
+| Check for regressions across packages and interpret the indoor trials | [Release QA and the indoor control](quality.md) |
+| Distinguish ray intersections from shader and lighting costs | [Lighting and hardware ray intersections](rt-lighting.md) |
 | Record a hitch or inspect 1% lows from normal play | [Recording and analysing a play session](gameplay.md) |
 | Build a comparison, trace entry points or find the owning crate | [Runtime and build map](runtime.md) |
 | Diagnose stale data, write-watch overhead or readbacks | [Buffer ownership and coherence](memory.md) |

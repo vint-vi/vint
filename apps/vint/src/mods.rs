@@ -8,14 +8,6 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-
-static MFG_LOADED: AtomicBool = AtomicBool::new(false);
-
-#[allow(dead_code)] // for the NVIDIA build (DLSS frame generation)
-pub fn mfg_loaded() -> bool {
-    MFG_LOADED.load(Ordering::Relaxed)
-}
 
 #[cfg(windows)]
 fn load_library(path: &Path) -> Result<(), u32> {
@@ -42,6 +34,24 @@ fn load_library(_path: &Path) -> Result<(), u32> {
     Err(0)
 }
 
+/// `VINT_ULTRAWIDE_DLL`: the community ultrawide mod (wider output sizes, field of view and HUD for them), loaded
+/// here and not as a `dxgi.dll` beside the exe: its patcher takes the first large program image it finds and gives
+/// up when it is not the title's; as a `dxgi.dll` it starts before the title is mapped and finds the AMD driver's
+/// DLL instead. Loaded now, with the title mapped and none of its code run, it finds it; the wait gives its patcher
+/// thread time to finish. The size comes from its own options file (`uw-options.ini`, the launcher writes it).
+pub fn load_ultrawide() {
+    let Some(path) = std::env::var_os("VINT_ULTRAWIDE_DLL").filter(|p| !p.is_empty()) else {
+        return;
+    };
+    let path = Path::new(&path);
+    if let Err(code) = load_library(path) {
+        tracing::warn!(path = %path.display(), error = %std::io::Error::from_raw_os_error(code as i32), "ultrawide mod did not load");
+        return;
+    }
+    tracing::info!(path = %path.display(), "ultrawide mod loaded");
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+}
+
 fn find_mfg_dll() -> Option<PathBuf> {
     if let Some(explicit) = std::env::var_os("VINT_MFG_UNLOCKER_DLL")
         .filter(|v| !v.is_empty())
@@ -54,12 +64,12 @@ fn find_mfg_dll() -> Option<PathBuf> {
         return None;
     }
     let mut candidates = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(bin_dir) = exe.parent() {
-            candidates.push(bin_dir.join("mfg").join("winmm.dll"));
-            if let Some(root) = bin_dir.parent() {
-                candidates.push(root.join("mfg").join("winmm.dll"));
-            }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(bin_dir) = exe.parent()
+    {
+        candidates.push(bin_dir.join("mfg").join("winmm.dll"));
+        if let Some(root) = bin_dir.parent() {
+            candidates.push(root.join("mfg").join("winmm.dll"));
         }
     }
     if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
@@ -80,7 +90,6 @@ pub fn load_mfg() {
     };
     match load_library(&dll) {
         Ok(()) => {
-            MFG_LOADED.store(true, Ordering::Relaxed);
             tracing::info!(path = %dll.display(), "MFG Unlocker loaded (Backspace opens its menu)");
             eprintln!(
                 "MFG Unlocker loaded ({}). Backspace opens its menu.",
@@ -100,13 +109,13 @@ pub fn load_mods() {
         return;
     }
     let mut dirs = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(bin_dir) = exe.parent() {
-            if let Some(root) = bin_dir.parent() {
-                dirs.push(root.join("mods"));
-            }
-            dirs.push(bin_dir.join("mods"));
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(bin_dir) = exe.parent()
+    {
+        if let Some(root) = bin_dir.parent() {
+            dirs.push(root.join("mods"));
         }
+        dirs.push(bin_dir.join("mods"));
     }
     if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
         dirs.push(local.join("vint").join("mods"));
@@ -138,10 +147,9 @@ pub fn load_mods() {
             if let Some(file_name) = path
                 .file_name()
                 .map(|n| n.to_string_lossy().to_ascii_lowercase())
+                && seen_names.insert(file_name)
             {
-                if seen_names.insert(file_name) {
-                    dlls.push(path);
-                }
+                dlls.push(path);
             }
         }
     }

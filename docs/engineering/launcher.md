@@ -2,7 +2,7 @@
 id: "launcher"
 title: "VINT desktop launcher"
 kind: "source"
-revision: "ca22c250266723a9f9a19901e5e6a71368d00e81d420cf5181e477da5bc30a6f"
+revision: "3b97bc37fdca6be84b7e2a239c64eaed615ffdb5cedb55a688f199f4e58b2e28"
 tags: ["launcher","Windows","WPF","Kumbh Sans","profiles","F10","graphics","save isolation","VISE","No Filter","ASI","Luau","window frame"]
 symbols: ["Vint.Launcher.Shell","LaunchPlan","GameSettings","Runtime","ChildProcess","Get-Launch","VINT_RAY_REGENERATION","VINT_RAY_SCOPE","Vise.Configure","Set-Vise","ModMenu","IndoorQuality"]
 ---
@@ -35,7 +35,7 @@ The [FSR preset and generation provider](frame-generation.md) are shared with F1
 
 ## VISE, ASI and No Filter
 
-[Desktop Play](../../launcher/Runtime.cs#L98) and [Classic Set-Vise](../../release/vint.ps1#L1061) call the same [offline setup](../../launcher/Vise.cs#L64). The [packager](../../tools/package_vint.py) pins the original [VISE v0.5.0 runner archive](https://github.com/letilav0/VISE/releases/tag/v0.5.0), [No Filter](https://github.com/keiranross/nofilter) and its GPL text. Keep the seed separate from the upstream archive. The reviewed No Filter blob is `93ecf56d3ddd23493ca9d2b3c06898d6ab156b03`. The runtime loads native extensions from `bin/plugins`, Luau scripts from `bin/scripts` and loose files from `bin/mods`. The existing [generic mod loader](../../apps/vint/src/mods.rs#L98) has its own switch and search paths. Avoid installing one plugin twice.
+[Desktop Play](../../launcher/Runtime.cs#L98) and [Classic Set-Vise](../../release/vint.ps1#L1061) call the same [offline setup](../../launcher/Vise.cs#L64). The [packager](../../tools/package_vint.py) pins the original [VISE v0.5.0 runner archive](https://github.com/letilav0/VISE/releases/tag/v0.5.0), [No Filter](https://github.com/keiranross/nofilter) and its GPL text. Keep the seed separate from the upstream archive. The reviewed No Filter blob is `93ecf56d3ddd23493ca9d2b3c06898d6ab156b03`. The runtime loads native extensions from `bin/plugins`, Luau scripts from `bin/scripts` and loose files from `bin/mods`. The existing [generic mod loader](../../apps/vint/src/mods.rs#L107) has its own switch and search paths. Avoid installing one plugin twice.
 
 A previous VISE installer cache reproduced the installer error `SHA256SUMS.txt has no checksum for plugins/hello.asi`. All 133 checksummed files matched the published ZIP. Four additional files were present in managed paths. The sample plugin belongs in `plugins/.disabled/`. The active sample, `profiles/natives.example.json`, `scripts/reminder.luau` and `scripts/vise_trainer.luau` came from the older layout. Preserve extras outside the source bundle. Never invent a checksum. A clean source and the repaired source both passed the original installer against an isolated runner directory. An explicit manual target is the folder containing `vint.exe`. The 0.5.0 installer does not auto-detect this executable name.
 

@@ -7,7 +7,7 @@
 //! title marks the write at its recording (`gbuf_readback_mark_written`,
 //! a frame stamp, no fence) and reads the member 2 to 3 frames later
 //! through `gbuf_readback_try_lock` (a `tex_lock` of mode 1, a Map for
-//! reading) [V].
+//! reading) `[V]`.
 //!
 //! Each is the GPU's from its creation to its release (taken at
 //! `crate::wcheap::registering`): one card buffer, never refreshed from
@@ -22,7 +22,7 @@
 //! (`pass_vfx_triangle_collection_create_q`, 2000 x 4 B, GPU's kind 3),
 //! into which `sub_141F79B60` copies the CPU's records while it holds the
 //! read lock, before `sub_1401DB890` unlocks it; the next GPU use of the
-//! member reads them [V]. So at each lock's close title memory is compared
+//! member reads them `[V]`. So at each lock's close title memory is compared
 //! with what the layer last left there (the last landing, or the last
 //! upload) and, where it differs, the whole member goes up to the card
 //! ahead of the next submission ([`closing`]).
@@ -76,7 +76,7 @@ pub(crate) struct Readback {
     hash: Mutex<Option<[u8; 32]>>,
     #[cfg(feature = "diagnostics")]
     landings: AtomicU64,
-    /// Read locks by what they found ([`Found`]).
+    /// Read locks grouped by the state [`locked`] observed.
     #[cfg(feature = "diagnostics")]
     reads: [AtomicU64; FOUND],
     /// CPU writes found at a lock's close.
@@ -662,7 +662,11 @@ pub(crate) fn locked(rb: &Readback, read: bool) {
 pub(crate) fn closing(rb: &Readback) {
     add(CLOSES, 1);
     let seq = rb.seq.load(Relaxed);
-    let now = if seq % 2 == 0 { title_hash(rb) } else { None };
+    let now = if seq.is_multiple_of(2) {
+        title_hash(rb)
+    } else {
+        None
+    };
     let Some(now) = now.filter(|_| rb.seq.load(Relaxed) == seq) else {
         add(CLOSE_NOT_JUDGED, 1);
         return;
@@ -701,7 +705,11 @@ fn check(rb: &Readback, nothing_in_air: bool, frame: u64) {
     }
     add(C_READS, 1);
     let seq = rb.seq.load(Relaxed);
-    let have = if seq % 2 == 0 { title_hash(rb) } else { None };
+    let have = if seq.is_multiple_of(2) {
+        title_hash(rb)
+    } else {
+        None
+    };
     let Some(have) = have.filter(|_| rb.seq.load(Relaxed) == seq) else {
         add(C_NOT_HASHED, 1);
         return;

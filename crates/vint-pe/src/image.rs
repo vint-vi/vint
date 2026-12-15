@@ -27,6 +27,7 @@ pub struct ImageInfo {
     pub sections: Vec<SectionInfo>,
     pub imports: Vec<ImportModule>,
     pub delay_imports: Vec<ImportModule>,
+    /// In ordinal order, with a separate entry for each alias.
     pub exports: Vec<ExportInfo>,
     pub tls: Option<TlsInfo>,
     pub has_relocations: bool,
@@ -43,6 +44,59 @@ pub struct SectionInfo {
     pub file_offset: u32,
     pub file_size: u32,
     pub characteristics: u32,
+}
+
+impl SectionInfo {
+    fn parse(
+        header: &pe::ImageSectionHeader,
+        image_size: u32,
+        file_len: usize,
+    ) -> Result<Self, PeError> {
+        let section = Self {
+            name: utf8(header.raw_name()),
+            rva: header.virtual_address.get(LE),
+            virtual_size: header.virtual_size.get(LE),
+            file_offset: header.pointer_to_raw_data.get(LE),
+            file_size: header.size_of_raw_data.get(LE),
+            characteristics: header.characteristics.get(LE).0,
+        };
+        if section
+            .rva
+            .checked_add(section.mapped_size())
+            .is_none_or(|end| end > image_size)
+        {
+            return Err(PeError::Malformed(format!(
+                "section {} outside the image",
+                section.name
+            )));
+        }
+        // Validate the bytes an RVA can reach. A zero-filled section needs
+        // no file data, and trailing file-alignment padding is never mapped.
+        let backed = section.backed_size();
+        if backed != 0
+            && section
+                .file_offset
+                .checked_add(backed)
+                .is_none_or(|end| end as usize > file_len)
+        {
+            return Err(PeError::Malformed(format!(
+                "section {} outside the file",
+                section.name
+            )));
+        }
+        Ok(section)
+    }
+
+    fn mapped_size(&self) -> u32 {
+        match self.virtual_size {
+            0 => self.file_size,
+            size => size,
+        }
+    }
+
+    fn backed_size(&self) -> u32 {
+        self.mapped_size().min(self.file_size)
+    }
 }
 
 /// One imported DLL and the functions taken from it.
@@ -110,12 +164,9 @@ impl CodeViewInfo {
         let d1 = u32::from_le_bytes([g[0], g[1], g[2], g[3]]);
         let d2 = u16::from_le_bytes([g[4], g[5]]);
         let d3 = u16::from_le_bytes([g[6], g[7]]);
-        let mut s = format!("{d1:08X}{d2:04X}{d3:04X}");
-        for b in &g[8..] {
-            s.push_str(&format!("{b:02X}"));
-        }
-        s.push_str(&format!("{:X}", self.age));
-        s
+        // The last eight GUID bytes stay in file order.
+        let tail = u64::from_be_bytes(g[8..].try_into().unwrap());
+        format!("{d1:08X}{d2:04X}{d3:04X}{tail:016X}{:X}", self.age)
     }
 }
 
@@ -143,33 +194,34 @@ impl ImageInfo {
             )));
         }
 
+        let size_of_image = opt.size_of_image();
+        let entry_rva = opt.address_of_entry_point();
+        if entry_rva >= size_of_image {
+            return Err(PeError::Malformed(format!(
+                "entry RVA {entry_rva:#x} outside the image"
+            )));
+        }
         let sections = file
             .section_table()
             .iter()
-            .map(|s| SectionInfo {
-                name: String::from_utf8_lossy(s.raw_name()).into_owned(),
-                rva: s.virtual_address.get(LE),
-                virtual_size: s.virtual_size.get(LE),
-                file_offset: s.pointer_to_raw_data.get(LE),
-                file_size: s.size_of_raw_data.get(LE),
-                characteristics: s.characteristics.get(LE).0,
-            })
-            .collect();
+            .map(|s| SectionInfo::parse(s, size_of_image, data.len()))
+            .collect::<Result<Vec<_>, _>>()?;
 
+        // object already excludes directories with a zero RVA.
         let dir_present = |index: usize| {
             file.data_directory(index)
-                .is_some_and(|d| d.virtual_address.get(LE) != 0 && d.size.get(LE) != 0)
+                .is_some_and(|d| d.size.get(LE) != 0)
         };
 
         let imports = match file.import_table()? {
-            Some(table) => parse_imports(&table, opt.size_of_image())?,
+            Some(table) => parse_imports(&table, size_of_image)?,
             None => Vec::new(),
         };
-        let delay_imports = parse_delay_imports(&file, opt.size_of_image())?;
+        let delay_imports = parse_delay_imports(&file, size_of_image)?;
         let exports = parse_exports(&file)?;
-        let tls = parse_tls(&file, data, opt.image_base())?;
+        let tls = parse_tls(&file, data)?;
         let codeview = file.pdb_info()?.map(|cv| CodeViewInfo {
-            pdb_path: String::from_utf8_lossy(cv.path()).into_owned(),
+            pdb_path: utf8(cv.path()),
             guid: cv.guid(),
             age: cv.age(),
         });
@@ -181,8 +233,8 @@ impl ImageInfo {
             subsystem: opt.subsystem().0,
             dll_characteristics: opt.dll_characteristics().0,
             image_base: opt.image_base(),
-            size_of_image: opt.size_of_image(),
-            entry_rva: opt.address_of_entry_point(),
+            size_of_image,
+            entry_rva,
             stack_reserve: opt.size_of_stack_reserve(),
             stack_commit: opt.size_of_stack_commit(),
             sections,
@@ -209,14 +261,7 @@ impl ImageInfo {
     pub fn rva_to_file_offset(&self, rva: u32) -> Option<u32> {
         self.sections.iter().find_map(|s| {
             let delta = rva.checked_sub(s.rva)?;
-            // Raw data may be padded past the virtual size; that padding is
-            // not part of the section in memory.
-            let backed = match s.virtual_size {
-                0 => s.file_size,
-                vs => vs.min(s.file_size),
-            };
-            // Header values are untrusted: an offset near 4 GiB overflows.
-            (delta < backed).then(|| s.file_offset.checked_add(delta))?
+            (delta < s.backed_size()).then(|| s.file_offset.checked_add(delta))?
         })
     }
 
@@ -308,12 +353,15 @@ fn entries<'data>(
     size_of_image: u32,
     import: impl Fn(pe::ImageThunkData64) -> object::read::Result<Import<'data>>,
 ) -> Result<Vec<ImportEntry>, PeError> {
+    if iat_rva == 0 {
+        return Err(PeError::Malformed("missing import address table".into()));
+    }
     let mut entries = Vec::new();
+    let mut iat_slot_rva = iat_rva;
     while let Some(thunk) = thunks.next::<ImageNtHeaders64>()? {
-        let iat_slot_rva = u32::try_from(entries.len() * 8)
-            .ok()
-            .and_then(|offset| iat_rva.checked_add(offset))
-            .filter(|&rva| rva.checked_add(8).is_some_and(|end| end <= size_of_image))
+        let end = iat_slot_rva
+            .checked_add(8)
+            .filter(|&end| end <= size_of_image)
             .ok_or_else(|| {
                 PeError::Malformed(format!("IAT at {iat_rva:#x} runs outside the image"))
             })?;
@@ -321,6 +369,7 @@ fn entries<'data>(
             symbol: convert_import(import(thunk)?),
             iat_slot_rva,
         });
+        iat_slot_rva = end;
     }
     Ok(entries)
 }
@@ -329,74 +378,110 @@ fn parse_exports(file: &PeFile64<'_>) -> Result<Vec<ExportInfo>, PeError> {
     let Some(table) = file.export_table()? else {
         return Ok(Vec::new());
     };
-    Ok(table
-        .exports()?
-        .into_iter()
-        // An address of 0 marks an unused slot in the address table (a gap
-        // in the ordinals), not an export at the image base.
-        .filter(|e| !matches!(e.target, ExportTarget::Address(0)))
-        .map(|e| {
-            let (rva, forward) = match e.target {
-                ExportTarget::Address(rva) => (Some(rva), None),
-                ExportTarget::ForwardByName(d, n) => {
-                    (None, Some(format!("{}.{}", utf8(d), utf8(n))))
-                }
-                ExportTarget::ForwardByOrdinal(d, o) => {
-                    (None, Some(format!("{}.#{}", utf8(d), o.0)))
-                }
+    // Keep the address indices intact until all names have been assigned.
+    // ExportTable::exports() retains only the last name for each ordinal.
+    let mut exports = Vec::with_capacity(table.addresses().len());
+    for (_, ordinal, address) in table.address_iter() {
+        let (rva, forward) = match table.target_from_address(address)? {
+            ExportTarget::Address(rva) => (Some(rva), None),
+            ExportTarget::ForwardByName(dll, name) => (
+                None,
+                Some(format!(
+                    "{}.{}",
+                    String::from_utf8_lossy(dll),
+                    String::from_utf8_lossy(name)
+                )),
+            ),
+            ExportTarget::ForwardByOrdinal(dll, ordinal) => (
+                None,
+                Some(format!("{}.#{}", String::from_utf8_lossy(dll), ordinal)),
+            ),
+        };
+        exports.push(ExportInfo {
+            name: None,
+            ordinal: ordinal.0,
+            rva,
+            forward,
+        });
+    }
+    for (pointer, index) in table.name_iter() {
+        // Validate against the original table, even after appending aliases.
+        let ordinal = table.ordinal_from_index(index)?.0;
+        let export = &mut exports[usize::from(index.0)];
+        let name = Some(utf8(table.name_from_pointer(pointer)?));
+        if export.name.is_none() {
+            export.name = name;
+        } else {
+            let alias = ExportInfo {
+                name,
+                ordinal,
+                rva: export.rva,
+                forward: export.forward.clone(),
             };
-            ExportInfo {
-                name: e.name.map(utf8),
-                ordinal: e.ordinal.0,
-                rva,
-                forward,
-            }
-        })
-        .collect())
+            exports.push(alias);
+        }
+    }
+    if exports.len() > table.addresses().len() {
+        exports.sort_by_key(|export| export.ordinal);
+    }
+    // Address zero denotes a gap in the ordinals.
+    exports.retain(|export| export.rva != Some(0));
+    Ok(exports)
 }
 
-fn parse_tls(
-    file: &PeFile64<'_>,
-    data: &[u8],
-    image_base: u64,
-) -> Result<Option<TlsInfo>, PeError> {
+fn parse_tls(file: &PeFile64<'_>, data: &[u8]) -> Result<Option<TlsInfo>, PeError> {
     let Some(dd) = file.data_directory(pe::IMAGE_DIRECTORY_ENTRY_TLS) else {
         return Ok(None);
     };
-    let directory_rva = dd.virtual_address.get(LE);
-    if directory_rva == 0 {
-        return Ok(None);
-    }
     let sections = file.section_table();
-    let tls = sections
-        .pe_data_at(data, directory_rva)
-        .ok_or_else(|| PeError::Malformed("TLS directory outside of sections".into()))?;
-    let callbacks_va = layout::read_u64(tls, layout::TLS64_ADDRESS_OF_CALLBACKS)
-        .ok_or_else(|| PeError::Malformed("truncated TLS directory".into()))?;
+    let (tls, _) = object::pod::from_bytes::<pe::ImageTlsDirectory64>(dd.data(data, &sections)?)
+        .map_err(|_| PeError::Malformed("truncated TLS directory".into()))?;
+    let callbacks_va = tls.address_of_call_backs.get(LE);
+    let opt = file.nt_headers().optional_header();
+    let va_to_rva = |va: u64| {
+        va.checked_sub(opt.image_base())
+            .filter(|&rva| rva < u64::from(opt.size_of_image()))
+            .map(|rva| rva as u32)
+            .ok_or_else(|| PeError::Malformed(format!("TLS VA {va:#x} outside the image")))
+    };
 
     let mut callback_rvas = Vec::new();
     if callbacks_va != 0 {
-        let array_rva = va_to_rva(callbacks_va, image_base)?;
-        let array = sections
-            .pe_data_at(data, array_rva)
+        let array_rva = va_to_rva(callbacks_va)?;
+        let section = sections
+            .iter()
+            .find(|s| s.contains_rva(array_rva))
             .ok_or_else(|| PeError::Malformed("TLS callback array outside of sections".into()))?;
-        for slot in array.as_chunks::<8>().0.iter().take(MAX_TLS_CALLBACKS) {
-            let va = u64::from_le_bytes(*slot);
+        let (start, size) = section.pe_address_range();
+        let offset = (array_rva - start) as usize;
+        let array = section.pe_data(data)?.get(offset..).unwrap_or_default();
+        // Finish any partial slot with the section's zero fill. The next
+        // slot is then all zero. Neither counts unless fully mapped.
+        let (words, tail) = array.as_chunks::<8>();
+        let mut last = [0; 8];
+        last[..tail.len()].copy_from_slice(tail);
+        let mut slots = words
+            .iter()
+            .copied()
+            .chain([last, [0; 8]])
+            .take((size as usize - offset) / 8);
+        loop {
+            let word = slots
+                .next()
+                .ok_or_else(|| PeError::Malformed("unterminated TLS callback array".into()))?;
+            let va = u64::from_le_bytes(word);
             if va == 0 {
                 break;
             }
-            callback_rvas.push(va_to_rva(va, image_base)?);
+            if callback_rvas.len() == MAX_TLS_CALLBACKS {
+                return Err(PeError::Malformed("too many TLS callbacks".into()));
+            }
+            callback_rvas.push(va_to_rva(va)?);
         }
     }
     Ok(Some(TlsInfo {
-        directory_rva,
+        directory_rva: dd.virtual_address.get(LE),
         callbacks_va,
         callback_rvas,
     }))
-}
-
-fn va_to_rva(va: u64, image_base: u64) -> Result<u32, PeError> {
-    va.checked_sub(image_base)
-        .and_then(|rva| u32::try_from(rva).ok())
-        .ok_or_else(|| PeError::Malformed(format!("VA 0x{va:x} is outside the image")))
 }

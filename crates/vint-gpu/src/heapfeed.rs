@@ -5,7 +5,7 @@
 //! buffer (the title's resource over its transient pool, frame heaps and
 //! pools) gets one buffer in the card's memory, which shaders bind and
 //! which is the layer's only copy of it (`crate::shadow`, the fed heap).
-//! Its whole range goes up once when it is made ([`fill`]). After that the
+//! Its whole range goes up once when it is made (`fill`). After that the
 //! title-side hooks call [`written`] with each range the title announces:
 //! the bytes are taken from title memory into upload memory at once, on the
 //! caller's thread, and a copy of them into the card buffer is queued.
@@ -31,7 +31,7 @@
 //! contexts still recording differ rightly. A difference is a CPU write no
 //! announcement carried; one in the card's own ranges is a CPU write where
 //! the design has the CPU write nothing. And at each list's submission
-//! ([`Reads`]) it compares title memory with the model over the ranges of
+//! (`Reads`) it compares title memory with the model over the ranges of
 //! the heap the list's binds read, the transient pool's included: a
 //! difference there is bytes a list is sent to read that had not gone up
 //! as they are, announced after the list or written after their
@@ -46,10 +46,10 @@
 //! list's host queue, whether it is a released part, how many frame-heap
 //! flips lie between the recording of its binds and its submission, the
 //! program whose bind asked and the runs of differing bytes in it (where in
-//! a view they lie); and it is followed ([`Follow`]) to the announcements
+//! a view they lie); and it is followed (`Follow`) to the announcements
 //! that cover its runs afterwards: which announcement, before the list's
 //! flight landed or by which flip, and whether it carried the bytes the
-//! list was sent beside, or never within [`FOLLOW_FLIPS`] flips.
+//! list was sent beside, or never within `FOLLOW_FLIPS` flips.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -80,7 +80,7 @@ pub enum Event {
     RecordPool,
     /// The instance lists a view's finish job fills (frame heap 5).
     InstanceLists,
-    /// A write of the layer's own into title memory ([`layer_wrote`]).
+    /// A write of the layer's own into title memory (`layer_wrote`).
     Layer,
 }
 
@@ -617,7 +617,7 @@ fn outside(from: usize, to: usize, skip: &[(usize, usize)]) -> Vec<(usize, usize
 /// from any title thread.
 ///
 /// Where a range needs upload memory not yet made, the feed's lock is let
-/// go while it is made ([`Feed`]) and the announcement goes on from that
+/// go while it is made (`Feed`) and the announcement goes on from that
 /// range with the lock taken again, the ranges worked out again with the
 /// card's own ranges as they are then. Each range's bytes are taken and
 /// its copy queued in one section of the lock, so a later copy of the same
@@ -777,8 +777,8 @@ pub fn regions(named: &[Region]) {
 
 /// The title's frame heaps flipped (after the flip's own [`written`]
 /// calls): with the check, title memory is compared with what went up, the
-/// flip is counted ([`FLIPS`]), and the differing ranges of lists' reads
-/// that are followed far enough are settled ([`Follow::flipped`]).
+/// flip is counted (`FLIPS`), and the differing ranges of lists' reads
+/// that are followed far enough are settled (`Follow::flipped`).
 pub fn flipped() {
     #[cfg(feature = "diagnostics")]
     crate::passrec::flip();
@@ -1860,7 +1860,7 @@ fn lie(queued: &[Queued]) {
     }
 }
 
-/// Behind [`line`], where sends were counted ([`lie`]).
+/// Behind `line`, where sends were counted ([`lie`]).
 fn lie_line(frames: f64) {
     let c = LIE
         .each_ref()

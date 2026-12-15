@@ -3,14 +3,14 @@
 //! **Readback buffers** ([`buffers`]): one per texture the card writes and
 //! the title's CPU reads, a readback buffer of the layer's that the title's
 //! readers read directly, filled by a copy behind each submission that
-//! wrote the texture ([`behind`]; an item's block, by its copy in the
+//! wrote the texture (`behind`; an item's block, by its copy in the
 //! title's list). The host keeps what it writes into a texture on the
 //! host, so the texture's title memory holds what it held before; nothing
 //! is landed there. The title reaches a buffer two ways:
 //! - by address: the water's targets and the readback items over a texture
 //!   the card writes, where the title took the texture's own memory (the
 //!   front end replaces those functions);
-//! - by a read Map ([`mapped`]): the textures the title Maps with a read
+//! - by a read Map (`mapped`): the textures the title Maps with a read
 //!   lock (the exposure value targets, the trail map's byte grids, the 1k
 //!   block), whose Map is answered with the buffer's address in place of
 //!   the texture's memory.
@@ -27,7 +27,7 @@
 //! query step, whether a copy into it had run, or one two frames old or
 //! more is still in the air ([`check`], `buffers::judge_read`).
 //!
-//! **Readback objects** ([`Readback`]):
+//! **Readback objects** (`readbacks::Readback`):
 //! the buffers the title creates with the readback mark and a
 //! GPU-write bind, in either heap (the readback rings of
 //! `gbuf_readback_create`). Each is taken as the GPU's at its creation
@@ -112,7 +112,7 @@ fn add(i: usize, n: u64) {
 /// lock` at 0x145121863), so `out` is a `rage_tex_lock` whose +0x30 is the
 /// title's texture, whose +0x20 is this resource, and whose +0x3C is the
 /// mode the caller set (1 read, 2 write, 3 read-write, 4 discard, 5
-/// no-overwrite) [V]. Anything else has no mode here (`None`).
+/// no-overwrite) `[V]`. Anything else has no mode here (`None`).
 fn lock_mode(resource: crate::object::This, out: *mut *mut u8) -> Option<u8> {
     let mut lock = [0u8; 64];
     if out.is_null() || !crate::host::read_title(out.cast_const().cast(), &mut lock) {

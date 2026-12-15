@@ -18,11 +18,11 @@ pub fn check() {
         .ok()
         .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_else(|| "vint.exe".to_owned());
-    if let Some(heap_mb) = crate::nvprofile::query_heap_mb(&own) {
-        if heap_mb.is_none_or(|mb| mb < 1024) {
-            eprintln!("{}", vint_core::i18n::text("advisor.nv_heap_warn"));
-            eprintln!("{}", vint_core::i18n::text("advisor.nv_heap_fix"));
-        }
+    if let Some(heap_mb) = crate::nvprofile::query_heap_mb(&own)
+        && heap_mb.is_none_or(|mb| mb < 1024)
+    {
+        eprintln!("{}", vint_core::i18n::text("advisor.nv_heap_warn"));
+        eprintln!("{}", vint_core::i18n::text("advisor.nv_heap_fix"));
     }
 
     // 2. SMBIOS Type 17 RAM speed vs rated speed check (XMP/EXPO off detection)
@@ -83,7 +83,7 @@ fn parse_smbios_ram_below_rated(data: &[u8]) -> Option<(u16, u16)> {
                 && mem_size != 0xFFFF
                 && (2400..20000).contains(&rated)
                 && configured >= 1600
-                && configured + 200 < rated
+                && rated.saturating_sub(configured) > 200
             {
                 worst = Some(match worst {
                     Some((c, r)) if c <= configured => (c, r),
@@ -92,20 +92,10 @@ fn parse_smbios_ram_below_rated(data: &[u8]) -> Option<(u16, u16)> {
             }
         }
         // Advance past formatted area + double-NUL string section.
-        let mut j = i + len;
-        let mut terminated = false;
-        while j + 1 < data.len() {
-            if data[j] == 0 && data[j + 1] == 0 {
-                j += 2;
-                terminated = true;
-                break;
-            }
-            j += 1;
-        }
-        if !terminated {
+        let Some(end) = data[i + len..].windows(2).position(|pair| pair == [0, 0]) else {
             break;
-        }
-        i = j;
+        };
+        i += len + end + 2;
     }
     worst
 }
@@ -151,6 +141,9 @@ mod tests {
         let mut table = Vec::new();
         table.extend_from_slice(&type17(0, 3200, 2133, &[]));
         table.extend_from_slice(&type17(0xFFFF, 3200, 2133, &[]));
+        // Extended-speed sentinel and boundary values must not wrap into a warning.
+        table.extend_from_slice(&type17(16384, 3200, u16::MAX, &[]));
+        table.extend_from_slice(&type17(16384, 3200, 3000, &[]));
         assert_eq!(parse_smbios_ram_below_rated(&table), None);
     }
 

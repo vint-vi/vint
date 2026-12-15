@@ -19,7 +19,7 @@
 //! transparency masks, left as its mask pass wrote them,
 //! `gctx_ffx_dispatch_pass_q`) is moved for the
 //! dispatch and back by a transition of the title's kind
-//! ([`crate::barriers::title_transition`]). Not known, the SDK having no
+//! (`crate::barriers::title_transition`). Not known, the SDK having no
 //! backend source: whether the runtime records barriers of its own on what
 //! it is handed.
 

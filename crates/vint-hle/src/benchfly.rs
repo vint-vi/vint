@@ -41,8 +41,8 @@
 //! during the fly): a death seen refuses or ends the fly at once. The damage
 //! itself is not blocked.
 //!
-//! Unset (or not `1`): [`install`] returns at once, no thread, no hook; the
-//! input poll's [`pad_hold`] is one relaxed load.
+//! With the benchmark off, [`install`](crate::benchfly::install) returns
+//! immediately. The input poll's `pad_hold` costs one relaxed load.
 //!
 //! Bench builds with `VINT_HOUSE_WALK=1` leave the starting pose with
 //! the same stick input and set noon, then follow the character on foot
@@ -965,7 +965,7 @@ fn entity_problem(entity: u64) -> Option<String> {
     if entity == 0 {
         return Some("null (no player now: a menu, a load or a cut scene?)".to_string());
     }
-    if entity % 8 != 0 {
+    if !entity.is_multiple_of(8) {
         return Some(format!("0x{entity:x} is not aligned to 8"));
     }
     if entity >= USER_END {

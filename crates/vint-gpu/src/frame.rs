@@ -25,8 +25,6 @@ const ORIGIN: u32 = 0;
 const TOKEN_ON_TIMEOUT: u32 = 2;
 const SIXTIETH: Duration = Duration::from_micros(16_667);
 
-/// Opt-in skip of `std::thread::sleep(Duration::ZERO)` in [`wait`]
-/// (`VINT_FRAME_SKIP_ZERO_SLEEP=1`, off by default).
 /// When the last frame began, for even pacing ([`even_pacing`]).
 static LAST_BEGIN: Mutex<Option<Instant>> = Mutex::new(None);
 
@@ -44,6 +42,8 @@ fn even_pacing() -> bool {
     })
 }
 
+/// `VINT_FRAME_SKIP_ZERO_SLEEP=1` bypasses the zero-duration call to
+/// `pace_sleep`, which also returns immediately on a zero wait.
 fn skip_zero_sleep() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
@@ -140,7 +140,7 @@ const AS_SWITCH: u32 = u32::MAX;
 
 /// Asks for a frame-rate cap (frames a second, 0 none; `None`: as `VINT_FRAME_RATE` says), from any thread.
 pub fn ask_cap(rate: Option<u32>) {
-    ASKED_CAP.store(rate.unwrap_or(AS_SWITCH).min(AS_SWITCH), Ordering::Relaxed);
+    ASKED_CAP.store(rate.unwrap_or(AS_SWITCH), Ordering::Relaxed);
 }
 
 fn cap_interval() -> Cap {
@@ -149,39 +149,20 @@ fn cap_interval() -> Cap {
         AS_SWITCH => {
             *CAP.get_or_init(|| cap_from(std::env::var("VINT_FRAME_RATE").ok().as_deref()))
         }
-        rate => cap_from(Some(rate.to_string().as_str())),
+        rate => cap_for_rate(rate),
     }
 }
 
 fn cap_from(v: Option<&str>) -> Cap {
-    match v.and_then(|v| v.trim().parse::<u32>().ok()) {
-        Some(0) => Cap::Uncapped,
-        Some(r @ 1..=1000) => Cap::Rate(Duration::from_secs_f64(1.0 / f64::from(r))),
-        _ => Cap::None,
-    }
+    v.and_then(|v| v.trim().parse::<u32>().ok())
+        .map_or(Cap::None, cap_for_rate)
 }
 
-#[cfg(test)]
-mod cap_tests {
-    use super::*;
-
-    #[test]
-    fn cap_is_the_shortest_frame() {
-        assert_eq!(cap_from(None), Cap::None);
-        assert_eq!(cap_from(Some("0")), Cap::Uncapped);
-        assert_eq!(cap_from(Some("x")), Cap::None);
-        let Cap::Rate(forty) = cap_from(Some("40")) else {
-            panic!()
-        };
-        assert_eq!(forty, Duration::from_millis(25));
-        // 40 over the title's 60 interval: 25 ms; 30 keeps the title's 33.3 ms.
-        assert_eq!(Duration::from_micros(16_667).max(forty), forty);
-        let Cap::Rate(thirty) = cap_from(Some("30")) else {
-            panic!()
-        };
-        assert!(
-            thirty.as_micros() == 33_333 && Duration::from_micros(33_333).max(thirty) == thirty
-        );
+fn cap_for_rate(rate: u32) -> Cap {
+    match rate {
+        0 => Cap::Uncapped,
+        1..=1000 => Cap::Rate(Duration::from_secs_f64(1.0 / f64::from(rate))),
+        _ => Cap::None,
     }
 }
 
@@ -254,7 +235,13 @@ impl WaitTimer {
                 TIMER_ALL_ACCESS,
             )
         };
-        (!handle.is_null() && handle != INVALID_HANDLE_VALUE).then_some(Self(handle))
+        // Construct the owner only on success. Even a temporary WaitTimer
+        // calls CloseHandle on drop, which must never see a failure value.
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            None
+        } else {
+            Some(Self(handle))
+        }
     }
 
     fn wait(&self, duration: Duration) -> bool {
@@ -356,8 +343,6 @@ pub(crate) extern "system" fn wait(
         wait = Duration::ZERO;
     }
     crate::framewaits::slept(wait.min(limit).as_micros() as u64);
-    // Opt-in skip of `Sleep(0)` yields when a wait duration is already zero
-    // (late frames and zero-timeout origin polls).
     let skip_zero = skip_zero_sleep();
     let profile = crate::play_profile::Timer::begin();
     let hr = if wait > limit {
@@ -433,4 +418,34 @@ pub(crate) extern "system" fn statistics(
         unsafe { count.write(0) };
     }
     S_OK
+}
+
+#[cfg(test)]
+mod cap_tests {
+    use super::*;
+
+    #[test]
+    fn cap_is_the_shortest_frame() {
+        for rate in [0, 1, 60, 1000, 1001, u32::MAX] {
+            assert_eq!(cap_from(Some(&rate.to_string())), cap_for_rate(rate));
+        }
+        assert_eq!(cap_for_rate(1), Cap::Rate(Duration::from_secs(1)));
+        assert_eq!(cap_for_rate(1000), Cap::Rate(Duration::from_millis(1)));
+        assert_eq!(cap_for_rate(1001), Cap::None);
+        assert_eq!(cap_from(None), Cap::None);
+        assert_eq!(cap_from(Some("0")), Cap::Uncapped);
+        assert_eq!(cap_from(Some("x")), Cap::None);
+        let Cap::Rate(forty) = cap_from(Some("40")) else {
+            panic!()
+        };
+        assert_eq!(forty, Duration::from_millis(25));
+        // 40 over the title's 60 interval: 25 ms; 30 keeps the title's 33.3 ms.
+        assert_eq!(Duration::from_micros(16_667).max(forty), forty);
+        let Cap::Rate(thirty) = cap_from(Some("30")) else {
+            panic!()
+        };
+        assert!(
+            thirty.as_micros() == 33_333 && Duration::from_micros(33_333).max(thirty) == thirty
+        );
+    }
 }

@@ -36,13 +36,9 @@ use std::cell::Cell;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
 use iced_x86::{Decoder, DecoderOptions, FlowControl};
-use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
-use windows_sys::Win32::System::Memory::{
-    MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READ, PAGE_READWRITE, VirtualAlloc, VirtualProtect,
-};
-use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 use crate::detour::{DetourError, detour};
+use crate::thunks::{Allocation, CALLBACK_SIZE, callback_stub};
 
 /// The most slots that can be added.
 pub const MAX_ADDED: usize = 16;
@@ -166,7 +162,7 @@ extern "C" fn end(entry: *const Entry) {
     }
 }
 
-/// One run of the function at [rbx] with the arguments the thunk saved.
+/// One run of the function at `[rbx]` with the arguments the thunk saved.
 macro_rules! run {
     () => {
         "
@@ -392,71 +388,78 @@ pub fn replayed() -> usize {
 /// Each range is a whole function of mapped title code; no title code runs
 /// yet.
 pub unsafe fn replay_install(functions: &[(usize, usize, u32)]) -> Vec<(usize, DetourError)> {
-    // One stub per function: `mov r11, entry; mov rax, thunk; jmp rax`.
-    const STUB: usize = 24;
-    let entries: &'static [Entry] = Vec::leak(
-        functions
-            .iter()
-            .map(|&(.., dirty)| Entry {
-                original: AtomicUsize::new(0),
-                dirty,
-            })
-            .collect(),
-    );
-    let bytes = (functions.len() * STUB).max(1);
-    // SAFETY: a fresh allocation of ours.
-    let stubs = unsafe {
-        VirtualAlloc(
-            std::ptr::null(),
-            bytes,
-            MEM_COMMIT | MEM_RESERVE,
-            PAGE_READWRITE,
-        )
-    } as usize;
-    let mut failed = Vec::new();
-    if stubs == 0 {
+    if functions.is_empty() {
+        return Vec::new();
+    }
+    let Ok(stubs) = Allocation::new(functions.len() * CALLBACK_SIZE) else {
         return functions
             .iter()
             .map(|&(target, ..)| (target, DetourError::NoRoom(target)))
             .collect();
-    }
+    };
+    let entries: Box<[Entry]> = functions
+        .iter()
+        .map(|&(.., dirty)| Entry {
+            original: AtomicUsize::new(0),
+            dirty,
+        })
+        .collect();
     for (i, entry) in entries.iter().enumerate() {
-        let mut code = [0xCCu8; STUB];
-        code[..2].copy_from_slice(&[0x49, 0xBB]);
-        code[2..10].copy_from_slice(&(entry as *const Entry as u64).to_le_bytes());
-        code[10..12].copy_from_slice(&[0x48, 0xB8]);
-        code[12..20].copy_from_slice(&(vint_replay_thunk as *const () as u64).to_le_bytes());
-        code[20..22].copy_from_slice(&[0xFF, 0xE0]);
+        let code = callback_stub(
+            entry as *const Entry as usize,
+            vint_replay_thunk as *const () as usize,
+        );
         // SAFETY: inside the allocation above, still writable.
         unsafe {
-            std::ptr::copy_nonoverlapping(code.as_ptr(), (stubs + i * STUB) as *mut u8, STUB)
+            std::ptr::copy_nonoverlapping(
+                code.as_ptr(),
+                stubs.base().add(i * CALLBACK_SIZE),
+                code.len(),
+            )
         };
     }
-    let mut old = 0u32;
-    // SAFETY: the allocation above.
-    unsafe {
-        VirtualProtect(stubs as *const _, bytes, PAGE_EXECUTE_READ, &mut old);
-        FlushInstructionCache(GetCurrentProcess(), stubs as *const _, bytes);
+    if stubs.seal().is_err() {
+        return functions
+            .iter()
+            .map(|&(target, ..)| (target, DetourError::Protect(stubs.base() as usize)))
+            .collect();
     }
+    let mut failed = Vec::new();
     for (i, &(target, end, _)) in functions.iter().enumerate() {
-        // SAFETY: a whole function of mapped code, by contract; the detour
-        // displaces whole instructions with no branch among them and none
-        // into them, found by decoding.
+        // SAFETY: by contract these are whole functions. Each stub and its
+        // entry stay alive if any function starts referring to this block.
         let placed = unsafe {
-            match displaced(target, end) {
-                Some((bytes, relative)) => detour(
-                    target,
-                    &bytes,
-                    &relative,
-                    stubs + i * STUB,
-                    &entries[i].original,
-                ),
-                None => Err(DetourError::OtherCode(target)),
-            }
+            detour_found(
+                target,
+                end,
+                stubs.base().add(i * CALLBACK_SIZE) as usize,
+                &entries[i].original,
+            )
         };
         if let Err(e) = placed {
             failed.push((target, e));
         }
     }
+    if failed.len() != functions.len() {
+        stubs.publish();
+        Box::leak(entries);
+    }
     failed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_and_unusable_replay_groups_leave_no_installed_entries() {
+        let code = [0xc3u8]; // An immediate return has no room for a detour.
+        let start = code.as_ptr() as usize;
+        // SAFETY: a complete synthetic function, never running.
+        unsafe {
+            assert!(replay_install(&[]).is_empty());
+            let failed = replay_install(&[(start, start + code.len(), 0)]);
+            assert!(matches!(failed.as_slice(), [(at, DetourError::OtherCode(_))] if *at == start));
+        }
+    }
 }

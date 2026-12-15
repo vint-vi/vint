@@ -245,19 +245,18 @@ pub(crate) fn set_vehicle_auto_center_mode(mode: crate::modules::gameinput::mnk:
 /// persisting to `bindings.ini` and syncing the environment variable.
 pub fn toggle_vehicle_auto_center() -> u8 {
     use crate::modules::gameinput::mnk::AutoCenterMode;
+    let advance = |v| match v {
+        AUTO_CENTER_MODE_AUTO => AUTO_CENTER_MODE_OFF,
+        AUTO_CENTER_MODE_OFF => AUTO_CENTER_MODE_ON,
+        _ => AUTO_CENTER_MODE_AUTO,
+    };
+    #[allow(
+        deprecated,
+        reason = "AtomicU8::try_update requires Rust 1.95, MSRV is 1.88"
+    )]
     let next = AUTO_CENTER_MODE
-        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| {
-            Some(match v {
-                AUTO_CENTER_MODE_AUTO => AUTO_CENTER_MODE_OFF,
-                AUTO_CENTER_MODE_OFF => AUTO_CENTER_MODE_ON,
-                _ => AUTO_CENTER_MODE_AUTO,
-            })
-        })
-        .map(|v| match v {
-            AUTO_CENTER_MODE_AUTO => AUTO_CENTER_MODE_OFF,
-            AUTO_CENTER_MODE_OFF => AUTO_CENTER_MODE_ON,
-            _ => AUTO_CENTER_MODE_AUTO,
-        })
+        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| Some(advance(v)))
+        .map(advance)
         .unwrap_or(AUTO_CENTER_MODE_AUTO);
     let mode = AutoCenterMode::from_index(next as usize);
     #[cfg(not(test))]

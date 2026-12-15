@@ -4,6 +4,7 @@
 //! console title may link against. That is the map the runtime needs to
 //! decide which of our implementations answers which import.
 
+use object::FileKind;
 use object::read::archive::ArchiveFile;
 use object::read::coff::{ImportFile, ImportName, ImportType};
 
@@ -34,6 +35,8 @@ pub struct ImportLibrary {
 }
 
 impl ImportLibrary {
+    /// Collects unique short imports in sorted order. A malformed short
+    /// import fails the parse. Other object formats count as ordinary members.
     pub fn parse(data: &[u8]) -> Result<Self, PeError> {
         let archive = ArchiveFile::parse(data)?;
         let mut lib = ImportLibrary::default();
@@ -56,10 +59,14 @@ impl ImportLibrary {
                         ImportType::Const => LibImportKind::Const,
                     },
                 }),
+                Err(error) if matches!(FileKind::parse(bytes), Ok(FileKind::CoffImport)) => {
+                    return Err(error.into());
+                }
                 Err(_) => lib.other_members += 1,
             }
         }
-        lib.imports.sort();
+        // Equal records are interchangeable and about to be collapsed.
+        lib.imports.sort_unstable();
         lib.imports.dedup();
         Ok(lib)
     }

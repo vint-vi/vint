@@ -2,7 +2,7 @@
 id: "copy"
 title: "Copy queue timestamps and per-frame render checks"
 kind: "runbook"
-revision: "7f9a30373fc712ffde3bdec0cd7f7dc26ae4c5e5"
+revision: "3b97bc37fdca6be84b7e2a239c64eaed615ffdb5cedb55a688f199f4e58b2e28"
 tags: ["gpu","copy","fence","upload","profile","render","quality","flight","vint"]
 symbols: ["VINT_COPY_TIMESTAMPS","VINT_RENDER_AUDIT","Host::probe_batch","Host::behind_copies","Host::copies_behind_queues","audit_drop","copy_profile","VINT_LOCAL_UPLOAD_MIB","VINT_GRAPHICS_UPLOAD_KIB","VINT_GRAPHICS_PIECES_KIB","copy_route_device_replay"]
 ---
@@ -11,11 +11,15 @@ symbols: ["VINT_COPY_TIMESTAMPS","VINT_RENDER_AUDIT","Host::probe_batch","Host::
 
 The [GPU profile](gpupasses.md) groups gaps between graphics lists using the next send's wait mask. A copy-only mask can include scheduling, unmarked work and delays after the copy queue finishes. Use this probe to locate time within each such gap. Use the [producer trace](producers.md) for the period before a send.
 
+## Reading cold-skip results
+
+Compare `VINT_COLD_SKIP=0` with the default in separate processes. The switch affects the [shadow journal scan](memory.md) for a 2 MiB chunk. It leaves copy queue routing independent. Keep the routing, source ranges and cache history fixed. Check the copied bytes and both overlapping readers as well as the page count.
+
 ## Collection
 
 In a private bench flight, enable `VINT_CARD_TIMES=1`, `VINT_CARD_CLOCK=1`, `VINT_GPU_PROFILE=1`, `VINT_RENDER_AUDIT=1` and `VINT_COPY_TIMESTAMPS=1`. Use a control with only the last flag off. Keep all GPU marks and these two VINT flags off for scored FPS comparisons. Use the same warm driver checks, isolated saves and workload for both arms. See [capture settings](capture.md).
 
-The [copy probe](../../crates/vint-gpu/src/host/copy_probe.rs#L156) checks device support and logs a warning on failure. It adds two timestamps and one resolve to each [copy list](../../crates/vint-gpu/src/host.rs#L8328). It uses a separate heap and mapped readback ring. Read a pair only after the existing [copy queue signal](../../crates/vint-gpu/src/host.rs#L8687) covering its list has completed. No extra queue wait or signal is issued by the probe. A pair is never reused while in flight. Loss invalidates a capture. A missing timestamp capability or no copy traffic leaves no measurements. The extra query commands and resolves can change scheduling and list time.
+The [copy probe](../../crates/vint-gpu/src/host/copy_probe.rs#L156) checks device support and logs a warning on failure. It adds two timestamps and one resolve to each [copy list](../../crates/vint-gpu/src/host.rs#L8206). It uses a separate heap and mapped readback ring. Read a pair only after the existing [copy queue signal](../../crates/vint-gpu/src/host.rs#L8556) covering its list has completed. No extra queue wait or signal is issued by the probe. A pair is never reused while in flight. Loss invalidates a capture. A missing timestamp capability or no copy traffic leaves no measurements. The extra query commands and resolves can change scheduling and list time.
 
 Run `python -B tools/gpu_profile.py <folder>` and `python -B tools/copy_profile.py <folder>`. The [reader](../../tools/copy_profile.py) expects a complete single lap with pre-roll and post-roll. Check profile loss, calibration p99, sends, completion coverage, device health and excessive inversions. Reconcile the sum of the split copy gaps against the graphics queue's copy-only gap total.
 
@@ -31,7 +35,7 @@ The [profile writer](../../crates/vint-gpu/src/gpu_profile.rs#L291) appends thes
 | V | CPU time in µs, frame, render width and height, upscale width and height, generated count setting, title reset flag |
 | E | CPU time in µs, frame, missed command class, base pipeline state, high and low halves of the pipeline key |
 
-The D class bits are 1 for fed heap, 2 for object, 4 for taken buffer and 8 for pieces. Counts refer to ranges after overlap pruning and before adjacent copies merge. More than one batch can precede a signal. The reverse-wait grouping uses the [host queue signals](../../crates/vint-gpu/src/host.rs#L11341) observed between successive groups of packets. This associates queue operations by time. It does not identify which resource was read.
+The D class bits are 1 for fed heap, 2 for object, 4 for taken buffer and 8 for pieces. Counts refer to ranges after overlap pruning and before adjacent copies merge. More than one batch can precede a signal. The reverse-wait grouping uses the [host queue signals](../../crates/vint-gpu/src/host.rs#L11201) observed between successive groups of packets. This associates queue operations by time. It does not identify which resource was read.
 
 The copy interval starts at the later of the previous graphics list end and the next send sample. The split includes earlier outstanding copies before the target fence's first marked list (`prior`), uncovered time before that first mark (`before`), the union of the target lists (`marked`), holes between them (`between`) and time after the final mark (`after`). The final mark precedes the resolve and signal. Relative clock error matters at short durations. Timestamp coverage measures elapsed intervals, including possible stalls. Cross-check CPU fence observations and independent queue activity before inferring a critical dependency.
 
@@ -63,7 +67,7 @@ All 2,836 and 2,857 FSR calls in the two wall-time windows used 1712×960 → 25
 
 Both [limits](../../crates/vint-gpu/src/host/copy_route.rs#L18) default to zero. With `VINT_COPY_ON_GRAPHICS=0`, set `VINT_GRAPHICS_UPLOAD_KIB=2048` to test small object and taken batches. Independently, `VINT_GRAPHICS_PIECES_KIB` controls geometry pieces. Reject a whole batch if empty, over budget, mixed between pieces and other classes, or behind unsignalled copy work. The predicate uses the original size before pruning. It never splits a batch. The fed heap has a separate send path. Invalid limits disable the corresponding route.
 
-The [hybrid send](../../crates/vint-gpu/src/host.rs#L8639) first orders graphics behind previous copy signals. It then uses the [existing graphics upload path](../../crates/vint-gpu/src/host.rs#L8181) and its compute dependencies, leaving sparse mappings and later reverse waits intact. A Z U record reports CPU time in µs, submission number, class mask, range count and original bytes for each diverted batch. Compare copy gaps, extra graphics-list cost, idle time and complete timing-off flights. Disable both limits and restart to roll back.
+The [hybrid send](../../crates/vint-gpu/src/host.rs#L8508) first orders graphics behind previous copy signals. It then uses the [existing graphics upload path](../../crates/vint-gpu/src/host.rs#L8085) and its compute dependencies, leaving sparse mappings and later reverse waits intact. A Z U record reports CPU time in µs, submission number, class mask, range count and original bytes for each diverted batch. Compare copy gaps, extra graphics-list cost, idle time and complete timing-off flights. Disable both limits and restart to roll back.
 
 ## 2 MiB object routing result
 
@@ -90,7 +94,7 @@ Run the [device replay](../../crates/vint-gpu/src/host/copy_route.rs#L131) in a 
 
 Two marked release flights on `cfbb8e36eb94e60a…` used the same 2560×1440 Quality mode. `pre7hottimed` staged 23.59 MB in 84 writes per present for 3.60 ms of CPU time. `pre7local128timed` allocated 96 MiB locally. All 23.89 MB across 84 writes per present went through those arenas in 3.66 ms. Copy-only gaps changed from 5.253 to 3.622 ms, pre-send gaps from 6.556 to 7.461 ms and the independent idle counter from 6.953 to 7.802 ms. Neither flight reported missed submissions. GPU pass marks were on in both.
 
-For per-write attribution, enable `VINT_UPLOAD_PROFILE=1` in addition to `VINT_RENDER_AUDIT=1` and the GPU trace. [Z O records](../../crates/vint-gpu/src/shadow.rs#L4468) contain completion time in µs, thread, elapsed ns, bytes, heap location, read classification, object flags and upload reason. Z A counts are attributed when the batch is taken. [Acquisition timers](../../crates/vint-gpu/src/shadow.rs#L4360) produce Z W rows with time, submission number and three pairs of count and elapsed ns. These cover first use while holding the map, later writes and the submitter. [Read the report](../../tools/copy_profile.py) for overlap with the pre-send window. Acquisition includes the uncontended cost. The write time includes the source read, destination write and bookkeeping inside the timed scope.
+For per-write attribution, enable `VINT_UPLOAD_PROFILE=1` in addition to `VINT_RENDER_AUDIT=1` and the GPU trace. [Z O records](../../crates/vint-gpu/src/shadow.rs#L4402) contain completion time in µs, thread, elapsed ns, bytes, heap location, read classification, object flags and upload reason. Z A counts are attributed when the batch is taken. [Acquisition timers](../../crates/vint-gpu/src/shadow.rs#L4294) produce Z W rows with time, submission number and three pairs of count and elapsed ns. These cover first use while holding the map, later writes and the submitter. [Read the report](../../tools/copy_profile.py) for overlap with the pre-send window. Acquisition includes the uncontended cost. The write time includes the source read, destination write and bookkeeping inside the timed scope.
 
 ## Paired flights with GPU timing off
 

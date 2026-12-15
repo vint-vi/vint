@@ -26,8 +26,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
 
+#[path = "src/release_version.rs"]
+mod release_version;
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=src/release_version.rs");
     println!("cargo:rerun-if-env-changed=VINT_BUILD_VERSION");
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKVersion,DATA");
@@ -47,24 +51,10 @@ fn main() {
 /// A portable install can learn the exact runner version without executing
 /// a download or modifying the version of the surrounding package.
 fn version_resource(version: &str) {
-    let parts: Vec<_> = version.split('.').collect();
-    assert!(
-        parts.len() == 4
-            && parts[0].len() == 4
-            && parts[1].len() == 2
-            && parts[2].len() == 2
-            && parts[3].len() <= 5
-            && parts
-                .iter()
-                .all(|p| p.bytes().all(|c| c.is_ascii_digit())
-                    && p.parse::<u16>().is_ok_and(|n| n > 0)),
-        "VINT_BUILD_VERSION must be YYYY.MM.DD.N with a revision in 1..=65535"
+    let [year, month, day, revision] = release_version::parse(version).expect(
+        "VINT_BUILD_VERSION must be a real YYYY.MM.DD.N date in 1980..=2107 with an unpadded revision in 1..=65535",
     );
-    let numeric = parts
-        .iter()
-        .map(|p| p.parse::<u16>().unwrap().to_string())
-        .collect::<Vec<_>>()
-        .join(",");
+    let numeric = format!("{year},{month},{day},{revision}");
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     let rc = out.join("vint-version.rc");
     let res = out.join("vint-version.res");
@@ -129,13 +119,26 @@ fn profile(name: &str) -> Option<&'static str> {
 }
 
 fn modified(path: &Path) -> Option<SystemTime> {
-    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+    match std::fs::metadata(path).and_then(|m| m.modified()) {
+        Ok(time) => Some(time),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => panic!("{}: {e}", path.display()),
+    }
+}
+
+fn entries(dir: &Path) -> impl Iterator<Item = PathBuf> {
+    std::fs::read_dir(dir)
+        .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
+        .map(|entry| {
+            entry
+                .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
+                .path()
+        })
 }
 
 /// The newest include under `dir`, by modification time.
 fn newest_include(dir: &Path, newest: &mut Option<SystemTime>) {
-    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let path = entry.path();
+    for path in entries(dir) {
         if path.is_dir() {
             newest_include(&path, newest);
         } else if matches!(
@@ -207,34 +210,29 @@ fn compile(dxc: &Path, from: &Path, to: &Path, profile: &str) -> Result<(), Stri
 
 fn replacements() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
+    let shaders = repo.join("shaders");
+    let sources = shaders.join("replace");
+    let out = repo.join("target").join("shader-replace");
+    println!("cargo:rerun-if-changed={}", shaders.display());
+    println!("cargo:rerun-if-env-changed=DXC");
+    let mut include = None;
+    newest_include(&shaders, &mut include);
+    let compiler = dxc();
+    replacements_in(&sources, &out, include, &compiler);
+    // The launcher's VINT_VIGNETTE=on variant substitutes the title's final vignette pass.
     replacements_in(
-        &repo.join("shaders").join("replace"),
-        &repo.join("target").join("shader-replace"),
-    );
-    // Variants read in place of a replacement by a launch switch (the final pass with the title's vignette:
-    // VINT_VIGNETTE=on).
-    replacements_in(
-        &repo.join("shaders").join("replace").join("vignette"),
-        &repo.join("target").join("shader-replace").join("vignette"),
+        &sources.join("vignette"),
+        &out.join("vignette"),
+        include,
+        &compiler,
     );
 }
 
-fn replacements_in(sources: &Path, out: &Path) {
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
-    let shaders = repo.join("shaders");
-    let (sources, out) = (sources.to_path_buf(), out.to_path_buf());
-    println!("cargo:rerun-if-changed={}", shaders.display());
+fn replacements_in(sources: &Path, out: &Path, include: Option<SystemTime>, compiler: &Path) {
     println!("cargo:rerun-if-changed={}", out.display());
-    println!("cargo:rerun-if-env-changed=DXC");
-    let Ok(entries) = std::fs::read_dir(&sources) else {
-        return;
-    };
-    let mut files: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    let mut files: Vec<_> = entries(sources).collect();
     files.sort();
-    std::fs::create_dir_all(&out).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
-    let mut include = None;
-    newest_include(&shaders, &mut include);
-    let mut compiler: Option<PathBuf> = None;
+    std::fs::create_dir_all(out).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
     let mut failed: Vec<String> = Vec::new();
     for path in &files {
         let (Some(name), Some(kind)) = (
@@ -253,10 +251,11 @@ fn replacements_in(sources: &Path, out: &Path) {
             ));
             continue;
         };
-        let from = modified(path);
+        let from =
+            modified(path).unwrap_or_else(|| panic!("missing shader source {}", path.display()));
         if kind != "hlsl" {
             let to = out.join(format!("{name}.{kind}"));
-            if modified(&to) < from
+            if modified(&to) < Some(from)
                 && let Err(e) = std::fs::copy(path, &to)
             {
                 failed.push(format!("{}: {e}", to.display()));
@@ -264,10 +263,10 @@ fn replacements_in(sources: &Path, out: &Path) {
             continue;
         }
         let to = out.join(format!("{name}.dxil"));
-        if modified(&to).is_some_and(|made| Some(made) >= from && Some(made) >= include) {
+        if modified(&to).is_some_and(|made| made >= from && Some(made) >= include) {
             continue;
         }
-        if let Err(e) = compile(compiler.get_or_insert_with(dxc), path, &to, profile) {
+        if let Err(e) = compile(compiler, path, &to, profile) {
             failed.push(e);
         }
     }

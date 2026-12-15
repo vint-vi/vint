@@ -599,8 +599,31 @@ struct Open {
     bindings: Arc<gpu::Bindings>,
 }
 
+// Keep a small pool per surface on the process's single host device.
+// The cap limits idle allocations, never the number of lists in flight.
+const CACHED_BINDINGS: usize = 8;
+
+fn acquire_bindings<T, E>(
+    pool: &mut Vec<Arc<T>>,
+    create: impl FnOnce() -> Result<T, E>,
+) -> Result<Arc<T>, E> {
+    // Both the open pass and the recorded list hold a reference. The list
+    // releases its copy only after retirement. Never rewrite a live heap.
+    for entry in pool.iter_mut() {
+        if Arc::get_mut(entry).is_some() {
+            return Ok(Arc::clone(entry));
+        }
+    }
+    let bindings = Arc::new(create()?);
+    if pool.len() < CACHED_BINDINGS {
+        pool.push(Arc::clone(&bindings));
+    }
+    Ok(bindings)
+}
+
 #[derive(Default)]
 struct State {
+    bindings: Vec<Arc<gpu::Bindings>>,
     work: Option<Arc<Work>>,
     last: Option<(u64, Camera)>,
     open: Option<Open>,
@@ -807,11 +830,12 @@ impl State {
         let Some(host) = crate::host::host() else {
             return false;
         };
-        let Ok(views) = gpu::Bindings::new(&host.device) else {
+        let Ok(bindings) =
+            acquire_bindings(&mut self.bindings, || gpu::Bindings::new(&host.device))
+        else {
             fail(channel, "adapter heap");
             return false;
         };
-        let bindings = Arc::new(views);
         let meta = src[2].id;
         let (frames, blend) = history_blend(self.history_frames, reset);
         let mut constants = packet.constants(&old, full);
@@ -1022,6 +1046,11 @@ pub(crate) fn defer_glass(
             // SAFETY: target is an otherwise unused dynamic slot from the
             // consumer list, filled once before the list's first execution.
             unsafe { device.CreateShaderResourceView(&current.work.images.colour, None, target) };
+            crate::shows::wrote(
+                target,
+                Some(&current.work.images.colour),
+                "as a deferred glass view",
+            );
             #[cfg(feature = "bench")]
             current.consumers.fetch_add(1, Ordering::Release);
             mark_consumer(channel);
@@ -1121,6 +1150,39 @@ impl Camera {
 mod tests {
     use super::*;
     use std::mem::{offset_of, size_of};
+
+    #[test]
+    fn only_reuse_bindings_after_the_open_pass_and_list_release_them() {
+        let mut pool = Vec::new();
+        let open = acquire_bindings(&mut pool, || Ok::<_, ()>(1)).unwrap();
+        let list = open.clone();
+        drop(open);
+        let active = acquire_bindings(&mut pool, || Ok::<_, ()>(2)).unwrap();
+        assert_eq!((*list, *active), (1, 2));
+        assert!(!Arc::ptr_eq(&list, &active));
+        assert_eq!(acquire_bindings(&mut pool, || Err(3)), Err(3));
+        drop(list);
+        let retired = acquire_bindings(&mut pool, || Err(4)).unwrap();
+        assert_eq!(*retired, 1);
+        assert_eq!(*active, 2);
+    }
+
+    #[test]
+    fn transient_list_pressure_does_not_expand_the_idle_binding_cache() {
+        let mut pool = Vec::new();
+        let live: Vec<_> = (0..CACHED_BINDINGS + 3)
+            .map(|i| acquire_bindings(&mut pool, || Ok::<_, ()>(i)).unwrap())
+            .collect();
+        for (i, item) in live.iter().enumerate() {
+            assert_eq!(**item, i);
+        }
+        drop(live);
+        assert_eq!(pool.len(), CACHED_BINDINGS);
+        for _ in 0..512 {
+            let item = acquire_bindings(&mut pool, || Err(())).unwrap();
+            assert!(*item < CACHED_BINDINGS);
+        }
+    }
 
     #[test]
     fn live_requests_are_applied_once_at_frame_boundaries_and_default_restores_startup() {

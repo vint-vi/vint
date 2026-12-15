@@ -8,9 +8,9 @@
 //! present and for the card's fence to reach the frame before's value,
 //! while the submit thread runs the calls it is posted and waits for the
 //! flip event before each present. The layer answers three of those: how
-//! long each call of the title's takes ([`call`]), how long the wait for a
-//! frame event sleeps ([`slept`]), and how long after the title's signal
-//! of a fence the fence has its value ([`signalled`], [`reached`]), which
+//! long each call of the title's takes (`call`), how long the wait for a
+//! frame event sleeps (`slept`), and how long after the title's signal
+//! of a fence the fence has its value (`signalled`, `reached`), which
 //! is what the render thread reads from the fence's memory.
 //!
 //! The title's own waits are semaphores between its threads, and polls
@@ -24,7 +24,7 @@
 //!
 //! When in the frame its threads work is told by what they call: the draws
 //! they record and the submissions they make, by the millisecond since the
-//! present before ([`happened`]). A stretch of the frame with neither is
+//! present before (`happened`). A stretch of the frame with neither is
 //! one in which the title records nothing and submits nothing. What its
 //! threads do otherwise is theirs, and is in the sampled profile's shares
 //! of a processor by thread.

@@ -62,12 +62,21 @@ fn cold_skip_now() -> bool {
         1 => true,
         _ => {
             static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-            let on = (EPOCH.get_or_init(std::time::Instant::now).elapsed().as_secs() / 20).is_multiple_of(2);
+            let on = (EPOCH
+                .get_or_init(std::time::Instant::now)
+                .elapsed()
+                .as_secs()
+                / 20)
+                .is_multiple_of(2);
             static LAST: AtomicU8 = AtomicU8::new(2);
             if LAST.swap(u8::from(on), Ordering::Relaxed) != u8::from(on) {
                 tracing::info!(
                     "refreshes (VINT_COLD_SKIP=alt) from now: {}",
-                    if on { "ON, unwritten chunks passed over" } else { "off, every page looked at" }
+                    if on {
+                        "ON, unwritten chunks passed over"
+                    } else {
+                        "off, every page looked at"
+                    }
                 );
             }
             on
@@ -85,12 +94,22 @@ fn cold_skip_counted(looked: u64, passed: u64) {
     static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     COLD_SKIP[0].fetch_add(looked, Ordering::Relaxed);
     COLD_SKIP[1].fetch_add(passed, Ordering::Relaxed);
-    let secs = EPOCH.get_or_init(std::time::Instant::now).elapsed().as_secs();
+    let secs = EPOCH
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_secs();
     let last = COLD_SKIP[2].load(Ordering::Relaxed);
-    if secs < last + 30 || COLD_SKIP[2].compare_exchange(last, secs, Ordering::Relaxed, Ordering::Relaxed).is_err() {
+    if secs < last + 30
+        || COLD_SKIP[2]
+            .compare_exchange(last, secs, Ordering::Relaxed, Ordering::Relaxed)
+            .is_err()
+    {
         return;
     }
-    let (looked, passed) = (COLD_SKIP[0].swap(0, Ordering::Relaxed), COLD_SKIP[1].swap(0, Ordering::Relaxed));
+    let (looked, passed) = (
+        COLD_SKIP[0].swap(0, Ordering::Relaxed),
+        COLD_SKIP[1].swap(0, Ordering::Relaxed),
+    );
     let span = (secs - last).max(1) as f64;
     tracing::info!(
         "refreshes (VINT_COLD_SKIP), {span:.0} s: {:.0} pages of 64 KiB a second looked at, {:.0} passed over ({:.1}% passed over)",
@@ -116,11 +135,8 @@ pub(crate) struct Shadow {
     len: u64,
     /// Per page of title memory from `start`'s on: the write-watch asking
     /// after which it was last copied (0: never).
-    copied: Mutex<Vec<u64>>,
-    /// Per 2 MiB chunk the copy touches: the journal's mark for it plus one
-    /// when a walk last left every page of it fresh, 0 if none
-    /// ([`cold_skip`]). Locked inside `copied`'s lock.
-    verified: Mutex<Vec<u64>>,
+    /// The chunk marks that can skip a walk are protected by the same lock.
+    copied: Mutex<cold_skip::History>,
     /// Whether the memory is write-watched: unknown, yes, no.
     watched: AtomicU8,
     /// Ranges shaders of a submission not yet copied back may be writing:
@@ -149,7 +165,7 @@ pub(crate) struct Shadow {
     /// A number no other copy has had. Its address is no name for a copy:
     /// one let go and another made may share it.
     id: u64,
-    /// With [`cards`], for a big title buffer: `buffer` is in the card's
+    /// With [`card_for`], for a big title buffer: `buffer` is in the card's
     /// own memory, and this is the rest of the copy.
     card: Option<Card>,
     /// The frame a title buffer's copy was last asked for in (for the
@@ -208,7 +224,7 @@ struct Lines {
     made: Mutex<Vec<(u64, ID3D12Resource)>>,
 }
 
-/// What a copy in the card's memory ([`cards`]) has beside the buffer
+/// What a copy in the card's memory ([`card_for`]) has beside the buffer
 /// shaders see.
 struct Card {
     /// The CPU's side, in the PC's memory: what `data` maps. Title memory
@@ -1239,7 +1255,7 @@ pub(crate) fn find_all(work: &[(Arc<Shadow>, usize, usize)]) -> Vec<Vec<(usize, 
 /// For each of `scans` (where a copy's bytes are, where its snapshot's
 /// are, the title address the copy starts at, offsets from and to): the
 /// 64 KiB pieces (cut at multiples of 64 KiB of title memory, as
-/// [`Shadow::differing`] cuts them) of `[from, to)` whose bytes differ, as
+/// for the write watch) of `[from, to)` whose bytes differ, as
 /// (offset, bytes) in order. On several threads ([`wide`]), in pieces of
 /// work of about [`WIDE_JOB`] bytes that hold whole pieces.
 fn find_pieces(scans: Vec<(usize, usize, usize, usize, usize)>) -> Vec<Vec<(usize, usize)>> {
@@ -1690,7 +1706,7 @@ pub(crate) fn window_use() -> [u64; 7] {
     let loose = LOOSE.lock().unwrap_or_else(|e| e.into_inner());
     for s in loose.values() {
         let copied = s.copied.lock().unwrap_or_else(|e| e.into_inner());
-        let pages = copied.iter().filter(|&&at| at != 0).count() as u64;
+        let pages = copied.pages.iter().filter(|&&at| at != 0).count() as u64;
         out[0] += (pages * PAGE as u64).min(s.len);
         if crate::host::references(&s.buffer) > 1 {
             out[1] += 1;
@@ -2148,8 +2164,7 @@ impl Shadow {
             gpu,
             start,
             len,
-            copied: Mutex::new(vec![0; pages as usize]),
-            verified: Mutex::new(Vec::new()),
+            copied: Mutex::new(cold_skip::History::new(pages as usize)),
             watched: AtomicU8::new(0),
             pending: Mutex::default(),
             has_pending: std::sync::atomic::AtomicBool::new(false),
@@ -2462,8 +2477,8 @@ impl Shadow {
         self.uploaded.is_some()
     }
 
-    /// The buffer object this is the copy of (the heap pass's batch,
-    /// `crate::host::OwnedBatch`; the bind path's repeat check).
+    /// The buffer object for the bind path's repeat check.
+    #[cfg(feature = "diagnostics")]
     pub(crate) fn object(&self) -> Option<&Arc<crate::bufobj::Object>> {
         self.uploaded.as_ref()
     }
@@ -2988,6 +3003,7 @@ impl Shadow {
                     .any(|(page, write)| {
                         page >= base
                             && copied
+                                .pages
                                 .get(page - base)
                                 .is_none_or(|&at| at == 0 || write > at)
                     })
@@ -3062,6 +3078,7 @@ impl Shadow {
                     .filter(|&(page, write)| {
                         page >= base
                             && copied
+                                .pages
                                 .get(page - base)
                                 .is_none_or(|&at| at == 0 || write > at)
                     })
@@ -3139,7 +3156,7 @@ impl Shadow {
                 // only whole pages, and the page is looked at again.
                 if (page * PAGE).max(start) >= a && ((page + 1) * PAGE).min(end) <= e {
                     let mut copied = self.copied.lock().unwrap_or_else(|e| e.into_inner());
-                    if let Some(at) = copied.get_mut(page - base) {
+                    if let Some(at) = copied.pages.get_mut(page - base) {
                         *at = now;
                     }
                 }
@@ -3191,10 +3208,10 @@ impl Shadow {
         }
         // Final ranges there (`crate::finals`): taken once per generation,
         // never asked about; the rest as below.
-        if crate::finals::touches(from, to) {
-            if let Some(bytes) = self.update_final(&outside(from, to, busy.clone())) {
-                return bytes;
-            }
+        if crate::finals::touches(from, to)
+            && let Some(bytes) = self.update_final(&outside(from, to, busy.clone()))
+        {
+            return bytes;
         }
         if !busy.is_empty() {
             // Around ranges shaders are writing: the gaps, each as below
@@ -3346,7 +3363,7 @@ impl Shadow {
                 }
                 _ => 0,
             };
-            let at = &mut copied[page - base];
+            let at = &mut copied.pages[page - base];
             if *at == 0 || write > *at {
                 stale.push(Some(*at == 0));
                 if (page * PAGE).max(start) >= span.0 && ((page + 1) * PAGE).min(end) <= span.1 {
@@ -3392,7 +3409,7 @@ impl Shadow {
         if self.watched.load(Ordering::Relaxed) != NOT_WATCHED {
             #[cfg(feature = "diagnostics")]
             let asking = std::time::Instant::now();
-            if let Some((now, written)) = crate::watch::writes(from, to) {
+            if let Some(changes) = crate::watch::changes(from, to, cold_skip_now()) {
                 self.watched.store(1, Ordering::Relaxed);
                 #[cfg(feature = "diagnostics")]
                 {
@@ -3401,12 +3418,7 @@ impl Shadow {
                     crate::regions::asked(from, us);
                     crate::askwhy::asked(from, to, us);
                 }
-                let chunk_marks = if cold_skip_now() {
-                    crate::watch::chunk_marks_for(from, to)
-                } else {
-                    Vec::new()
-                };
-                let copied = self.copy_stale(from, to, now, &written, &chunk_marks);
+                let copied = self.copy_stale(from, to, &changes);
                 #[cfg(feature = "diagnostics")]
                 {
                     use crate::copystat::{C, add};
@@ -3431,98 +3443,16 @@ impl Shadow {
         to - from
     }
 
-    /// Copies the pages of `[from, to)` written after their last copy
-    /// (`written`: last writes by page, in page order; `now`: this
-    /// asking), whole pages within the buffer.
-    fn copy_stale(
-        &self,
-        from: usize,
-        to: usize,
-        now: u64,
-        written: &[(usize, u64)],
-        chunk_marks: &[(usize, u64)],
-    ) -> usize {
-        let base = self.start as usize / PAGE;
-        let mut copied = self.copied.lock().unwrap_or_else(|e| e.into_inner());
-        let mut verified = self.verified.lock().unwrap_or_else(|e| e.into_inner());
-        let mut writes = written.iter().peekable();
-        let mut marks = chunk_marks.iter().peekable();
-        let (mut bytes, mut run) = (0, None::<usize>);
-        let last = (to - 1) / PAGE;
-        let chunk_pages = cold_skip::CHUNK_PAGES;
-        let last_chunk = last / chunk_pages;
-        if verified.len() <= last_chunk {
-            verified.resize(last_chunk + 1, 0);
-        }
-        let mut page = from / PAGE;
-        while page <= last {
-            let chunk = page / chunk_pages;
-            let chunk_mark = match marks.peek() {
-                Some(&&(c, m)) if c == chunk => {
-                    marks.next();
-                    m
-                }
-                _ => 0,
-            };
-            // Only a chunk wholly inside [from, to) can be passed over:
-            // a partial chunk's pages outside the range were not verified.
-            let chunk_lo = chunk * chunk_pages * PAGE;
-            let chunk_hi = (chunk + 1) * chunk_pages * PAGE;
-            let whole = chunk_lo >= from && chunk_hi <= to;
-            if whole && chunk_mark < verified[chunk] {
-                // Nothing written in this chunk since it was left fresh.
-                cold_skip_counted(0, chunk_pages as u64);
-                page = (chunk + 1) * chunk_pages;
-                if let Some(first) = run.take() {
-                    bytes += self.copy((first * PAGE).max(from), (page * PAGE).min(to));
-                }
-                continue;
-            }
-            let chunk_end = ((chunk + 1) * chunk_pages).min(last + 1);
-            let mut all_fresh = whole;
-            while page < chunk_end {
-                let write = match writes.peek() {
-                    Some(&&(p, w)) if p == page => {
-                        writes.next();
-                        w
-                    }
-                    _ => 0,
-                };
-                let at = &mut copied[page - base];
-                if *at == 0 || write > *at {
-                    all_fresh = false;
-                    #[cfg(feature = "diagnostics")]
-                    {
-                        let (x, y) = ((page * PAGE).max(from), ((page + 1) * PAGE).min(to));
-                        crate::regions::why(
-                            x,
-                            y,
-                            if *at == 0 {
-                                crate::regions::Why::First
-                            } else {
-                                crate::regions::Why::Written
-                            },
-                        );
-                        crate::askwhy::said(y - x);
-                    }
-                    let (start, end) = (self.start as usize, (self.start + self.len) as usize);
-                    if (page * PAGE).max(start) >= from && ((page + 1) * PAGE).min(end) <= to {
-                        *at = now;
-                    }
-                    run.get_or_insert(page);
-                } else if let Some(first) = run.take() {
-                    bytes += self.copy((first * PAGE).max(from), (page * PAGE).min(to));
-                }
-                cold_skip_counted(1, 0);
-                page += 1;
-            }
-            if all_fresh {
-                verified[chunk] = chunk_mark + 1;
-            }
-        }
-        if let Some(first) = run {
-            bytes += self.copy((first * PAGE).max(from), ((last + 1) * PAGE).min(to));
-        }
+    /// Copy dirty pages while their history is locked. A newer write can
+    /// never be certified by a chunk mark read after this snapshot.
+    fn copy_stale(&self, from: usize, to: usize, changes: &crate::watch::Changes) -> usize {
+        let range = self.start as usize..(self.start + self.len) as usize;
+        let (bytes, looked, passed) = self
+            .copied
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .refresh(range, from..to, changes, |a, b| self.copy(a, b));
+        cold_skip_counted(looked, passed);
         bytes
     }
 
@@ -3616,7 +3546,7 @@ impl Shadow {
     }
 
     /// Whether shaders read and write this copy in the card's own memory
-    /// ([`cards`]).
+    /// ([`card_for`]).
     pub(crate) fn carded(&self) -> bool {
         self.card.is_some()
     }
@@ -3902,6 +3832,10 @@ fn buffers_mut() -> std::sync::RwLockWriteGuard<'static, Buffers> {
 /// ([`buffers_mut`]).
 static OPENED: AtomicU64 = AtomicU64::new(0);
 
+/// A thread can share one atomic reference among many local lookups.
+/// The outer count is local and the inner reference can leave the thread.
+type LocalCopy = std::rc::Rc<Arc<Shadow>>;
+
 /// An answer of [`lookup`] a thread keeps: while the table is as it was
 /// (`opened`), every ask `[address, end)` with `from <= address < until` and
 /// `end <= self.end` finds the same buffer, whose copy is `copy`, the fed
@@ -3924,7 +3858,7 @@ struct Kept {
     from: u64,
     until: u64,
     end: u64,
-    copy: std::rc::Rc<Arc<Shadow>>,
+    copy: LocalCopy,
 }
 
 /// A copy [`found`] gives. One a thread's kept answer gives ([`Kept`]) is
@@ -3934,7 +3868,7 @@ struct Kept {
 /// address looked up. [`Found::shared`] takes the copy's own count, for
 /// what outlives the ask or leaves the thread.
 pub(crate) enum Found {
-    Kept(std::rc::Rc<Arc<Shadow>>),
+    Kept(LocalCopy),
     Shared(Arc<Shadow>),
 }
 
@@ -3994,7 +3928,7 @@ pub(crate) fn kept_report(frames: f64) {
 
 /// `f` of the copy a kept answer of the calling thread gives for `[address,
 /// end)`, if one does.
-fn kept<R>(address: u64, end: u64, f: impl FnOnce(&std::rc::Rc<Arc<Shadow>>) -> R) -> Option<R> {
+fn kept<R>(address: u64, end: u64, f: impl FnOnce(&LocalCopy) -> R) -> Option<R> {
     let opened = OPENED.load(Ordering::Acquire);
     KEPT_ANSWERS.with_borrow(|(kept, _)| {
         kept.iter()
@@ -4589,10 +4523,7 @@ pub(crate) fn owned_sends(number: u64) -> Vec<OwnedSend> {
         let locks = std::mem::take(&mut s.locks);
         drop(s);
         let stamp = crate::gpu_profile::before();
-        crate::gpu_profile::extended(
-            "A",
-            &[stamp, number, a, b, c, d, e, f],
-        );
+        crate::gpu_profile::extended("A", &[stamp, number, a, b, c, d, e, f]);
         if profile_uploads() {
             let [a, b, c, d, e, f] = locks;
             crate::gpu_profile::extended("W", &[stamp, number, a, b, c, d, e, f]);
@@ -5480,15 +5411,15 @@ fn loose(address: u64, end: u64, unsized_ask: bool) -> Option<Arc<Shadow>> {
     // A window over a taken buffer (`crate::wcheap`) would show shaders title memory's stale bytes
     // where the GPU keeps the real ones (garbage heap indices, page faults on RDNA 2): when the ask
     // itself is clear of them, the window is cut to the space between them.
-    if crate::regions::touches_taken(start as usize, len as usize) {
-        if let Some((s, e)) = crate::regions::clear_of_taken(
+    if crate::regions::touches_taken(start as usize, len as usize)
+        && let Some((s, e)) = crate::regions::clear_of_taken(
             start as usize,
             (start + len) as usize,
             address as usize,
             end as usize,
-        ) {
-            (start, len) = (s as u64, (e - s) as u64);
-        }
+        )
+    {
+        (start, len) = (s as u64, (e - s) as u64);
     }
     // A window that would begin in the first 64 KiB, for an ask above it
     // ([`NULL_PAGE`]): none either. One run refused every ask below
@@ -5697,7 +5628,7 @@ mod tests {
         }
 
         // Single-byte diff at every offset 0..72 and unaligned sub-slice offsets 0..32.
-        let base = vec![0x11u8; 104];
+        let base = [0x11u8; 104];
         for start in 0..32 {
             let a = &base[start..start + 72];
             for pos in 0..72 {

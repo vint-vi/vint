@@ -302,15 +302,12 @@ extern "system" fn modes(
 /// frame-rate cap 0 the title paces by this rate, so a 60 Hz mode caps an
 /// "uncapped" bench at 60 fps. Not in the play build.
 fn display_hz() -> u32 {
-    if cfg!(feature = "bench") {
-        if let Some(hz) = std::env::var("VINT_BENCH_DISPLAY_HZ")
-            .ok()
-            .and_then(|v| v.trim().parse::<u32>().ok())
-        {
-            if (30..=240).contains(&hz) {
-                return hz;
-            }
-        }
+    if cfg!(feature = "bench")
+        && let Ok(value) = std::env::var("VINT_BENCH_DISPLAY_HZ")
+        && let Ok(hz) = value.trim().parse::<u32>()
+        && (30..=240).contains(&hz)
+    {
+        return hz;
     }
     60
 }

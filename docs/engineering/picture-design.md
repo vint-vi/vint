@@ -2,7 +2,7 @@
 id: "picture-design"
 title: "Independent picture controls and Ray Regeneration integration"
 kind: "plan"
-revision: "ca22c250266723a9f9a19901e5e6a71368d00e81d420cf5181e477da5bc30a6f"
+revision: "3b97bc37fdca6be84b7e2a239c64eaed615ffdb5cedb55a688f199f4e58b2e28"
 tags: ["image quality","depth of field","vignette","TAA","heat haze","motion blur","reflections","RT denoising","FSR Ray Regeneration","history reset","settings","DLL"]
 symbols: ["VINT_DOF","VINT_VIGNETTE","VINT_FSR_PATH","motion_blur","taa","nodof::container","screenfx::from_env","ffx::prepare","ffx::versions","ffxDispatchDescDenoiserIndirectSpecular","FFX_API_EFFECT_ID_DENOISER","PictureOpaqueIndirectSpecular","PictureVersion","inspect-fsr-package.ps1","record_views","ffx::surface_format"]
 ---
@@ -13,7 +13,7 @@ symbols: ["VINT_DOF","VINT_VIGNETTE","VINT_FSR_PATH","motion_blur","taa","nodof:
 
 ## One control per effect
 
-Add a Picture panel to the launcher. Store these proposed keys in [vint.ini](../../release/vint.ps1#L59). Show the same choices and runtime status in the [F10 menu](../../crates/vint-hle/src/settings/menu.rs#L856). The example preserves existing behaviour.
+Add a Picture panel to the launcher. Store these proposed keys in [vint.ini](../../release/vint.ps1#L59). Show the same choices and runtime status in the [F10 menu](../../crates/vint-hle/src/settings/menu.rs#L858). The example preserves existing behaviour.
 
 ```ini
 PictureVersion=1
@@ -42,16 +42,16 @@ Match a reviewed build, stage, [full source digest](../../crates/vint-gpu/src/pi
 
 | Control | Proposed implementation and proof |
 | --- | --- |
-| Depth of field | Resolve explicit Off to `VINT_DOF=off` semantics. The [Classic launcher now sets this explicitly](../../release/vint.ps1#L640). Verify [clamp matches](../../crates/vint-gpu/src/nodof.rs#L62) across active near and far paths, then verify neutral circle of confusion at the consumer. Retain autofocus, both temporal outputs and hair masks. Title leaves the clamps intact. |
+| Depth of field | Resolve explicit Off to `VINT_DOF=off` semantics. The [Classic launcher now sets this explicitly](../../release/vint.ps1#L640). Verify [clamp matches](../../crates/vint-gpu/src/nodof.rs#L63) across active near and far paths, then verify neutral circle of confusion at the consumer. Retain autofocus, both temporal outputs and hair masks. Title leaves the clamps intact. |
 | Vignette | Treat the [settings hook](../../crates/vint-hle/src/screenfx.rs#L6) and [composite choice](../../crates/vint-gpu/src/shader_replace.rs#L258) atomically. Title uses canonical `VINT_VIGNETTE=on` and the verified title variant. Off requires both suppression paths. If either is missing, report inherited behaviour. Preserve exposure, flares, grain and UI. |
-| Motion blur | Map Title and Off to [motion_blur](../../crates/vint-game/src/settings.rs#L432) values `default` and `off`. Confirm the [renderer application](../../crates/vint-hle/src/settings.rs#L904) after reset. Preserve vector generation, stored strength and limit. |
+| Motion blur | Map Title and Off to [motion_blur](../../crates/vint-game/src/settings.rs#L403) values `default` and `off`. Confirm the [renderer application](../../crates/vint-hle/src/settings.rs#L938) after reset. Preserve vector generation, stored strength and limit. |
 | Heat haze | Find nonzero displacement behind visible shimmer. Validate the decoded neutral vector against clear and dilation results. Select it only where scattering reads displacement. Keep shared diffusion, fog, transmission, coverage and underwater work. Gate Off on a matching composite and unchanged pixels outside the affected area. |
-| Title TAA | Keep [taa at default](../../release/vint.ps1#L485) and preserve the [reset sequence](../../crates/vint-hle/src/settings/menu.rs#L240). Trace both temporal outputs and prove which history weight affects scene colour. Only then test a current-sample variant with valid auxiliary outputs, jitter, disocclusion, DoF and bloom inputs. Leave mirror TAA and FSR reconstruction intact. If inseparable, keep Off unsupported. |
+| Title TAA | Keep [taa at default](../../release/vint.ps1#L485) and preserve the [reset sequence](../../crates/vint-hle/src/settings/menu.rs#L245). Trace both temporal outputs and prove which history weight affects scene colour. Only then test a current-sample variant with valid auxiliary outputs, jitter, disocclusion, DoF and bloom inputs. Leave mirror TAA and FSR reconstruction intact. If inseparable, keep Off unsupported. |
 
 ### Prove the bindings before writing an override
 
 1. In a diagnostics build, watch the producer, first filter and final reader in the same view. The recorder accepts [short hash prefixes](../../crates/vint-gpu/src/passrec.rs#L118). Resolve them against the full build-specific digest set first. Reject partial captures, missing subresources and ambiguous aliases.
-2. [Recorded views](../../crates/vint-gpu/src/draw.rs#L5493) include named entries and some root-constant selections. They can expose only the start of a range and omit indices computed inside the shader. [Indirect recording](../../crates/vint-gpu/src/draw.rs#L8756) wraps a whole command or split batch. Neither a table entry nor an issued command proves a read. For unresolved cases, add a diagnostics-only trace of the selected descriptor, actual argument counts and touched pixels. Require a positive read in the target view. An unknown selection keeps the original binding.
+2. [Recorded views](../../crates/vint-gpu/src/draw.rs#L5467) include named entries and some root-constant selections. They can expose only the start of a range and omit indices computed inside the shader. [Indirect recording](../../crates/vint-gpu/src/draw.rs#L8727) wraps a whole command or split batch. Neither a table entry nor an issued command proves a read. For unresolved cases, add a diagnostics-only trace of the selected descriptor, actual argument counts and touched pixels. Require a positive read in the target view. An unknown selection keeps the original binding.
 3. Retain the mapping privately, keyed by title build, producer and consumer digests, pass, stage, slot and entry. Re-resolve the live allocation generation, frame, subresource and queue dependency each time. Test address reuse and a second view with identical dimensions. A stale mapping invalidates only the affected control and dependent combinations.
 4. Implement the point of substitution next to the verified consumer in command recording. A separate `vint-gpu` module owns the picture variants and the optional denoiser. The diagnostics recorder stays out of release builds. Never mutate shared heap entries, shared cached shader objects or a title history buffer. If a consumer computes its own index, require an isolated table range or a reviewed consumer variant before substituting anything.
 

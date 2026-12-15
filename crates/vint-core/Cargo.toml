@@ -14,7 +14,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [features]
-# Lets `VINT_LOG` enable debug and trace output.
+# Enables VINT debug logs by default and allows trace on request.
 diagnostics = []
 
 [lints]

@@ -17,9 +17,9 @@
 pub mod perf;
 pub(crate) mod threads;
 
-use vint_osd::{ACCENT, CELL_W, Grid, INK, Text, mocha};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use vint_osd::{ACCENT, CELL_W, Grid, INK, Text, mocha};
 
 /// The colour of a span of text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -566,7 +566,11 @@ fn raster(panel: &Panel, look: Look) -> Picture {
                 }
                 if let Some(mark) = mark {
                     let x = along(u64::from(*mark)).min(right - one);
-                    let tick = if mocha_accents() { mocha::PAPER } else { [236, 236, 238] };
+                    let tick = if mocha_accents() {
+                        mocha::PAPER
+                    } else {
+                        [236, 236, 238]
+                    };
                     fill(x, y0, x + one, y1, tick);
                 }
             }
@@ -579,7 +583,10 @@ fn raster(panel: &Panel, look: Look) -> Picture {
     for row in &panel.rows {
         let rh = row_height(&row.band, &look);
         if !row.spans.is_empty()
-            && matches!(row.band, Band::Plain | Band::Title | Band::Selected | Band::Head)
+            && matches!(
+                row.band,
+                Band::Plain | Band::Title | Band::Selected | Band::Head
+            )
         {
             grid.rgb(
                 &mut pixels,
@@ -685,7 +692,7 @@ pub(crate) unsafe fn encode(picture: &Picture, texel: Texel, to: *mut u8, pitch:
                                     .round()
                                     .clamp(0.0, 1023.0) as u32
                             };
-                            let r = (0.6274039 * lr + 0.3292830 * lg + 0.0433131 * lb) * white;
+                            let r = (0.6274039 * lr + 0.329283 * lg + 0.0433131 * lb) * white;
                             let g = (0.0690973 * lr + 0.9195404 * lg + 0.0113623 * lb) * white;
                             let b = (0.0163914 * lr + 0.0880133 * lg + 0.8955953 * lb) * white;
                             code(r) | code(g) << 10 | code(b) << 20 | 3 << 30
@@ -743,7 +750,10 @@ pub(crate) fn check_pipeline_panel(panel: &Panel) {
             assert_eq!(picture.pixels[0], INK);
             assert!(picture.pixels.contains(&mocha::VALUE));
         }
-        assert_eq!(picture.pixels.len(), (picture.width * picture.height) as usize);
+        assert_eq!(
+            picture.pixels.len(),
+            (picture.width * picture.height) as usize
+        );
         assert!(picture.pixels.iter().any(|p| *p == tone(Tone::Value)));
     }
 }
@@ -755,8 +765,16 @@ fn osd_typography_opaque_and_bare_fps_keep_the_same_grid() {
         rows: vec![Row {
             band: Band::Head,
             spans: vec![
-                Span { column: 0, text: "48".into(), tone: Tone::Heading },
-                Span { column: 5, text: "fps".into(), tone: Tone::Text },
+                Span {
+                    column: 0,
+                    text: "48".into(),
+                    tone: Tone::Heading,
+                },
+                Span {
+                    column: 5,
+                    text: "fps".into(),
+                    tone: Tone::Text,
+                },
             ],
         }],
     };

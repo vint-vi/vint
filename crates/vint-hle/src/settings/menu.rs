@@ -1,13 +1,15 @@
 //! The settings menu over the game: toggled with F10, driven by a pad's
 //! d-pad or left stick, A and B and the shoulders, or by the keyboard's
 //! arrows, Enter, Escape, Tab and the page keys (`crate::modules::gameinput`
-//! gives the buttons held at each of its polls). While it is open, and
-//! until everything is let go after it closes, the title is given no pad
-//! or keyboard input. Drawn by `vint_gpu::overlay`.
+//! gives the buttons held at each of its polls). While it is open the
+//! title gets no pad or keyboard input. At close
+//! only the keys and buttons still held wait for release. Drawn by
+//! `vint_gpu::overlay`.
 //!
 //! Its fourth page, HUD, sets what the F9 panel (`vint_gpu::overlay::perf`) shows: its state, and each of its
 //! parts on or off (kept in hud.ini beside the settings file); the panel resizes to what is left.
 
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use vint_game::settings::{Page, Target, When};
@@ -29,7 +31,8 @@ pub const BACK: u32 = 0x20;
 pub const PREV_PAGE: u32 = 0x40;
 pub const NEXT_PAGE: u32 = 0x80;
 pub const TOGGLE: u32 = 0x100;
-/// Not the menu's: F7 switches the `first_person` option, menu open or not.
+/// Optional first-person action for callers of `input`. The game uses
+/// the bound camera key directly, leaving F7 available for other hooks.
 pub const FIRST_PERSON: u32 = 0x200;
 
 const DIRECTIONS: u32 = UP | DOWN | LEFT | RIGHT;
@@ -73,12 +76,14 @@ enum HudRow {
     ShowAll,
 }
 
-fn hud_rows() -> Vec<HudRow> {
+// These three tabs have a fixed row order. Only their labels and values
+// depend on the active profile, device and language.
+static HUD_ROWS: LazyLock<Vec<HudRow>> = LazyLock::new(|| {
     let mut rows = vec![HudRow::Record, HudRow::Mark, HudRow::Mode];
     rows.extend((0..perf::ITEMS.len()).map(HudRow::Item));
     rows.push(HudRow::ShowAll);
     rows
-}
+});
 
 /// The F9 panel's states in the order the HUD tab offers them (`perf::state`'s numbers) and their names' keys.
 const HUD_MODES: [(u32, &str); 4] = [
@@ -109,7 +114,7 @@ enum ControlRow {
     Quit,
 }
 
-fn control_rows() -> Vec<ControlRow> {
+static CONTROL_ROWS: LazyLock<Vec<ControlRow>> = LazyLock::new(|| {
     let mut rows = vec![
         ControlRow::Enabled,
         ControlRow::Sensitivity,
@@ -118,14 +123,14 @@ fn control_rows() -> Vec<ControlRow> {
         ControlRow::MenuMouse,
         ControlRow::Prompts,
     ];
-    for i in 0..mnk::CONTROLS.len() {
-        rows.push(ControlRow::Bind(i));
-    }
-    rows.push(ControlRow::ResetDefaults);
-    rows.push(ControlRow::Restart);
-    rows.push(ControlRow::Quit);
+    rows.extend((0..mnk::CONTROLS.len()).map(ControlRow::Bind));
+    rows.extend([
+        ControlRow::ResetDefaults,
+        ControlRow::Restart,
+        ControlRow::Quit,
+    ]);
     rows
-}
+});
 
 #[derive(Clone, Copy, Debug)]
 struct Rebind {
@@ -209,7 +214,7 @@ fn pick(index: usize) -> Pick {
 
 /// Whether the menu is shown (mouse and keyboard lets the mouse go while it is).
 pub fn is_open() -> bool {
-    state().as_ref().is_some_and(|s| s.menu.open)
+    super::menu_open()
 }
 
 fn nearest_sens_idx(sens: f32) -> usize {
@@ -322,23 +327,25 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
     let Some(s) = guard.as_mut() else {
         return false;
     };
-    if ASK_QUIT.swap(false, std::sync::atomic::Ordering::Relaxed) {
-        let rows = control_rows();
-        if let Some(at) = rows.iter().position(|&r| r == ControlRow::Quit) {
-            s.menu.open = true;
-            super::set_menu_open(true);
-            s.menu.page = TAB_CONTROLS;
-            s.menu.cursor[TAB_CONTROLS] = at;
-            s.menu.edit = Some(1);
-            s.menu.rebind = None;
-            // The confirm that asked is still held: it must not confirm here too.
-            s.menu.held = held;
-            s.menu.note = Some("Quit to Desktop? Confirm to quit, Back to stay.".to_owned());
-            keep_cursor_in_view(s);
-            show(s);
-            tracing::info!("pause menu: Quit to Desktop chosen; asking to quit");
-            return true;
-        }
+    if ASK_QUIT.swap(false, std::sync::atomic::Ordering::Relaxed)
+        && let Some(at) = CONTROL_ROWS.iter().position(|&r| r == ControlRow::Quit)
+    {
+        s.menu.open = true;
+        super::set_menu_open(true);
+        s.menu.page = TAB_CONTROLS;
+        s.menu.cursor[TAB_CONTROLS] = at;
+        s.menu.edit = Some(1);
+        s.menu.rebind = None;
+        s.menu.pad_bind = None;
+        s.menu.rebind_swallow = false;
+        mnk::set_capturing_rebind(false);
+        // The confirm that asked is still held: it must not confirm here too.
+        s.menu.held = held;
+        s.menu.note = Some("Quit to Desktop? Confirm to quit, Back to stay.".to_owned());
+        keep_cursor_in_view(s);
+        show(s);
+        tracing::info!("pause menu: Quit to Desktop chosen; asking to quit");
+        return true;
     }
     // While listening for a keybind press, capture any key, mouse button, or scroll wheel.
     if s.menu.open
@@ -477,7 +484,6 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
     }
     if !s.menu.open {
         // (What was held as it closed waits for its release in the input hub: `HELD_AT_CLOSE`.)
-        let _ = anything;
         return false;
     }
     let now = Instant::now();
@@ -519,6 +525,16 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
     true
 }
 
+pub(super) fn reset_previous(s: &mut State) {
+    // The previous menu may still own the overlay or be listening for
+    // a key. Discard its pending actions with its settings block.
+    if s.menu.open {
+        close(s);
+    }
+    ASK_QUIT.store(false, std::sync::atomic::Ordering::Relaxed);
+    QUEUED.store(false, std::sync::atomic::Ordering::Release);
+}
+
 fn close(s: &mut State) {
     s.menu.open = false;
     s.menu.pad_bind = None;
@@ -529,6 +545,7 @@ fn close(s: &mut State) {
     mnk::set_capturing_rebind(false);
     s.menu.repeat = None;
     s.menu.watch = None;
+    s.menu.profile = None;
     s.menu.note = None;
     overlay::hide();
 }
@@ -544,58 +561,72 @@ fn keep_cursor_in_view(s: &mut State) {
     }
 }
 
-fn act_on(s: &mut State, act: u32) {
+/// Every F10 tab uses the same browse, edit and cancel rules. A row
+/// action (including Record or a new binding) has no choice index.
+enum Confirm {
+    Row,
+    Choice(usize),
+}
+
+fn navigate(s: &mut State, act: u32, rows: usize, choices: usize) -> Option<Confirm> {
     let page = s.menu.page;
-    if page == TAB_CONTROLS {
-        act_on_controls(s, act);
-        return;
-    }
-    if page == TAB_HUD {
-        act_on_hud(s, act);
-        return;
-    }
-    if page == TAB_PAD {
-        act_on_pad(s, act);
-        return;
-    }
-    let list = on_page(s, page);
-    let at = s.menu.cursor[page].min(list.len().saturating_sub(1));
-    let Some(&o) = list.get(at) else { return };
     s.menu.note = None;
     if let Some(e) = s.menu.edit {
-        let n = s.opts[o].def.choices.len() + 1;
+        let n = choices.max(1);
         if act & (UP | LEFT) != 0 {
             s.menu.edit = Some((e + n - 1) % n);
         } else if act & (DOWN | RIGHT) != 0 {
             s.menu.edit = Some((e + 1) % n);
         } else if act & CONFIRM != 0 {
             s.menu.edit = None;
-            change(s, o, pick(e));
+            return Some(Confirm::Choice(e % n));
         } else if act & BACK != 0 {
             s.menu.edit = None;
         }
-        return;
+        return None;
     }
+    let at = s.menu.cursor[page].min(rows - 1);
     if act & UP != 0 {
-        s.menu.cursor[page] = (at + list.len() - 1) % list.len();
+        s.menu.cursor[page] = (at + rows - 1) % rows;
     } else if act & DOWN != 0 {
-        s.menu.cursor[page] = (at + 1) % list.len();
+        s.menu.cursor[page] = (at + 1) % rows;
     } else if act & (LEFT | PREV_PAGE) != 0 {
         s.menu.page = (page + PAGE_COUNT - 1) % PAGE_COUNT;
     } else if act & (RIGHT | NEXT_PAGE) != 0 {
         s.menu.page = (page + 1) % PAGE_COUNT;
     } else if act & CONFIRM != 0 {
-        match s.opts[o].def.env.filter(|_| s.opts[o].env.is_some()) {
+        keep_cursor_in_view(s);
+        return Some(Confirm::Row);
+    } else if act & BACK != 0 {
+        close(s);
+        return None;
+    }
+    keep_cursor_in_view(s);
+    None
+}
+
+fn act_on(s: &mut State, act: u32) {
+    let page = s.menu.page;
+    match page {
+        TAB_CONTROLS => return act_on_controls(s, act),
+        TAB_HUD => return act_on_hud(s, act),
+        TAB_PAD => return act_on_pad(s, act),
+        _ => {}
+    }
+    let list = on_page(s, page);
+    let at = s.menu.cursor[page].min(list.len().saturating_sub(1));
+    let Some(&o) = list.get(at) else { return };
+    let choices = s.opts[o].def.choices.len() + 1;
+    match navigate(s, act, list.len(), choices) {
+        Some(Confirm::Choice(e)) => change(s, o, pick(e)),
+        Some(Confirm::Row) => match s.opts[o].def.env.filter(|_| s.opts[o].env.is_some()) {
             Some(var) => {
                 s.menu.note = Some(vint_core::i18n::format("menu.note.fixed_by_env", &[&var]));
             }
             None => s.menu.edit = Some(index(s.opts[o].wanted)),
-        }
-    } else if act & BACK != 0 {
-        close(s);
-        return;
+        },
+        None => {}
     }
-    keep_cursor_in_view(s);
 }
 
 fn control_choice_count(row: ControlRow) -> usize {
@@ -669,9 +700,7 @@ fn apply_control_edit(s: &mut State, row: ControlRow, idx: usize) {
         if idx == 1 {
             match restart_through_launcher() {
                 // The same end as Quit's: the launcher's start waits for this process to be gone.
-                Ok(()) => {
-                    crate::modules::lifecycle::end_title("restart from the menu", Box::new(|| {}))
-                }
+                Ok(()) => crate::modules::lifecycle::end_title("restart from the menu", || {}),
                 Err(why) => {
                     tracing::warn!(why = %why, "menu: the game could not be started again");
                     s.menu.note = Some(vint_core::i18n::format("menu.restart.failed", &[&why]));
@@ -683,15 +712,13 @@ fn apply_control_edit(s: &mut State, row: ControlRow, idx: usize) {
     if row == ControlRow::Quit {
         if idx == 1 {
             // The same end as closing the window: the title suspends, compiled pipelines go to disk, the process ends.
-            crate::modules::lifecycle::end_title("quit from the menu", Box::new(|| {}));
+            crate::modules::lifecycle::end_title("quit from the menu", || {});
         }
         return;
     }
     if row == ControlRow::ResetDefaults && idx == 3 {
         // Every setting of every page back to its default (the game's own or the layer's), and the controls too.
-        for o in 0..s.opts.len() {
-            change(s, o, None);
-        }
+        change_many(s, 0..s.opts.len(), None);
         let _ = mnk::reset_defaults();
         crate::mousehook::sync_vehicle_auto_center_from_env();
         println!("settings       menu: every setting and control back to its default");
@@ -798,36 +825,14 @@ fn apply_control_edit(s: &mut State, row: ControlRow, idx: usize) {
 }
 
 fn act_on_controls(s: &mut State, act: u32) {
-    let rows = control_rows();
+    let rows = &*CONTROL_ROWS;
     let at = s.menu.cursor[TAB_CONTROLS].min(rows.len().saturating_sub(1));
     let Some(&cur) = rows.get(at) else { return };
-    s.menu.note = None;
-
-    if let Some(e) = s.menu.edit {
-        let n = control_choice_count(cur);
-        if act & (UP | LEFT) != 0 {
-            s.menu.edit = Some((e + n - 1) % n);
-        } else if act & (DOWN | RIGHT) != 0 {
-            s.menu.edit = Some((e + 1) % n);
-        } else if act & CONFIRM != 0 {
-            s.menu.edit = None;
+    match navigate(s, act, rows.len(), control_choice_count(cur)) {
+        Some(Confirm::Choice(e)) => {
             apply_control_edit(s, cur, e);
-        } else if act & BACK != 0 {
-            s.menu.edit = None;
         }
-        return;
-    }
-
-    if act & UP != 0 {
-        s.menu.cursor[TAB_CONTROLS] = (at + rows.len() - 1) % rows.len();
-    } else if act & DOWN != 0 {
-        s.menu.cursor[TAB_CONTROLS] = (at + 1) % rows.len();
-    } else if act & (LEFT | PREV_PAGE) != 0 {
-        s.menu.page = (TAB_CONTROLS + PAGE_COUNT - 1) % PAGE_COUNT;
-    } else if act & (RIGHT | NEXT_PAGE) != 0 {
-        s.menu.page = (TAB_CONTROLS + 1) % PAGE_COUNT;
-    } else if act & CONFIRM != 0 {
-        match cur {
+        Some(Confirm::Row) => match cur {
             ControlRow::Bind(control_idx) => {
                 mnk::set_capturing_rebind(true);
                 let _ = mnk::take_rebind_mouse_vk();
@@ -843,29 +848,56 @@ fn act_on_controls(s: &mut State, act: u32) {
             _ => {
                 s.menu.edit = Some(control_current_edit_idx(cur));
             }
-        }
-    } else if act & BACK != 0 {
-        close(s);
-        return;
+        },
+        None => {}
     }
-    keep_cursor_in_view(s);
 }
 
 /// The file's value of option `o` becomes `to`: written to the file at
 /// once, and given to the title at once or at the next start.
 fn change(s: &mut State, o: usize, to: Pick) {
-    let opt = &mut s.opts[o];
-    if opt.wanted == to {
+    change_many(s, [o], to);
+}
+
+/// A reset is one preference change. Write one complete settings file,
+/// then apply each changed option in the original order.
+fn change_many(s: &mut State, options: impl IntoIterator<Item = usize>, to: Pick) {
+    let mut changed = Vec::new();
+    for o in options {
+        let opt = &s.opts[o];
+        if opt.wanted != to {
+            let def = opt.def;
+            let text = to.map_or("default", |i| def.choices[i].text);
+            s.file.set(def.key, text, def.page);
+            changed.push(o);
+        }
+    }
+    if changed.is_empty() {
         return;
     }
-    let (was, def) = (opt.text(opt.wanted), opt.def);
-    opt.wanted = to;
-    let text = to.map_or("default", |i| def.choices[i].text);
-    s.file.set(def.key, text, def.page);
     let saved = match save(&s.path, &s.file.text()) {
         Ok(()) => format!("written to {}", s.path.display()),
         Err(e) => format!("not written to {} ({e})", s.path.display()),
     };
+    for o in changed {
+        apply_change(s, o, to, &saved);
+    }
+}
+
+fn apply_change(s: &mut State, o: usize, to: Pick, saved: &str) {
+    let opt = &mut s.opts[o];
+    let (was, def) = (opt.text(opt.wanted), opt.def);
+    opt.wanted = to;
+    if opt.env.is_some() {
+        // A reset changes the stored preference, but cannot override a
+        // launcher setting while this run remains fixed by its environment.
+        println!(
+            "settings       menu: {} {was} -> {}, fixed by the environment; {saved}",
+            def.key,
+            opt.text(to)
+        );
+        return;
+    }
     // The frame-rate cap: the layer's own cap follows the title's field at once (the title asks for its interval
     // again at the apply the change makes).
     if let Target::Field {
@@ -873,13 +905,12 @@ fn change(s: &mut State, o: usize, to: Pick) {
         ..
     } = def.target
     {
-        vint_gpu::frame::ask_cap(to.map(|i| def.choices[i].value.round() as u32));
+        super::ours(def, to.map(|i| def.choices[i].value));
     }
-    let opt = &mut s.opts[o];
     let when = match opt.when(s.live) {
         w @ (When::Now | When::Reset) if !def.target.in_block() => {
             opt.running = to;
-            super::ours(def.target, to.map(|i| def.choices[i].value));
+            super::ours(def, to.map(|i| def.choices[i].value));
             if w == When::Now {
                 "at once, by the layer"
             } else {
@@ -969,6 +1000,25 @@ fn row(band: Band, spans: Vec<Span>) -> Row {
     Row { band, spans }
 }
 
+/// Preserve the filename at the end of a long status. Bytes and even
+/// Unicode scalar counts differ from the columns occupied by CJK paths.
+fn status_row(mut status: String) -> Row {
+    let max = usize::from(COLUMNS - 2);
+    if vint_core::i18n::display_width(&status) > max {
+        let mut columns = 3;
+        let mut start = status.len();
+        for (i, c) in status.char_indices().rev() {
+            columns += vint_core::i18n::char_width(c);
+            if columns > max {
+                break;
+            }
+            start = i;
+        }
+        status.replace_range(..start, "...");
+    }
+    row(Band::Plain, vec![span(1, status, Tone::Later)])
+}
+
 fn rule() -> Row {
     row(Band::Rule, Vec::new())
 }
@@ -1019,8 +1069,10 @@ fn title_row(page: usize) -> Row {
     row(Band::Title, title)
 }
 
-fn control_row_info(item: ControlRow) -> (&'static str, String, &'static str, &'static str) {
-    let b = mnk::current();
+fn control_row_info(
+    item: ControlRow,
+    b: &mnk::Bindings,
+) -> (&'static str, String, &'static str, &'static str) {
     let on_off = |v: bool| if v { "on".to_owned() } else { "off".to_owned() };
     match item {
         ControlRow::Enabled => (
@@ -1061,7 +1113,7 @@ fn control_row_info(item: ControlRow) -> (&'static str, String, &'static str, &'
         ),
         ControlRow::Bind(i) => {
             let m = mnk::CONTROLS[i];
-            (m.label, mnk::format_binding(m.key), "rebind", m.about)
+            (m.label, mnk::format_binding(b, m.key), "rebind", m.about)
         }
         ControlRow::Restart => (
             vint_core::i18n::text("menu.restart.label"),
@@ -1085,7 +1137,9 @@ fn control_row_info(item: ControlRow) -> (&'static str, String, &'static str, &'
 }
 
 fn show_controls(s: &State) {
-    let list = control_rows();
+    let list = &*CONTROL_ROWS;
+    let bindings = mnk::current();
+    let mut selected_about = "";
     let at = s.menu.cursor[TAB_CONTROLS].min(list.len().saturating_sub(1));
     let top = s.menu.top[TAB_CONTROLS];
     let mut rows = Vec::new();
@@ -1109,7 +1163,10 @@ fn show_controls(s: &State) {
             continue;
         };
         let selected = top + slot == at;
-        let (label, value, tag, _) = control_row_info(item);
+        let (label, value, tag, about) = control_row_info(item, &bindings);
+        if selected {
+            selected_about = about;
+        }
         let label_tone = if selected { Tone::Heading } else { Tone::Text };
         let mut spans = vec![span(LABEL_AT, label, label_tone)];
         let tag_tone = if tag == "next start" {
@@ -1142,10 +1199,6 @@ fn show_controls(s: &State) {
     }
 
     rows.push(rule());
-    let selected_about = list
-        .get(at)
-        .map(|&item| control_row_info(item).3)
-        .unwrap_or("");
     let mut about = wrap(selected_about, (COLUMNS - 2) as usize);
     about.resize(ABOUT_ROWS, String::new());
     for line in about.into_iter().take(ABOUT_ROWS) {
@@ -1179,25 +1232,12 @@ fn show_controls(s: &State) {
         ));
     }
 
-    let max_status = (COLUMNS - 2) as usize;
-    let mut status = s
+    let status = s
         .menu
         .note
         .clone()
         .unwrap_or_else(|| format!("File: {}", mnk::bindings_path().display()));
-    if status.len() > max_status {
-        let keep = max_status.saturating_sub(3);
-        let tail: String = status
-            .chars()
-            .rev()
-            .take(keep)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect();
-        status = format!("...{tail}");
-    }
-    rows.push(row(Band::Plain, vec![span(1, status, Tone::Later)]));
+    rows.push(status_row(status));
     rows.push(rule());
     let hints = if s.menu.rebind.is_some() {
         "Press new key / mouse button / wheel   Esc cancel   Delete clear"
@@ -1394,30 +1434,20 @@ fn show(s: &mut State) {
     });
 }
 
-/// hud.ini, beside the settings file ([`load_hud`]).
-static HUD_FILE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-
 /// Reads which of the F9 panel's parts show from hud.ini beside the settings file at `settings`: every part
 /// shows unless the file sets it off. No file, all show.
 pub(super) fn load_hud(settings: &std::path::Path) {
     let path = settings.with_file_name("hud.ini");
     let mut mask = perf::ALL_ITEMS;
     if let Ok(text) = std::fs::read_to_string(&path) {
-        for line in text.lines() {
-            let line = line.trim();
-            if line.starts_with(';') || line.starts_with('#') {
-                continue;
-            }
-            let Some((key, value)) = line.split_once('=') else {
-                continue;
-            };
+        for entry in file::File::parse(&text).entries() {
             let Some(&(_, bit, _)) = perf::ITEMS
                 .iter()
-                .find(|(k, _, _)| k.eq_ignore_ascii_case(key.trim()))
+                .find(|(k, _, _)| k.eq_ignore_ascii_case(entry.key))
             else {
                 continue;
             };
-            match value.trim().to_ascii_lowercase().as_str() {
+            match entry.value.to_ascii_lowercase().as_str() {
                 "off" | "0" | "false" | "no" => mask &= !bit,
                 "on" | "1" | "true" | "yes" => mask |= bit,
                 _ => {}
@@ -1426,14 +1456,11 @@ pub(super) fn load_hud(settings: &std::path::Path) {
         println!("settings       F9 panel parts from {}", path.display());
     }
     perf::set_items(mask);
-    let _ = HUD_FILE.set(path);
 }
 
 /// Writes the F9 panel's parts to hud.ini; the file's name, or why it was not written.
-fn save_hud() -> Result<String, String> {
-    let Some(path) = HUD_FILE.get() else {
-        return Err("hud.ini".to_owned());
-    };
+fn save_hud(settings: &std::path::Path) -> Result<String, String> {
+    let path = settings.with_file_name("hud.ini");
     let mask = perf::items();
     let mut text = String::from("; vint: the parts of the F9 panel (F10 > HUD), on or off.\n");
     for &(key, bit, _) in perf::ITEMS {
@@ -1442,13 +1469,8 @@ fn save_hud() -> Result<String, String> {
             if mask & bit != 0 { "on" } else { "off" }
         ));
     }
-    let name = path
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned();
-    super::save(path, &text)
-        .map(|()| name)
+    save(&path, &text)
+        .map(|()| "hud.ini".to_owned())
         .map_err(|e| e.to_string())
 }
 
@@ -1467,27 +1489,20 @@ fn on_off(on: bool) -> &'static str {
 }
 
 /// The note after a HUD change: what changed, and where it was kept.
-fn hud_note(name: &str, value: &str) -> String {
-    match save_hud() {
+fn save_note(name: &str, value: &str, result: Result<String, String>) -> String {
+    match result {
         Ok(file) => vint_core::i18n::format("menu.hud.note.saved", &[&name, &value, &file]),
         Err(why) => vint_core::i18n::format("menu.hud.note.not_saved", &[&name, &value, &why]),
     }
 }
 
 fn act_on_hud(s: &mut State, act: u32) {
-    let rows = hud_rows();
+    let rows = &*HUD_ROWS;
     let at = s.menu.cursor[TAB_HUD].min(rows.len() - 1);
     let cur = rows[at];
-    s.menu.note = None;
-    if let Some(e) = s.menu.edit {
-        let n = HUD_MODES.len();
-        if act & (UP | LEFT) != 0 {
-            s.menu.edit = Some((e + n - 1) % n);
-        } else if act & (DOWN | RIGHT) != 0 {
-            s.menu.edit = Some((e + 1) % n);
-        } else if act & CONFIRM != 0 {
-            s.menu.edit = None;
-            let (state, key) = HUD_MODES[e % n];
+    match navigate(s, act, rows.len(), HUD_MODES.len()) {
+        Some(Confirm::Choice(e)) => {
+            let (state, key) = HUD_MODES[e];
             perf::set_state(state);
             let name = vint_core::i18n::text("menu.hud.mode.label");
             s.menu.note = Some(vint_core::i18n::format(
@@ -1495,25 +1510,16 @@ fn act_on_hud(s: &mut State, act: u32) {
                 &[&name, &vint_core::i18n::text(key)],
             ));
             println!("settings       menu: F9 panel -> state {state}");
-        } else if act & BACK != 0 {
-            s.menu.edit = None;
         }
-        return;
-    }
-    if act & UP != 0 {
-        s.menu.cursor[TAB_HUD] = (at + rows.len() - 1) % rows.len();
-    } else if act & DOWN != 0 {
-        s.menu.cursor[TAB_HUD] = (at + 1) % rows.len();
-    } else if act & (LEFT | PREV_PAGE) != 0 {
-        s.menu.page = (TAB_HUD + PAGE_COUNT - 1) % PAGE_COUNT;
-    } else if act & (RIGHT | NEXT_PAGE) != 0 {
-        s.menu.page = (TAB_HUD + 1) % PAGE_COUNT;
-    } else if act & CONFIRM != 0 {
-        match cur {
+        Some(Confirm::Row) => match cur {
             HudRow::Record => profile::toggle(),
             HudRow::Mark => {
                 if !profile::mark() {
-                    let key = if profile::active() { "profile.missed" } else { "profile.start_first" };
+                    let key = if profile::active() {
+                        "profile.missed"
+                    } else {
+                        "profile.start_first"
+                    };
                     s.menu.note = Some(vint_core::i18n::text(key).to_owned());
                 }
             }
@@ -1525,7 +1531,11 @@ fn act_on_hud(s: &mut State, act: u32) {
                 let bit = perf::ITEMS[i].1;
                 let mask = perf::items() ^ bit;
                 perf::set_items(mask);
-                let note = hud_note(hud_item_text(i, "label"), on_off(mask & bit != 0));
+                let note = save_note(
+                    hud_item_text(i, "label"),
+                    on_off(mask & bit != 0),
+                    save_hud(&s.path),
+                );
                 println!(
                     "settings       menu: F9 panel {} -> {}",
                     perf::ITEMS[i].0,
@@ -1535,33 +1545,38 @@ fn act_on_hud(s: &mut State, act: u32) {
             }
             HudRow::ShowAll => {
                 perf::set_items(perf::ALL_ITEMS);
-                let note = hud_note(
+                let note = save_note(
                     vint_core::i18n::text("menu.hud.show_all.label"),
                     on_off(true),
+                    save_hud(&s.path),
                 );
                 println!("settings       menu: F9 panel, every part on");
                 s.menu.note = Some(note);
             }
-        }
-    } else if act & BACK != 0 {
-        close(s);
-        return;
+        },
+        None => {}
     }
-    keep_cursor_in_view(s);
 }
 
 fn profile_row(item: HudRow, p: &profile::Status, tone: Tone) -> Vec<Span> {
     use vint_core::i18n::text;
     let recording = p.phase == Phase::Recording;
     let (label, value, hint) = if item == HudRow::Mark {
-        let value = if recording || p.marks > 0 { format!("#{}", p.marks) } else { "-".into() };
+        let value = if recording || p.marks > 0 {
+            format!("#{}", p.marks)
+        } else {
+            "-".into()
+        };
         ("profile.mark", value, "Ctrl+F9")
     } else {
         let (key, value) = match p.phase {
             Phase::Starting => ("profile.start", text("profile.opening").to_owned()),
             Phase::Saving => ("profile.stop", text("profile.saving").to_owned()),
             Phase::Recording => ("profile.stop", format!("REC  {}", p.elapsed())),
-            Phase::Saved => ("profile.start", format!("{}  {}", text("profile.done"), p.elapsed())),
+            Phase::Saved => (
+                "profile.start",
+                format!("{}  {}", text("profile.done"), p.elapsed()),
+            ),
             Phase::Limit => ("profile.start", text("profile.full").to_owned()),
             Phase::Failed => ("profile.start", text("profile.error").to_owned()),
             Phase::Ready => ("profile.start", "A / Enter".to_owned()),
@@ -1570,14 +1585,18 @@ fn profile_row(item: HudRow, p: &profile::Status, tone: Tone) -> Vec<Span> {
     };
     vec![
         span(LABEL_AT, text(label), tone),
-        span(VALUE_AT, value, if recording { Tone::Now } else { Tone::Value }),
+        span(
+            VALUE_AT,
+            value,
+            if recording { Tone::Now } else { Tone::Value },
+        ),
         span(WHEN_AT, hint, Tone::Dim),
     ]
 }
 
 fn show_hud(s: &mut State) {
     let p = profile::status();
-    let list = hud_rows();
+    let list = &*HUD_ROWS;
     let at = s.menu.cursor[TAB_HUD].min(list.len() - 1);
     let top = s.menu.top[TAB_HUD];
     let mask = perf::items();
@@ -1694,25 +1713,19 @@ fn show_hud(s: &mut State) {
             if p.phase == Phase::Failed {
                 return vint_core::i18n::text("profile.failed").into();
             }
-            let lost = if p.lost > 0 { format!("  (-{})", p.lost) } else { String::new() };
+            let lost = if p.lost > 0 {
+                format!("  (-{})", p.lost)
+            } else {
+                String::new()
+            };
             return format!("logs\\profiles\\{}{lost}", p.file);
         }
-        HUD_FILE.get().map_or_else(String::new, |p| {
-            vint_core::i18n::format("menu.hud.file", &[&p.display()])
-        })
+        vint_core::i18n::format(
+            "menu.hud.file",
+            &[&s.path.with_file_name("hud.ini").display()],
+        )
     });
-    let max_status = (COLUMNS - 2) as usize;
-    let status = if vint_core::i18n::display_width(&status) > max_status {
-        let tail: Vec<char> = status
-            .chars()
-            .rev()
-            .take(max_status.saturating_sub(3))
-            .collect();
-        format!("...{}", tail.into_iter().rev().collect::<String>())
-    } else {
-        status
-    };
-    rows.push(row(Band::Plain, vec![span(1, status, Tone::Later)]));
+    rows.push(status_row(status));
     rows.push(rule());
     let hints = if s.menu.edit.is_some() {
         vint_core::i18n::text("menu.hints.edit")
@@ -1793,7 +1806,7 @@ enum PadRow {
     Reset,
 }
 
-fn pad_rows() -> Vec<PadRow> {
+static PAD_ROWS: LazyLock<Vec<PadRow>> = LazyLock::new(|| {
     let mut rows = vec![
         PadRow::Info,
         PadRow::Layout,
@@ -1804,7 +1817,7 @@ fn pad_rows() -> Vec<PadRow> {
     rows.extend((0..padcfg::BUTTONS.len()).map(PadRow::Bind));
     rows.push(PadRow::Reset);
     rows
-}
+});
 
 const PAD_LAYOUT_KEYS: [&str; 3] = [
     "menu.pad.layout.auto",
@@ -1855,10 +1868,7 @@ fn pad_choice_now(row: PadRow) -> usize {
 
 /// The note after a Pad change: what changed, and where it was kept.
 fn pad_note(name: &str, value: &str) -> String {
-    match padcfg::save() {
-        Ok(file) => vint_core::i18n::format("menu.hud.note.saved", &[&name, &value, &file]),
-        Err(why) => vint_core::i18n::format("menu.hud.note.not_saved", &[&name, &value, &why]),
-    }
+    save_note(name, value, padcfg::save())
 }
 
 fn pad_label(row: PadRow) -> String {
@@ -1875,19 +1885,11 @@ fn pad_label(row: PadRow) -> String {
 }
 
 fn act_on_pad(s: &mut State, act: u32) {
-    let rows = pad_rows();
+    let rows = &*PAD_ROWS;
     let at = s.menu.cursor[TAB_PAD].min(rows.len() - 1);
     let cur = rows[at];
-    s.menu.note = None;
-    if let Some(e) = s.menu.edit {
-        let n = pad_choices(cur).max(1);
-        if act & (UP | LEFT) != 0 {
-            s.menu.edit = Some((e + n - 1) % n);
-        } else if act & (DOWN | RIGHT) != 0 {
-            s.menu.edit = Some((e + 1) % n);
-        } else if act & CONFIRM != 0 {
-            s.menu.edit = None;
-            let i = e % n;
+    match navigate(s, act, rows.len(), pad_choices(cur)) {
+        Some(Confirm::Choice(i)) => {
             match cur {
                 PadRow::Layout => padcfg::set_layout(i),
                 PadRow::Vibration => padcfg::set_vibration(padcfg::VIBRATIONS[i]),
@@ -1899,21 +1901,8 @@ fn act_on_pad(s: &mut State, act: u32) {
                 "settings       menu: pad {cur:?} -> {}",
                 pad_choice_text(cur, i)
             );
-        } else if act & BACK != 0 {
-            s.menu.edit = None;
         }
-        return;
-    }
-    if act & UP != 0 {
-        s.menu.cursor[TAB_PAD] = (at + rows.len() - 1) % rows.len();
-    } else if act & DOWN != 0 {
-        s.menu.cursor[TAB_PAD] = (at + 1) % rows.len();
-    } else if act & (LEFT | PREV_PAGE) != 0 {
-        s.menu.page = (TAB_PAD + PAGE_COUNT - 1) % PAGE_COUNT;
-    } else if act & (RIGHT | NEXT_PAGE) != 0 {
-        s.menu.page = (TAB_PAD + 1) % PAGE_COUNT;
-    } else if act & CONFIRM != 0 {
-        match cur {
+        Some(Confirm::Row) => match cur {
             PadRow::Info => {}
             PadRow::Layout | PadRow::Vibration | PadRow::DeadZone => {
                 s.menu.edit = Some(pad_choice_now(cur))
@@ -1940,16 +1929,13 @@ fn act_on_pad(s: &mut State, act: u32) {
                 ));
                 println!("settings       menu: pad back to its defaults");
             }
-        }
-    } else if act & BACK != 0 {
-        close(s);
-        return;
+        },
+        None => {}
     }
-    keep_cursor_in_view(s);
 }
 
 fn show_pad(s: &State) {
-    let list = pad_rows();
+    let list = &*PAD_ROWS;
     let at = s.menu.cursor[TAB_PAD].min(list.len() - 1);
     let top = s.menu.top[TAB_PAD];
     let mut rows = vec![title_row(TAB_PAD)];
@@ -2049,7 +2035,7 @@ fn show_pad(s: &State) {
         rows.push(row(Band::Plain, vec![span(1, line, Tone::Now)]));
     }
     let status = s.menu.note.clone().unwrap_or_default();
-    rows.push(row(Band::Plain, vec![span(1, status, Tone::Later)]));
+    rows.push(status_row(status));
     rows.push(rule());
     let hints = if s.menu.edit.is_some() {
         vint_core::i18n::text("menu.hints.edit")
@@ -2069,6 +2055,16 @@ fn show_pad(s: &State) {
 mod picture_tests {
     use super::*;
     use crate::settings::{Opt, SETTINGS, parse};
+
+    #[test]
+    fn status_paths_fit_the_overlay_in_display_columns() {
+        let exact = "文".repeat(usize::from(COLUMNS - 2) / 2);
+        assert_eq!(status_row(exact.clone()).spans[0].text, exact);
+        let row = status_row(format!("{exact}{exact}/hud.ini"));
+        let text = &row.spans[0].text;
+        assert!(text.starts_with("...") && text.ends_with("/hud.ini"));
+        assert!(vint_core::i18n::display_width(text) <= usize::from(COLUMNS - 2));
+    }
 
     fn menu() -> State {
         let path = std::env::temp_dir().join(format!(
@@ -2101,13 +2097,37 @@ mod picture_tests {
     }
 
     #[test]
+    fn combined_fsr_only_defers_upscaler_changes() {
+        let state = menu();
+        for (key, guarded) in [
+            ("upscaler_mode", true),
+            ("fsr_version", true),
+            ("frame_gen", false),
+            ("ray_regeneration", false),
+            ("dof", false),
+        ] {
+            let opt = state.opts.iter().find(|o| o.def.key == key).unwrap();
+            let when = opt.when_with_grid(true, true, true);
+            if guarded {
+                assert!(matches!(when, When::Start(_)), "{key}");
+                assert_eq!(opt.when_with_grid(true, true, false), When::Reset);
+            } else {
+                assert_eq!(when, When::Now, "{key}");
+            }
+        }
+    }
+
+    #[test]
     fn only_one_picture_preset_controls_render_size() {
         let state = menu();
         let rows = on_page(&state, TAB_PICTURE);
         let labels: Vec<_> = rows.iter().map(|&i| state.opts[i].def.key).collect();
         assert!(!labels.contains(&"scaling_mode"));
         assert!(labels.contains(&"resolution"));
-        let mut presets = rows.iter().map(|&i| state.opts[i].def).filter(|s| s.key == "upscaler_mode");
+        let mut presets = rows
+            .iter()
+            .map(|&i| state.opts[i].def)
+            .filter(|s| s.key == "upscaler_mode");
         let preset = presets.next().unwrap();
         assert!(presets.next().is_none());
         assert_eq!(preset.env, None);
@@ -2133,8 +2153,18 @@ mod picture_tests {
     fn selected_picture_status_tracks_late_context_changes() {
         let mut state = menu();
         let rows = on_page(&state, TAB_PICTURE);
-        for key in ["upscaler_mode", "fsr_version", "frame_gen", "ray_regeneration", "dof", "temporal_aa"] {
-            let index = rows.iter().position(|&i| state.opts[i].def.key == key).unwrap();
+        for key in [
+            "upscaler_mode",
+            "fsr_version",
+            "frame_gen",
+            "ray_regeneration",
+            "dof",
+            "temporal_aa",
+        ] {
+            let index = rows
+                .iter()
+                .position(|&i| state.opts[i].def.key == key)
+                .unwrap();
             state.menu.cursor[TAB_PICTURE] = index;
             keep_cursor_in_view(&mut state);
             show(&mut state);
@@ -2151,7 +2181,11 @@ mod picture_tests {
     #[test]
     fn frame_generation_choices_share_the_launcher_tokens() {
         let state = menu();
-        let line = state.opts.iter().find(|o| o.def.key == "frame_gen").unwrap();
+        let line = state
+            .opts
+            .iter()
+            .find(|o| o.def.key == "frame_gen")
+            .unwrap();
         for (token, code, shown) in [
             ("fsr 2x", 4, "FSR 2x (Auto)"),
             ("fsr 4 2x", 3, "FSR 4 2x"),
@@ -2169,7 +2203,10 @@ mod picture_tests {
 
     #[test]
     fn play_profile_actions_are_first_and_do_not_edit_hud_settings() {
-        assert_eq!(&hud_rows()[..3], &[HudRow::Record, HudRow::Mark, HudRow::Mode]);
+        assert_eq!(
+            &HUD_ROWS[..3],
+            &[HudRow::Record, HudRow::Mark, HudRow::Mode]
+        );
         let mut s = menu();
         s.menu.page = TAB_HUD;
         let mode = (perf::state(), perf::items());
@@ -2192,20 +2229,41 @@ mod picture_tests {
         use vint_core::i18n::{display_width, languages, set_language, text};
         for (tag, _) in languages() {
             set_language(Some(tag));
-            for phase in [Phase::Ready, Phase::Starting, Phase::Recording, Phase::Saving,
-                Phase::Saved, Phase::Limit, Phase::Failed] {
-                let p = profile::Status { phase, seconds: 360000, marks: 123, ..Default::default() };
+            for phase in [
+                Phase::Ready,
+                Phase::Starting,
+                Phase::Recording,
+                Phase::Saving,
+                Phase::Saved,
+                Phase::Limit,
+                Phase::Failed,
+            ] {
+                let p = profile::Status {
+                    phase,
+                    seconds: 360000,
+                    marks: 123,
+                    ..Default::default()
+                };
                 for item in [HudRow::Record, HudRow::Mark] {
                     let row = profile_row(item, &p, Tone::Heading);
                     for (span, end) in row.iter().zip([VALUE_AT, WHEN_AT, COLUMNS]) {
-                        assert!(display_width(&span.text) < usize::from(end - span.column), "{tag} {span:?}");
+                        assert!(
+                            display_width(&span.text) < usize::from(end - span.column),
+                            "{tag} {span:?}"
+                        );
                     }
                 }
             }
             for key in ["profile.about", "profile.mark_about", "profile.effect"] {
-                assert!(wrap(text(key), usize::from(COLUMNS - 2)).len() <= 2, "{tag} {key}");
+                assert!(
+                    wrap(text(key), usize::from(COLUMNS - 2)).len() <= 2,
+                    "{tag} {key}"
+                );
             }
-            assert!(display_width(text("profile.failed")) <= usize::from(COLUMNS - 2), "{tag}");
+            assert!(
+                display_width(text("profile.failed")) <= usize::from(COLUMNS - 2),
+                "{tag}"
+            );
         }
         set_language(None);
     }

@@ -1,6 +1,6 @@
 //! Shared VINT overlay typography. The host owns panel geometry and compositing.
-//! Fonts are embedded at build time. Only characters missing from both static
-//! Latin weights use the Windows fallback.
+//! Fonts are embedded at build time. Characters missing from the selected
+//! weight use the Windows fallback, then a question mark if unavailable.
 use fontdue::Font;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -55,9 +55,10 @@ pub struct Grid {
     pub scale: f32,
     pub width: u32,
     pub height: u32,
+    /// Logical cells per character, one for Latin and two for wide characters.
     pub char_width: fn(char) -> usize,
     pub traditional_cjk: bool,
-    /// Transparent name tags have a fixed window centred over a player.
+    /// Centre each span in its field, overriding right alignment at the edge.
     pub centred: bool,
 }
 
@@ -83,14 +84,16 @@ impl Glyph {
         let font = face(key.bold);
         let size = f32::from(key.eighths) / 8.0;
         let cell = CELL_W as f32 * size / EM;
-        let mut c = key.c;
-        if !font.has_glyph(c) {
+        let index = font.lookup_glyph_index(key.c);
+        let (index, fixed_advance) = if index == 0 {
+            // Reserve the same cells even when GDI cannot supply this glyph.
+            let advance = if key.wide { 2.0 * cell } else { cell };
             #[cfg(windows)]
             {
-                let advance = if key.wide { 2.0 * cell } else { cell };
                 let width = advance.round().max(1.0) as u32;
                 let height = (LINE * size / EM).round().max(1.0) as u32;
-                if let Some(mask) = fallback::rasterize(c, width, height, key.wide, key.traditional)
+                if let Some(mask) =
+                    fallback::rasterize(key.c, width, height, key.wide, key.traditional)
                 {
                     return Glyph {
                         advance,
@@ -101,16 +104,12 @@ impl Glyph {
                     };
                 }
             }
-            c = '?';
-        }
-        let (m, mask) = font.rasterize(c, size);
-        let advance = if key.c.is_ascii_digit() {
-            cell
-        } else if c != key.c {
-            if key.wide { 2.0 * cell } else { cell }
+            (font.lookup_glyph_index('?'), Some(advance))
         } else {
-            m.advance_width
+            (index, key.c.is_ascii_digit().then_some(cell))
         };
+        let (m, mask) = font.rasterize_indexed(index, size);
+        let advance = fixed_advance.unwrap_or(m.advance_width);
         Glyph {
             advance,
             x: m.xmin + ((advance - m.advance_width) / 2.0).round() as i32,
@@ -123,7 +122,7 @@ impl Glyph {
 
 // Panels repaint on content changes. Reuse one coverage mask per glyph and
 // physical size on the painting thread without locking or cloning per letter.
-// Bound memory even with arbitrary player names, languages and DPI changes.
+// Bound memory across languages and DPI changes.
 #[derive(Default)]
 struct Cache {
     glyphs: HashMap<Key, Glyph>,
@@ -132,22 +131,34 @@ struct Cache {
 thread_local! { static CACHE: RefCell<Cache> = RefCell::default(); }
 
 impl Cache {
-    fn get(&mut self, key: Key) -> &Glyph {
-        if self.glyphs.len() >= 2048 || self.bytes >= 4 * 1024 * 1024 {
+    const MAX_GLYPHS: usize = 2048;
+    const MAX_BYTES: usize = 4 * 1024 * 1024;
+
+    fn with_glyph(&mut self, key: Key, draw: impl FnOnce(&Glyph)) {
+        if let Some(glyph) = self.glyphs.get(&key) {
+            return draw(glyph);
+        }
+        let glyph = Glyph::new(key);
+        draw(&glyph);
+        // Only evict for an insertion. A single oversized mask can still
+        // be drawn without displacing the cached working set.
+        let bytes = glyph.mask.len();
+        if bytes > Self::MAX_BYTES {
+            return;
+        }
+        if self.glyphs.len() >= Self::MAX_GLYPHS || self.bytes + bytes > Self::MAX_BYTES {
             self.glyphs.clear();
             self.bytes = 0;
         }
-        self.glyphs.entry(key).or_insert_with(|| {
-            let glyph = Glyph::new(key);
-            self.bytes += glyph.mask.len();
-            glyph
-        })
+        self.bytes += bytes;
+        self.glyphs.insert(key, glyph);
     }
 }
 
 impl Grid {
     /// Draw a row in column order. A head row doubles the first span and
-    /// places the remaining spans on its baseline.
+    /// places the remaining spans on its baseline. For each covered pixel,
+    /// `put` receives its row-major index, RGB ink and nonzero coverage.
     pub fn paint<'a>(
         &self,
         row: Range<u32>,
@@ -155,10 +166,16 @@ impl Grid {
         spans: impl Iterator<Item = Text<'a>>,
         mut put: impl FnMut(usize, [u8; 3], u8),
     ) {
-        let px = |x: u32| (x as f32 * self.scale).round() as i32;
-        let y0 = px(row.start).max(0);
-        let y1 = px(row.end).min(self.height as i32);
-        let baseline = px(row.start + row.len() as u32 / 2 + if head { 10 } else { 5 });
+        // Keep signed room for glyph bearings on either side of the panel.
+        let px = |x: u32| i64::from((x as f32 * self.scale).round() as u32);
+        let y0 = px(row.start);
+        let y1 = px(row.end).min(i64::from(self.height));
+        if y0 >= y1 {
+            return;
+        }
+        let middle = row.start.midpoint(row.end);
+        let baseline = px(middle.saturating_add(if head { 10 } else { 5 }));
+        let edge = |column| px(self.margin.saturating_add(CELL_W * u32::from(column)));
         let mut fields = spans.enumerate().peekable();
         CACHE.with_borrow_mut(|cache| {
             while let Some((index, span)) = fields.next() {
@@ -168,14 +185,14 @@ impl Grid {
                 if span.column >= limit || span.text.is_empty() {
                     continue;
                 }
+                let x0 = edge(span.column);
+                let x1 = edge(limit).min(i64::from(self.width));
+                if x0 >= x1 {
+                    continue;
+                }
                 let big = if head && index == 0 { 2 } else { 1 };
                 let bold = span.bold || big == 2;
                 let font = face(bold);
-                let x0 = px(self.margin + CELL_W * u32::from(span.column)).max(0);
-                let x1 = px(self.margin + CELL_W * u32::from(limit)).min(self.width as i32);
-                if x0 >= x1 || y0 >= y1 {
-                    continue;
-                }
                 // Respect the caller's cell truncation. Inside the field use
                 // natural advances, fitting wide words before the next field.
                 let mut used = usize::from(span.column);
@@ -185,15 +202,22 @@ impl Grid {
                 let mut descent = LINE - BASELINE;
                 for c in span.text.chars() {
                     let cells = (self.char_width)(c);
-                    if used + cells * big > usize::from(limit) {
+                    let columns = cells.saturating_mul(big);
+                    if columns > usize::from(limit) - used {
                         break;
                     }
-                    used += cells * big;
+                    used += columns;
                     bytes += c.len_utf8();
-                    if c.is_ascii_digit() || !font.has_glyph(c) {
+                    // Digits and missing glyphs use the host's cell width.
+                    let glyph_index = if c.is_ascii_digit() {
+                        0
+                    } else {
+                        font.lookup_glyph_index(c)
+                    };
+                    if glyph_index == 0 {
                         advance += cells as f32 * CELL_W as f32;
                     } else {
-                        let m = font.metrics(c, EM);
+                        let m = font.metrics_indexed(glyph_index, EM);
                         advance += m.advance_width;
                         ascent = ascent.max(m.bounds.ymin + m.bounds.height);
                         descent = descent.max(-m.bounds.ymin);
@@ -220,38 +244,40 @@ impl Grid {
                 // Tall accents can use the small amount of extra space in
                 // compact rows without bleeding into the adjacent row.
                 let base = baseline
-                    .max(y0 + (ascent * actual).round() as i32)
-                    .min(y1 - (descent * actual).round() as i32);
+                    .max(y0 + (ascent * actual).round() as i64)
+                    .min(y1 - (descent * actual).round() as i64);
                 let wordmark = span.bold && span.text.starts_with("VINT ") && span.colour == ACCENT;
                 for (letter, c) in span.text[..bytes].chars().enumerate() {
                     let wide = (self.char_width)(c) == 2;
-                    let glyph = cache.get(Key {
+                    let key = Key {
                         c,
                         eighths,
                         bold,
                         wide,
                         traditional: wide && self.traditional_cjk,
-                    });
-                    let left = pen.round() as i32 + glyph.x;
-                    let top = base + glyph.y;
-                    pen += glyph.advance;
-                    if glyph.width == 0 {
-                        continue;
-                    }
-                    let start = (x0 - left).max(0) as usize;
-                    let end = glyph.width.min((x1 - left).max(0) as usize);
-                    if start >= end {
-                        continue;
-                    }
-                    for (dy, line) in glyph.mask.chunks_exact(glyph.width).enumerate() {
-                        let y = top + dy as i32;
-                        if y < y0 || y >= y1 {
-                            continue;
+                    };
+                    cache.with_glyph(key, |glyph| {
+                        let left = pen.round() as i64 + i64::from(glyph.x);
+                        let top = base + i64::from(glyph.y);
+                        pen += glyph.advance;
+                        let start = (x0 - left).max(0) as usize;
+                        let end = glyph.width.min((x1 - left).max(0) as usize);
+                        if start >= end {
+                            return;
                         }
-                        let at = y as usize * self.width as usize + (left + start as i32) as usize;
-                        for (dx, &alpha) in line[start..end].iter().enumerate() {
-                            if alpha != 0 {
-                                let ink = if wordmark && letter < 4 {
+                        let x = (left + start as i64) as usize;
+                        let shade = wordmark && letter < 4;
+                        for (dy, line) in glyph.mask.chunks_exact(glyph.width).enumerate() {
+                            let y = top + dy as i64;
+                            if y < y0 || y >= y1 {
+                                continue;
+                            }
+                            let at = y as usize * self.width as usize + x;
+                            for (dx, &alpha) in line[start..end].iter().enumerate() {
+                                if alpha == 0 {
+                                    continue;
+                                }
+                                let ink = if shade {
                                     mocha::wordmark(letter, start + dx, glyph.width)
                                 } else {
                                     span.colour
@@ -259,13 +285,14 @@ impl Grid {
                                 put(at + dx, ink, alpha);
                             }
                         }
-                    }
+                    });
                 }
             }
         });
     }
 
     /// Source-over blending for opaque RGB panels, before the host's output encoding.
+    /// Supply a row-major buffer covering the grid's physical width and height.
     pub fn rgb<'a>(
         &self,
         pixels: &mut [[u8; 3]],

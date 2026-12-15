@@ -11,24 +11,24 @@
 //! by console), so the bound is the layer's to keep. `crate::hostmem` is
 //! the account of what each pool holds; this module is what is done with it.
 //!
-//! **The figures.** The system's budget and use ([`figures`]) are asked once
+//! **The figures.** The system's budget and use (`figures`) are asked once
 //! a frame and held: every reader in a frame goes by the same figures, and
 //! a copy made on a title thread costs no call into the system. The launch
 //! may name a lower budget (`vint run --card-budget`, [`ask`]): for a
 //! card other programs share, and for a run on a large card that is to
 //! behave as a small one.
 //!
-//! **The target** is the budget less a margin ([`Figures::target`]): the
+//! **The target** is the budget less a margin (`Figures::target`): the
 //! system's budget moves by hundreds of MB while a title runs, and what no
 //! pool names (the runtime's and the driver's own) grows with it. The layer
 //! aims to keep the use at or under the target.
 //!
-//! **The classes.** A pool is of one class ([`Class`]), which says what is
+//! **The classes.** A pool is of one class (`Class`), which says what is
 //! done with it when the use nears the target, in this order:
 //! - a cache is dropped (the kept mip textures, `crate::mips` `Store::trim`;
 //!   free space of the layer's heaps);
 //! - what can be placed in the PC's memory instead is placed there
-//!   ([`may_place`], asked when a copy is made);
+//!   (`may_place`, asked when a copy is made);
 //! - the title's own demand is left to the title, which bounds it by its
 //!   stream budget: that budget stepped down while the world ran had the
 //!   title retry refused loads tens of thousands of times a frame and shed
@@ -38,7 +38,7 @@
 //! - the rest is required and is never refused.
 //!
 //! What was given up is counted in every build and said with the account's
-//! line ([`line`]).
+//! line (`line`).
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};

@@ -2,7 +2,7 @@
 id: "walking"
 title: "Indoor route and launch budget"
 kind: "runbook"
-revision: "7f9a30373fc712ffde3bdec0cd7f7dc26ae4c5e5"
+revision: "3b97bc37fdca6be84b7e2a239c64eaed615ffdb5cedb55a688f199f4e58b2e28"
 tags: ["walking","house","normal speed","route","benchmark","save isolation","input","frame time"]
 symbols: ["VINT_HOUSE_WALK","VINT_DRIVE_BENCH","VINT_INPUT_LIVE","VINT_DATA_DIR","track_walk","Pad","route_metrics","VINT_PIPELINED_PICKS"]
 ---
@@ -15,7 +15,7 @@ Use the ordinary controller for one living room to front hall round trip. Keep i
 
 - This is the only routine route. Record **one clean baseline**, then a **separate profile** of that build. Run up to **three trials per optimisation** against the accepted baseline. Reserve each launch exclusively before starting it. A failed trial consumes its slot. Test only one change per comparison. Promote only repeatable wins with intact rendering, then capture another profile of the new baseline. Earlier flight and setup data stay separate.
 - For each launch create a new private folder. Copy the complete independent seed directory into its `data` subfolder. Verify source and seed file hashes before and after. Avoid hard links and directory junctions to saves. Keep the title installation, caches, evidence and copies outside the checkout.
-- Use the same release bench executable, driver identity and warm pipeline history for both arms. Use the [strict trained preset](lighting.md), eight recording workers, adaptive mips, dedicated copy, FSR 4.1.2 Quality at 2560×1440 and generation off. Keep frame timestamps, the card clock and performance log on. Disable screenshots and detailed traces for scoring.
+- Use the same release bench executable, driver identity and warm pipeline history for both arms. Use the [strict trained preset](lighting.md), eight recording workers, adaptive mips, dedicated copy, FSR 4.1.2 Quality at 2560×1440 and generation off. Keep frame timestamps, the card clock and performance log on. Disable timed screenshots and detailed traces for scoring. Use `game.upscaler_mode` set to `quality` in the [run manifest](../../tools/route_report.py#L106). The numeric scale field is retained only for archived flight reports.
 
 ## Start a walk
 
@@ -31,7 +31,7 @@ The [recorder](../../tools/house_walk.py#L326) allows seven seconds to settle in
 
 ## Score
 
-Use every present ending after the start sample through the return sample. Recompute the route from `track.csv` including both endpoints. Exclude setup, post-roll, waiting at the door and the flight from this population. Report the sample count, reciprocal mean interval, p95, p99, maximum, over-budget fraction and counts of flagged telemetry buckets. Weight per-frame fields in complete one-second buckets by the estimated frame count. Keep path distance, duration, speed and cross-track error with the performance results. Report every failed launch and any change in camera or workload. Score only completed walks. A single pair cannot establish repeatability.
+Use every present ending after the start sample through the return sample. Recompute the route from `track.csv` including both endpoints. Exclude setup, post-roll, waiting at the door and the flight from this population. Report the sample count, reciprocal mean interval, [1% low FPS](../../tools/route_report.py#L50), p95, p99, maximum, over-budget fraction and counts of flagged telemetry buckets. Weight per-frame fields in complete one-second buckets by the estimated frame count. Keep path distance, duration, speed and cross-track error with the performance results. Report every failed launch and any change in camera or workload. Score only completed walks. Calculate the 1% low as 1,000 divided by the mean of the slowest ⌈N / 100⌉ intervals in milliseconds. This differs from the reciprocal of p99. A single pair cannot establish repeatability.
 
 ## Setup and reference frames
 

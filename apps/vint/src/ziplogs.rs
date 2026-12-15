@@ -1,5 +1,5 @@
 //! `vint zip-logs`: bundles the latest logs and settings into a single `.zip`
-//! with the Windows username stripped out for safe bug reporting.
+//! with Windows profile names removed from standard user paths.
 
 use std::fs::{self, File};
 use std::io::Write;
@@ -8,15 +8,29 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 
+/// Windows profiles need not match USERNAME. Match the path component
+/// independently of drive, slash direction, language and name length.
 fn sanitize_text(input: &str) -> String {
-    let mut out = input.to_owned();
-    if let Ok(user) = std::env::var("USERNAME") {
-        if user.len() >= 2 {
-            out = out.replace(&format!("C:\\Users\\{user}"), "C:\\Users\\<user>");
-            out = out.replace(&format!("c:\\users\\{user}"), "c:\\users\\<user>");
-            out = out.replace(&format!("C:/Users/{user}"), "C:/Users/<user>");
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(at) = rest.as_bytes().windows(7).position(|w| {
+        matches!(w[0], b'\\' | b'/')
+            && w[1..6].eq_ignore_ascii_case(b"users")
+            && matches!(w[6], b'\\' | b'/')
+    }) {
+        let tail = rest[at + 7..].trim_start_matches(['\\', '/']);
+        out.push_str(&rest[..rest.len() - tail.len()]);
+        let end = tail
+            .find([
+                '\\', '/', '\r', '\n', '\t', '"', ':', '<', '>', '|', '?', '*',
+            ])
+            .unwrap_or(tail.len());
+        if end != 0 {
+            out.push_str("<user>");
         }
+        rest = &tail[end..];
     }
+    out.push_str(rest);
     out
 }
 
@@ -32,7 +46,6 @@ fn crc32(data: &[u8]) -> u32 {
     !crc
 }
 
-/// Writes a standard uncompressed (Store) ZIP file containing `(name, bytes)` entries.
 /// The text of a log or settings file whatever its encoding: UTF-16 by its
 /// byte order mark (LE or BE), UTF-8 without its mark, and anything else as
 /// UTF-8 with the bytes that are not UTF-8 replaced, so no file is left out of
@@ -61,46 +74,49 @@ fn add_text_file(entries: &mut Vec<(String, Vec<u8>)>, zip_name: String, path: &
 }
 
 fn write_zip(dest: &Path, entries: &[(String, Vec<u8>)]) -> Result<()> {
-    let mut f = File::create(dest).with_context(|| format!("creating {}", dest.display()))?;
+    vint_core::ensure_outside_repo(dest)?;
+    let mut f = File::create_new(dest).with_context(|| format!("creating {}", dest.display()))?;
+    store_zip(&mut f, entries)
+}
+
+/// The local and central headers share exactly the same metadata. Fail
+/// instead of wrapping a size or offset beyond the classic ZIP limits.
+fn store_zip(mut f: impl Write, entries: &[(String, Vec<u8>)]) -> Result<()> {
+    let count = u16::try_from(entries.len()).context("too many entries for ZIP")?;
     let mut central = Vec::new();
     let mut offset = 0u32;
 
     for (name, data) in entries {
         let name_bytes = name.as_bytes();
         let crc = crc32(data);
-        let size = data.len() as u32;
+        let size = u32::try_from(data.len()).context("file too large for ZIP")?;
+        let name_len = u16::try_from(name_bytes.len()).context("file name too long for ZIP")?;
+        let next = offset
+            .checked_add(30 + u32::from(name_len))
+            .and_then(|n| n.checked_add(size))
+            .context("archive too large for ZIP")?;
 
         // Local file header
-        let mut local = Vec::with_capacity(30 + name_bytes.len());
+        let mut local = Vec::with_capacity(30);
         local.extend_from_slice(&0x0403_4B50u32.to_le_bytes());
         local.extend_from_slice(&20u16.to_le_bytes()); // version needed
-        local.extend_from_slice(&0u16.to_le_bytes()); // flags
+        local.extend_from_slice(&(1u16 << 11).to_le_bytes()); // UTF-8 names
         local.extend_from_slice(&0u16.to_le_bytes()); // method = Store
         local.extend_from_slice(&0u16.to_le_bytes()); // mod time
-        local.extend_from_slice(&0u16.to_le_bytes()); // mod date
+        local.extend_from_slice(&0x21u16.to_le_bytes()); // 1980-01-01
         local.extend_from_slice(&crc.to_le_bytes());
         local.extend_from_slice(&size.to_le_bytes());
         local.extend_from_slice(&size.to_le_bytes());
-        local.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
+        local.extend_from_slice(&name_len.to_le_bytes());
         local.extend_from_slice(&0u16.to_le_bytes()); // extra len
-        local.extend_from_slice(name_bytes);
-
         f.write_all(&local)?;
+        f.write_all(name_bytes)?;
         f.write_all(data)?;
 
         // Central directory header
         central.extend_from_slice(&0x0201_4B50u32.to_le_bytes());
         central.extend_from_slice(&20u16.to_le_bytes()); // version made by
-        central.extend_from_slice(&20u16.to_le_bytes()); // version needed
-        central.extend_from_slice(&0u16.to_le_bytes()); // flags
-        central.extend_from_slice(&0u16.to_le_bytes()); // method = Store
-        central.extend_from_slice(&0u16.to_le_bytes()); // mod time
-        central.extend_from_slice(&0u16.to_le_bytes()); // mod date
-        central.extend_from_slice(&crc.to_le_bytes());
-        central.extend_from_slice(&size.to_le_bytes());
-        central.extend_from_slice(&size.to_le_bytes());
-        central.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes()); // extra len
+        central.extend_from_slice(&local[4..]); // version needed through extra length
         central.extend_from_slice(&0u16.to_le_bytes()); // comment len
         central.extend_from_slice(&0u16.to_le_bytes()); // disk start
         central.extend_from_slice(&0u16.to_le_bytes()); // internal attrs
@@ -108,15 +124,14 @@ fn write_zip(dest: &Path, entries: &[(String, Vec<u8>)]) -> Result<()> {
         central.extend_from_slice(&offset.to_le_bytes());
         central.extend_from_slice(name_bytes);
 
-        offset = offset.wrapping_add((local.len() + data.len()) as u32);
+        offset = next;
     }
 
     let cd_offset = offset;
-    let cd_size = central.len() as u32;
+    let cd_size = u32::try_from(central.len()).context("ZIP directory too large")?;
     f.write_all(&central)?;
 
     // End of central directory record
-    let count = entries.len() as u16;
     f.write_all(&0x0605_4B50u32.to_le_bytes())?;
     f.write_all(&0u16.to_le_bytes())?;
     f.write_all(&0u16.to_le_bytes())?;
@@ -137,14 +152,20 @@ pub fn run() -> Result<()> {
     let mut add_file = |zip_name: String, path: &Path| add_text_file(&mut entries, zip_name, path);
 
     // 1. logs\*.log beside vint
+    let mut names = std::collections::HashSet::new();
     for dir in [root.join("logs"), bin_dir.join("logs")] {
         if let Ok(rd) = fs::read_dir(&dir) {
             for ent in rd.flatten() {
                 let p = ent.path();
                 if p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("log")) {
-                    if let Some(name) = p.file_name().map(|n| n.to_string_lossy().into_owned()) {
-                        add_file(format!("logs/{name}"), &p);
-                    }
+                    let name = ent.file_name();
+                    let name = name.to_string_lossy();
+                    let prefix = if names.insert(name.to_ascii_lowercase()) {
+                        "logs"
+                    } else {
+                        "bin/logs"
+                    };
+                    add_file(format!("{prefix}/{name}"), &p);
                 }
             }
         }
@@ -160,6 +181,7 @@ pub fn run() -> Result<()> {
 
     // 3. data\*\crashes.log & settings.ini
     let data_dir = std::env::var_os("VINT_DATA_DIR")
+        .filter(|p| !p.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join("data"));
     if let Ok(rd) = fs::read_dir(&data_dir) {
@@ -179,7 +201,7 @@ pub fn run() -> Result<()> {
 
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
+        .map_or(0, |d| d.as_millis());
     let out_dir = if root.join("logs").is_dir() {
         root.join("logs")
     } else {
@@ -198,7 +220,7 @@ pub fn run() -> Result<()> {
         .map_or(0, |m| m.len())
         .div_ceil(1024);
     println!(
-        "Logs zipped ({kb} KB, Windows username stripped): {}",
+        "Logs zipped ({kb} KB, Windows profile paths redacted): {}",
         zip_path.display()
     );
     Ok(())
@@ -206,16 +228,40 @@ pub fn run() -> Result<()> {
 
 #[cfg(test)]
 mod encoding_tests {
-    use super::{add_text_file, decode_text};
+    use super::{add_text_file, crc32, decode_text, sanitize_text, store_zip};
+
+    #[test]
+    fn profile_redaction_handles_mixed_case_unicode_and_escaped_paths() {
+        let input = r#"D:\USERS\A\vint "C:/Users/é Name/x" C:\\users\\alias\\app"#;
+        assert_eq!(
+            sanitize_text(input),
+            r#"D:\USERS\<user>\vint "C:/Users/<user>/x" C:\\users\\<user>\\app"#
+        );
+    }
+
+    #[test]
+    fn classic_zip_uses_utf8_and_rejects_unrepresentable_names() {
+        let mut bytes = Vec::new();
+        let name = "logs/été.log";
+        let data = b"123456789";
+        store_zip(&mut bytes, &[(name.to_owned(), data.to_vec())]).unwrap();
+        let central = 30 + name.len() + data.len();
+        assert_eq!(crc32(data), 0xcbf4_3926);
+        assert_eq!(&bytes[6..8], &0x0800u16.to_le_bytes());
+        assert_eq!(&bytes[4..30], &bytes[central + 6..central + 32]);
+        assert_eq!(
+            &bytes[bytes.len() - 6..bytes.len() - 2],
+            &(central as u32).to_le_bytes()
+        );
+        assert!(store_zip(Vec::new(), &[("x".repeat(65536), vec![])]).is_err());
+    }
 
     /// A play.log written as UTF-16 LE (with its byte order mark) goes into
     /// the zip, decoded, with the profile path in it redacted. It was left
     /// out before: `fs::read_to_string` refused it and nothing said so.
     #[test]
     fn a_utf16_play_log_is_included_and_redacted() {
-        let user = std::env::var("USERNAME").expect("USERNAME, which the redaction reads");
-        assert!(user.len() >= 2, "a USERNAME the redaction acts on");
-        let text = format!(r"INFO mods: C:\Users\{user}\Vint\bin\vint.exe")
+        let text = r"INFO mods: C:\Users\Example\Vint\bin\vint.exe".to_owned()
             + "\r\nERROR device removed\r\n";
         let mut bytes = vec![0xFF, 0xFE];
         bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));

@@ -24,22 +24,22 @@
 //!   piece's address is a number under the title's 40 bits, held wherever
 //!   the title and the layer hold a title address (views, records, the
 //!   raw-view directory), told apart by a range test ([`holds`]), and a CPU
-//!   access through one faults at once. Each [`LARGE`] bytes of the range
+//!   access through one faults at once. Each `LARGE` bytes of the range
 //!   is a slot: a large buffer's, or one of an own buffer's.
-//! - **The buffers.** Large buffers: buffers on the card of [`LARGE`]
+//! - **The buffers.** Large buffers: buffers on the card of `LARGE`
 //!   bytes (one raw-view section, `crate::memory`), which shaders may write
 //!   (the compute graph's constants are written by programs), made as they
-//!   are needed; pieces take their first [`LARGE`] - [`TAIL`] bytes, so a
+//!   are needed; pieces take their first `LARGE` - `TAIL` bytes, so a
 //!   read rounded up past a piece at the end (a constant view's size to
 //!   256, the packed indices' estimate) stays inside the buffer. A piece
 //!   over half of one gets a committed buffer of its own, of its size and
 //!   the tail.
 //! - **A large buffer's memory** is where its pieces lie. The buffer is a
 //!   reserved one (`crate::sparse`, class `Geometry`), its memory mapped in
-//!   chunks of [`CHUNK`]: a piece holds the chunks it lies on from its
+//!   chunks of `CHUNK`: a piece holds the chunks it lies on from its
 //!   making until its space is free again, and a chunk no piece holds is
 //!   unmapped after the reserved buffers' idle time. So the card holds the
-//!   pieces' bytes on [`CHUNK`], not [`LARGE`] bytes a buffer: a drive as a
+//!   pieces' bytes on `CHUNK`, not `LARGE` bytes a buffer: a drive as a
 //!   Series S had 611 MB of pieces in four large buffers, 1,024 MB. Pieces
 //!   are placed first fit, which keeps them low and the chunks few. Where
 //!   the host cannot do it (`crate::sparse` has from which tier and why)
@@ -49,13 +49,13 @@
 //!   256. Free space per large buffer: a first-fit list in 256-byte units.
 //! - **Bytes up.** At the making the system copy's bytes are read into
 //!   upload memory on the making thread (a placed buffer's are final then);
-//!   a vertex copy's go up again at each fill ([`filled`]). The copies go
+//!   a vertex copy's go up again at each fill (`filled`). The copies go
 //!   to the copy queue ahead of the next host submission, which runs behind
-//!   them (`Host::pieces_send`, [`take`]). Upload bytes waiting are bounded
-//!   ([`MOST`]): a making past the bound waits for a submission to take
+//!   them (`Host::pieces_send`, `take`). Upload bytes waiting are bounded
+//!   (`MOST`): a making past the bound waits for a submission to take
 //!   them, at most a second. The table's lock protects the table: upload
 //!   memory is made with no lock held and installed under the lock
-//!   afterwards ([`upload`]).
+//!   afterwards (`upload`).
 //! - **A piece lives as long as its buffer object.** It is made where the
 //!   title makes the object's resource (`gbuf_create_resource`) and
 //!   released where the title ends it: `gbuf_release`, which every buffer
@@ -67,7 +67,7 @@
 //!   Those are released
 //!   with the system copy: every piece whose system range meets memory the
 //!   streaming allocator takes back, a block or a small page's slots
-//!   (`crate::pager`, [`released`]), whatever the memory was handed out
+//!   (`crate::pager`, `released`), whatever the memory was handed out
 //!   for. A released piece's space, and an own buffer's slots, are free
 //!   again once the host submissions started before the release have
 //!   finished. The title releases memory and waits for no GPU work, and
@@ -95,19 +95,19 @@
 //! **A bind.** Each large or own buffer has one host copy object
 //! (`Shadow::pieces`), owned (the card's memory is the only holder) and
 //! never refreshed; `crate::shadow` `found` answers an address in the range
-//! with it ([`answer`]) before anything else, so every path that reaches
+//! with it (`answer`) before anything else, so every path that reaches
 //! the card through a title address serves pieces with no change. Shader
-//! writes declared into one mark the piece ([`gpu_written`]): it is the
+//! writes declared into one mark the piece (`gpu_written`): it is the
 //! GPU's from then on, and nothing is copied back.
 //!
 //! **Where the layer itself reads or writes memory at an address it was
 //! given**, a piece's address is not memory. A read goes to the piece's
-//! system copy ([`readable`]), counted when a program was declared to
-//! write the piece; a write is refused and counted ([`refused`]); none is
+//! system copy (`readable`), counted when a program was declared to
+//! write the piece; a write is refused and counted (`refused`); none is
 //! expected. A copy to or from a piece is made on the card (`crate::list`
 //! `copy_owned`).
 //!
-//! Diagnostics builds count it in the frame lines ([`report`]), with the
+//! Diagnostics builds count it in the frame lines (`report`), with the
 //! title's premises the design rests on.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -1336,7 +1336,7 @@ impl Askers {
                 })
             })
             .collect();
-        v.sort_by(|x, y| y.1.cmp(&x.1));
+        v.sort_by_key(|x| std::cmp::Reverse(x.1));
         let all = v.iter().map(|a| a.1).sum::<u64>() as f64 / frames;
         let named = v
             .iter()

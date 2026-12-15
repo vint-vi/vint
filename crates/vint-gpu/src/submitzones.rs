@@ -8,14 +8,13 @@
 //! A place entered is a zone until its guard goes; a stage is a zone from
 //! its [`to`] until the next one or the end of the place it is in. A place
 //! entered inside a stage is a zone inside the stage's, its own stages end
-//! with it, and the stage goes on after it: zones end in the order they
-//! began.
+//! with it, and the stage resumes after it. The innermost zone closes first.
 //! A reader of the trace finds the frames by "the title's present".
 
-use vint_tracy::Zone;
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
+use vint_tracy::Zone;
 
 /// Always-on lock-free per-stage microsecond accumulators (read and reset
 /// once per second in `Host::frame`).
@@ -185,47 +184,44 @@ pub(crate) struct Opened {
     prof_outer: Option<(usize, Instant)>,
 }
 
+/// Charge the previous stage up to this instant. A nested place can
+/// resume it later without counting the time spent in the nested place.
+fn begin(place: Place) -> Option<(usize, Instant)> {
+    let now = Instant::now();
+    let previous = PROF_ACTIVE.with(|p| p.replace(Some((place_idx(place), now))));
+    if let Some((idx, start)) = previous {
+        record(idx, start, now);
+    }
+    previous
+}
+
 /// In `place` until the guard goes.
 pub(crate) fn enter(place: Place) -> Opened {
-    let now = Instant::now();
-    let prof_outer = PROF_ACTIVE.with(|p| p.replace(Some((place_idx(place), now))));
-    if let Some((outer_idx, outer_start)) = prof_outer {
-        record(outer_idx, outer_start, now);
-    }
-    if !vint_tracy::ON {
-        return Opened {
-            zone: None,
-            outer: None,
-            prof_outer,
-        };
-    }
-    let zone = of(place);
-    let outer = STAGE.with(|s| s.take());
+    let prof_outer = begin(place);
+    let zone = vint_tracy::ON.then(|| of(place));
+    let outer = if vint_tracy::ON {
+        STAGE.with(|s| s.take())
+    } else {
+        None
+    };
     Opened {
-        zone: Some(zone),
+        zone,
         outer,
         prof_outer,
     }
 }
 
-/// `Host::submit` until the guard goes: its first stage is the lock.
+/// `Host::submit` until the guard goes. Its first stage is the lock.
 pub(crate) fn submission() -> Opened {
-    let now = Instant::now();
-    let prof_outer = PROF_ACTIVE.with(|p| p.replace(Some((place_idx(Place::Lock), now))));
-    if let Some((outer_idx, outer_start)) = prof_outer {
-        record(outer_idx, outer_start, now);
-    }
-    if !vint_tracy::ON {
-        return Opened {
-            zone: None,
-            outer: None,
-            prof_outer,
-        };
-    }
-    let zone = vint_tracy::zone!("submission");
-    let outer = STAGE.with(|s| s.replace(Some(of(Place::Lock))));
+    let prof_outer = begin(Place::Lock);
+    let zone = vint_tracy::ON.then(|| vint_tracy::zone!("submission"));
+    let outer = if vint_tracy::ON {
+        STAGE.with(|s| s.replace(Some(of(Place::Lock))))
+    } else {
+        None
+    };
     Opened {
-        zone: Some(zone),
+        zone,
         outer,
         prof_outer,
     }
@@ -244,10 +240,10 @@ impl Drop for Opened {
         if !vint_tracy::ON {
             return;
         }
-        // Its last stage, then itself, then the stage it interrupted
-        // goes on: zones end in the order they began.
-        drop(STAGE.with(|s| s.take()));
-        drop(self.zone.take());
+        // End the last stage, then the place, before resuming the
+        // interrupted stage. Each take drops its guard at the semicolon.
+        let _ = STAGE.with(|s| s.take());
+        let _ = self.zone.take();
         let outer = self.outer.take();
         STAGE.with(|s| *s.borrow_mut() = outer);
     }
@@ -255,15 +251,11 @@ impl Drop for Opened {
 
 /// The next stage of a submission (or the next part of a place).
 pub(crate) fn to(place: Place) {
-    let now = Instant::now();
-    let prev = PROF_ACTIVE.with(|p| p.replace(Some((place_idx(place), now))));
-    if let Some((idx, started)) = prev {
-        record(idx, started, now);
-    }
+    begin(place);
     if !vint_tracy::ON {
         return;
     }
-    drop(STAGE.with(|s| s.take()));
+    let _ = STAGE.with(|s| s.take());
     let next = of(place);
     STAGE.with(|s| *s.borrow_mut() = Some(next));
 }

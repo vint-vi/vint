@@ -71,6 +71,10 @@ fn natural_labels_tabular_counters_and_anchored_values() {
     );
     assert_eq!(right(mask("111/", 20, false)), right(mask("4/", 22, false)));
     assert!(right(mask("4/", 22, false)) >= 295);
+    for head in [false, true] {
+        assert_eq!(right(mask("Я/", 0, head)), right(mask("1/", 0, head)));
+        assert_eq!(right(mask("中/", 0, head)), right(mask("11/", 0, head)));
+    }
 }
 
 #[test]
@@ -123,6 +127,22 @@ fn large_headers_and_panel_truncation() {
 }
 
 #[test]
+fn clipped_rows_and_fields_never_wrap_into_the_panel() {
+    let paint = |grid: Grid, row| {
+        grid.paint(row, true, [span("A", 1)].into_iter(), |_, _, _| {
+            panic!("outside the panel")
+        });
+    };
+    paint(GRID, u32::MAX - 1..u32::MAX);
+    let mut offscreen = GRID;
+    offscreen.margin = u32::MAX;
+    paint(offscreen, 12..56);
+    let mut too_wide = GRID;
+    too_wide.char_width = |_| usize::MAX;
+    paint(too_wide, 12..56);
+}
+
+#[test]
 fn fallback_scripts_are_visible() {
     for c in ['中', 'Я'] {
         assert!(!face(false).has_glyph(c));
@@ -153,4 +173,48 @@ fn repeated_draws_reuse_the_same_masks() {
     assert!(old == footprints());
     mask("VINT 481", 0, true);
     assert!(footprints().len() > old.len());
+}
+
+#[test]
+fn a_full_cache_keeps_hits_until_a_new_mask_needs_space() {
+    let key = Key {
+        c: ' ',
+        eighths: 1,
+        bold: false,
+        wide: false,
+        traditional: false,
+    };
+    let mut cache = Cache::default();
+    for eighths in 1..=Cache::MAX_GLYPHS as u16 {
+        cache.with_glyph(Key { eighths, ..key }, |_| {});
+    }
+    cache.with_glyph(key, |_| {});
+    assert_eq!(cache.glyphs.len(), Cache::MAX_GLYPHS);
+    let letter = Key {
+        c: 'A',
+        eighths: 152,
+        ..key
+    };
+    cache.with_glyph(letter, |_| {});
+    assert_eq!(cache.glyphs.len(), 1);
+    assert!(cache.bytes > 0);
+
+    // Simulate a cache one byte short of its budget, then add a letter.
+    cache.bytes = Cache::MAX_BYTES - 1;
+    let next = Key { c: 'B', ..letter };
+    cache.with_glyph(next, |glyph| assert!(glyph.mask.len() > 1));
+    assert_eq!(cache.glyphs.len(), 1);
+    assert_eq!(cache.bytes, cache.glyphs[&next].mask.len());
+
+    // A mask larger than the budget is drawn without evicting the new letter.
+    let huge = Key {
+        c: 'W',
+        eighths: 3000 * 8,
+        ..key
+    };
+    let mut seen = 0;
+    cache.with_glyph(huge, |glyph| seen = glyph.mask.len());
+    assert!(seen > Cache::MAX_BYTES);
+    assert_eq!(cache.glyphs.len(), 1);
+    assert_eq!(cache.bytes, cache.glyphs[&next].mask.len());
 }

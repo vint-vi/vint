@@ -6,7 +6,7 @@ use windows_sys::Win32::Foundation::SIZE;
 use windows_sys::Win32::Graphics::Gdi::*;
 
 fn make_font(name: &[u16], height: i32) -> HFONT {
-    // SAFETY: all face names come from installed(), encoded with a trailing NUL.
+    // SAFETY: installed() and its font probes supply NUL-terminated names.
     unsafe {
         CreateFontW(
             -height,
@@ -100,7 +100,8 @@ pub(super) fn rasterize(
         },
         ..Default::default()
     };
-    // SAFETY: a private DC with one top-down 32-bit DIB. GdiFlush completes
+    // SAFETY: the u16 size in eighths of a pixel limits the 32-bit DIB to
+    // 10,348 by 7,761 pixels. Its rows need no padding. GdiFlush completes
     // the draw before reading the pixels. Restore selections before deletion.
     unsafe {
         let dc = CreateCompatibleDC(null_mut());
@@ -114,13 +115,17 @@ pub(super) fn rasterize(
         if !bmp.is_null() && !font.is_null() && !bits.is_null() {
             let old_bmp = SelectObject(dc, bmp);
             let old_font = SelectObject(dc, font);
-            if !old_bmp.is_null() && !old_font.is_null() {
+            let mut extent = SIZE::default();
+            // A failed measurement must fall back with the original advance.
+            // Using a zero extent would shift the glyph into the bottom right.
+            if !old_bmp.is_null()
+                && !old_font.is_null()
+                && SetBkMode(dc, TRANSPARENT as i32) != 0
+                && SetTextColor(dc, 0x00FF_FFFF) != CLR_INVALID
+                && GetTextExtentPoint32W(dc, text.as_ptr(), count, &mut extent) != 0
+            {
                 let total = (width * height) as usize;
                 std::ptr::write_bytes(bits.cast::<u32>(), 0, total);
-                SetBkMode(dc, TRANSPARENT as i32);
-                SetTextColor(dc, 0x00FF_FFFF);
-                let mut extent = SIZE::default();
-                GetTextExtentPoint32W(dc, text.as_ptr(), count, &mut extent);
                 let x = ((width as i32 - extent.cx) / 2).max(0);
                 let y = ((height as i32 - extent.cy) / 2).max(0);
                 if TextOutW(dc, x, y, text.as_ptr(), count) != 0 && GdiFlush() != 0 {

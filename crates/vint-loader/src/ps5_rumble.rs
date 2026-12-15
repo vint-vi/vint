@@ -86,7 +86,7 @@ extern "system" fn single(this: *const u8, arg: usize, sink: usize) {
     }
 }
 
-/// Points the single-strength emitter's table entry at [`single`].
+/// Installs the single-strength emitter that selects the active rumble curve.
 ///
 /// # Safety
 /// The image of `size` bytes at `base` stays mapped and nothing of it runs yet.

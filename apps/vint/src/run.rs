@@ -2,21 +2,15 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
-use crate::{Console, Unimplemented};
+use crate::{Console, RunArgs, Unimplemented};
 
-pub fn run(
-    exe: &Path,
-    unimplemented: Unimplemented,
-    strict: bool,
-    execute: bool,
-    console: Console,
-    stream_budget: Option<u64>,
-    card_budget: Option<u64>,
-    title_args: &[String],
-) -> Result<()> {
+pub fn run(args: &RunArgs) -> Result<()> {
+    use std::sync::Arc;
     use vint_hle::{HleResolver, HostPolicy};
     use vint_loader::{BindReport, UnimplementedPolicy, WithTitleDlls};
-    use std::sync::Arc;
+
+    let exe = args.exe.as_path();
+    let console = args.console;
 
     // A title that relaunched itself: the old process must be gone first.
     vint_hle::modules::lifecycle::wait_for_previous();
@@ -31,9 +25,7 @@ pub fn run(
     }
 
     let images = cfg.cache_subdir("images")?;
-    vint_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
-    // Our replacement shaders, before the title starts.
-    vint_hle::modules::d3d12x::shader_replace::open().map_err(anyhow::Error::msg)?;
+    crate::open_shaders(&cfg)?;
     // DirectStorage's decoded results, beside the translations.
     vint_hle::modules::dstorage::use_cache(cfg.cache_subdir("dstorage")?);
     let image = vint_loader::load(&prepared, &images)?;
@@ -52,7 +44,9 @@ pub fn run(
     vint_hle::runtime::set_main_image(image.base());
     vint_hle::runtime::set_image_size(image.base(), image.info().size_of_image as usize);
     vint_hle::runtime::set_image_path(image.base(), exe);
-    load_ultrawide_mod();
+    if args.execute {
+        crate::mods::load_ultrawide();
+    }
     vint_gpu_close_hook();
     vint_hle::settings::reset_test_thread();
     // Game speed above 30 frames a second: the title's timers step at least 1/rate of its own frame-rate setting
@@ -60,7 +54,7 @@ pub fn run(
     // ("no limit"): each step is the real time since the last frame (at most 1/15 s, the title's own cap), so game
     // time follows the clock at any frame rate. `VINT_SIM_STEP=title` leaves the title's.
     #[cfg(windows)]
-    if std::env::var("VINT_SIM_STEP").as_deref() != Ok("title") {
+    if args.execute && std::env::var("VINT_SIM_STEP").as_deref() != Ok("title") {
         use vint_loader::frame_rate::{Kind, SITES, apply};
         let size = image.info().size_of_image as usize;
         let sim: Vec<_> = SITES
@@ -75,25 +69,16 @@ pub fn run(
         );
         timers(image.base(), size);
     }
-    // A size check (under 2 MB) the title asserts with int3 on bigger output sizes (crashed boot at
-    // 1440p on Series X for one tester): the int3 becomes a nop, the title goes on.
-    match unsafe {
-        vint_loader::callhook::patch_bytes(
-            image.base() + 0x247_af25,
-            &[0x48, 0x3d, 0xff, 0xff, 0x1f, 0x00, 0x76, 0x01, 0xcc],
-            &[0x48, 0x3d, 0xff, 0xff, 0x1f, 0x00, 0x76, 0x01, 0x90],
-        )
-    } {
-        Ok(()) => println!("size check     its int3 is a nop"),
-        Err(e) => tracing::debug!("size check not patched: {e}"),
+    if args.execute {
+        patch_ui_size_check(&image);
     }
-    vint_hle::modules::kernel::set_title_args(exe, title_args);
+    vint_hle::modules::kernel::set_title_args(exe, &args.title_args);
     println!(
         "mapped at      {:#x} (preferred {:#x})",
         image.base(),
         image.info().image_base
     );
-    let resolver = HleResolver::new(if strict {
+    let resolver = HleResolver::new(if args.strict {
         HostPolicy::none()
     } else {
         HostPolicy::default()
@@ -121,14 +106,14 @@ pub fn run(
         Console::SeriesS => vint_hle::console::Console::SeriesS,
     });
     println!("console        {}", vint_hle::console::current().name());
-    vint_hle::cardmem::ask(card_budget.map(|mb| mb << 20));
+    vint_hle::cardmem::ask(args.card_budget.map(|mb| mb << 20));
     let dlls = vint_loader::load_title_dlls(image.info(), title_dir, &images, &wanted)?;
     for (name, dll) in &dlls {
         println!("title dll      {name} at {:#x}", dll.base());
         vint_hle::runtime::set_image_path(dll.base(), &title_dir.join(name));
     }
 
-    let policy = match unimplemented {
+    let policy = match args.unimplemented {
         Unimplemented::Trap => UnimplementedPolicy::Trap,
         Unimplemented::Zero => UnimplementedPolicy::ReturnZero,
     };
@@ -153,7 +138,7 @@ pub fn run(
     }
     let exe_name = exe.file_name().unwrap_or_default().to_string_lossy();
     show(&exe_name, image.bind_imports(&with_dlls, policy)?);
-    if !execute {
+    if !args.execute {
         println!("not executing (pass --execute to start the title)");
         return Ok(());
     }
@@ -254,7 +239,7 @@ pub fn run(
     crate::hooks::capacities(&hash, image.base());
     crate::hooks::range_allocator(&hash, image.base());
     crate::pieces::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
-    crate::hooks::stream_pager(&hash, image.base(), stream_budget.map(|mb| mb << 20))
+    crate::hooks::stream_pager(&hash, image.base(), args.stream_budget.map(|mb| mb << 20))
         .map_err(anyhow::Error::msg)?;
     crate::mips::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
     crate::hooks::streamed_final(&hash, image.base());
@@ -309,6 +294,49 @@ pub fn run(
         .map_err(|_| anyhow::anyhow!("title main thread panicked"))??;
     println!("title exited with {code}");
     Ok(())
+}
+
+/// The title asserts if more than 2 MiB of the UI pool remains unused.
+/// Unknown images are valid inputs too. Check that the full sequence is in
+/// mapped code before asking the loader to compare the instruction bytes.
+fn patch_ui_size_check(image: &vint_loader::LoadedImage) {
+    const RVA: u32 = 0x247_af25;
+    const EXPECTED: [u8; 9] = [0x48, 0x3d, 0xff, 0xff, 0x1f, 0x00, 0x76, 0x01, 0xcc];
+    let info = image.info();
+    if !mapped_code(
+        &info.sections,
+        info.size_of_image,
+        RVA,
+        EXPECTED.len() as u32,
+    ) {
+        tracing::debug!("size check not patched: outside mapped code");
+        return;
+    }
+    let mut replacement = EXPECTED;
+    replacement[8] = 0x90;
+    // SAFETY: the whole range is in the mapped image and no title thread runs yet.
+    match unsafe {
+        vint_loader::callhook::patch_bytes(image.base() + RVA as usize, &EXPECTED, &replacement)
+    } {
+        Ok(()) => println!("size check     its int3 is a nop"),
+        Err(e) => tracing::debug!("size check not patched: {e}"),
+    }
+}
+
+fn mapped_code(sections: &[vint_pe::SectionInfo], size: u32, rva: u32, len: u32) -> bool {
+    const READ_EXECUTE: u32 = 0x6000_0000;
+    rva.checked_add(len).is_some_and(|end| end <= size)
+        && sections.iter().any(|section| {
+            let extent = match section.virtual_size {
+                0 => section.file_size,
+                n => n.min(section.file_size),
+            };
+            section.characteristics & READ_EXECUTE == READ_EXECUTE
+                && rva
+                    .checked_sub(section.rva)
+                    .and_then(|offset| offset.checked_add(len))
+                    .is_some_and(|end| end <= extent)
+        })
 }
 
 /// The title's calls into the console's ray-tracing structure builder
@@ -369,11 +397,11 @@ fn bvh_builder(image: &vint_loader::LoadedImage, hash: &str) -> Result<()> {
 }
 
 /// Unless `VINT_UPSCALER=off`: the title's FidelityFX upscaler is answered
-/// by DLSS or FSR (`vint_gpu::dlss`, `vint_gpu::fsr`): the four
+/// by DLSS, FSR or XeSS (`vint_gpu::dlss`, `vint_gpu::fsr`): the four
 /// FidelityFX imports go to the layer and the title's upscaler pick is
 /// detoured to the FidelityFX path. Everything is checked first (the build's
-/// hooks, the imports, NGX and AMD's runtime on the host device); each of
-/// the two missing is said, and with neither the title is left as it is.
+/// hooks, imports and the upscalers on the host device). If none is available,
+/// leave the title as it is.
 fn dlss(hash: &str, image: &vint_loader::LoadedImage) -> Result<()> {
     use vint_hle::dlss;
     if !dlss::wanted() {
@@ -407,7 +435,7 @@ fn dlss(hash: &str, image: &vint_loader::LoadedImage) -> Result<()> {
         not_used(&format!("no import {missing}"));
         return Ok(());
     }
-    // Each upscaler readied by itself: one missing leaves the other.
+    // Prepare each upscaler independently so any available provider can run.
     let mut ready = false;
     for (upscaler, name, prepared) in [
         (dlss::DLSS, "DLSS", dlss::prepare()),
@@ -426,7 +454,7 @@ fn dlss(hash: &str, image: &vint_loader::LoadedImage) -> Result<()> {
         }
     }
     if !ready {
-        not_used("neither DLSS nor FSR is there");
+        not_used("none of DLSS, FSR or XeSS is available");
         return Ok(());
     }
     // The imports first: only the FidelityFX path calls them, and it is not
@@ -503,15 +531,30 @@ impl LateDlls {
                     inner: &old,
                     dlls: &new,
                 };
-                for (name, dll) in &new {
+                // Publish the group together. Otherwise a later bind error leaves
+                // paths visible for DLLs which have never been attached.
+                let bound = new.iter().try_for_each(|(name, dll)| {
                     println!(
                         "title dll      {name} at {:#x} (loaded by the title)",
                         dll.base()
                     );
-                    show(name, dll.bind_imports(&resolver, self.policy)?);
+                    let report = dll
+                        .bind_imports(&resolver, self.policy)
+                        .with_context(|| format!("binding {name}"))?;
+                    show(name, report);
+                    Ok::<_, anyhow::Error>(())
+                });
+                if let Err(error) = bound {
+                    for (_, dll) in new.into_iter().rev() {
+                        // SAFETY: these images have not been published or attached.
+                        unsafe { dll.unload() };
+                    }
+                    return Err(error);
+                }
+                // Visible before their DllMains run, which may load more.
+                for (name, dll) in &new {
                     set_image_path(dll.base(), &self.title_dir.join(name));
                 }
-                // Visible before their `DllMain`s run, which may load more.
                 mapped.extend(new.iter().cloned());
                 new
             };
@@ -536,7 +579,7 @@ impl LateDlls {
                 // SAFETY: attached (or failing to) on this thread just now.
                 unsafe { done.detach() };
             }
-            for (_, dll) in new {
+            for (_, dll) in new.into_iter().rev() {
                 forget_image(dll.base());
                 // SAFETY: detached, and no title code holds it yet.
                 unsafe { dll.unload() };
@@ -573,38 +616,6 @@ impl LoaderLock {
             self.free.notify_one();
         }
         result
-    }
-}
-
-/// `VINT_ULTRAWIDE_DLL`: the community ultrawide mod (wider output sizes, field of view and HUD for them), loaded
-/// here and not as a `dxgi.dll` beside the exe: its patcher takes the first large program image it finds and gives
-/// up when it is not the title's; as a `dxgi.dll` it starts before the title is mapped and finds the AMD driver's
-/// DLL instead. Loaded now, with the title mapped and none of its code run, it finds it; the wait gives its patcher
-/// thread time to finish. The size comes from its own options file (`uw-options.ini`, the launcher writes it).
-fn load_ultrawide_mod() {
-    let Some(path) = std::env::var_os("VINT_ULTRAWIDE_DLL").filter(|p| !p.is_empty()) else {
-        return;
-    };
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStrExt;
-        #[link(name = "kernel32")]
-        unsafe extern "system" {
-            fn LoadLibraryW(name: *const u16) -> *mut std::ffi::c_void;
-        }
-        let wide: Vec<u16> = std::path::Path::new(&path)
-            .as_os_str()
-            .encode_wide()
-            .chain([0])
-            .collect();
-        // SAFETY: a NUL-terminated path; the module stays loaded for the run.
-        let module = unsafe { LoadLibraryW(wide.as_ptr()) };
-        if module.is_null() {
-            tracing::warn!(path = %std::path::Path::new(&path).display(), error = %std::io::Error::last_os_error(), "ultrawide mod did not load");
-            return;
-        }
-        tracing::info!(path = %std::path::Path::new(&path).display(), "ultrawide mod loaded");
-        std::thread::sleep(std::time::Duration::from_millis(1500));
     }
 }
 
@@ -661,4 +672,31 @@ fn timers(base: usize, size: usize) {
             );
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn patch_requires_a_complete_readable_code_range() {
+        let mut section = vint_pe::SectionInfo {
+            name: ".text".into(),
+            rva: 100,
+            virtual_size: 20,
+            file_offset: 32,
+            file_size: 32,
+            characteristics: 0x6000_0020,
+        };
+        let fits = |s: &vint_pe::SectionInfo, size, start| {
+            mapped_code(std::slice::from_ref(s), size, start, 9)
+        };
+        assert!(fits(&section, 120, 111));
+        assert!(!fits(&section, 119, 111));
+        assert!(!fits(&section, 160, 112));
+        assert!(!fits(&section, 160, 99));
+        assert!(!fits(&section, u32::MAX, u32::MAX - 2));
+        section.characteristics = 0x4000_0040;
+        assert!(!fits(&section, 120, 111));
+    }
 }

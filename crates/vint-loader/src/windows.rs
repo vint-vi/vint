@@ -13,7 +13,7 @@ use windows_sys::Win32::Foundation::{FreeLibrary, HMODULE};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW};
 use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
 
-use crate::thunks::{ImportSite, ThunkBlock, UnimplementedPolicy};
+use crate::thunks::{ImportSite, UnimplementedPolicy, import_stubs};
 use crate::{
     DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH, ImportResolver, PreparedImage, Provenance, Resolution,
     prepare,
@@ -80,9 +80,13 @@ pub fn load(prepared: &PreparedImage, dir: &Path) -> Result<LoadedImage> {
         info: prepared.info.clone(),
     };
     // A DLL indexes its TLS properly; only an exe assumes index 0.
-    if !loaded.info.is_dll() {
+    if !loaded.info.is_dll()
         // SAFETY: just mapped, and no title code has run.
-        unsafe { crate::tls::redirect(loaded.base(), &loaded.info) }?;
+        && let Err(error) = unsafe { crate::tls::redirect(loaded.base(), &loaded.info) }
+    {
+        // SAFETY: the module has not been registered or handed to a caller.
+        unsafe { FreeLibrary(module) };
+        return Err(error);
     }
     tracing::debug!(
         base = format_args!("{:#x}", loaded.base()),
@@ -104,10 +108,12 @@ pub fn load_title_dlls(
     cache_dir: &Path,
     wanted: &dyn Fn(&str) -> bool,
 ) -> Result<Vec<(String, LoadedImage)>> {
-    let mut loaded = Vec::new();
-    let dirs = (title_dir, cache_dir);
-    map_imports(main, dirs, wanted, &mut HashSet::new(), &mut loaded)?;
-    Ok(loaded)
+    let names = main
+        .imports
+        .iter()
+        .chain(&main.delay_imports)
+        .map(|m| m.dll.as_str());
+    map_dlls(names, title_dir, cache_dir, wanted)
 }
 
 /// Maps the DLL `name` from `title_dir` like [`load_title_dlls`] does, with
@@ -120,43 +126,80 @@ pub fn load_title_dll(
     cache_dir: &Path,
     wanted: &dyn Fn(&str) -> bool,
 ) -> Result<Vec<(String, LoadedImage)>> {
+    map_dlls([name], title_dir, cache_dir, wanted)
+}
+
+fn map_dlls<'a>(
+    names: impl IntoIterator<Item = &'a str>,
+    title_dir: &Path,
+    cache_dir: &Path,
+    wanted: &dyn Fn(&str) -> bool,
+) -> Result<Vec<(String, LoadedImage)>> {
+    let map = |name: &str| {
+        let path = title_dir.join(name);
+        if !wanted(name) || !path.is_file() {
+            return Ok(None);
+        }
+        let original =
+            std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+        let prepared =
+            prepare(&original).with_context(|| format!("preparing {}", path.display()))?;
+        let image =
+            load(&prepared, cache_dir).with_context(|| format!("loading {}", path.display()))?;
+        // Keep only the imports while descending. The image owns its own metadata.
+        let imports = prepared
+            .info
+            .imports
+            .into_iter()
+            .chain(prepared.info.delay_imports)
+            .map(|m| m.dll);
+        Ok(Some((image, imports)))
+    };
+    map_dependencies(names, map, |image| {
+        // SAFETY: this group has not been returned, bound or attached.
+        unsafe { image.unload() };
+    })
+}
+
+/// Map parents first, but return dependencies first. On error the caller
+/// receives no handles, so unwind the entire group here.
+fn map_dependencies<'a, Image, Imports: IntoIterator<Item = String>>(
+    names: impl IntoIterator<Item = &'a str>,
+    mut map: impl FnMut(&str) -> Result<Option<(Image, Imports)>>,
+    mut unmap: impl FnMut(Image),
+) -> Result<Vec<(String, Image)>> {
+    fn visit<Image, Imports: IntoIterator<Item = String>>(
+        name: String,
+        map: &mut impl FnMut(&str) -> Result<Option<(Image, Imports)>>,
+        seen: &mut HashSet<String>,
+        loaded: &mut Vec<(String, Image)>,
+    ) -> Result<()> {
+        if !seen.insert(name.clone()) {
+            return Ok(());
+        }
+        let Some((image, imports)) = map(&name)? else {
+            return Ok(());
+        };
+        let result = imports.into_iter().try_for_each(|mut dll| {
+            dll.make_ascii_lowercase();
+            visit(dll, map, seen, loaded)
+        });
+        // Include this parent even if a child failed, so rollback releases it too.
+        loaded.push((name, image));
+        result
+    }
+
+    let mut seen = HashSet::new();
     let mut loaded = Vec::new();
-    let dirs = (title_dir, cache_dir);
-    map_dll(name, dirs, wanted, &mut HashSet::new(), &mut loaded)?;
+    for name in names {
+        if let Err(error) = visit(name.to_ascii_lowercase(), &mut map, &mut seen, &mut loaded) {
+            for (_, image) in loaded.into_iter().rev() {
+                unmap(image);
+            }
+            return Err(error);
+        }
+    }
     Ok(loaded)
-}
-
-fn map_imports(
-    info: &ImageInfo,
-    dirs: (&Path, &Path),
-    wanted: &dyn Fn(&str) -> bool,
-    seen: &mut HashSet<String>,
-    loaded: &mut Vec<(String, LoadedImage)>,
-) -> Result<()> {
-    for module in info.imports.iter().chain(&info.delay_imports) {
-        map_dll(&module.dll, dirs, wanted, seen, loaded)?;
-    }
-    Ok(())
-}
-
-fn map_dll(
-    name: &str,
-    dirs: (&Path, &Path),
-    wanted: &dyn Fn(&str) -> bool,
-    seen: &mut HashSet<String>,
-    loaded: &mut Vec<(String, LoadedImage)>,
-) -> Result<()> {
-    let name = name.to_ascii_lowercase();
-    let path = dirs.0.join(&name);
-    if !seen.insert(name.clone()) || !wanted(&name) || !path.is_file() {
-        return Ok(());
-    }
-    let original = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-    let prepared = prepare(&original).with_context(|| format!("preparing {}", path.display()))?;
-    let image = load(&prepared, dirs.1).with_context(|| format!("loading {}", path.display()))?;
-    map_imports(&image.info, dirs, wanted, seen, loaded)?;
-    loaded.push((name, image));
-    Ok(())
 }
 
 /// Resolves through `inner`, then through the exports of the title's DLLs.
@@ -231,7 +274,7 @@ impl LoadedImage {
     ) -> Result<BindReport> {
         let mut report = BindReport::default();
         let mut slots: Vec<(u32, usize)> = Vec::with_capacity(self.info.import_count());
-        let mut unresolved: Vec<(u32, &str, &ImportSymbol)> = Vec::new();
+        let mut unresolved = Vec::new();
 
         // Delay-load slots are bound eagerly too, so the title's own
         // delay-load helper (which would ask the host) never runs.
@@ -250,30 +293,25 @@ impl LoadedImage {
                         slots.push((entry.iat_slot_rva, address));
                     }
                     Resolution::Missing => {
-                        unresolved.push((entry.iat_slot_rva, &module.dll, &entry.symbol));
+                        let site = ImportSite {
+                            dll: module.dll.clone(),
+                            symbol: entry.symbol.to_string(),
+                            policy,
+                            calls: AtomicU64::new(0),
+                        };
+                        report.missing.push(MissingImport {
+                            dll: site.dll.clone(),
+                            symbol: site.symbol.clone(),
+                        });
+                        unresolved.push((entry.iat_slot_rva, site));
                     }
                 }
             }
         }
 
         if !unresolved.is_empty() {
-            let mut block = ThunkBlock::new(unresolved.len())?;
-            for (slot, dll, symbol) in unresolved {
-                let site: &'static ImportSite = Box::leak(Box::new(ImportSite {
-                    dll: dll.to_owned(),
-                    symbol: symbol.to_string(),
-                    policy,
-                    calls: AtomicU64::new(0),
-                }));
-                slots.push((slot, block.emit(site)?));
-                report.missing.push(MissingImport {
-                    dll: site.dll.clone(),
-                    symbol: site.symbol.clone(),
-                });
-            }
-            block.seal()?;
+            import_stubs(unresolved, &mut slots)?;
         }
-
         self.write_slots(&slots)?;
         Ok(report)
     }
@@ -292,10 +330,9 @@ impl LoadedImage {
             .find(
                 |e| matches!(&e.symbol, ImportSymbol::Name { name, .. } if name.contains(symbol)),
             )?;
-        let slot = (self.base() + entry.iat_slot_rva as usize) as *const u64;
-        // SAFETY: the parser only yields slots inside the image, which are
-        // readable once mapped.
-        Some((entry.iat_slot_rva, unsafe { slot.read_volatile() } as usize))
+        let slot = self.aligned_slot(entry.iat_slot_rva).ok()?;
+        // SAFETY: the bound slot is aligned and readable in the mapped image.
+        Some((entry.iat_slot_rva, unsafe { slot.read_volatile() }))
     }
 
     /// Puts `hook` in the IAT slot [`Self::bound_import`] finds, once
@@ -323,7 +360,7 @@ impl LoadedImage {
             .map(|section| section.characteristics & SCN_MEM_EXECUTE != 0)
     }
 
-    fn pointer_slot(&self, rva: u32) -> Result<*mut usize, SlotError> {
+    fn aligned_slot(&self, rva: u32) -> Result<*mut usize, SlotError> {
         if !rva
             .checked_add(8)
             .is_some_and(|end| end <= self.info.size_of_image)
@@ -333,10 +370,15 @@ impl LoadedImage {
         if !rva.is_multiple_of(8) {
             return Err(SlotError::Misaligned { rva });
         }
+        Ok((self.base() + rva as usize) as *mut usize)
+    }
+
+    fn pointer_slot(&self, rva: u32) -> Result<*mut usize, SlotError> {
+        let slot = self.aligned_slot(rva)?;
         if self.in_code(rva, 8) != Some(false) {
             return Err(SlotError::NotData { rva });
         }
-        Ok((self.base() + rva as usize) as *mut usize)
+        Ok(slot)
     }
 
     /// The address of the code at `rva`, in a code section.
@@ -373,20 +415,11 @@ impl LoadedImage {
     /// sections with different protections (delay-load tables in `.didat`).
     fn write_slots(&self, slots: &[(u32, usize)]) -> Result<()> {
         for &(rva, address) in slots {
-            let slot = (self.base() + rva as usize) as *mut u64;
-            let mut old = 0;
-            // SAFETY: the parser only yields slots inside the image.
-            if unsafe { VirtualProtect(slot as *const c_void, 8, PAGE_READWRITE, &mut old) } == 0 {
-                bail!(
-                    "VirtualProtect(IAT slot {rva:#x}) failed: {}",
-                    std::io::Error::last_os_error()
-                );
-            }
-            // SAFETY: inside the image, now writable, 8-byte aligned by the PE format.
-            unsafe { slot.write_volatile(address as u64) };
-            let mut ignored = 0;
-            // SAFETY: restoring the protection we just changed.
-            unsafe { VirtualProtect(slot as *const c_void, 8, old, &mut ignored) };
+            let slot = self.aligned_slot(rva)?;
+            // SAFETY: the import table belongs to this mapped image. The
+            // bounds and alignment checks precede the volatile access.
+            unsafe { write_slot(slot, rva, address) }
+                .with_context(|| format!("writing IAT slot {rva:#x}"))?;
         }
         Ok(())
     }
@@ -548,4 +581,55 @@ unsafe fn write_slot(slot: *mut usize, rva: u32, value: usize) -> Result<(), Slo
     let mut ignored = 0;
     unsafe { VirtualProtect(slot as *const c_void, 8, old, &mut ignored) };
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A synthetic graph with a cycle, a shared dependency and an excluded DLL.
+    fn map(name: &str) -> Result<Option<(String, Vec<String>)>> {
+        let imports = match name {
+            "root" => vec!["Shared", "host", "Child"],
+            "child" => vec!["ROOT", "shared"],
+            "shared" | "first" => Vec::new(),
+            "host" => return Ok(None),
+            "parent" => vec!["Root", "broken"],
+            "broken" => vec!["missing"],
+            _ => bail!("failed to map {name}"),
+        };
+        Ok(Some((
+            name.into(),
+            imports.into_iter().map(String::from).collect(),
+        )))
+    }
+
+    #[test]
+    fn maps_once_and_returns_dependencies_before_parents() {
+        let mut visited = Vec::new();
+        let images = map_dependencies(
+            ["ROOT", "shared", "HOST"],
+            |name| {
+                visited.push(name.to_owned());
+                map(name)
+            },
+            |_| panic!("a successful load transfers every mapping to the caller"),
+        )
+        .unwrap();
+        assert_eq!(visited, ["root", "shared", "host", "child"]);
+        let names: Vec<_> = images.into_iter().map(|(name, _)| name).collect();
+        assert_eq!(names, ["shared", "child", "root"]);
+    }
+
+    #[test]
+    fn recursive_failure_releases_ancestors_completed_siblings_and_earlier_roots() {
+        let mut released = Vec::new();
+        let error =
+            map_dependencies(["first", "parent"], map, |image| released.push(image)).unwrap_err();
+        assert_eq!(error.to_string(), "failed to map missing");
+        assert_eq!(
+            released,
+            ["parent", "broken", "root", "child", "shared", "first"]
+        );
+    }
 }

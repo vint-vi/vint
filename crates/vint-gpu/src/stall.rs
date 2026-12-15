@@ -254,13 +254,16 @@ pub(crate) fn took(which: usize) {
 /// wait arguments. Slots are independent and their clock is coarse (~100 ms).
 pub(crate) fn profile() -> Vec<(Doing, u64)> {
     let now = now_ms();
-    SLOT[..(TAKEN.load(Relaxed) as usize).min(SLOTS)].iter().filter_map(|s| {
-        let doing = Doing::from(s.what.load(Relaxed));
-        if matches!(doing, Doing::Nothing | Doing::Idle) {
-            return None;
-        }
-        Some((doing, now.saturating_sub(s.since.load(Relaxed))))
-    }).collect()
+    SLOT[..(TAKEN.load(Relaxed) as usize).min(SLOTS)]
+        .iter()
+        .filter_map(|s| {
+            let doing = Doing::from(s.what.load(Relaxed));
+            if matches!(doing, Doing::Nothing | Doing::Idle) {
+                return None;
+            }
+            Some((doing, now.saturating_sub(s.since.load(Relaxed))))
+        })
+        .collect()
 }
 
 /// The seconds without a new frame after which the stall is said

@@ -2,7 +2,7 @@
 id: "ray-regeneration"
 title: "FSR Ray Regeneration for reflected light"
 kind: "source"
-revision: "e85cce67c6f06a273961fc61a66f14807c87d52225e3b60fa1eff0c3e499a40d"
+revision: "3b97bc37fdca6be84b7e2a239c64eaed615ffdb5cedb55a688f199f4e58b2e28"
 tags: ["image quality","AMD","FidelityFX","Ray Regeneration","reflections","water","glass","shadows","denoising","packaging","F10"]
 symbols: ["VINT_RAY_REGENERATION","VINT_RAY_SCOPE","VINT_FSR_PATH","Denoiser::create","frame_boundary","defer_glass","Surface::in_scope","State::publish","compatible","history_blend","dlss::sizes","FFX_API_EFFECT_ID_DENOISER","RADIANCE_UNIT","ffxDispatchDescDenoiserIndirectSpecular"]
 ---
@@ -11,7 +11,7 @@ symbols: ["VINT_RAY_REGENERATION","VINT_RAY_SCOPE","VINT_FSR_PATH","Denoiser::cr
 
 ## Using the control
 
-Ray Regeneration starts **off**. In the [launcher](launcher.md), choose Picture and set the reflection surfaces. The [F10 Picture menu](picture-menu.md) can then change the denoiser during play. Default follows the startup request. A direct launch accepts `VINT_RAY_REGENERATION=1`. These controls do not change upscaling, exposure or frame generation.
+Ray Regeneration starts **off**. In the [launcher](launcher.md), choose Picture and set the reflection surfaces. The [F10 Picture menu](picture-menu.md) can then change the denoiser during play. Default follows the startup request. A direct launch accepts `VINT_RAY_REGENERATION=1`. These controls leave the upscaling, exposure and frame generation preferences intact. After a session uses both FSR frame generation and Ray Regeneration, changing the [upscaler or its preset](frame-generation.md) requires a restart.
 
 | Launcher | `VINT_RAY_SCOPE` | Eligible lighting reads |
 |---|---|---|
@@ -27,18 +27,18 @@ An unrecognised scope admits no surfaces. The [frame latch](../../crates/vint-gp
 
 The [local packager](../../tools/package_vint.py) pins the [AMD SDK 2.4.0 denoiser](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/v2.4.0/Kits/FidelityFX/signedbin/amd_fidelityfx_denoiser_dx12.dll), the matching [notices](../../release/bin/fsr/FidelityFX-SDK-LICENSE.md) and a reviewed set of runtime dependencies. The signed denoiser DLL version is 1.2.1.4555. Its SHA-256 is `4ca5182d5c8a855441e0c82673716e4776f9afcfadfdb4225d2fc6113b0f853c`. Keep all four AMD DLLs in `bin/fsr`. Set `VINT_FSR_PATH` to its absolute path on direct launches. The [shared loader](../../crates/vint-gpu/src/ffx.rs#L377) caches the first load in the process. Avoid competing copies beside the executable.
 
-Use the [inventory script](../../tools/inspect-fsr-package.ps1) against both folders before loading. Check valid AMD signatures and reviewed hashes. Review package means the inventory is complete and still requires a device check. The [DX12 integration](../../crates/vint-gpu/src/ray_regeneration.rs#L228) requests indirect specular alone. It enumerates effect `0x50000` and requires the exact 1.2.1 name and provider `0x7456000100402001`. The generic created-version query returned a blank ID and null name on this machine. VINT pins the enumerated version, rejects conflicting identities and requires an effect-specific response for maximum radiance. The [ABI tests](../../crates/vint-gpu/src/ray_regeneration.rs#L1385) use the [2.4.0 public header](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/v2.4.0/Kits/FidelityFX/denoisers/include/ffx_denoiser.h).
+Use the [inventory script](../../tools/inspect-fsr-package.ps1) against both folders before loading. Check valid AMD signatures and reviewed hashes. Review package means the inventory is complete and still requires a device check. The [DX12 integration](../../crates/vint-gpu/src/ray_regeneration.rs#L228) requests indirect specular alone. It enumerates effect `0x50000` and requires the exact 1.2.1 name and provider `0x7456000100402001`. The generic created-version query returned a blank ID and null name on this machine. VINT pins the enumerated version, rejects conflicting identities and requires an effect-specific response for maximum radiance. The [ABI tests](../../crates/vint-gpu/src/ray_regeneration.rs#L1447) use the [2.4.0 public header](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/v2.4.0/Kits/FidelityFX/denoisers/include/ffx_denoiser.h).
 
 ## Where the signal goes
 
-The [extent gate](../../crates/vint-gpu/src/ray_regeneration.rs#L368) requires an exact half-resolution ray grid. Once an upscaler dispatch is available, the geometry must match its **render** size, including 16-pixel padding. A smaller auxiliary view with the same aspect ratio stays native. The gate accepts near-16:9 outputs from 1280×720 through 3840×2160 and aligned render buffers at least 640×360. Before the first dispatch it accepts only the original two verified layouts, 1712×960 and 2560×1440. See the [preset tests](../../crates/vint-gpu/src/ray_regeneration.rs#L1284) for all five 1440p presets.
+The [extent gate](../../crates/vint-gpu/src/ray_regeneration.rs#L368) requires an exact half-resolution ray grid. Once an upscaler dispatch is available, the geometry must match its **render** size, including 16-pixel padding. A smaller auxiliary view with the same aspect ratio stays native. The gate accepts near-16:9 outputs from 1280×720 through 3840×2160 and aligned render buffers at least 640×360. Before the first dispatch it accepts only the original two verified layouts, 1712×960 and 2560×1440. See the [preset tests](../../crates/vint-gpu/src/ray_regeneration.rs#L1346) for all five 1440p presets.
 
 For an **Unsupported view** report, look for `Ray Regeneration kept title lighting`. Its `channel`, `frame`, `why` and `upscaler` fields identify the failing path and the last render and output dimensions. Check the actual `max_render` and `max_upscale` log lines too. A recognized view alone is insufficient. The descriptor type, format, sample count, mip count, extent, camera and consuming resource must also agree.
 
 | Path | Producer and checks | Consumer |
 |---|---|---|
-| Opaque | Read the [original ray inputs](../../crates/vint-gpu/src/ray_regeneration.rs#L714) at `ff6fdf23ce0b9048`. Match metadata at `71883e40620a567a` and the same history image at `6fad2980c2774c90`. | Lighting table 0 entry 57 |
-| Water | [Late resolve](../../crates/vint-gpu/src/ray_regeneration.rs#L737) `9a33a94e28209a2f`, radiance 1.13, output 1.16, water geometry and surface depth | Four matched deferred shaders, entry 58 |
+| Opaque | Read the [original ray inputs](../../crates/vint-gpu/src/ray_regeneration.rs#L737) at `ff6fdf23ce0b9048`. Match metadata at `71883e40620a567a` and the same history image at `6fad2980c2774c90`. | Lighting table 0 entry 57 |
+| Water | [Late resolve](../../crates/vint-gpu/src/ray_regeneration.rs#L760) `9a33a94e28209a2f`, radiance 1.13, output 1.16, water geometry and surface depth | Four matched deferred shaders, entry 58 |
 | Glass | `34992f2b65a789a5`, radiance 1.14, output 1.17, pane guide 0.117. Compact one traced ray in each unambiguous 2×2 block of the sparse grid. | 24 explicit BreakableGlass variants, entry 154 |
 
 The isolated shader catalog had 189 pixel programs declaring an SRV at entry 154. Only 24 belonged to the inspected BreakableGlass family, including intact, bump mapped, cracked and fire variants. Each translated program sampled RGB from a float Texture2D at table 0 byte 4928, LOD 0. Static coverage of these variants does not imply every one has appeared in a live capture. Generic transparent materials and transmission are separate paths.
@@ -47,7 +47,13 @@ The [adapter](../../crates/vint-gpu/src/ray_regeneration/opaque.hlsl) writes pri
 
 A constant 128-unit linear scale around the denoiser prevented disproportionate green loss on bright test patches. Only radiance changes units. Hit distances, normals, depth and albedo are independent. Stability bias 0 preserved more detail than the provider default in a stripe test. Schlick reflectance guides are approximate. Opaque uses title screen motion with camera-derived depth motion. The water and glass adapters reproject by camera motion, without per-object velocity.
 
-[Publication](../../crates/vint-gpu/src/ray_regeneration.rs#L891) requires a matching resource in the same frame. [Glass](../../crates/vint-gpu/src/ray_regeneration.rs#L995) can record its draw before the producer records, even though it executes later. Leave a valid native descriptor in the list's private slot. At submission, retarget only after the matching producer, retaining resources through the consumer fence. Do not alter a shared descriptor or title texture.
+[Publication](../../crates/vint-gpu/src/ray_regeneration.rs#L915) requires a matching resource in the same frame. [Glass](../../crates/vint-gpu/src/ray_regeneration.rs#L1019) can record its draw before the producer records, even though it executes later. Leave a valid native descriptor in the list's private slot. At submission, retarget only after the matching producer, retaining resources through the consumer fence. Do not alter a shared descriptor or title texture.
+
+## Binding lifetime and diagnostics
+
+Each surface keeps [up to eight reusable descriptor sets](../../crates/vint-gpu/src/ray_regeneration.rs#L606). The open pass and recorded command list retain their references until work retires. A unique reference is required before rewriting the heap. When all entries are busy, allocate another set without adding a ninth cached entry. Preserve this rule across a preset change.
+
+For a delayed glass retarget, [record the final descriptor write](../../crates/vint-gpu/src/ray_regeneration.rs#L1049) in the diagnostic mirror. A discrepancy in this mirror can be a missing diagnostic update. Verify the consumer and GPU retirement before treating it as proof of a stale resource. In an isolated six-switch check, correcting the mirror removed 75 apparent stale reads. A separate device removal still occurred on a build that reused the heaps. Pooling is an allocation change and does not establish the cause of device removal.
 
 ## Isolated RX 9070 XT checks on 14 December 2026
 
@@ -77,7 +83,7 @@ An earlier launcher run used a 1920×1088 render buffer with a 2560×1440 output
 
 Each boot created all three AMD 1.2.1 contexts and had nonzero changes on each path during the opening scene. No invalid samples or unsupported-view warnings appeared. Glass needs a matching draw and was absent at two stationary poses. Each pair held the character at its own start location. The precise position varied between boots, so counts across rows are not a quality comparison.
 
-The [history ramp](../../crates/vint-gpu/src/ray_regeneration.rs#L613) keeps the reset frame native while the provider populates its history. The next eight uninterrupted dispatches blend in the result. Temporal checks now include vertical focal changes and roll cuts. Water has an additional confidence term based on weighted absolute RGB disagreement. It limits each correction to 10% of native luminance, with a small near-black floor. The goal is to retain wave detail and limit darkening when camera motion cannot predict the water's motion.
+The [history ramp](../../crates/vint-gpu/src/ray_regeneration.rs#L636) keeps the reset frame native while the provider populates its history. The next eight uninterrupted dispatches blend in the result. Temporal checks now include vertical focal changes and roll cuts. Water has an additional confidence term based on weighted absolute RGB disagreement. It limits each correction to 10% of native luminance, with a small near-black floor. The goal is to retain wave detail and limit darkening when camera motion cannot predict the water's motion.
 
 ### Canal and patio verification
 

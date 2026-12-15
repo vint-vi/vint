@@ -2035,6 +2035,19 @@ pub(crate) mod stats {
     }
 }
 
+/// `VINT_BARRIERS_TITLE_SYNC_NONE=1`: a title texture barrier's SyncBefore / SyncAfter NONE is passed as
+/// the title gives it, not made ALL (error 1417, `Read::texture`).
+fn title_sync_none() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("VINT_BARRIERS_TITLE_SYNC_NONE").is_ok_and(|v| matches!(v.trim(), "1" | "on" | "true"));
+        if on {
+            tracing::info!("VINT_BARRIERS_TITLE_SYNC_NONE: the title's texture barriers keep their SyncBefore / SyncAfter NONE");
+        }
+        on
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2084,8 +2097,10 @@ mod tests {
             access: [ACCESS_UNORDERED_ACCESS, ACCESS_INDIRECT_ARGUMENT],
         };
 
-        let mut merge_only = Read::default();
-        merge_only.kept = vec![copy_read, copy_read, uav_read, other_sync];
+        let mut merge_only = Read {
+            kept: vec![copy_read, copy_read, uav_read, other_sync],
+            ..Read::default()
+        };
         merge_only.coalesce_globals();
         assert_eq!(
             merge_only.kept,
@@ -2101,13 +2116,17 @@ mod tests {
             ]
         );
 
-        let mut subsume_after = Read::default();
-        subsume_after.kept = vec![weaker, stronger];
+        let mut subsume_after = Read {
+            kept: vec![weaker, stronger],
+            ..Read::default()
+        };
         subsume_after.coalesce_globals();
         assert_eq!(subsume_after.kept, vec![stronger]);
 
-        let mut subsume_before = Read::default();
-        subsume_before.kept = vec![stronger, copy_read, weaker, other_sync];
+        let mut subsume_before = Read {
+            kept: vec![stronger, copy_read, weaker, other_sync],
+            ..Read::default()
+        };
         subsume_before.coalesce_globals();
         assert_eq!(subsume_before.kept, vec![stronger]);
     }
@@ -2128,17 +2147,4 @@ mod tests {
         r.coalesce_globals();
         assert_eq!(r.kept, vec![a, b]);
     }
-}
-
-/// `VINT_BARRIERS_TITLE_SYNC_NONE=1`: a title texture barrier's SyncBefore / SyncAfter NONE is passed as
-/// the title gives it, not made ALL (error 1417, `Read::texture`).
-fn title_sync_none() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| {
-        let on = std::env::var("VINT_BARRIERS_TITLE_SYNC_NONE").is_ok_and(|v| matches!(v.trim(), "1" | "on" | "true"));
-        if on {
-            tracing::info!("VINT_BARRIERS_TITLE_SYNC_NONE: the title's texture barriers keep their SyncBefore / SyncAfter NONE");
-        }
-        on
-    })
 }

@@ -2,7 +2,7 @@
 id: "effects"
 title: "Picture controls, temporal history and FSR Ray Regeneration"
 kind: "observation"
-revision: "7f9a30373fc712ffde3bdec0cd7f7dc26ae4c5e5"
+revision: "3b97bc37fdca6be84b7e2a239c64eaed615ffdb5cedb55a688f199f4e58b2e28"
 tags: ["image quality","depth of field","circle of confusion","autofocus","vignette","TAA","heat haze","motion blur","reflections","RT denoising","FSR Ray Regeneration","jitter","temporal history"]
 symbols: ["VINT_DOF","VINT_VIGNETTE","VINT_TEMPORAL_AA","VINT_HEAT_HAZE","temporal_aa","heat_haze","taa","motion_blur","motion_blur_scale","motion_blur_limit","screenfx::from_env","nodof::disabled_container","temporal_aa::disabled_container","heat_haze::disabled_container","picture_program::variant","reset_frame","DispatchUpscale","ffxDispatchDescDenoiserIndirectSpecular"]
 ---
@@ -26,7 +26,7 @@ All 17 valid launches through profile 4 had identical `settings.ini` contents, F
 
 ## How the evidence was obtained
 
-Read the title's named [SGD5 records](../../crates/vint-game/src/sgd5.rs#L89) in memory. Check the unpacked DXBC signature and declared length. Match [Vint's original container hash](../../crates/vint-gpu/src/pipeline.rs#L100) to the program IDs in the [GPU profile](../../tools/gpu_profile.py#L296). The scan found 26,503 named records with 25,889 distinct full BLAKE3 digests. No two different digests shared the first 16 hex digits in this scan. Six digests had multiple names. Keep aliases together and leave unknown IDs unresolved. Repeat the collision check on each title update.
+Read the title's named [SGD5 records](../../crates/vint-game/src/sgd5.rs#L74) in memory. Check the unpacked DXBC signature and declared length. Match [Vint's original container hash](../../crates/vint-gpu/src/pipeline.rs#L100) to the program IDs in the [GPU profile](../../tools/gpu_profile.py#L296). The scan found 26,503 named records with 25,889 distinct full BLAKE3 digests. No two different digests shared the first 16 hex digits in this scan. Six digests had multiple names. Keep aliases together and leave unknown IDs unresolved. Repeat the collision check on each title update.
 
 Profile 4 matched 2,059 of 2,062 distinct stage IDs. Use the pixel or compute program for the effect counts. A [GPU marker](../../crates/vint-gpu/src/cardzones.rs#L302) can group commands, and an indirect command can cover no pixels. A replacement retains the original ID, so check the loaded variant separately. Keep title-derived names, tables and captures [outside Git](../../crates/vint-core/src/policy.rs).
 
@@ -45,7 +45,7 @@ This is execution order. Proving a dependency requires the resource, view, subre
 
 ## Depth of field
 
-DoF starts enabled unless explicitly disabled. The [classic launcher](../../release/vint.ps1) now passes both `VINT_DOF=on` and `VINT_DOF=off` as appropriate. Earlier versions omitted Off and left the effect active on a clean launch. The [private variant](../../crates/vint-gpu/src/nodof.rs#L62) zeroes the recognised circle-of-confusion clamps on eligible programs. Classification, autofocus and blur can still run. Preparing the variant can log clamp counts while DoF is on. Check the selected pipeline separately and compare near/far focus, hair and silhouettes.
+DoF starts enabled unless explicitly disabled. The [classic launcher](../../release/vint.ps1) now passes both `VINT_DOF=on` and `VINT_DOF=off` as appropriate. Earlier versions omitted Off and left the effect active on a clean launch. The [private variant](../../crates/vint-gpu/src/nodof.rs#L63) zeroes the recognised circle-of-confusion clamps on eligible programs. Classification, autofocus and blur can still run. Preparing the variant can log clamp counts while DoF is on. Check the selected pipeline separately and compare near/far focus, hair and silhouettes.
 
 Four of the 23 DoF candidates also support the scene history control. For those, VINT prepares separate DoF, history and combined variants. The combined variant verifies and edits the original temporal program first, then applies the DoF clamps to that copy. A combined edit cannot overwrite the original program dump.
 

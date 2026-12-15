@@ -158,3 +158,34 @@ static VTABLE: Methods<18> = Methods([
     register as *const (),             // 0x80 hint changed (never)
     unregister as *const (),           // 0x88
 ]);
+
+#[test]
+fn both_title_interfaces_report_an_initialized_offline_stack() {
+    use super::xgameruntime::{QueryApiImpl, S_OK};
+    for iid in [PROVIDER, IID_2026] {
+        let mut object = std::ptr::null_mut();
+        assert_eq!(QueryApiImpl(&PROVIDER, &iid, &mut object), S_OK);
+        assert_eq!(object.cast_const().cast::<Object>(), &raw const OBJECT);
+    }
+    let mut hint = ConnectivityHint {
+        initialized: false,
+        ..OFFLINE
+    };
+    assert_eq!(connectivity_hint(&OBJECT, &mut hint), S_OK);
+    assert!(hint.initialized);
+    assert_eq!(hint.level, 1);
+    let mut port = 0;
+    assert_eq!(udp_port(&OBJECT, &mut port), S_OK);
+    assert_eq!(port, 3074);
+    // SAFETY: an idle block has a null queue, context and callback.
+    let mut block = unsafe { std::mem::zeroed::<AsyncBlock>() };
+    assert_eq!(udp_port_async(&OBJECT, &mut block), S_OK);
+    let mut from_result = 0;
+    assert_eq!(udp_port_result(&OBJECT, &mut block, &mut from_result), S_OK);
+    assert_eq!(from_result, port);
+    assert_eq!(
+        security_info_async(&OBJECT, std::ptr::null(), &mut block),
+        S_OK
+    );
+    assert_eq!(security_info_size(&OBJECT, &mut block, &mut 0), UNREACHABLE);
+}

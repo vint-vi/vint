@@ -12,8 +12,7 @@
 //! descriptor heaps, [`root`] root signatures, [`query`] query heaps,
 //! [`signature`] command signatures, [`pipeline`] pipeline states,
 //! [`frame`] frame pacing, [`object`] what all console graphics objects
-//! share, [`console`] which console model the title sees. Planned:
-//! `present` (swap chain).
+//! share, and [`console`] which console model the title sees.
 
 #[cfg(feature = "aftermath")]
 mod aftermath;
@@ -38,16 +37,15 @@ pub mod dlssfg;
 pub mod ffx;
 pub mod framewaits;
 pub mod fsr;
-pub mod picture;
-pub mod ray_regeneration;
 mod fsrfg;
+#[cfg(feature = "bench")]
+mod gpu_profile;
 pub mod heapfeed;
 mod heaps;
 mod hostmem;
 mod made;
 /// The programs translated with `VINT_SHADER_OPT` bit 4096, named at a GPU failure.
 mod minmax_watch;
-/// Streamed mip levels on the card, under handles (in the title's memory's place).
 pub mod mips;
 mod ownedslab;
 pub mod pager;
@@ -57,24 +55,21 @@ mod passes;
 #[cfg(feature = "diagnostics")]
 pub mod passrec;
 pub mod perflog;
-pub mod play_profile;
-#[cfg(feature = "bench")]
-pub mod streamtrace;
-#[cfg(feature = "bench")]
-mod gpu_profile;
-#[cfg(feature = "bench")]
-pub mod producer;
+pub mod picture;
 pub mod pieces;
 mod pix;
+pub mod play_profile;
 mod poolheap;
+#[cfg(feature = "bench")]
+pub mod producer;
 mod prof;
-/// Diagnostics: what each host descriptor shows, and those that show a destroyed object.
+pub mod ray_regeneration;
 mod shows;
-/// The title's freed view slots, held back from its pool while lists in flight can name them.
 pub mod slotfree;
 mod sparse;
+#[cfg(feature = "bench")]
+pub mod streamtrace;
 mod submitzones;
-/// Diagnostics: the slots a material's texture-index table names, by what each names.
 #[cfg(feature = "diagnostics")]
 pub mod tableslots;
 mod texheap;
@@ -100,22 +95,21 @@ pub mod hdr;
 mod host;
 pub(crate) mod hudless;
 pub use host::{note_title_window, set_cursor_wanted, set_on_close};
+mod heat_haze;
 mod indirect;
 pub mod list;
 #[cfg(feature = "diagnostics")]
 mod loopreport;
 mod memory;
 pub mod memory_saver;
-mod heat_haze;
 mod nodof;
-mod picture_program;
-mod temporal_aa;
 #[cfg(feature = "diagnostics")]
 mod nullviews;
 pub mod object;
 pub mod overlay;
 #[cfg(feature = "diagnostics")]
 mod pickwatch;
+mod picture_program;
 pub mod pipeline;
 pub mod planes;
 mod primitive;
@@ -144,6 +138,7 @@ mod staging;
 mod stall;
 pub mod streamed;
 pub mod tablefill;
+mod temporal_aa;
 pub mod texevents;
 #[cfg(feature = "diagnostics")]
 mod texlevels;

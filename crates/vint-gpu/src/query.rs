@@ -1,7 +1,7 @@
 //! Query heaps, and the title's occlusion queries on the host GPU.
 //!
-//! A title heap keeps one answer per query ([`Answers`]). The title's
-//! occlusion queries run as host queries in segments ([`OnList`]): at every
+//! A title heap keeps one answer per query (`Answers`). The title's
+//! occlusion queries run as host queries in segments (`OnList`): at every
 //! title Begin or End the host query open on the host list is ended, and if
 //! title queries are still open a new one is begun, so at most one host
 //! occlusion query is active at a time although the title nests them
@@ -760,7 +760,7 @@ pub(crate) fn report(frames: f64) {
         std::mem::take(&mut *INSIDE.lock().unwrap_or_else(|e| e.into_inner()))
             .into_iter()
             .collect();
-    inside.sort_by(|a, b| b.1.cmp(&a.1));
+    inside.sort_by_key(|r| std::cmp::Reverse(r.1));
     let shown: Vec<String> = inside
         .iter()
         .take(6)

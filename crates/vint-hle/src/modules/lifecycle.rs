@@ -48,7 +48,8 @@ pub extern "system" fn RegisterAppStateChangeNotification(
     }
     static NEXT: AtomicUsize = AtomicUsize::new(1);
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    routines().push((id, routine, context as usize));
+    let mut registered = routines();
+    registered.push((id, routine, context as usize));
     // SAFETY: checked non-null; the title passes room for its registration.
     unsafe { registration.write(id) };
     0
@@ -204,6 +205,15 @@ fn release_drag_capture(hwnd: HWND) {
     }
 }
 
+fn top_level(hwnd: HWND) -> bool {
+    // SAFETY: a window on this thread. An owned dialog or a child must
+    // be able to close without suspending the entire title.
+    unsafe {
+        wm::GetParent(hwnd).is_null()
+            && (wm::GetWindowLongPtrW(hwnd, wm::GWL_STYLE) as u32) & wm::WS_CHILD == 0
+    }
+}
+
 /// Puts our procedure in front of the title's.
 fn hook(hwnd: HWND) {
     if hwnd.is_null() {
@@ -213,19 +223,24 @@ fn hook(hwnd: HWND) {
     // stored before ours can run.
     unsafe {
         let title = wm::GetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC);
-        wm::SetPropW(hwnd, TITLE_PROC, title as *mut c_void);
-        wm::SetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC, window_proc as *const () as isize);
-        // The title's top-level window is where the picture is shown (even though the title leaves it hidden): our
-        // procedure in front of it is the one that sees the mouse on the map and in menus (the wheel's zoom, drags,
-        // hover, clicks), which a window of the layer's never passed on.
-        if wm::GetParent(hwnd).is_null()
-            && (wm::GetWindowLongPtrW(hwnd, wm::GWL_STYLE) as u32) & wm::WS_CHILD == 0
-        {
-            vint_gpu::note_title_window(hwnd);
+        if title == 0 || wm::SetPropW(hwnd, TITLE_PROC, title as *mut c_void) == 0 {
+            tracing::warn!(error = %std::io::Error::last_os_error(), "title window: could not save window procedure");
+            return;
+        }
+        if wm::SetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC, window_proc as *const () as isize) == 0 {
+            let error = std::io::Error::last_os_error();
+            wm::RemovePropW(hwnd, TITLE_PROC);
+            tracing::warn!(%error, "title window: could not install window procedure");
+            return;
         }
     }
     super::theme::apply(hwnd);
-    super::gameinput::register_raw_mouse(hwnd);
+    // Windows keeps one raw device target per process. A later child
+    // must not steal the mouse from the window showing the map and menus.
+    if top_level(hwnd) {
+        vint_gpu::note_title_window(hwnd);
+        super::gameinput::register_raw_mouse(hwnd);
+    }
 }
 
 extern "system" fn window_proc(
@@ -236,15 +251,16 @@ extern "system" fn window_proc(
 ) -> LRESULT {
     // A user close (close button, Alt+F4, window or taskbar menu); a
     // console title never sees one, nor a WM_CLOSE from it.
-    if (message == wm::WM_SYSCOMMAND && wparam & 0xFFF0 == wm::SC_CLOSE as usize)
+    let closing = (message == wm::WM_SYSCOMMAND && wparam & 0xFFF0 == wm::SC_CLOSE as usize)
         || message == wm::WM_CLOSE
-        || message == wm::WM_DESTROY
-    {
+        || message == wm::WM_DESTROY;
+    if closing && top_level(hwnd) {
+        super::gameinput::mouse::set_capture(hwnd, false);
         super::gameinput::on_window_unfocused(hwnd);
         // Gone from the screen at once; the process ends a moment later, once compiled pipelines are on disk.
         // SAFETY: our own window, on its thread.
         unsafe { wm::ShowWindow(hwnd, wm::SW_HIDE) };
-        end_title("window closed", Box::new(|| {}));
+        closed_by_user();
         return 0;
     }
     // Alt or F10 puts a window into menu mode: the system runs a modal menu
@@ -269,7 +285,9 @@ extern "system" fn window_proc(
     // captured gameplay: skip all non-raw-input checks and Win32 queries.
     if message == wm::WM_INPUT && super::gameinput::mouse_captured() {
         super::gameinput::on_raw_input(hwnd, lparam);
-        return 0;
+        // Foreground WM_INPUT still needs DefWindowProc's packet cleanup.
+        // SAFETY: the unmodified input message on this window's thread.
+        return unsafe { wm::DefWindowProcW(hwnd, message, wparam, lparam) };
     }
     if message == wm::WM_MOUSEWHEEL {
         super::gameinput::mnk::wheel_scroll(hwnd, ((wparam >> 16) as u16 as i16).into());
@@ -314,23 +332,17 @@ extern "system" fn window_proc(
                 return 1;
             }
         }
-        wm::WM_INPUT => {
-            if super::gameinput::mouse_captured() {
-                super::gameinput::on_raw_input(hwnd, lparam);
-                return 0;
-            }
-        }
-        wm::WM_KILLFOCUS => {
+        wm::WM_KILLFOCUS | wm::WM_NCDESTROY | wm::WM_ACTIVATEAPP
+            if message != wm::WM_ACTIVATEAPP || wparam == 0 =>
+        {
             MOUSE_DRAGGING.store(false, Ordering::Relaxed);
             super::gameinput::mnk::forget_buttons();
             release_drag_capture(hwnd);
-            super::gameinput::on_window_unfocused(std::ptr::null_mut());
-        }
-        wm::WM_NCDESTROY => {
-            MOUSE_DRAGGING.store(false, Ordering::Relaxed);
-            super::gameinput::mnk::forget_buttons();
-            release_drag_capture(hwnd);
-            super::gameinput::on_window_unfocused(hwnd);
+            super::gameinput::on_window_unfocused(if message == wm::WM_NCDESTROY {
+                hwnd
+            } else {
+                std::ptr::null_mut()
+            });
         }
         wm::WM_ENTERSIZEMOVE | wm::WM_NCLBUTTONDOWN => {
             MOUSE_DRAGGING.store(true, Ordering::Relaxed);
@@ -436,10 +448,6 @@ extern "system" fn window_proc(
                 MOUSE_DRAGGING.store(false, Ordering::Relaxed);
             }
         }
-        wm::WM_ACTIVATEAPP if wparam == 0 => {
-            release_drag_capture(hwnd);
-            super::gameinput::on_window_unfocused(std::ptr::null_mut());
-        }
         wm::WM_MOVE | wm::WM_SIZE => {
             super::gameinput::refresh_cursor_clip(hwnd);
         }
@@ -448,6 +456,11 @@ extern "system" fn window_proc(
     // SAFETY: the procedure `hook` stored, called the way the system would.
     unsafe {
         let title = wm::GetPropW(hwnd, TITLE_PROC);
+        if title.is_null() {
+            // A nested message during the title's WM_NCDESTROY can
+            // arrive after we have detached the procedure.
+            return wm::DefWindowProcW(hwnd, message, wparam, lparam);
+        }
         if message == wm::WM_NCDESTROY {
             wm::RemovePropW(hwnd, TITLE_PROC);
         }
@@ -456,8 +469,6 @@ extern "system" fn window_proc(
     }
 }
 
-/// Suspends the title as the console does when it ends it, runs `then`
-/// (once), then ends the process. Returns at once; later calls do nothing.
 /// Whether the pointer shows over the picture: only in menus (F10, pause, shop, map) and not while the mouse aims.
 pub fn cursor_wanted() -> bool {
     let in_menu = crate::settings::menu_open()
@@ -467,36 +478,55 @@ pub fn cursor_wanted() -> bool {
 
 /// A user close of the layer's own presenting window ends the title as a close of its window does.
 pub fn closed_by_user() {
-    end_title("window closed", Box::new(|| {}));
+    end_title("window closed", || {});
 }
 
-pub(crate) fn end_title(why: &'static str, then: Box<dyn FnOnce() + Send>) {
+/// Either the suspend worker or its timer owns *all* of shutdown,
+/// including profile flush, pending saves and pipeline persistence. The
+/// loser never runs cleanup, even if process termination returns.
+fn finish_once(action: impl FnOnce(&'static str)) -> impl Fn(&'static str) + Clone {
+    let action = std::sync::Arc::new(Mutex::new(Some(action)));
+    move |why| {
+        let action = action.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(action) = action {
+            action(why);
+        }
+    }
+}
+
+/// Suspend callbacks may unregister themselves or other callbacks. Take
+/// only the IDs at close and resolve each one without holding a lock
+/// across title code that may hand work back to the window thread.
+fn suspend_registered(ids: Vec<usize>) {
+    for id in ids {
+        let registered = routines().iter().find(|r| r.0 == id).copied();
+        if let Some((_, routine, context)) = registered {
+            routine(1, context as *mut c_void);
+        }
+    }
+}
+
+/// Suspends the title as the console does when it ends it, runs `then`
+/// once, then ends the process. Returns at once and ignores later calls.
+pub(crate) fn end_title(why: &'static str, then: impl FnOnce() + Send + 'static) {
     static ENDING: AtomicBool = AtomicBool::new(false);
     if ENDING.swap(true, Ordering::SeqCst) {
         return;
     }
-    let suspend = routines().clone();
+    let suspend: Vec<_> = routines().iter().map(|r| r.0).collect();
     tracing::info!(routines = suspend.len(), "title: suspending ({why})");
-    // Whoever comes first (the routines or the deadline) runs `then`; the
-    // other waits for it, so the process never ends halfway through.
-    let then = std::sync::Arc::new(Mutex::new(Some(then)));
-    let finish = move |how: &str| {
-        let mut then = then.lock().unwrap_or_else(|e| e.into_inner());
+    let finish = finish_once(move |how| {
         tracing::info!("title: ending ({how})");
-        if let Some(then) = then.take() {
-            then();
-        }
+        then();
         end();
-    };
+    });
     let late = finish.clone();
     // Not on the calling thread: titles hand the suspend to their window
     // thread and wait for it inside the routine.
     std::thread::spawn(move || {
         vint_tracy::thread_name("vint: title suspend routines");
         super::placement::title_thread();
-        for (_, routine, context) in suspend {
-            routine(1, context as *mut c_void);
-        }
+        suspend_registered(suspend);
         finish("suspended");
     });
     std::thread::spawn(move || {
@@ -512,6 +542,7 @@ const RELAUNCHED_FROM: &str = "VINT_RELAUNCHED_FROM";
 /// Starts `vint` again with `args` (after the title has suspended); the
 /// new process waits until this one has ended.
 pub(crate) fn relaunch(args: Vec<std::ffi::OsString>) {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows_sys::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
     let mut me: HANDLE = std::ptr::null_mut();
     // SAFETY: an inheritable duplicate of our own process handle.
@@ -526,11 +557,18 @@ pub(crate) fn relaunch(args: Vec<std::ffi::OsString>) {
             DUPLICATE_SAME_ACCESS,
         )
     } != 0;
+    // The child inherits its own reference. Drop our duplicate after
+    // spawn, including both current_exe and spawn failure paths.
+    // SAFETY: successful DuplicateHandle gave us ownership of `me`.
+    let previous = duplicated.then(|| unsafe { OwnedHandle::from_raw_handle(me) });
     let spawned = std::env::current_exe().and_then(|exe| {
         let mut command = std::process::Command::new(exe);
         command.args(&args);
-        if duplicated {
-            command.env(RELAUNCHED_FROM, (me as usize).to_string());
+        if let Some(previous) = previous.as_ref() {
+            command.env(
+                RELAUNCHED_FROM,
+                (previous.as_raw_handle() as usize).to_string(),
+            );
         }
         command.spawn()
     });
@@ -583,5 +621,56 @@ pub(crate) fn module() -> HleModule {
             hle_export!(CreateWindowExW),
             hle_export!(CreateWindowExA),
         ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn suspend_and_deadline_share_one_cleanup() {
+        assert_eq!(SUSPEND_DEADLINE, Duration::from_secs(1));
+        let calls = AtomicUsize::new(0);
+        let finish = finish_once(|_| {
+            calls.fetch_add(1, Ordering::Relaxed);
+        });
+        std::thread::scope(|scope| {
+            let late = finish.clone();
+            scope.spawn(move || late("deadline"));
+            finish("suspended");
+        });
+        finish("duplicate");
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn suspend_can_unregister_later_callbacks_before_their_context_is_used() {
+        extern "system" fn remove_next(_: u8, context: *mut c_void) {
+            // SAFETY: the second registration lives throughout this test.
+            let next = unsafe { *context.cast::<usize>() };
+            UnregisterAppStateChangeNotification(next);
+        }
+        extern "system" fn count(_: u8, context: *mut c_void) {
+            // SAFETY: calls is live until both registrations are gone.
+            unsafe { *context.cast::<usize>() += 1 };
+        }
+        let (mut first, mut second, mut calls) = (0usize, 0usize, 0usize);
+        assert_eq!(
+            RegisterAppStateChangeNotification(
+                Some(remove_next),
+                (&raw mut second).cast(),
+                &mut first
+            ),
+            0
+        );
+        assert_eq!(
+            RegisterAppStateChangeNotification(Some(count), (&raw mut calls).cast(), &mut second),
+            0
+        );
+        suspend_registered(vec![first, second]);
+        UnregisterAppStateChangeNotification(first);
+        assert_eq!(calls, 0);
+        assert!(!routines().iter().any(|r| r.0 == first || r.0 == second));
     }
 }

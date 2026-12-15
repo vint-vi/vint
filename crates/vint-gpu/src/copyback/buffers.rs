@@ -27,7 +27,7 @@
 //! calls later: the buffer is the texture's for its life, so the Unmap
 //! does nothing to it.
 //!
-//! **The buffer** ([`Kept`]): one per texture, in the readback heap,
+//! **The buffer** (`Kept`): one per texture, in the readback heap,
 //! mapped for its life and zeros until its first copy; its rows whole (a
 //! reader of the last row at the row pitch stays inside it). It is filled
 //! behind each submission whose lists moved the texture into a write state,
@@ -58,9 +58,9 @@
 //! read.
 //!
 //! **Released** with its texture (the title's release of the resource
-//! object, [`forget`]) or with its item (the title's
+//! object, `forget`) or with its item (the title's
 //! `tex_readback_item_free_copy_dest_q`, [`item_free`]), once no submission
-//! in flight copies into it ([`release`]). Nothing is kept mapped for a
+//! in flight copies into it (`release`). Nothing is kept mapped for a
 //! pointer the title may have kept: the approach keeps no mapping for old
 //! code, and a reader of a released texture's address faults where it
 //! reads, which names it.
@@ -704,7 +704,7 @@ pub fn item_copy(list: usize, block: usize) -> bool {
 }
 
 /// The title frees an item's copy destination `block`: the block goes
-/// ([`release`]). False if `block` is no block of ours.
+/// (`release`). False if `block` is no block of ours.
 pub fn item_free(block: usize) -> bool {
     let Some(b) = kept_mut().items.remove(&block) else {
         return false;

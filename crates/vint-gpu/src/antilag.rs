@@ -203,7 +203,7 @@ pub(crate) fn frame_type(interpolated: bool) {
     signal(FG_FRAME_TYPE | if interpolated { INTERPOLATED } else { 0 });
 }
 
-/// For the settings menu: [`status`].
+/// For the settings menu: `status`.
 pub fn state() -> (bool, bool, u64) {
     status()
 }

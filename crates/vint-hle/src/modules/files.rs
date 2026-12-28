@@ -135,6 +135,24 @@ fn verbatim(root: &[u16], tail: &[u16]) -> Vec<u16> {
     out
 }
 
+/// Whether the `..` of `tail` lead above the drive's root.
+fn climbs_out(tail: &[u16]) -> bool {
+    let dot = u16::from(b'.');
+    let mut depth = 0usize;
+    for part in tail.split(|c| SEPARATORS.contains(c)) {
+        match part {
+            [] => {}
+            [d] if *d == dot => {}
+            [d, e] if [*d, *e] == [dot; 2] => match depth.checked_sub(1) {
+                Some(up) => depth = up,
+                None => return true,
+            },
+            _ => depth += 1,
+        }
+    }
+    false
+}
+
 /// The host path, NUL-terminated, for `path` (without its NUL) if it is on
 /// a virtual drive.
 pub(crate) fn translate(path: &[u16]) -> Option<Vec<u16>> {
@@ -153,7 +171,8 @@ pub(crate) fn translate(path: &[u16]) -> Option<Vec<u16>> {
     let drives = drives();
     let (_, root) = drives.iter().find(|(l, _)| *l == letter)?;
     let tail = &rest[2..];
-    if prefix.is_empty() && root.len() + tail.len() >= LONG {
+    // The console's drive root is the top; the host would go on above ours.
+    if prefix.is_empty() && (root.len() + tail.len() >= LONG || climbs_out(tail)) {
         let mut out = verbatim(root, tail);
         out.push(0);
         return Some(out);
@@ -793,5 +812,27 @@ pub(crate) fn module() -> HleModule {
                 address: fiopen_wide as *const () as usize,
             },
         ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parent_steps_stop_at_a_mounted_drives_root() {
+        let climbs = |t: &str| climbs_out(&t.encode_utf16().collect::<Vec<_>>());
+        for tail in [r"\..\x", r"\a\..\..\x", "/a/../../x", "..", r"\.\..\x"] {
+            assert!(climbs(tail), "{tail}");
+        }
+        for tail in ["", r"\a\..\x", r"\a\b\..\..\x", r"\..a\x", r"\...\x"] {
+            assert!(!climbs(tail), "{tail}");
+        }
+        let root: Vec<u16> = r"C:\title".encode_utf16().collect();
+        let tail: Vec<u16> = r"\a\..\..\..\save".encode_utf16().collect();
+        assert_eq!(
+            String::from_utf16(&verbatim(&root, &tail)).unwrap(),
+            r"\\?\C:\title\save"
+        );
     }
 }

@@ -212,16 +212,18 @@ mod dialog {
                     0 // focus set here
                 }
                 wm::WM_COMMAND => {
-                    let entry =
-                        &mut *(wm::GetWindowLongPtrW(dialog, wm::GWLP_USERDATA) as *mut Entry);
                     match (wparam & 0xffff) as i32 {
                         wm::IDOK => {
                             let mut buffer =
                                 vec![0u16; wm::GetWindowTextLengthW(edit) as usize + 1];
                             let n =
                                 wm::GetWindowTextW(edit, buffer.as_mut_ptr(), buffer.len() as i32);
-                            entry.typed =
-                                Some(String::from_utf16_lossy(&buffer[..n.max(0) as usize]));
+                            let entry = wm::GetWindowLongPtrW(dialog, wm::GWLP_USERDATA);
+                            // Null until WM_INITDIALOG.
+                            if let Some(entry) = (entry as *mut Entry).as_mut() {
+                                entry.typed =
+                                    Some(String::from_utf16_lossy(&buffer[..n.max(0) as usize]));
+                            }
                             wm::EndDialog(dialog, 1);
                         }
                         wm::IDCANCEL => {

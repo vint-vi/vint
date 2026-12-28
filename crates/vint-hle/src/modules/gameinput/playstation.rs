@@ -516,53 +516,13 @@ const IMAGE_MAX: usize = 0xb06c200;
 /// own colour, or `VINT_DS_LIGHTBAR`'s.
 static TITLE_LIGHTBAR: std::sync::Mutex<Option<[u8; 3]>> = std::sync::Mutex::new(None);
 
-/// Optional live override set from the F10 settings menu:
-/// - `None`: no menu override yet (follow `VINT_DS_LIGHTBAR` env, else title)
-/// - `Some(None)`: menu explicitly picked `dynamic` (follow title)
-/// - `Some(Some(rgb))`: menu picked a fixed color (or `off`)
-static LIVE_LIGHTBAR: std::sync::Mutex<Option<Option<[u8; 3]>>> = std::sync::Mutex::new(None);
-
-/// Updates the DualSense light bar live from the F10 settings menu (`None` or
-/// `"dynamic"` returns control to the title's live PS5 light bar effects).
-pub(super) fn set_live_lightbar(spec: Option<&str>) {
-    let parsed = spec.and_then(|s| {
-        let s = s.trim();
-        if s.is_empty() || s.eq_ignore_ascii_case("dynamic") {
-            None
-        } else {
-            parse_lightbar_color(s)
-        }
-    });
-    if parsed.is_none() {
-        let mut title = TITLE_LIGHTBAR
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if title.is_none() {
-            *title = Some(LIGHTBAR_DEFAULT);
-        }
-    }
-    *LIVE_LIGHTBAR
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(parsed);
-}
-
-/// The light bar to show: live F10 override when chosen, else `VINT_DS_LIGHTBAR`,
-/// else the title's live PS5 light bar colour.
+/// The light bar to show: `VINT_DS_LIGHTBAR`, else the title's live PS5 light bar colour.
 pub(super) fn lightbar() -> Option<[u8; 3]> {
-    let live = *LIVE_LIGHTBAR
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    match live {
-        Some(Some(rgb)) => Some(rgb),
-        Some(None) => *TITLE_LIGHTBAR
+    configured_lightbar().or_else(|| {
+        *TITLE_LIGHTBAR
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-        None => configured_lightbar().or_else(|| {
-            *TITLE_LIGHTBAR
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-        }),
-    }
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    })
 }
 
 /// The colour the PS5 build puts back with a type 2 effect on the light bar.
@@ -1127,43 +1087,6 @@ pub(super) fn in_path(path: &str) -> Option<Sony> {
     let vendor = hex("vid_").or_else(|| hex("vid&0002"))?;
     let product = hex("pid_").or_else(|| hex("pid&"))?;
     Sony::of(vendor, product)
-}
-
-/// XInput does not identify the corresponding physical HID device. Prefer
-/// it in automatic mode. If both sources are requested, retain the slot of
-/// every connected HID pad unless that slot has been claimed by XInput.
-#[cfg(test)]
-pub(super) fn slots(
-    mode: Mode,
-    mut xinput: [Option<PadState>; super::PADS],
-    assigned: &mut [Option<u64>; super::PADS],
-    hid: impl FnOnce() -> Vec<(u64, PadState)>,
-) -> [Option<PadState>; super::PADS] {
-    if mode == Mode::Off || mode == Mode::Auto && xinput.iter().any(Option::is_some) {
-        assigned.fill(None);
-        return xinput;
-    }
-    let pads = hid();
-    for (slot, owner) in xinput.iter_mut().zip(assigned.iter_mut()) {
-        if slot.is_none()
-            && let Some((_, state)) = pads.iter().find(|(id, _)| Some(*id) == *owner)
-        {
-            *slot = Some(*state);
-        } else {
-            *owner = None;
-        }
-    }
-    for (id, state) in pads {
-        if assigned.contains(&Some(id)) {
-            continue;
-        }
-        let Some(slot) = xinput.iter().position(Option::is_none) else {
-            break;
-        };
-        xinput[slot] = Some(state);
-        assigned[slot] = Some(id);
-    }
-    xinput
 }
 
 #[cfg(windows)]
@@ -2120,70 +2043,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn automatic_input_prefers_the_remapper_in_any_slot_and_falls_back_to_hid() {
-        let physical = PadState {
-            buttons: A,
-            ..PadState::default()
-        };
-        let remapped = PadState {
-            buttons: Y,
-            ..PadState::default()
-        };
-        let mut assigned = [None; super::super::PADS];
-        let none = [None; super::super::PADS];
-        let xinput = [None, None, Some(remapped), None];
-
-        assert_eq!(
-            slots(Mode::Auto, none, &mut assigned, || vec![(1, physical)])[0],
-            Some(physical)
-        );
-        assert_eq!(
-            slots(Mode::Auto, xinput, &mut assigned, || panic!(
-                "HID not needed"
-            )),
-            xinput
-        );
-        assert_eq!(
-            slots(Mode::Off, none, &mut assigned, || panic!("HID disabled")),
-            none
-        );
-        assert_eq!(
-            slots(Mode::Auto, none, &mut assigned, || vec![(2, physical)])[0],
-            Some(physical)
-        );
-    }
-
-    #[test]
-    fn a_surviving_hid_pad_keeps_its_slot_through_disconnect_and_reconnect() {
-        let a = PadState {
-            buttons: A,
-            ..PadState::default()
-        };
-        let b = PadState {
-            buttons: B,
-            ..PadState::default()
-        };
-        let x = PadState {
-            buttons: X,
-            ..PadState::default()
-        };
-        let xinput = [None, Some(x), None, None];
-        let mut assigned = [None; super::super::PADS];
-        assert_eq!(
-            slots(Mode::Both, xinput, &mut assigned, || vec![(7, a), (8, b)]),
-            [Some(a), Some(x), Some(b), None]
-        );
-        assert_eq!(
-            slots(Mode::Both, xinput, &mut assigned, || vec![(8, b)]),
-            [None, Some(x), Some(b), None]
-        );
-        assert_eq!(
-            slots(Mode::Both, xinput, &mut assigned, || vec![(8, b), (9, a)]),
-            [Some(a), Some(x), Some(b), None]
-        );
-    }
-
-    #[test]
     fn the_pairing_report_holds_the_address() {
         let mut pairing = [0u8; 20];
         pairing[0] = 0x09;
@@ -2665,38 +2524,6 @@ mod tests {
     }
 
     static STATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    #[test]
-    fn live_lightbar_override_updates_and_returns_to_dynamic() {
-        let _guard = STATE_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        struct Reset;
-        impl Drop for Reset {
-            fn drop(&mut self) {
-                *LIVE_LIGHTBAR
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-                *TITLE_LIGHTBAR
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-            }
-        }
-        let _reset = Reset;
-
-        set_live_lightbar(Some("off"));
-        assert_eq!(lightbar(), Some([0, 0, 0]));
-        set_live_lightbar(Some("magenta"));
-        assert_eq!(lightbar(), Some(title_presets::LIGHTBAR_MAGENTA));
-        set_live_lightbar(Some("blue"));
-        assert_eq!(lightbar(), Some(LIGHTBAR_DEFAULT));
-        set_live_lightbar(Some("dynamic"));
-        assert_eq!(lightbar(), Some(LIGHTBAR_DEFAULT));
-        *TITLE_LIGHTBAR
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(title_presets::LIGHTBAR_RED);
-        assert_eq!(lightbar(), Some(title_presets::LIGHTBAR_RED));
-    }
 
     #[cfg(windows)]
     #[test]

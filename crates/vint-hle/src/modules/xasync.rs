@@ -606,6 +606,10 @@ impl Call {
 /// Calls by block address.
 static CALLS: LazyLock<Mutex<HashMap<usize, Arc<Call>>>> = LazyLock::new(Default::default);
 
+/// Calls out of [`CALLS`] whose clean-up runs before their status is stored:
+/// a waiter that comes then still has something to wait on.
+static FINISHING: LazyLock<Mutex<HashMap<usize, Arc<Call>>>> = LazyLock::new(Default::default);
+
 fn call(block: *mut AsyncBlock) -> Option<Arc<Call>> {
     lock(&CALLS).get(&(block as usize)).cloned()
 }
@@ -743,7 +747,9 @@ fn complete_call(call: Arc<Call>, block: *mut AsyncBlock, result: HRESULT, requi
         })
     };
     let (status, size) = words(block);
-    if result < 0 || required_size == 0 {
+    let releases = result < 0 || required_size == 0;
+    if releases {
+        lock(&FINISHING).insert(block as usize, call.clone());
         release(block);
     }
     size.store(required_size, Ordering::Release);
@@ -751,6 +757,16 @@ fn complete_call(call: Arc<Call>, block: *mut AsyncBlock, result: HRESULT, requi
     *done = true;
     call.finished.notify_all();
     drop(done);
+    if releases {
+        // The title may already have begun and finished another call here.
+        let mut finishing = lock(&FINISHING);
+        if finishing
+            .get(&(block as usize))
+            .is_some_and(|c| Arc::ptr_eq(c, &call))
+        {
+            finishing.remove(&(block as usize));
+        }
+    }
     if let Some((queue, task)) = completion {
         match queue {
             Some(queue) if queue.submit(COMPLETION, 0, task) == S_OK => {}
@@ -763,7 +779,9 @@ pub fn XAsyncGetStatus(block: *mut AsyncBlock, wait: bool) -> HRESULT {
     if block.is_null() {
         return E_INVALIDARG;
     }
-    if wait && let Some(call) = call(block) {
+    if wait
+        && let Some(call) = call(block).or_else(|| lock(&FINISHING).get(&(block as usize)).cloned())
+    {
         let done = lock(&call.done);
         drop(call.finished.wait_while(done, |d| !*d));
     }
@@ -1459,5 +1477,36 @@ mod tests {
             "terminated queue must not enqueue delayed task"
         );
         XTaskQueueCloseHandle(q);
+    }
+
+    #[test]
+    fn a_wait_during_the_clean_up_lasts_until_the_status_is_stored() {
+        static CLEANING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        extern "system" fn provider(op: u32, _: *const ProviderData) -> HRESULT {
+            if op == OP_CLEANUP {
+                CLEANING.store(true, Ordering::Release);
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            S_OK
+        }
+        // SAFETY: an idle block has a null queue, context and callback.
+        let mut block = unsafe { std::mem::zeroed::<AsyncBlock>() };
+        let at = &raw mut block as usize;
+        let begun = XAsyncBegin(
+            at as *mut AsyncBlock,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            std::ptr::null(),
+            Some(provider),
+        );
+        assert_eq!(begun, S_OK);
+        std::thread::scope(|s| {
+            s.spawn(|| XAsyncComplete(at as *mut AsyncBlock, S_OK, 0));
+            while !CLEANING.load(Ordering::Acquire) {
+                std::thread::yield_now();
+            }
+            assert_eq!(XAsyncGetStatus(at as *mut AsyncBlock, true), S_OK);
+        });
+        assert!(!lock(&FINISHING).contains_key(&at));
     }
 }

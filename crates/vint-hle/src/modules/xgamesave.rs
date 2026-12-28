@@ -300,9 +300,7 @@ fn current(dir: &Path) -> std::io::Result<Option<Version>> {
             && let Some(name) = decode(file)
             && container_dir(root, &name) == live
         {
-            for path in staged {
-                std::fs::remove_dir_all(path)?;
-            }
+            staged.iter().for_each(|path| clear_leftover(path));
         }
         return Ok(None);
     };
@@ -315,9 +313,7 @@ fn current(dir: &Path) -> std::io::Result<Option<Version>> {
     if container_dir(root, &name) != live {
         return Err(bad());
     }
-    for path in staged {
-        std::fs::remove_dir_all(path)?;
-    }
+    staged.iter().for_each(|path| clear_leftover(path));
     let version = Version {
         dir: version,
         number,
@@ -328,10 +324,19 @@ fn current(dir: &Path) -> std::io::Result<Option<Version>> {
     if !committed.is_empty() {
         version.check_blobs()?;
         for old in committed {
-            std::fs::remove_dir_all(dir.join(format!("v{old}")))?;
+            clear_leftover(&dir.join(format!("v{old}")));
         }
     }
     Ok(Some(version))
+}
+
+/// Removes an unfinished or superseded version. One that stays (a virus
+/// scan or a backup holds a file) is tried again at the next read: it must
+/// not make the good save beside it unreadable.
+fn clear_leftover(path: &Path) {
+    if let Err(error) = std::fs::remove_dir_all(path) {
+        tracing::warn!(path = %path.display(), %error, "game save: an old version is not removed yet");
+    }
 }
 
 /// The version of container `name` in `dir`; none for a missing container
@@ -1350,6 +1355,29 @@ mod tests {
             assert_eq!(delete(&root.0, "slot"), S_OK);
         }
         assert_eq!(quota_result(this, &mut busy, &mut 0), S_OK);
+    }
+
+    #[test]
+    fn a_held_leftover_does_not_hide_the_committed_save() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = SaveRoot::new();
+        let dir = container_dir(&root.0, "slot");
+        commit(&dir, 1, "slot", "", &[("a", Source::Data(b"old"))]).unwrap();
+        commit(&dir, 2, "slot", "", &[("a", Source::Data(b"new"))]).unwrap();
+        fs::create_dir(dir.join("v3.new")).unwrap();
+        fs::write(dir.join("v3.new/0"), b"half").unwrap();
+        let hold = |path: &str| {
+            fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(dir.join(path))
+                .unwrap()
+        };
+        let held = [hold("v1/0"), hold("v3.new/0")];
+        assert_eq!(current(&dir).unwrap().unwrap().number, 2);
+        drop(held);
+        assert_eq!(current(&dir).unwrap().unwrap().number, 2);
+        assert!(!dir.join("v1").exists() && !dir.join("v3.new").exists());
     }
 
     #[test]

@@ -22,6 +22,7 @@ mod file;
 mod menu;
 mod ps5_pro;
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,7 +31,7 @@ use vint_game::hooks::SettingsManager;
 use vint_game::settings::{BLOCK_SIZE, Kind, SETTINGS, Setting, Target, When, size, size_of};
 
 pub use menu::{
-    BACK, CONFIRM, DOWN, FIRST_PERSON, HANDOFF, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP,
+    BACK, CONFIRM, DOWN, HANDOFF, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP,
     ask_quit, input, input_with_keys, is_open, reset_frame, reset_test_thread,
 };
 
@@ -584,6 +585,22 @@ fn ours_status(target: Target) -> String {
     }
 }
 
+/// Reads a settings file. A moment's lock by the launcher or an antivirus
+/// scan is waited out, and bytes that are not UTF-8 (a comment typed in
+/// another code page) are replaced: a file taken as empty would lose every
+/// other choice in it at the next [`save`].
+pub(crate) fn read_text(path: &Path) -> std::io::Result<String> {
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        match std::fs::read(path) {
+            Ok(bytes) => return Ok(String::from_utf8_lossy(&bytes).into_owned()),
+            Err(e) if tries >= 5 || e.kind() == std::io::ErrorKind::NotFound => return Err(e),
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
+        }
+    }
+}
+
 /// Writes the file's text, through a new file put in its place.
 /// The launcher reads the file while the game runs (when its window comes back): a moment's lock by it, or by an
 /// antivirus scan, is waited out (a few tries 50 ms apart) rather than losing the change.
@@ -594,7 +611,10 @@ pub(crate) fn save(path: &Path, text: &str) -> std::io::Result<()> {
     let new = path.with_extension("ini.new");
     let mut tries = 0;
     loop {
-        let done = std::fs::write(&new, text).and_then(|()| std::fs::rename(&new, path));
+        // On the disk before the rename: power lost after it must not leave an empty file.
+        let done = std::fs::File::create(&new)
+            .and_then(|mut f| f.write_all(text.as_bytes()).and_then(|()| f.sync_all()))
+            .and_then(|()| std::fs::rename(&new, path));
         tries += 1;
         match done {
             Ok(()) => return Ok(()),
@@ -625,7 +645,7 @@ pub fn load(path: PathBuf) {
 
 /// Apply profile defaults after reading explicit choices, before setting up the renderer.
 pub fn load_profile(path: PathBuf, use_ps5_pro: bool) {
-    let text = match std::fs::read_to_string(&path) {
+    let text = match read_text(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let text = file::default_text();
@@ -1213,6 +1233,17 @@ mod retired_tests {
 #[cfg(test)]
 mod language_tests {
     use super::*;
+
+    #[test]
+    fn a_saved_file_with_a_foreign_byte_keeps_its_settings() {
+        let path = std::env::temp_dir().join(format!("vint-settings-{}.ini", std::process::id()));
+        save(&path, "vsync = on\n").unwrap();
+        assert_eq!(read_text(&path).unwrap(), "vsync = on\n");
+        std::fs::write(&path, b"; caf\xe9\nvsync = on\n").unwrap();
+        assert!(read_text(&path).unwrap().ends_with("\nvsync = on\n"));
+        std::fs::remove_file(&path).unwrap();
+        assert!(read_text(&path).is_err());
+    }
 
     #[test]
     fn system_locale_survives_the_settings_override() {

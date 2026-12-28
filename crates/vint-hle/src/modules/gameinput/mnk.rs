@@ -1032,7 +1032,7 @@ fn store() -> &'static Mutex<LiveStore> {
     STORE.get_or_init(|| {
         let path = bindings_path();
         let mut bindings = if path.is_file() {
-            match std::fs::read_to_string(&path)
+            match crate::settings::read_text(&path)
                 .map_err(|e| e.to_string())
                 .and_then(|s| parse(&s))
             {
@@ -1041,8 +1041,14 @@ fn store() -> &'static Mutex<LiveStore> {
                     b
                 }
                 Err(e) => {
+                    // The next live change writes over the file: the player's binds stay in a copy.
+                    let kept = path.with_extension("ini.bad");
+                    let copy = match std::fs::copy(&path, &kept) {
+                        Ok(_) => format!("a copy is in {}", kept.display()),
+                        Err(e) => format!("no copy made ({e})"),
+                    };
                     eprintln!(
-                        "mnk            failed to parse {}: {e}; using built-in defaults",
+                        "mnk            failed to parse {}: {e}; using built-in defaults; {copy}",
                         path.display()
                     );
                     Bindings::default()

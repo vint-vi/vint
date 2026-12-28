@@ -70,7 +70,8 @@ type Handle = *mut c_void;
 fn once(what: &'static str, destination: String) {
     static SEEN: Mutex<Vec<(&str, String)>> = Mutex::new(Vec::new());
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    if !seen.iter().any(|(w, d)| *w == what && *d == destination) {
+    // A title that keeps trying new addresses must not grow this for ever.
+    if seen.len() < 256 && !seen.iter().any(|(w, d)| *w == what && *d == destination) {
         tracing::debug!(%destination, "network: {what}");
         seen.push((what, destination));
     }

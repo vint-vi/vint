@@ -375,13 +375,6 @@ pub(super) fn on_playstation_connected() {
     }
 }
 
-/// Updates the USB actuator gain live in dB (clamped to `-24..=24` dB).
-pub(super) fn set_gain_db(db: f32) {
-    if let Some(linear) = linear_gain(db) {
-        GAIN.store(linear.to_bits(), Ordering::Relaxed);
-    }
-}
-
 /// Whether the PadHaptics mixer hook is installed (so live toggling is available).
 #[cfg(windows)]
 pub(super) fn is_hooked() -> bool {
@@ -961,23 +954,6 @@ mod tests {
             parse_haptics_setting(Some(" true ")),
             HapticsSetting::ForceOn
         );
-    }
-
-    #[test]
-    fn live_gain_updates_linear_scale_and_clamps() {
-        set_gain_db(0.0);
-        assert!((f32::from_bits(GAIN.load(Ordering::Relaxed)) - 1.0).abs() < 1e-5);
-        set_gain_db(6.0);
-        assert!((f32::from_bits(GAIN.load(Ordering::Relaxed)) - 1.995_262).abs() < 1e-4);
-        set_gain_db(100.0);
-        let max_scale = 10f32.powf(24.0 / 20.0);
-        assert!((f32::from_bits(GAIN.load(Ordering::Relaxed)) - max_scale).abs() < 1e-4);
-        set_gain_db(-100.0);
-        let min_scale = 10f32.powf(-24.0 / 20.0);
-        assert!((f32::from_bits(GAIN.load(Ordering::Relaxed)) - min_scale).abs() < 1e-5);
-        set_gain_db(f32::NAN);
-        set_gain_db(f32::INFINITY);
-        assert!((f32::from_bits(GAIN.load(Ordering::Relaxed)) - min_scale).abs() < 1e-5);
     }
 
     #[test]

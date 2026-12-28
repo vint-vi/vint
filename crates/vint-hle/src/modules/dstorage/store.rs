@@ -151,6 +151,14 @@ impl Store {
             wake: Condvar::new(),
         }
     }
+
+    /// There will be no writer: refuses new entries and frees those queued
+    /// while the store was being read.
+    fn give_up(&self) {
+        STATE.store(FAILED, Release);
+        WRITING.store(false, Release);
+        self.queue.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -200,13 +208,15 @@ pub(crate) fn open(dir: PathBuf) {
                     write(store, files);
                 }
                 Err(error) => {
-                    STATE.store(FAILED, Release);
+                    store.give_up();
                     tracing::warn!(dir = %dir.display(), %error, "dstorage store: cannot be opened; nothing is stored or served");
                 }
             }
         });
-    if started.is_err() {
-        STATE.store(FAILED, Release);
+    if started.is_err()
+        && let Some(store) = STORE.get()
+    {
+        store.give_up();
     }
 }
 

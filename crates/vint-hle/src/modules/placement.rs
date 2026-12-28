@@ -292,13 +292,11 @@ fn mode() -> Mode {
 }
 
 /// Reads the mode and, in `Mode::Fast`, which processors threads are
-/// bound to, and has the layer's frame threads bound and optionally raised
+/// bound to, and has the layer's frame threads bound
 /// as they start (`frame_thread`). Called once, before any title code runs.
 pub fn start() {
-    if bound_to().is_some() || recording_on() {
-        vint_gpu::on_frame_thread(frame_thread);
-    }
     if bound_to().is_some() {
+        vint_gpu::on_frame_thread(frame_thread);
         #[cfg(feature = "diagnostics")]
         vint_gpu::on_report(report);
     }
@@ -452,38 +450,10 @@ pub fn title_thread() {
 }
 
 /// [`title_thread`] for a thread of the layer's that does a frame's work
-/// (`vint_gpu::on_frame_thread`), also raised to the task workers' priority
-/// when `VINT_RECORD_PRIORITY=1` is set ([`raise_frame_thread`]).
+/// (`vint_gpu::on_frame_thread`).
 fn frame_thread() {
     console_float_mode();
     bind(current_thread(), Side::Layer);
-    raise_frame_thread();
-}
-
-/// Raises the calling layer frame thread (relay, helper, lander, memory value
-/// watcher, shadow refresh workers, texture thread, frame pacer) to
-/// `THREAD_PRIORITY_HIGHEST` when `VINT_RECORD_PRIORITY=1` is enabled, so
-/// the title's task workers do not preempt the render-to-present chain.
-fn raise_frame_thread() {
-    if !recording_on() {
-        return;
-    }
-    let set =
-        host!("kernel32.dll", "SetThreadPriority": extern "system" fn(*mut c_void, i32) -> i32);
-    if set(current_thread(), PRIORITY_HIGHEST) == 0 {
-        if RAISED[1].fetch_add(1, Relaxed) == 0 {
-            tracing::warn!(
-                error = %std::io::Error::last_os_error(),
-                "frame threads: the host refused to raise one's priority"
-            );
-        }
-        return;
-    }
-    if RAISED[2].fetch_add(1, Relaxed) == 0 {
-        tracing::info!(
-            "frame threads: raised to the task workers' priority (highest) as each starts (VINT_RECORD_PRIORITY)"
-        );
-    }
 }
 
 /// The report's line, when threads were bound since the last one.
@@ -692,59 +662,6 @@ const RECORDING_PROCESSORS: u64 = 0x1F00;
 
 mod domains;
 
-/// `THREAD_PRIORITY_HIGHEST`.
-const PRIORITY_HIGHEST: i32 = 2;
-
-/// Threads raised so far: title recording threads, refused raises, and
-/// layer frame threads.
-static RAISED: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
-
-/// Opt-in priority boost for recording threads and layer frame threads
-/// (`VINT_RECORD_PRIORITY=1`, off by default).
-fn recording_on() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| {
-        let on = matches!(
-            std::env::var("VINT_RECORD_PRIORITY").ok().as_deref().map(str::trim),
-            Some("1" | "on" | "ON" | "true" | "TRUE")
-        );
-        if on {
-            tracing::info!(
-                "recording and frame threads: VINT_RECORD_PRIORITY=1; raising to task workers' priority (highest)"
-            );
-        }
-        on
-    })
-}
-
-/// Raises a thread placed strictly on the console's recording processors
-/// (8 to 12) to `THREAD_PRIORITY_HIGHEST` when `VINT_RECORD_PRIORITY=1`.
-/// On the console recording threads and task workers run on disjoint cores so
-/// their Windows priorities never collide; on a PC they share cores and
-/// highest-priority task workers preempt normal-priority recording threads.
-fn recording_priority(thread: *mut c_void, mask: u64) {
-    if !recording_on() || mask == 0 || mask & !RECORDING_PROCESSORS != 0 {
-        return;
-    }
-    let set =
-        host!("kernel32.dll", "SetThreadPriority": extern "system" fn(*mut c_void, i32) -> i32);
-    if set(thread, PRIORITY_HIGHEST) == 0 {
-        if RAISED[1].fetch_add(1, Relaxed) == 0 {
-            tracing::warn!(
-                error = %std::io::Error::last_os_error(),
-                "recording threads: the host refused to raise one's priority"
-            );
-        }
-        return;
-    }
-    if RAISED[0].fetch_add(1, Relaxed) == 0 {
-        tracing::info!(
-            console = listed(mask),
-            "recording threads: raised to the task workers' priority (highest) (VINT_RECORD_PRIORITY)"
-        );
-    }
-}
-
 /// The title's placement of a thread: not passed on, or translated from the
 /// console's processors to the host's, by the mode (the module's text).
 pub extern "system" fn SetThreadGroupAffinity(
@@ -758,7 +675,6 @@ pub extern "system" fn SetThreadGroupAffinity(
     }
     // SAFETY: the title passes a `GROUP_AFFINITY`.
     let asked = unsafe { affinity.read_unaligned() };
-    recording_priority(thread, asked.mask as u64);
     if domains::split(thread, asked, previous) {
         return 1;
     }

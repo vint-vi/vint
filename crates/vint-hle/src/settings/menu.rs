@@ -31,10 +31,6 @@ pub const BACK: u32 = 0x20;
 pub const PREV_PAGE: u32 = 0x40;
 pub const NEXT_PAGE: u32 = 0x80;
 pub const TOGGLE: u32 = 0x100;
-/// Optional first-person action for callers of `input`. The game uses
-/// the bound camera key directly, leaving F7 available for other hooks.
-pub const FIRST_PERSON: u32 = 0x200;
-
 pub const HANDOFF: u32 = 0x400;
 
 const DIRECTIONS: u32 = UP | DOWN | LEFT | RIGHT;
@@ -506,18 +502,6 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
 
     let pressed = held & !s.menu.held;
     s.menu.held = held;
-    if pressed & FIRST_PERSON != 0
-        && let Some(o) = s
-            .opts
-            .iter()
-            .position(|o| o.def.target == Target::FirstPerson)
-    {
-        // Its choices are off, on.
-        change(s, o, Some(usize::from(!crate::firstperson::on())));
-        if s.menu.open {
-            show(s);
-        }
-    }
     if pressed & TOGGLE != 0 {
         if s.menu.open {
             close(s);

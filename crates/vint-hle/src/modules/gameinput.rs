@@ -76,54 +76,6 @@ pub fn install_dualsense_triggers() {
     }
 }
 
-/// Updates the DualSense light bar colour live (`None` or `"dynamic"`
-/// returns control to the title's live light bar).
-#[allow(dead_code)]
-pub fn set_dualsense_lightbar(spec: Option<&str>) {
-    playstation::set_live_lightbar(spec);
-}
-
-/// Toggles USB PadHaptics live when the mixer hook is active. Returns
-/// `false` if haptics was disabled at startup and requires a restart.
-#[allow(dead_code)]
-pub fn set_dualsense_haptics(mode: &str) -> bool {
-    #[cfg(windows)]
-    {
-        haptics::set_live_mode(mode)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = mode;
-        false
-    }
-}
-
-/// Whether the PadHaptics mixer hook is installed for live toggling.
-#[allow(dead_code)]
-pub fn dualsense_haptics_live() -> bool {
-    #[cfg(windows)]
-    {
-        haptics::is_hooked()
-    }
-    #[cfg(not(windows))]
-    {
-        false
-    }
-}
-
-/// Updates the USB PadHaptics actuator gain live in dB.
-#[allow(dead_code)]
-pub fn set_dualsense_haptics_gain_db(db: f32) {
-    haptics::set_gain_db(db);
-}
-
-/// Updates the DualSense adaptive trigger effect intensity live
-/// (`"strong"`, `"medium"`, `"weak"`, or `"off"`).
-#[allow(dead_code)]
-pub fn set_dualsense_trigger_intensity(spec: &str) {
-    playstation::set_live_trigger_intensity(spec);
-}
-
 /// The F10 menu's "DualSense (PS5) effects" line (`crate::settings`): off releases the adaptive triggers (and with
 /// them the R2 notch) and stops the haptics at once; on gives them back as the start set them. The plain rumble
 /// stays either way. Nothing to do where the launcher started without them (its "DualSense (PS5)" Off).

@@ -209,7 +209,7 @@ pub fn button_in(buttons: u32) -> Option<usize> {
 pub fn load(settings: &Path) {
     let path = settings.with_file_name("pad.ini");
     reset();
-    if let Ok(text) = std::fs::read_to_string(&path) {
+    if let Ok(text) = crate::settings::read_text(&path) {
         let mut map = IDENTITY;
         for line in text.trim_start_matches('\u{FEFF}').lines() {
             let line = line.split([';', '#']).next().unwrap_or_default();

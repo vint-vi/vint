@@ -107,7 +107,7 @@ class IndoorRunTests(unittest.TestCase):
             for mode in ("precompile", "screen", "score", "profile", "train"):
                 env = runner.switches(mode, [], preset)
                 self.assertEqual((env["VINT_FRAME_RATE"], env["VINT_FRAME_GENERATION"]), ("60", "off"))
-                for option in ("VINT_FRAME_RATE=0", "VINT_TITLE_FPS=120", "VINT_FRAME_GENERATION=1"):
+                for option in ("VINT_FRAME_RATE=0", "VINT_FRAME_GENERATION=1"):
                     with self.assertRaises(ValueError):
                         runner.switches(mode, [option], preset)
 

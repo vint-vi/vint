@@ -1,7 +1,6 @@
-use std::fs::{self, File};
-use std::io::{self, ErrorKind, Read, Write};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::fs;
+use std::io::ErrorKind;
+use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 
@@ -78,61 +77,10 @@ impl Cache {
             .convert(input)
             .with_context(|| format!("converter {} v{}", converter.id(), converter.version()))?;
         let _zone = vint_tracy::zone!("cache: write");
-        publish(&path, &output).with_context(|| format!("caching {}", path.display()))?;
+        // This checks the shard too: it can be a junction into a checkout even
+        // when the cache root is safe.
+        vint_core::publish::publish(&path, &output)
+            .with_context(|| format!("caching {}", path.display()))?;
         Ok(path)
     }
-}
-
-fn publish(path: &Path, output: &[u8]) -> Result<()> {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let dir = path.parent().expect("hashed path has a parent");
-    // A shard can be a junction into a checkout even when the cache root is safe.
-    vint_core::ensure_outside_repo(dir)?;
-    fs::create_dir_all(dir)?;
-    let (tmp, mut file) = create_temp(dir, &COUNTER)?;
-    let written = file.write_all(output);
-    drop(file);
-    let complete = written.is_ok();
-    if let Err(error) = written.and_then(|()| fs::rename(&tmp, path)) {
-        let cleanup = fs::remove_file(&tmp);
-        // On Windows a reader may already hold another writer's result open
-        // without sharing delete access. Only accept a complete, identical file.
-        if !complete || !matches_output(path, output).unwrap_or(false) {
-            return Err(error.into());
-        }
-        cleanup?;
-    }
-    Ok(())
-}
-
-fn create_temp(dir: &Path, counter: &AtomicU64) -> io::Result<(PathBuf, File)> {
-    // A previous process with the same PID may have died before the rename.
-    // Leave other writers' files alone, and bound retries on a broken filesystem.
-    let mut retries = 32;
-    loop {
-        let n = counter.fetch_add(1, Ordering::Relaxed);
-        let tmp = dir.join(format!(".tmp-{}-{n}", std::process::id()));
-        match File::options().write(true).create_new(true).open(&tmp) {
-            Ok(file) => return Ok((tmp, file)),
-            Err(error) if error.kind() == ErrorKind::AlreadyExists && retries > 0 => retries -= 1,
-            Err(error) => return Err(error),
-        }
-    }
-}
-
-fn matches_output(path: &Path, output: &[u8]) -> io::Result<bool> {
-    let meta = path.symlink_metadata()?;
-    if !meta.is_file() || meta.len() != output.len() as u64 {
-        return Ok(false);
-    }
-    let mut file = File::open(path)?;
-    let mut buf = [0; 8192];
-    for chunk in output.chunks(buf.len()) {
-        let part = &mut buf[..chunk.len()];
-        file.read_exact(part)?;
-        if part != chunk {
-            return Ok(false);
-        }
-    }
-    Ok(file.read(&mut buf)? == 0)
 }

@@ -3,11 +3,12 @@
 use std::collections::HashSet;
 use std::ffi::{CString, c_void};
 use std::os::windows::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
 use anyhow::{Context, Result, bail};
+use vint_core::publish::{holds, publish};
 use vint_pe::{ImageInfo, ImportSymbol};
 use windows_sys::Win32::Foundation::{FreeLibrary, HMODULE};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW};
@@ -54,9 +55,10 @@ pub struct BindReport {
 /// `dir` receives derived game data, so it must be outside the repository.
 pub fn load(prepared: &PreparedImage, dir: &Path) -> Result<LoadedImage> {
     vint_core::ensure_outside_repo(dir)?;
-    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let path = dir.join(prepared.file_name());
-    write_if_changed(&path, &prepared.bytes)?;
+    if !holds(&path, &prepared.bytes).unwrap_or(false) {
+        publish(&path, &prepared.bytes).with_context(|| format!("writing {}", path.display()))?;
+    }
 
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     // SAFETY: `wide` is a NUL-terminated path. The image has no entry point
@@ -129,6 +131,13 @@ pub fn load_title_dll(
     map_dlls([name], title_dir, cache_dir, wanted)
 }
 
+/// Whether `name` stays in the folder it is joined to. An image's import can
+/// name any path: another folder, or a share, which Windows signs in to.
+fn is_file_name(name: &str) -> bool {
+    let mut parts = Path::new(name).components();
+    matches!(parts.next(), Some(Component::Normal(only)) if only == name) && parts.next().is_none()
+}
+
 fn map_dlls<'a>(
     names: impl IntoIterator<Item = &'a str>,
     title_dir: &Path,
@@ -136,8 +145,11 @@ fn map_dlls<'a>(
     wanted: &dyn Fn(&str) -> bool,
 ) -> Result<Vec<(String, LoadedImage)>> {
     let map = |name: &str| {
+        if !is_file_name(name) || !wanted(name) {
+            return Ok(None);
+        }
         let path = title_dir.join(name);
-        if !wanted(name) || !path.is_file() {
+        if !path.is_file() {
             return Ok(None);
         }
         let original =
@@ -223,16 +235,6 @@ impl ImportResolver for WithTitleDlls<'_> {
                 provenance: Provenance::Title,
             })
     }
-}
-
-fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<()> {
-    if std::fs::read(path).is_ok_and(|existing| existing == bytes) {
-        return Ok(());
-    }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
-    std::fs::rename(&tmp, path).with_context(|| format!("renaming to {}", path.display()))?;
-    Ok(())
 }
 
 impl LoadedImage {
@@ -602,6 +604,34 @@ mod tests {
             name.into(),
             imports.into_iter().map(String::from).collect(),
         )))
+    }
+
+    #[test]
+    fn dll_names_that_leave_the_title_folder_are_not_mapped() {
+        assert!(is_file_name("oo2core_8_win64.dll"));
+        for name in [
+            "",
+            ".",
+            "..",
+            "..\\x.dll",
+            "sub/x.dll",
+            "x.dll\\",
+            "C:x.dll",
+            "C:\\x.dll",
+            "\\x.dll",
+            "\\\\host\\share\\x.dll",
+        ] {
+            assert!(!is_file_name(name), "{name}");
+        }
+        // The file is there, but not in the title's folder.
+        let dir = std::env::temp_dir().join(format!("vint-loader-names-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("title")).unwrap();
+        std::fs::write(dir.join("x.dll"), b"not an image").unwrap();
+        let load = |name| load_title_dll(name, &dir.join("title"), &dir, &|_| true);
+        assert!(load("..\\x.dll").unwrap().is_empty());
+        std::fs::write(dir.join("title").join("x.dll"), b"not an image").unwrap();
+        assert!(load("x.dll").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

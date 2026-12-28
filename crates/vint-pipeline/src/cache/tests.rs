@@ -1,7 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Barrier;
-use std::sync::atomic::AtomicU64;
 
 use super::{Cache, CacheKey, Converter};
 
@@ -87,16 +86,6 @@ fn failed_publication_preserves_the_destination_and_cleans_up() {
     assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
     let blocked = Convert(|| panic!("a directory cannot be a cache entry"));
     assert!(cache.get_or_convert(&blocked, b"").is_err());
-}
-
-#[test]
-fn stale_temporary_files_are_skipped_and_left_alone() {
-    let dir = TestDir::new("stale");
-    let stale = dir.0.join(format!(".tmp-{}-0", std::process::id()));
-    fs::write(&stale, b"old").unwrap();
-    let (path, _file) = super::create_temp(&dir.0, &AtomicU64::new(0)).unwrap();
-    assert_ne!(path, stale);
-    assert_eq!(fs::read(stale).unwrap(), b"old");
 }
 
 #[test]

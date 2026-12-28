@@ -51,8 +51,6 @@ static INDEX_AT: AtomicUsize = AtomicUsize::new(0);
 /// The index byte of each added slot's thread, and how many there are.
 static ADDED: [AtomicU8; MAX_ADDED] = [const { AtomicU8::new(0) }; MAX_ADDED];
 static ADDED_COUNT: AtomicUsize = AtomicUsize::new(0);
-/// Calls that were run again (diagnostics).
-static REPLAYED: AtomicUsize = AtomicUsize::new(0);
 
 thread_local! {
     /// Detoured functions under way on this thread with the flag 0, and the
@@ -119,7 +117,6 @@ extern "C" fn pass(_entry: *const Entry, left: u32) {
         if slot == 0 {
             INDEX_WAS.set(index.read());
             FAKED.set(true);
-            REPLAYED.fetch_add(1, Ordering::Relaxed);
         }
         index.write(ADDED[slot].load(Ordering::Relaxed));
         ((block + FLAG_AT.load(Ordering::Relaxed)) as *mut u8).write(1);
@@ -372,11 +369,6 @@ pub fn replay_dirty(rows: [usize; 3]) {
     for (to, row) in DIRTY_ROWS.iter().zip(rows) {
         to.store(row, Ordering::Relaxed);
     }
-}
-
-/// Calls run again since the process started.
-pub fn replayed() -> usize {
-    REPLAYED.load(Ordering::Relaxed)
 }
 
 /// Detours each function of `functions` (its start, its end, and the dirty

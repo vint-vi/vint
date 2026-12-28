@@ -163,16 +163,6 @@ impl Zone {
         Zone::off()
     }
 
-    /// [`Zone::at`] if the fine zones are on ([`fine`]).
-    #[inline(always)]
-    pub fn fine_at(location: &'static Location) -> Zone {
-        if fine() {
-            Zone::at(location)
-        } else {
-            Zone::off()
-        }
-    }
-
     /// Whether the zone is being recorded (a text for it is worth making).
     #[inline(always)]
     pub fn on(&self) -> bool {

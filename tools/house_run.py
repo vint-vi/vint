@@ -226,7 +226,7 @@ def switches(mode, options, preset=DEFAULT_PRESET):
                     and not key.endswith(("_DIR", "_PATH", "_FILE"))
                     and key not in ("VINT_CAPTURE", "VINT_NO_MODS", "VINT_CONTROLS", "VINT_MNK",
                                     "VINT_PERF_OVERLAY", "VINT_OSD_REFERENCES", "VINT_FG_SCHEDULER",
-                                    "VINT_UPSCALER_SCALE", "VINT_TITLE_FPS",
+                                    "VINT_UPSCALER_SCALE",
                                     "VINT_RESOLUTION", "VINT_UPSCALER", "VINT_FSR_VERSION",
                                     "VINT_KEPT_MIPS_ADAPTIVE", "VINT_FRAME_CSV", "VINT_PERF_LOG"),
                     "switch conflicts with the indoor setup")

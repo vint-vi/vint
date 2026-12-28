@@ -259,7 +259,6 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
     let pool = &mut pools[kind as usize];
     let number = match pool.heaps.iter().position(Option::is_none) {
         Some(i) => {
-            RECREATED.fetch_add(1, Ordering::Relaxed);
             pool.heaps[i] = Some(made);
             i
         }
@@ -357,23 +356,13 @@ fn release(kind: usize, heap: Heap) {
     drop(heap);
 }
 
-static IDLE_RELEASES: AtomicU64 = AtomicU64::new(0);
-static RECREATED: AtomicU64 = AtomicU64::new(0);
-
-/// New physical buffer heaps installed in slots vacated by a released heap of the same kind.
-#[allow(dead_code)]
-pub(crate) fn recreated() -> u64 {
-    RECREATED.load(Ordering::Relaxed)
-}
-
-#[allow(dead_code)]
-pub(crate) fn idle_releases() -> u64 {
-    IDLE_RELEASES.load(Ordering::Relaxed)
-}
-
 /// Fast non-blocking check called from the submission sweep.
 /// If `POOLS` is busy, returns `true` so the background worker checks on its own thread.
+/// Staging arenas in system memory are looked at by the same job.
 pub(crate) fn may_have_spare() -> bool {
+    if crate::staging::may_have_idle() {
+        return true;
+    }
     POOLS
         .try_lock()
         .map_or(true, |pools| pools.iter().any(|pool| pool.spare.is_some()))
@@ -395,6 +384,9 @@ pub(crate) fn ram_spare_ms(available: Option<u64>) -> u64 {
 /// `Card` keeps the 60 s timeout. Called from the background pipeline-blobs worker thread.
 pub(crate) fn release_idle(now: u64, available: Option<u64>) {
     let ram_ms = ram_spare_ms(available);
+    // First: the arenas are pieces of the upload heaps, which they may empty.
+    crate::shadow::release_idle_uploads(now, ram_ms);
+    crate::heapfeed::release_idle_uploads(now, ram_ms);
     let released = {
         let mut pools = pools();
         std::array::from_fn::<_, 4, _>(|kind| {
@@ -415,7 +407,6 @@ pub(crate) fn release_idle(now: u64, available: Option<u64>) {
     for (kind, heap) in released.into_iter().enumerate() {
         if let Some(heap) = heap {
             release(kind, heap);
-            IDLE_RELEASES.fetch_add(1, Ordering::Relaxed);
         }
     }
 }

@@ -588,6 +588,20 @@ pub fn card_written(resource: usize) -> bool {
         && crate::resource::host_copy(this).is_some()
 }
 
+/// The subresource of the title's level `level` and slice `slice` of a
+/// texture of `d`; `None` if it has none such. The host answers for one out
+/// of range with a footprint of all ones, whose bytes wrap to a small block.
+fn item_subresource(d: &D3D12_RESOURCE_DESC, level: u32, slice: u32) -> Option<u32> {
+    let mips = u32::from(d.MipLevels).max(1);
+    if level >= mips {
+        return None;
+    }
+    if d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D {
+        return Some(level);
+    }
+    (slice < u32::from(d.DepthOrArraySize).max(1)).then(|| level + slice * mips)
+}
+
 /// A block for an item over card-written texture `resource`
 /// ([`card_written`]) of the title's level `level` and slice `slice`,
 /// rows at the item's pitch `pitch`, at least `size` bytes: its address.
@@ -604,12 +618,8 @@ pub fn item_block(
     let host = crate::host::host().ok_or("no host")?;
     // SAFETY: a live texture.
     let d = unsafe { copy.texture.GetDesc() };
-    let mips = u32::from(d.MipLevels).max(1);
-    let subresource = if d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D {
-        level
-    } else {
-        level + slice * mips
-    };
+    let subresource =
+        item_subresource(&d, level, slice).ok_or("the texture has no such level or slice")?;
     let mut footprint = D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default();
     let mut rows = 0u32;
     // SAFETY: outputs for one subresource.
@@ -869,4 +879,21 @@ pub(super) fn report(frames: f64) {
         ever[READ_LATE + 1],
         ever[READ_LATE + 4],
     );
+}
+
+#[cfg(test)]
+#[test]
+fn an_item_of_no_level_or_slice_of_the_texture_has_no_subresource() {
+    let mut d = D3D12_RESOURCE_DESC {
+        Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+        DepthOrArraySize: 6,
+        MipLevels: 4,
+        ..Default::default()
+    };
+    assert_eq!(item_subresource(&d, 3, 5), Some(23));
+    assert_eq!(item_subresource(&d, 4, 0), None);
+    assert_eq!(item_subresource(&d, 0, 6), None);
+    assert_eq!(item_subresource(&d, 1, u32::MAX), None);
+    d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE3D;
+    assert_eq!(item_subresource(&d, 3, 9), Some(3));
 }

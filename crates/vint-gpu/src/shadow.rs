@@ -216,8 +216,6 @@ pub(crate) struct Shadow {
     /// write-combined heap's buffers), and at which generation
     /// (`crate::finals`).
     held: crate::finals::Held,
-    /// Its place in a heap shared with other copies (`crate::ownedslab`).
-    slab: Option<crate::ownedslab::Placed>,
 }
 
 /// The host heap a copy's buffer is placed over, whole, and the buffers
@@ -2198,7 +2196,6 @@ impl Shadow {
             upload_seen: AtomicU64::new(0),
             readback: None,
             held: Default::default(),
-            slab: None,
         }
     }
 
@@ -2260,17 +2257,6 @@ impl Shadow {
             }
             buffer
         });
-        // Else placed with other copies of 1 MiB or less (`crate::ownedslab`),
-        // in a range never placed before, so still zeroed.
-        let mut slab = None;
-        let pooled = pooled.or_else(|| {
-            let (heap, offset, placed) = crate::ownedslab::place(size)?;
-            let buffer = host()?
-                .owned_title_buffer(size, Some((&heap, offset)))
-                .filter(|buffer| crate::ownedslab::hold(buffer, &heap))?;
-            slab = Some(placed);
-            Some(buffer)
-        });
         let buffer = match pooled {
             Some(buffer) => buffer,
             None => crate::copyheaps::buffer(size, |heap, offset| {
@@ -2287,7 +2273,6 @@ impl Shadow {
         *shadow.watched.get_mut() = NOT_WATCHED;
         shadow.window = window;
         shadow.owned = true;
-        shadow.slab = slab;
         shadow.taken = !window && crate::regions::in_taken(start as usize, len as usize);
         OWNED_LIVE[0].fetch_add(1, Ordering::Relaxed);
         OWNED_LIVE[1].fetch_add(size, Ordering::Relaxed);
@@ -4364,6 +4349,16 @@ fn lock_uploads(_role: usize) -> std::sync::MutexGuard<'static, Sends> {
         guard.locks[2 * _role + 1] += started.elapsed().as_nanos() as u64;
     }
     guard
+}
+
+/// Gives back the owned uploads' arenas unused for `timeout` ms.
+pub(crate) fn release_idle_uploads(now: u64, timeout: u64) {
+    // Dropped after the lock.
+    let _gone = OWNED_SENDS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .staging
+        .take_idle(now, timeout);
 }
 
 /// Uploads of taken buffers' bytes since the start, by [`Upload`]: count

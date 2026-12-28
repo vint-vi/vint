@@ -868,7 +868,7 @@ struct Registry {
     by_address: BTreeMap<u64, Vec<(u64, Arc<Hosted>)>>,
     /// Title slots whose host slot still shows a texture whose memory the
     /// title released ([`release`]): the view it was made from and the
-    /// texture, until the slot is made again or made null ([`linger`]). The
+    /// texture, until the slot is made again or made null ([`linger_batch`]). The
     /// console's slot names the released memory until the title writes it.
     lingering: BTreeMap<u64, (Shown, Arc<Hosted>)>,
     /// By mip handle, in the order exchanged: the entries that wait behind
@@ -1240,7 +1240,22 @@ fn send_late(late: &Arc<Late>) {
                             if let Some(item) = q.pop_front() {
                                 break item;
                             }
-                            q = p.more.wait(q).unwrap_or_else(|e| e.into_inner());
+                            if !read_kept() {
+                                q = p.more.wait(q).unwrap_or_else(|e| e.into_inner());
+                                continue;
+                            }
+                            // No textures for a while: the room of the
+                            // largest one read goes back.
+                            let (back, waited) = p
+                                .more
+                                .wait_timeout(q, READ_IDLE)
+                                .unwrap_or_else(|e| e.into_inner());
+                            q = back;
+                            if waited.timed_out() && q.is_empty() {
+                                drop(q);
+                                READ.take();
+                                q = p.queue.lock().unwrap_or_else(|e| e.into_inner());
+                            }
                         }
                     };
                     read_late(&next, false);
@@ -1417,6 +1432,14 @@ static EVENT: Mutex<()> = Mutex::new(());
 
 thread_local! {
     static READ: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// How long a texture thread with nothing to read keeps its [`READ`].
+const READ_IDLE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Whether this thread's [`READ`] holds room worth giving back (1 MiB).
+fn read_kept() -> bool {
+    READ.with_borrow(|read| read.capacity() > 1 << 20)
 }
 
 /// Who reads title memory through [`with_runs`] (counted apart where pages
@@ -2342,7 +2365,7 @@ fn same_but_place(
 /// it keeps.
 ///
 /// What a slot shows includes a texture whose memory the title released
-/// since ([`linger`]): the console's slot names that memory until this
+/// since ([`linger_batch`]): the console's slot names that memory until this
 /// write. A record with no texture yet (a creation view's) leaves such a
 /// slot as it is. A slot the title freed since shows nothing
 /// ([`slot_freed`]): the record written there next is another view's, and
@@ -2543,7 +2566,7 @@ pub(crate) fn hold(handle: u64, key: u64, view: &View, for_draw: bool) -> Hold {
             // No texture to show: the making reads null (and counts why),
             // unless the slot shows a released texture: then it keeps it,
             // as the console's slot names memory with nothing loaded yet,
-            // until its lists have finished ([`linger`]) or a record with
+            // until its lists have finished ([`linger_batch`]) or a record with
             // a texture comes.
             if let Some(h) = held.as_mut().and_then(|h| h.remove(&handle)) {
                 HOLDING.fetch_sub(1, Relaxed);
@@ -2713,17 +2736,7 @@ const LINGER_FRAMES: u64 = 2;
 /// held on it until its copy runs before every reader), or else until
 /// submission `number` and every one before it have finished and
 /// [`LINGER_FRAMES`] frames have gone by ([`lingered`]).
-#[allow(dead_code)]
-pub(crate) fn linger(handle: u64, hosted: Arc<Hosted>, number: u64) {
-    add(LINGER_BEGUN, 1);
-    let frame = crate::frame::current();
-    let mut all = LINGER.lock().unwrap_or_else(|e| e.into_inner());
-    all.push((number, frame, handle, hosted));
-    LINGER_NEXT_FRAME.fetch_min(frame + LINGER_FRAMES, std::sync::atomic::Ordering::AcqRel);
-    LINGERING.fetch_add(1, Relaxed);
-}
-
-/// Batched [`linger`] for all unbinds in one drain, taking `LINGER` once.
+/// Taken for all unbinds (`(handle, hosted)`) of one drain at once.
 pub(crate) fn linger_batch(unbind: Vec<(u64, Arc<Hosted>)>, number: u64) {
     if unbind.is_empty() {
         return;
@@ -2740,7 +2753,7 @@ pub(crate) fn linger_batch(unbind: Vec<(u64, Arc<Hosted>)>, number: u64) {
     LINGERING.fetch_add(count, Relaxed);
 }
 
-/// The slots of [`linger`] whose time is over (`finished`: the last
+/// The slots of [`linger_batch`] whose time is over (`finished`: the last
 /// submission finished), with the texture each showed: the drain makes
 /// each null if it still shows it and its linger is still over then
 /// ([`linger_over`]). One held on its released texture stays
@@ -3084,7 +3097,7 @@ pub(crate) fn freed_held(handle: u64, view: Option<&View>, for_draw: bool) -> bo
 
 /// The mip handle `handle` was released (`crate::mips::release`): its
 /// entry leaves, and the slots showing its texture show a released texture
-/// from here on ([`linger`]).
+/// from here on ([`linger_batch`]).
 pub(crate) fn handle_released(handle: u64) {
     let _ = release(handle, 1, HANDLE_RELEASES);
 }
@@ -3233,7 +3246,7 @@ pub(crate) fn upload_memory(len: u64) -> Option<(ID3D12Resource, u64, *mut u8)> 
 /// The memory `[start, start + len)` holds no texture any more: the entries
 /// starting there leave the registry, their queued uploads are dropped,
 /// and the slots showing textures of the range show released textures from
-/// here on ([`linger`], from the next drain). The entries removed.
+/// here on ([`linger_batch`], from the next drain). The entries removed.
 fn release(start: u64, len: u64, why: usize) -> u64 {
     if len == 0 {
         return 0;
@@ -4361,7 +4374,7 @@ impl Upload {
 pub(crate) struct Drained {
     /// Slots showing that texture, whose memory the title released: made
     /// null, if they still show it, once the lists sent by then have
-    /// finished ([`linger`]).
+    /// finished ([`linger_batch`]).
     pub(crate) unbind: Vec<(u64, Arc<Hosted>)>,
     pub(crate) uploads: Vec<Upload>,
     pub(crate) mirrors: Vec<u64>,

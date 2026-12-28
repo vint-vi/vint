@@ -16940,8 +16940,6 @@ impl Meter {
             self.intervals.push(us);
             crate::perflog::presented(us);
         }
-        #[cfg(not(feature = "diagnostics"))]
-        crate::draw::early_picks::kick();
         #[cfg(feature = "diagnostics")]
         tracing::trace!(target: "vint_gpu::frame", token = crate::frame::current(), "present: counted");
         #[cfg(feature = "diagnostics")]
@@ -17368,10 +17366,6 @@ impl Meter {
                     [0, 1, 2, 3, 4, 5, 6, 7, 8].map(|i| COPY_STATS[i].swap(0, Ordering::Relaxed));
                 let ms = [0, 1, 2, 3, 4, 5, 6].map(|i| MIPS_STATS[i].swap(0, Ordering::Relaxed));
                 let dd = crate::draw::take_draw_diag();
-                if crate::prof::on() {
-                    let direct = crate::draw::take_direct_tables() as f64 / prof_frames;
-                    tracing::info!(per_frame = direct, "Vint descriptor tables used directly");
-                }
                 let to_ms = |tsc: u64| tsc as f64 / tsc_per_us / 1000.0 / prof_frames;
                 tracing::info!(
                     "cpu profile3 /frame: heapfeed(calls {:.1} q {:.0} {:.2}MB lock {:.2}ms) | \

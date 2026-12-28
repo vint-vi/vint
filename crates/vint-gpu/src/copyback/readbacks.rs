@@ -521,14 +521,20 @@ pub(super) fn recorded(last: &HostList, copies: Vec<Copy>, frame: u64) {
 
 /// The hash of the object's title memory now; `None` if not readable.
 fn title_hash(rb: &Readback) -> Option<[u8; 32]> {
-    thread_local! {
-        static SCRATCH: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+    // By pieces: no thread keeps a copy of the largest object it hashed.
+    const PIECE: usize = 64 << 10;
+    let mut piece = vec![0; rb.len.min(PIECE)];
+    let mut hash = blake3::Hasher::new();
+    let mut at = 0;
+    while at < rb.len {
+        let bytes = &mut piece[..(rb.len - at).min(PIECE)];
+        if !crate::host::read_title((rb.start + at) as *const u8, bytes) {
+            return None;
+        }
+        hash.update(bytes);
+        at += bytes.len();
     }
-    SCRATCH.with(|s| {
-        let mut s = s.borrow_mut();
-        s.resize(rb.len, 0);
-        crate::host::read_title(rb.start as *const u8, &mut s).then(|| *blake3::hash(&s).as_bytes())
-    })
+    Some(*hash.finalize().as_bytes())
 }
 
 /// The copies of a submission that has run: each range written at the

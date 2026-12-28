@@ -155,18 +155,11 @@ enum Root {
 }
 
 #[cfg(not(feature = "diagnostics"))]
-pub(crate) mod early_picks;
-#[cfg(not(feature = "diagnostics"))]
 mod pick_worker;
 
 pub(crate) mod native_bind;
 pub(crate) mod native_constants;
-mod reuse;
 pub(crate) mod root_spans;
-
-pub(crate) fn take_direct_tables() -> u64 {
-    reuse::take_reused()
-}
 
 static REC_PARTS: [crate::prof::Counter; 4] = [const { crate::prof::Counter::new() }; 4];
 static DRAW_PARTS: [crate::prof::Counter; 4] = [const { crate::prof::Counter::new() }; 4];
@@ -1603,6 +1596,19 @@ impl PersistentLists {
 }
 
 impl Built {
+    /// Whether the list still is that of this part, host list, live serial,
+    /// view heap and persistent write sequence. `set_table` clears `made` on
+    /// every new transient fill.
+    #[inline]
+    fn stands(&self, part: u64, list: u64, live: u64, heap: usize, writes: u64) -> bool {
+        self.made
+            && self.part == part
+            && self.list == list
+            && self.live == live
+            && self.heap == heap
+            && self.writes == writes
+    }
+
     /// Only the title's complete transient fills are immutable until
     /// rebound. A new fill invalidates made even at the same address.
     /// Persistent descriptors can be rewritten by the device at any time.
@@ -2598,13 +2604,6 @@ fn runtime_v2_buffer_rebind_preserves_shared_watches_and_retargets_release() {
 /// copies by the memory it is told for.
 #[derive(Default)]
 struct Picks {
-    /// The title's heap these are of, for the passes made ahead of the
-    /// recorder's (`early_picks`). It lives while the entry does
-    /// ([`forget_heap`]).
-    home: usize,
-    /// Slots an unfinished early pass took from the logs and did not look
-    /// at: the next pass does.
-    pending: Vec<u32>,
     passes: u64,
     /// The counts of copy changes (`descriptor::stage::seq`) and of ended
     /// views (`descriptor::ended_count`) the last pass began at.
@@ -5657,16 +5656,11 @@ impl State {
         // copies of its memory changed (`descriptor::stage::changes_in`).
         // At a heap's first pass, and after more releases or changes than
         // their logs keep, it looks at all of them.
-        #[cfg(not(feature = "diagnostics"))]
-        early_picks::claim();
         let mut kept = HEAP_PICKS.lock().unwrap_or_else(|e| e.into_inner());
-        #[cfg(not(feature = "diagnostics"))]
-        early_picks::claimed();
         let picks = kept
             .get_or_insert_with(Default::default)
             .entry(std::ptr::from_ref(host) as usize)
             .or_default();
-        picks.home = std::ptr::from_ref(heap) as usize;
         static DELTAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         let indexed = crate::runtime_v7::indexed() && !crate::runtime_v8::consolidate() && !cfg!(feature = "diagnostics");
         if indexed && picks.passes == 0 {
@@ -5678,10 +5672,6 @@ impl State {
         picks.watch_skips = 0;
         picks.deltas =
             v2 || *DELTAS.get_or_init(|| std::env::var("VINT_PICK_DELTAS").as_deref() == Ok("1"));
-        #[cfg(not(feature = "diagnostics"))]
-        {
-            picks.deltas |= early_picks::on();
-        }
         // The counts before anything is resolved: what this pass finds
         // shows every change and release up to them, and a later one names
         // its slots at the next pass.
@@ -5741,7 +5731,6 @@ impl State {
                 true
             }
         };
-        slots.append(&mut picks.pending);
         if indexed || crate::runtime_v6::indexed() {
             picks.dirty_slots.order(&mut slots);
         } else {
@@ -5991,42 +5980,13 @@ impl State {
         // remembered): streamed geometry then drew from stale buffers, and
         // the garbage ended runs (the card stopped answering 14-90 frames
         // into the opening cutscene; with every frame it ran on). The pass
-        // costs some 30 ms a frame this way.
-        static WHOLE: std::sync::Mutex<Option<crate::host::FastMap<usize, (u64, u64, u64)>>> =
-            std::sync::Mutex::new(None);
-        let mut whole = WHOLE.lock().unwrap_or_else(|e| e.into_inner());
-        let whole = whole.get_or_insert_with(Default::default);
+        // costs some 30 ms a frame this way. A copy has one span here, and
+        // the pass runs once a frame: no copy is refreshed twice in one.
         for (shadow, from, to) in spans {
             bytes += to - from;
             span_count += 1;
-            if shadow.unwatched() {
-                // By the copy's number: a copy made where one let go was
-                // (`shadow::let_go_idle`) has never been refreshed.
-                let key = shadow.id() as usize;
-                // At most one whole refresh of it a frame, and only when the
-                // range asked now is inside the range asked then: a wider
-                // range later in the frame would otherwise be skipped and the
-                // copy would keep stale bytes at the wide end.
-                const EVERY: u64 = 1;
-                let skip = match whole.get(&key) {
-                    Some(&(last_frame, last_from, last_to))
-                        if frame < last_frame + EVERY && from >= last_from && to <= last_to =>
-                    {
-                        true
-                    }
-                    _ => {
-                        whole.insert(key, (frame, from, to));
-                        false
-                    }
-                };
-                if skip {
-                    continue;
-                }
-            }
             shadow.refresh(list, from, to - from, Ask::sized(Who::HeapViews, to - from));
         }
-        #[cfg(all(feature = "bench", not(feature = "diagnostics")))]
-        early_picks::check(picks, heap, host);
         drop(kept);
         if let Some(t) = refresh_started {
             crate::runtime_v2::BUFFER_REFRESH_US
@@ -8044,7 +8004,6 @@ impl State {
             crate::halves::add(crate::halves::N::Binds, 1);
         }
         let mut noncache_reason: u8 = 6;
-        let reuse_tables = reuse::enabled();
         for table_plan in &plan.tables {
             let slot = table_plan.slot;
             let Some(&Root::Table(table)) = self.roots_ref(compute).get(usize::from(slot)) else {
@@ -8134,9 +8093,6 @@ impl State {
                 Described::Persistent(i) => crate::tablefill::writes(i),
                 _ => 0,
             };
-            // Only skip a no-op walk and the temporary borrow of its Built.
-            // View transforms, fresh fills and extending a list still take
-            // the full path. Chunk reconciliation below remains mandatory.
             // An effect owns a word in the stage-local list only. Never
             // edit the title heap, its mirror or a shared Built in place.
             let reflection = if let Some(channel) = lighting
@@ -8167,29 +8123,6 @@ impl State {
             } else {
                 None
             };
-            if reflection.is_none() && reuse_tables && table_plan.half_dwords.is_empty() {
-                let part = self.part;
-                let live = self.live.serial();
-                let built = self.built_mut(compute, at);
-                if built.stands(part, list.id(), live, heap_key, writes)
-                    && built.direct(
-                        now,
-                        reads,
-                        reach as usize,
-                        table_plan.every_slot || !table_plan.slot_bits.is_empty(),
-                    )
-                {
-                    built.note_direct();
-                    starts.push(Placed {
-                        slot,
-                        source: Source::Table(at),
-                        len: built.words.len(),
-                        chunk: built.chunk,
-                        offset: built.offset,
-                    });
-                    continue;
-                }
-            }
             let lent = self.lent.take().unwrap_or_default();
             let mut built = std::mem::replace(self.built_mut(compute, at), lent);
             let t_stand = rec_tsc();
@@ -8248,7 +8181,7 @@ impl State {
                 let built = self.built_ref(compute, at);
                 (built.bytes_bits.is_empty(), built.words.len())
             };
-            if viewed_empty && twins.is_empty() && reach as usize <= len {
+            if reflection.is_none() && viewed_empty && twins.is_empty() && reach as usize <= len {
                 let built = self.built_ref(compute, at);
                 starts.push(Placed {
                     slot,

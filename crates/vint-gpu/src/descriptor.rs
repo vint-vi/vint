@@ -97,7 +97,10 @@ impl Heap {
             .get_or_init(|| {
                 let step = u64::from(increment(self.desc.kind)?);
                 let h = host::HostHeap::new(self.samplers(), self.desc.count)?;
-                for i in pending.drain(..) {
+                let mut written = std::mem::take(&mut *pending);
+                written.sort_unstable();
+                written.dedup();
+                for i in written {
                     h.mirror(i, self.start + u64::from(i) * step, false);
                 }
                 Some(h)
@@ -211,7 +214,14 @@ fn mirror(handle: u64, by: host::By) {
     }
     let mut pending = heap.pending.lock().unwrap_or_else(|e| e.into_inner());
     match heap.host.get() {
-        None => pending.push(index),
+        None => {
+            // A heap no list binds never replays: keep each slot once.
+            if pending.len() >= 2 * heap.desc.count as usize {
+                pending.sort_unstable();
+                pending.dedup();
+            }
+            pending.push(index);
+        }
         Some(host) => {
             drop(pending);
             if let Some(host) = host {
@@ -1614,8 +1624,13 @@ pub(crate) fn forget(resource: usize) {
         views.index.remove(&view);
         // (Below the bits that say a record is no table entry.)
         views.list[i as usize].1 = ((generation + 1) & GENERATIONS).max(1);
-        // The view's other resource (a counter) keeps a stale entry, which
-        // `forget` of that resource skips.
+        // Taken from the view's other resource (a counter) too: one that
+        // outlives its buffers would gather an entry for each of them.
+        for other in view.resources().into_iter().filter(|&r| r != 0 && r != resource) {
+            if let Some(entries) = views.by_resource.get_mut(&other) {
+                entries.retain(|&e| e != i);
+            }
+        }
         views.free.push(i);
         if ended.len() == ENDED_LOG {
             ended.pop_front();
@@ -2182,6 +2197,27 @@ static FUNCTIONS: Table<24> = {
 #[cfg(test)]
 mod tests {
     use super::{normalize_placed_desc, shape_of};
+
+    #[test]
+    fn a_released_buffer_leaves_no_entry_with_its_counter() {
+        use super::{VIEWS, View, forget, words_for};
+        // Addresses no other test names; nothing reads through them.
+        let (counter, buffer) = (0x7ff1_0000_0000usize, 0x7ff2_0000_0000usize);
+        for n in 0..8 {
+            words_for(View::Unordered(buffer + n * 256, counter, None));
+            forget(buffer + n * 256);
+        }
+        let kept = |r| {
+            let views = VIEWS.lock().unwrap_or_else(|e| e.into_inner());
+            views.by_resource.get(&r).map_or(0, Vec::len)
+        };
+        assert_eq!(kept(counter), 0);
+        // One still in use stays, and goes with the counter.
+        words_for(View::Unordered(buffer, counter, None));
+        assert_eq!(kept(counter), 1);
+        forget(counter);
+        assert_eq!(kept(buffer), 0);
+    }
 
     #[test]
     fn conflicting_shape_buckets_never_replace_a_different_record() {

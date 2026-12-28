@@ -1388,7 +1388,6 @@ impl HostHeap {
                     .is_some_and(|generation| generation < before);
             if superseded && view_at(key as u32, (key >> 32) as u32).is_none() {
                 self.unmake(&mut made, at, index as u32);
-                self.made_fast[index].store(0, Relaxed);
                 reclaimed += 1;
             }
         }
@@ -1403,6 +1402,10 @@ impl HostHeap {
         };
         if key == 0 {
             return;
+        }
+        // Else a draw that reads the same record takes the null slot for made.
+        if let Some(fast) = self.made_fast.get(index as usize) {
+            fast.store(0, std::sync::atomic::Ordering::Release);
         }
         match view_at(key as u32, (key >> 32) as u32) {
             Some(view) => null_for(&view, self.cpu(index)),
@@ -1431,8 +1434,6 @@ impl HostHeap {
         self.buffers.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 
-    /// The title slots whose buffer view was written, or went, since the
-    /// last call.
     /// Whether any title slot's buffer view was written, or went, since the
     /// last [`HostHeap::buffer_changes`]. Lock-free: the heap pass's fast
     /// path asks it before it takes any lock.
@@ -1440,6 +1441,8 @@ impl HostHeap {
         self.has_changed.load(std::sync::atomic::Ordering::Acquire)
     }
 
+    /// The title slots whose buffer view was written, or went, since the
+    /// last call.
     pub(crate) fn buffer_changes(&self) -> Vec<u32> {
         if !self.has_changed.load(std::sync::atomic::Ordering::Acquire) {
             return Vec::new();
@@ -1448,13 +1451,6 @@ impl HostHeap {
         self.has_changed
             .store(false, std::sync::atomic::Ordering::Release);
         std::mem::take(&mut *changed).into_iter().collect()
-    }
-
-    /// What the next [`HostHeap::buffer_changes`] gives, left in place.
-    #[cfg(feature = "bench")]
-    pub(crate) fn buffer_changes_named(&self) -> Vec<u32> {
-        let changed = self.changed.lock().unwrap_or_else(|e| e.into_inner());
-        changed.iter().copied().collect()
     }
 
     /// Whether title slot `index` is among those the next

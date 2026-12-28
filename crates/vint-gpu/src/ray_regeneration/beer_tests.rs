@@ -15,11 +15,13 @@ void main(uint3 id : SV_DispatchThreadID) {
     float3 n = float3(0,0,1);
     float3 here = -n;
     float3 there = float3(0.01,0,-1);
+    float3 close = float3(0.0003,0,-1);
     uint word = 0x83800800u + id.x; // +Z with both owner bits set
     float3 tilted = normalize(float3(0.2,0,1));
     float same = beerReuse(here,n,n,0.05,here,n,0.05,word,1.0);
     float bend = beerReuse(here,n,tilted,0.05,here,n,0.05,word,1.0);
-    float sky = beerReuse(here,n,n,0.05,there,n,0.05,word,65504.0);
+    // The owner's own camera angle turns its ray, so keep the sky probe close.
+    float sky = beerReuse(here,n,n,0.05,close,n,0.05,word,65504.0);
     float nearHit = beerReuse(here,n,n,0.05,there,n,0.05,word,0.01);
     results.Store4(0, asuint(float4(same,bend,sky,nearHit)));
     float back = beerReuse(here,n,-n,0.05,here,n,0.05,word,1.0);
@@ -55,6 +57,40 @@ fn beer_direction_parallax_and_highlight_bounds() -> WinResult<()> {
     assert!((values[15] - 0.952).abs() < 0.001);
     assert_eq!(values[16..], [1.,1.,1.,0.]);
     verify_direction(values)?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a D3D12 device"]
+fn beer_rays_reflect_about_the_packed_facet() -> WinResult<()> {
+    // Head-on, the facet and the ray are the same vector. View from 45 degrees.
+    let source = concat!(
+        "#define BEER_RAW 1\n#define RESOLVE 1\n#define main unusedResolve\n",
+        include_str!("opaque.hlsl"),
+        r#"
+#undef main
+RWByteAddressBuffer results : register(u3);
+[numthreads(1,1,1)]
+void main(uint3 id : SV_DispatchThreadID) {
+    float3 n = float3(0,0,1);
+    float3 here = float3(2,0,-2);
+    float3 there = float3(2,0.05,-2);
+    uint word = 0x83800800u + id.x; // a facet along the surface normal
+    float3 view = beerUnit(-here);
+    results.Store4(0,asuint(float4(beerRay(here,word),0)));
+    results.Store4(16,asuint(float4(beerReuse(here,view,n,0.05,here,n,0.05,word,2.0),
+        beerReuse(here,view,n,0.05,there,n,0.05,word,2.0),0,0)));
+    results.Store4(32,0);
+    results.Store4(48,0);
+    results.Store4(64,0);
+}
+"#
+    );
+    let v = read_probe(compile_source(source).unwrap())?;
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    assert!(v[..3].iter().zip([half, 0., half]).all(|(a, b)| (a - b).abs() < 0.001), "{v:?}");
+    assert!((v[4] - 1.).abs() < 0.001, "a pixel keeps its own ray: {v:?}");
+    assert!(v[5] < 0.1, "a neighbour's sharp ray misses this lobe: {v:?}");
     Ok(())
 }
 

@@ -76,9 +76,16 @@ float beerLobe(float3 n, float rough, float3 view, float3 ray) {
     return a2 / max(d * d, 1.e-12);
 }
 
+// The packed vector is the sampled GGX facet, not the ray. The title's spatial
+// filter (ff6fdf23ce0b9048) reflects the owner's camera ray about it too.
+// `there` is the owner's camera-relative position.
+float3 beerRay(float3 there, uint code) {
+    return beerUnit(reflect(beerUnit(there), unpackNormal(oct12(code))));
+}
+
 float beerReuse(float3 here, float3 view, float3 n, float rough, float3 there,
                 float3 otherN, float otherRough, uint code, float metres) {
-    float3 ray = unpackNormal(oct12(code));
+    float3 ray = beerRay(there, code);
     // A sky miss is a direction at infinity, never a nearby point.
     float3 dir = metres >= 65504.0 ? ray : beerUnit((there - here) + ray * metres);
     if (!(dot(n, dir) > 0.0) || !(dot(otherN, ray) > 0.0)) return 0.0;
@@ -188,7 +195,7 @@ bool selectRay(int2 p, float4 site, inout uint2 ray, out float distanceAtPixel) 
         if (score <= max(best, 0.035)) continue;
         best = score;
         ray = q;
-        distanceAtPixel = hit >= 65504 ? hit : length(there - here + unpackNormal(oct12(word)) * hit);
+        distanceAtPixel = hit >= 65504 ? hit : length(there - here + beerRay(there, word) * hit);
     }
     return best > 0;
 }
@@ -250,8 +257,8 @@ void main(uint2 p : SV_DispatchThreadID) {
     float2 uv = oct12(code);
     float4 s = guides(samplePixel);
 #ifdef BEER_RAW
-    // Use the traced receiver's G-buffer normal. The packed trace direction
-    // need not coincide with the surface normal at grazing angles.
+    // Use the traced receiver's G-buffer normal. The packed vector is a sampled
+    // facet, which departs from the surface normal as roughness grows.
     uv = s.xy;
 #ifdef BEER_FULL
     owners[r] = owned ? 1u : 0u;
@@ -312,7 +319,7 @@ void main(uint2 p : SV_DispatchThreadID) {
     bool usable = traced(code,d);
 #endif
 #ifdef BEER_RAW
-    // The low 24 bits encode direction, not another receiver normal.
+    // The low 24 bits encode a sampled facet, not the receiver normal.
     bool guideValid = s.w > 0 && all(isfinite(s)) && s.z >= 0 && s.z <= 1;
 #else
     bool guideValid = dot(n, unpackNormal(s.xy)) > 0.90;

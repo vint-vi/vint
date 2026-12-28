@@ -11,13 +11,22 @@
 use std::cell::OnceCell;
 use std::ffi::{CString, c_char, c_void};
 use std::mem::offset_of;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use vint_formats::gfx;
 use vint_loader::{LoadedImage, SlotError};
 
-use super::{HookOffsets, Refusal, Style, font::Fonts};
+use super::{HookOffsets, Refusal, Style, font::Fonts, icon_number, live::*};
+
+static LIVE: OnceLock<fn() -> Option<Style>> = OnceLock::new();
+
+fn current_style() -> Option<Style> {
+    match LIVE.get() {
+        Some(pick) => pick(),
+        None => TITLE.get().and_then(|title| title.style),
+    }
+}
 
 /// The size of the buffer a string's text is read into: text of 511 bytes
 /// and its NUL at most.
@@ -81,7 +90,7 @@ type AssignString = unsafe extern "system" fn(*mut UiString, *const c_char);
 struct Title {
     build_address: BuildAddress,
     assign_string: AssignString,
-    style: Style,
+    style: Option<Style>,
 }
 
 static TITLE: OnceLock<Title> = OnceLock::new();
@@ -210,8 +219,16 @@ pub enum Refused {
 pub unsafe fn install(
     image: &LoadedImage,
     offsets: HookOffsets,
-    style: Style,
+    style: Option<Style>,
+    live: Option<fn() -> Option<Style>>,
 ) -> Result<(), Refused> {
+    let lookup = live
+        .map(|pick| {
+            image
+                .code_address(offsets.class_lookup.0)
+                .map(|at| (pick, at))
+        })
+        .transpose()?;
     let assign_string = image.code_address(offsets.string_assign.0)?;
     let slot = offsets.movie_address_builder.0;
     // SAFETY: no title thread runs, per the caller.
@@ -237,6 +254,24 @@ pub unsafe fn install(
     let hook: BuildAddress = movie_address;
     // SAFETY: no title thread runs, per the caller.
     unsafe { image.write_pointer(slot, hook as usize) }?;
+    if let Some((pick, at)) = lookup {
+        // SAFETY: the known build is still stopped. detour verifies the
+        // complete entry and publishes the original before the replacement.
+        match unsafe {
+            vint_loader::detour(
+                at,
+                offsets.class_lookup_entry,
+                &[],
+                class_lookup as ClassLookup as usize,
+                &CLASS_LOOKUP,
+            )
+        } {
+            Ok(()) => {
+                let _ = LIVE.set(pick);
+            }
+            Err(error) => tracing::warn!(%error, "live prompts unavailable, using startup layout"),
+        }
+    }
     Ok(())
 }
 
@@ -346,10 +381,29 @@ unsafe fn copy_of(memory: &InMemory) -> Option<Box<[u8]>> {
     Some(copy.into_boxed_slice())
 }
 
+pub(super) fn live_movie(
+    original: &[u8],
+    glyph: &dyn Fn(char) -> Option<super::Glyph>,
+) -> Result<Vec<u8>, Refusal> {
+    let ps = Style::PlayStation.redraw(original, glyph)?;
+    let keys = Style::KeyCaps.redraw(original, glyph).ok();
+    let mut looks = vec![(None, original), (Some(Style::PlayStation), ps.as_slice())];
+    if let Some(keys) = &keys {
+        looks.push((Some(Style::KeyCaps), keys.as_slice()));
+    }
+    let driving = Style::DrivingKeys.redraw(original, glyph).ok();
+    if let Some(driving) = driving.as_ref().or(keys.as_ref()) {
+        looks.push((Some(Style::DrivingKeys), driving.as_slice()));
+    }
+    let (movie, exported) = with_alternates(original, &looks)?;
+    note_exported(&exported);
+    Ok(movie)
+}
+
 /// The redrawn copy of `original`, drawn once for each distinct original.
 /// `None` when it is not the icon movie or cannot be drawn; an icon movie
 /// that cannot be drawn is remembered, and not tried again.
-fn redrawn(original: Box<[u8]>, style: Style) -> Option<&'static [u8]> {
+fn redrawn(original: Box<[u8]>, style: Option<Style>) -> Option<&'static [u8]> {
     let drawn_before = |kept: &Kept| {
         kept.drawn
             .iter()
@@ -372,7 +426,12 @@ fn redrawn(original: Box<[u8]>, style: Style) -> Option<&'static [u8]> {
     }
     let fonts = OnceCell::new();
     let glyph = |character| fonts.get_or_init(Fonts::open).glyph(character);
-    let warning = match style.redraw(&original, &glyph) {
+    let drawing = if LIVE.get().is_some() {
+        live_movie(&original, &glyph)
+    } else {
+        style?.redraw(&original, &glyph)
+    };
+    let warning = match drawing {
         Ok(drawn) => {
             let drawn = drawn.into_boxed_slice();
             let mut kept = kept();
@@ -385,8 +444,12 @@ fn redrawn(original: Box<[u8]>, style: Style) -> Option<&'static [u8]> {
                 warn_once(Warning::TooManyMovies);
                 return None;
             };
-            match style {
-                Style::KeyCaps => tracing::info!(
+            if LIVE.get().is_some() {
+                tracing::info!(bytes = redrawn.len(), "prompts: live icon movie ready");
+                return Some(redrawn);
+            }
+            match style? {
+                Style::KeyCaps | Style::DrivingKeys => tracing::info!(
                     bytes = redrawn.len(),
                     "prompts: key caps drawn into the icon movie"
                 ),
@@ -416,7 +479,10 @@ fn redrawn(original: Box<[u8]>, style: Style) -> Option<&'static [u8]> {
 /// # Safety
 ///
 /// `memory` names bytes the title holds readable for this call.
-unsafe fn keep(memory: &InMemory, style: Style) {
+unsafe fn keep(memory: &InMemory, style: Option<Style>) {
+    if style.is_none() && LIVE.get().is_none() {
+        return;
+    }
     let tag = kept().begin(memory.tag);
     // SAFETY: forwarded from the caller.
     let redrawn = unsafe { copy_of(memory) }.and_then(|original| redrawn(original, style));
@@ -451,8 +517,13 @@ fn serve(title: &Title, out: *mut UiString, name: UiString, memory: &InMemory) {
     // way the title's function has just assigned it; the text is copied.
     unsafe { (title.assign_string)(out, text.as_ptr()) };
     if !SERVED.swap(true, Ordering::Relaxed) {
-        match title.style {
-            Style::KeyCaps => {
+        if LIVE.get().is_some() {
+            tracing::info!("prompts: serving live button icons");
+            return;
+        }
+        let Some(style) = title.style else { return };
+        match style {
+            Style::KeyCaps | Style::DrivingKeys => {
                 tracing::info!("prompts: the title loads the icon movie with key caps");
             }
             Style::PlayStation => {
@@ -496,6 +567,93 @@ extern "system" fn movie_address(this: *mut c_void, out: *mut UiString, location
         Request::HandedOver => unsafe { keep(&memory, title.style) },
         Request::LoadedByAMovie => serve(title, out, name, &memory),
     }
+}
+
+static EXPORTED: [AtomicU64; LOOK_MARKERS.len()] =
+    [const { AtomicU64::new(0) }; LOOK_MARKERS.len()];
+
+fn look_index(style: Option<Style>) -> usize {
+    match style {
+        None => 0,
+        Some(Style::KeyCaps) => 1,
+        Some(Style::PlayStation) => 2,
+        Some(Style::DrivingKeys) => 3,
+    }
+}
+
+fn note_exported(exported: &[Exported]) {
+    for look in exported {
+        EXPORTED[look_index(look.style)].fetch_or(look.numbers, Ordering::Relaxed);
+    }
+}
+
+fn live_names() -> &'static [Box<[u8]>] {
+    static NAMES: OnceLock<Vec<Box<[u8]>>> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        (0..u64::BITS)
+            .map(|number| icon_class(LIVE_PLATFORM, number).into_boxed_slice())
+            .collect()
+    })
+}
+
+fn redirected(name: &[u8]) -> Option<&'static [u8]> {
+    if name == LOOK_PROBE {
+        return Some(LOOK_MARKERS[look_index(current_style())]);
+    }
+    let suffix = name.strip_prefix(ICON_CLASS)?;
+    if !suffix.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let number = icon_number(name).filter(|&number| number < u64::BITS)?;
+    let exported = EXPORTED
+        .iter()
+        .fold(0, |all, look| all | look.load(Ordering::Relaxed));
+    if exported & (1 << number) == 0 {
+        return None;
+    }
+    live_names()
+        .get(usize::try_from(number).ok()?)
+        .map(|name| &**name)
+}
+
+static CLASS_LOOKUP: AtomicUsize = AtomicUsize::new(0);
+
+type ClassLookup = unsafe extern "system" fn(usize, usize, *mut u32, *const u8, u32);
+
+const VALUE_KIND_MASK: u32 = 0x1F;
+const VALUE_OBJECT: u32 = 0xC;
+const VALUE_OBJECT_OFFSET_WORDS: usize = 4;
+
+unsafe fn holds_object(out: *const u32) -> bool {
+    !out.is_null()
+        && unsafe {
+            *out & VALUE_KIND_MASK == VALUE_OBJECT
+                && out
+                    .add(VALUE_OBJECT_OFFSET_WORDS)
+                    .cast::<usize>()
+                    .read_unaligned()
+                    != 0
+        }
+}
+
+unsafe extern "system" fn class_lookup(
+    vm: usize,
+    domain: usize,
+    out: *mut u32,
+    name: *const u8,
+    len: u32,
+) {
+    let original: ClassLookup =
+        unsafe { std::mem::transmute(CLASS_LOOKUP.load(Ordering::Acquire)) };
+    let asked = (!out.is_null() && !name.is_null() && len > 0 && len <= 256)
+        .then(|| unsafe { std::slice::from_raw_parts(name, len as usize) });
+    if let Some(alternate) = asked.and_then(redirected) {
+        unsafe { original(vm, domain, out, alternate.as_ptr(), alternate.len() as u32) };
+        if unsafe { holds_object(out) } {
+            return;
+        }
+    }
+    unsafe { original(vm, domain, out, name, len) }
 }
 
 #[cfg(test)]
@@ -700,7 +858,7 @@ mod tests {
                 .set(Title {
                     build_address,
                     assign_string,
-                    style: super::Style::KeyCaps,
+                    style: Some(super::Style::KeyCaps),
                 })
                 .is_ok()
         );
@@ -735,5 +893,87 @@ mod tests {
         assert_eq!(ask(0, &name, &replaced), [""; 0]);
         assert_eq!(ask(3, &name, &one), [""; 0]);
         assert_eq!(ask(3, &name, &two), served);
+    }
+}
+
+#[cfg(test)]
+mod live_tests {
+    use super::*;
+    static ALTERNATE_ANSWER: AtomicU8 = AtomicU8::new(0);
+    static ASKED: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+    const TITLES_CLASS: usize = 0x7171;
+    const OUR_CLASS: usize = 0x0042;
+
+    fn value(kind: u32, object: usize) -> [u32; 8] {
+        let mut words = [0u32; 8];
+        words[0] = kind;
+        let pointer = object.to_le_bytes();
+        for (word, bytes) in words[VALUE_OBJECT_OFFSET_WORDS..]
+            .iter_mut()
+            .zip(pointer.chunks(4))
+        {
+            *word = u32::from_le_bytes(bytes.try_into().unwrap());
+        }
+        words
+    }
+
+    unsafe extern "system" fn stand_in(
+        _vm: usize,
+        _domain: usize,
+        out: *mut u32,
+        name: *const u8,
+        len: u32,
+    ) {
+        let name = unsafe { std::slice::from_raw_parts(name, len as usize) }.to_vec();
+        let ours = LOOK_MARKERS.contains(&&*name);
+        ASKED.lock().unwrap().push(name);
+        let answer = match (ours, ALTERNATE_ANSWER.load(Ordering::Relaxed)) {
+            (false, _) => value(VALUE_OBJECT, TITLES_CLASS),
+            (true, 0) => value(VALUE_OBJECT, OUR_CLASS),
+            (true, 1) => value(VALUE_OBJECT, 0),
+            (true, _) => value(0, 0),
+        };
+        unsafe { std::ptr::copy_nonoverlapping(answer.as_ptr(), out, answer.len()) };
+    }
+
+    #[test]
+    fn a_lookup_of_ours_that_finds_no_class_falls_back_to_the_titles_name() {
+        CLASS_LOOKUP.store(stand_in as *const () as usize, Ordering::Release);
+        let asked = LOOK_PROBE;
+        let object = |out: &[u32; 8]| {
+            let mut pointer = [0u8; 8];
+            for (bytes, word) in pointer.chunks_mut(4).zip(&out[VALUE_OBJECT_OFFSET_WORDS..]) {
+                bytes.copy_from_slice(&word.to_le_bytes());
+            }
+            usize::from_le_bytes(pointer)
+        };
+        for (answer, expected, calls) in [
+            (0, OUR_CLASS, 1),
+            (1, TITLES_CLASS, 2),
+            (2, TITLES_CLASS, 2),
+        ] {
+            ALTERNATE_ANSWER.store(answer, Ordering::Relaxed);
+            ASKED.lock().unwrap().clear();
+            let mut out = [0u32; 8];
+            unsafe { class_lookup(0, 0, out.as_mut_ptr(), asked.as_ptr(), asked.len() as u32) };
+            let names = ASKED.lock().unwrap().clone();
+            assert_eq!(names.len(), calls, "answer {answer}: {names:?}");
+            assert!(LOOK_MARKERS.contains(&&*names[0]), "ours is asked first");
+            if calls == 2 {
+                assert_eq!(names[1], asked, "then the title's own name");
+            }
+            assert_eq!(object(&out), expected, "answer {answer}");
+        }
+    }
+
+    #[test]
+    fn only_an_object_with_a_pointer_counts_as_a_found_class() {
+        unsafe {
+            assert!(!holds_object(std::ptr::null()));
+            assert!(holds_object(value(VALUE_OBJECT, OUR_CLASS).as_ptr()));
+            assert!(!holds_object(value(VALUE_OBJECT, 0).as_ptr()));
+            assert!(!holds_object(value(0, OUR_CLASS).as_ptr()));
+            assert!(!holds_object(value(VALUE_OBJECT | 0x20, 0).as_ptr()));
+        }
     }
 }

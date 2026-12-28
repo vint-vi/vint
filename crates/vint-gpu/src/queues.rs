@@ -120,7 +120,11 @@ pub(crate) fn allocator_kind(queue: usize) -> usize {
 /// The title's queue kind (`D3D12_COMMAND_LIST_TYPE`: 2 compute) as the
 /// host queue its submissions run on.
 pub(crate) fn for_kind(kind: u32) -> usize {
-    if kind == 2 && !one() {
+    route(kind, one())
+}
+
+fn route(kind: u32, single: bool) -> usize {
+    if kind == 2 && !single {
         COMPUTE
     } else {
         GRAPHICS
@@ -128,17 +132,29 @@ pub(crate) fn for_kind(kind: u32) -> usize {
 }
 
 /// `VINT_ONE_QUEUE=1`: the title's compute queues' submissions run on
-/// the graphics host queue too, in the order they are submitted, to tell
-/// whether a fault needs the two queues.
-fn one() -> bool {
+/// the graphics host queue too, in the order they are submitted. This must
+/// remain fixed for the process because single-queue flights carry no
+/// record of accesses for inter-queue ordering. The copy queue stays separate.
+pub(crate) fn one() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
         let on = std::env::var_os("VINT_ONE_QUEUE").is_some_and(|v| v == "1");
         if on {
-            tracing::info!("host queues: one (VINT_ONE_QUEUE=1); the title's compute queues' submissions run on the graphics host queue");
+            tracing::info!("host queues: one (VINT_ONE_QUEUE=1), compute lists on graphics, cross-queue resource tracking off");
         }
         on
     })
+}
+
+#[test]
+fn one_queue_routes_all_title_work_to_graphics() {
+    for kind in [0, 1, 2, 3, u32::MAX] {
+        assert_eq!(route(kind, true), GRAPHICS);
+        assert_eq!(
+            route(kind, false),
+            if kind == 2 { COMPUTE } else { GRAPHICS }
+        );
+    }
 }
 
 /// The other host queue.

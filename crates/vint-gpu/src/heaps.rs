@@ -319,11 +319,14 @@ fn put_back(kind: usize, heap: usize, mut at: u64, mut len: u64) {
 /// Releases every empty heap across all buffer pools instead of keeping one
 /// spare per kind (`VINT_OVERBUDGET_RECLAIM`, the card over its budget).
 /// Ported from a fork of this layer, GPL-3.0-or-later.
-pub(crate) fn trim_empty() -> (usize, u64) {
+pub(crate) fn trim_empty(card_only: bool) -> (usize, u64) {
     let mut released = Vec::new();
     {
         let mut pools = pools();
         for (kind, pool) in pools.iter_mut().enumerate() {
+            if card_only && kind != Kind::Card as usize {
+                continue;
+            }
             for (i, slot) in pool.heaps.iter_mut().enumerate() {
                 if slot.as_ref().is_some_and(Heap::empty)
                     && let Some(h) = slot.take()

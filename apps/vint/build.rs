@@ -31,6 +31,19 @@ mod release_version;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    // Report what actually reached rustc, including builds outside the launcher.
+    let flags = std::env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default();
+    let profile = if flags.split('\x1f').any(|f| f.starts_with("-Cprofile-use=")) {
+        "PGO"
+    } else if flags
+        .split('\x1f')
+        .any(|f| f.starts_with("-Cprofile-generate"))
+    {
+        "PGO training"
+    } else {
+        "standard"
+    };
+    println!("cargo:rustc-env=VINT_CPU_BUILD={profile}");
     println!("cargo:rerun-if-changed=src/release_version.rs");
     println!("cargo:rerun-if-env-changed=VINT_BUILD_VERSION");
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
@@ -150,27 +163,9 @@ fn newest_include(dir: &Path, newest: &mut Option<SystemTime>) {
     }
 }
 
-fn dxc() -> PathBuf {
-    if let Some(named) = std::env::var_os("DXC").filter(|d| !d.is_empty()) {
-        return named.into();
-    }
-    #[cfg(windows)]
-    {
-        let kits = Path::new(r"C:\Program Files (x86)\Windows Kits\10\bin");
-        let mut found: Vec<PathBuf> = std::fs::read_dir(kits)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|version| version.path().join("x64").join("dxc.exe"))
-            .filter(|exe| exe.is_file())
-            .collect();
-        found.sort();
-        if let Some(newest) = found.pop() {
-            return newest;
-        }
-    }
-    "dxc".into()
-}
+#[path = "../../crates/vint-gpu/dxc.rs"]
+mod dxc;
+use dxc::dxc;
 
 /// One file compiled; written beside the output and renamed, so a reader
 /// never sees half a file, and on failure the old output stays.
@@ -213,6 +208,7 @@ fn replacements() {
     let shaders = repo.join("shaders");
     let sources = shaders.join("replace");
     let out = repo.join("target").join("shader-replace");
+    println!("cargo:rerun-if-changed=../../crates/vint-gpu/dxc.rs");
     println!("cargo:rerun-if-changed={}", shaders.display());
     println!("cargo:rerun-if-env-changed=DXC");
     let mut include = None;

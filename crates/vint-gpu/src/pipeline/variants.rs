@@ -220,6 +220,7 @@ impl Shader {
             stage: self.stage,
             hash: self.hash.clone(),
             container,
+            foliage: OnceLock::new(),
             translated: OnceLock::from(Some(translated)),
             quad: OnceLock::new(),
             alternate: OnceLock::new(),
@@ -284,7 +285,12 @@ fn verify_picture_variants_on_private_catalog() {
         .collect();
     for key in keys {
         let stage = match key {
-            "4786c6423491f17d" | "f987c56098b9faff" | shader_replace::COMPOSITE => "pixel",
+            "1dca253e4b0cc674"
+            | "456f02b52910aabc"
+            | "4786c6423491f17d"
+            | "f987c56098b9faff"
+            | "fc1d3a0b71275bae"
+            | shader_replace::COMPOSITE => "pixel",
             key if heat_haze::matches(key) => "pixel",
             _ => "compute",
         };
@@ -318,7 +324,11 @@ fn verify_picture_variants_on_private_catalog() {
         } else {
             assert_ne!(shader.container, variant.container);
             match variants.effect {
-                Effect::DepthOfField => changed += 1,
+                Effect::DepthOfField => {
+                    assert_eq!(primary.host.user_data, alternative.host.user_data, "{key}");
+                    assert_eq!(primary.host.samplers, alternative.host.samplers, "{key}");
+                    changed += 1;
+                }
                 Effect::TemporalAa => scene += 1,
                 Effect::HeatHaze => heat += 1,
                 Effect::Vignette => unreachable!(),
@@ -343,5 +353,6 @@ fn verify_picture_variants_on_private_catalog() {
     println!(
         "Picture programs inspected {visited}, DoF {changed}, scene history {scene}, paired {combined}, heat {heat}, composite {composite}"
     );
-    assert!(changed > 0 && composite && scene > 0 && heat > 0 && combined > 0);
+    assert_eq!(changed, 12, "expected all focus producers and composites");
+    assert!(composite && scene > 0 && heat > 0 && combined > 0);
 }

@@ -1,11 +1,11 @@
 //! Catppuccin Mocha accents on VINT's neutral panels.
 //! Keep body text, field widths and all panel backgrounds independent of the accents.
-pub const INK: [u8; 3] = [0x15; 3];
-pub const DEEP: [u8; 3] = [0x10; 3];
-pub const PAPER: [u8; 3] = [0xf8; 3];
+pub const INK: [u8; 3] = [0x26, 0x26, 0x3d];
+pub const DEEP: [u8; 3] = INK;
+pub const PAPER: [u8; 3] = [255; 3];
 pub const SELECTED: [u8; 3] = [0x39; 3];
-pub const RULE: [u8; 3] = [0x44; 3];
-pub const DIM: [u8; 3] = [0xb4; 3];
+pub const RULE: [u8; 3] = [98, 92, 121];
+pub const DIM: [u8; 3] = [188, 189, 211];
 pub const MAUVE: [u8; 3] = [0xcb, 0xa6, 0xf7];
 pub const PINK: [u8; 3] = [0xf5, 0xc2, 0xe7];
 pub const PEACH: [u8; 3] = [0xfa, 0xb3, 0x87];
@@ -15,8 +15,8 @@ pub const SKY: [u8; 3] = [0x89, 0xdc, 0xeb];
 pub const GREEN: [u8; 3] = [0xa6, 0xe3, 0xa1];
 pub const YELLOW: [u8; 3] = [0xf9, 0xe2, 0xaf];
 pub const RED: [u8; 3] = [0xf3, 0x8b, 0xa8];
-pub const ACCENT: [u8; 3] = MAUVE;
-pub const VALUE: [u8; 3] = SKY;
+pub const ACCENT: [u8; 3] = [255, 211, 255];
+pub const VALUE: [u8; 3] = ACCENT;
 pub const FIXED: [u8; 3] = PEACH;
 pub const NOW: [u8; 3] = GREEN;
 pub const LATER: [u8; 3] = YELLOW;
@@ -44,7 +44,7 @@ pub fn label(colour: [u8; 3]) -> [u8; 3] {
 
 pub fn meter(colour: [u8; 3], simple: bool) -> [u8; 3] {
     if simple && colour == ACCENT {
-        BLUE
+        ACCENT
     } else {
         label(colour)
     }

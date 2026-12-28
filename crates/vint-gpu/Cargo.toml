@@ -26,6 +26,7 @@ windows = { workspace = true, features = [
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
     "Win32_Security",
     "Win32_System_Com",
     "Win32_System_DataExchange",
@@ -37,8 +38,13 @@ windows = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+[target.'cfg(windows)'.dev-dependencies]
+vint-shader = { workspace = true, features = ["product-probe"] }
+
 # D3D12 Memory Allocator (`d3d12ma/`, `build.rs`).
 [build-dependencies]
+anyhow.workspace = true
+blake3.workspace = true
 cc = "1"
 
 [features]

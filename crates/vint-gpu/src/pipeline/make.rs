@@ -160,7 +160,9 @@ fn keep_drawn_pipeline(key: &str) -> bool {
 }
 
 fn learned_compute(key: &str) -> bool {
-    preload() && !DRAWN_COMMIT_LOW.load(Ordering::Relaxed) && learned::previous().compute(key)
+    preload()
+        && !DRAWN_COMMIT_LOW.load(Ordering::Relaxed)
+        && (learned::previous().compute(key) || super::predictive::promote(key))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -283,6 +285,8 @@ pub(crate) struct Pending {
     base: Option<Arc<Pending>>,
     /// Marked from the previous run's first-draw-ordered hot list.
     preload_resident: AtomicBool,
+    family_pick: AtomicBool,
+    expedited: AtomicBool,
     learned: learned::Candidate,
 }
 
@@ -313,6 +317,8 @@ impl Pending {
             dropped_since: OnceLock::new(),
             base: None,
             preload_resident: AtomicBool::new(false),
+            family_pick: AtomicBool::new(false),
+            expedited: AtomicBool::new(false),
             learned: learned::Candidate::default(),
             quad: false,
         }
@@ -347,6 +353,8 @@ impl Pending {
             dropped_since: OnceLock::new(),
             base: Some(base.clone()),
             preload_resident: AtomicBool::new(false),
+            family_pick: AtomicBool::new(false),
+            expedited: AtomicBool::new(false),
             learned: learned::Candidate::default(),
         }
     }
@@ -365,7 +373,6 @@ impl Pending {
     }
 
     /// Snapshot only. Never trigger or wait for creation to explain a missed draw.
-    #[cfg(feature = "bench")]
     pub(crate) fn audit_state(&self) -> u64 {
         match self.made.get() {
             Some(Some(_)) => 1,
@@ -445,7 +452,8 @@ impl Pending {
         let for_driver = !prewarming && !keep_resident && warms_driver(computes, &self.key);
         let warming = (!keep_resident && (defer_compute || !computes))
             && self.asked.load(Ordering::Relaxed) == u64::MAX
-            && !for_driver;
+            && !for_driver
+            && !self.warm_material_companions();
         let track =
             (computes || self.quad).then(|| (super::blobs::compiled_here(), Instant::now()));
         let (mut made, passed) = super::blobs::unless_on_disk(warming, host);
@@ -537,6 +545,29 @@ impl Pending {
         }
     }
 
+    // Each selected PS gets a distinct blob for its companion. A cache
+    // hit on the ordinary PS would otherwise skip the whole family before
+    // we ever look up the other keys. Preserve normal retirement below.
+    fn warm_material_companions(&self) -> bool {
+        use crate::native_pass::{light_records, resolved};
+        if self.quad
+            || self.shaders.len() != 2
+            || !(light_records::enabled() || resolved::enabled())
+            || !vint_shader::emit::host_is_amd_vendor()
+        {
+            return false;
+        }
+        let stage = |name: &str| self.shaders.iter().find(|s| s.stage == name);
+        match (stage("vertex"), stage("pixel")) {
+            (Some(vs), Some(ps)) => light_records::needs_companions(
+                &vs.hash,
+                &ps.hash,
+                light_records::grouped() || resolved::enabled(),
+            ),
+            _ => false,
+        }
+    }
+
     /// Whether it is a compute pipeline.
     fn computes(&self) -> bool {
         matches!(self.shaders.as_slice(), [only] if only.stage == "compute")
@@ -596,8 +627,8 @@ pub(crate) fn key_of<'a>(
 
 /// The title's name of a shader (`PS_<name>_<hash>_Wrapped`), as its
 /// container holds it (diagnostics).
-#[cfg(feature = "diagnostics")]
-fn entry_name(container: &[u8]) -> Option<&str> {
+#[cfg(any(feature = "diagnostics", all(test, windows)))]
+pub(super) fn entry_name(container: &[u8]) -> Option<&str> {
     const END: &[u8] = b"_Wrapped";
     let end = container.windows(END.len()).position(|w| w == END)? + END.len();
     let start = container[..end]
@@ -680,13 +711,34 @@ pub(crate) fn waiting() -> u64 {
 /// queues it on first use.
 pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
     let frame = crate::frame::current();
-    if p.asked.load(Ordering::Relaxed) == u64::MAX
+    let first = p.asked.load(Ordering::Relaxed) == u64::MAX
         && p.asked
             .compare_exchange(u64::MAX, frame, Ordering::Relaxed, Ordering::Relaxed)
-            .is_ok()
-    {
+            .is_ok();
+    if first {
         let computes = p.computes();
-        super::created::note_used(&p.key, !computes, p.base.as_deref().map(Pending::key));
+        let demand = if super::predictive::enabled() && preload() {
+            let related = p.family_pick.load(Ordering::Relaxed);
+            // Capture availability before queuing or waiting. A driver refusal
+            // cannot be fixed by starting earlier and must never be promoted.
+            match p.made.get() {
+                Some(Some(_)) => super::predictive::observe(&p.key, true, related),
+                None if left_out(&p.shaders).is_none()
+                    && super::skipped_shader(&p.shaders).is_none() =>
+                {
+                    super::predictive::observe(&p.key, false, related)
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        super::created::note_used(
+            &p.key,
+            !computes,
+            p.base.as_deref().map(Pending::key),
+            demand,
+        );
         if (p.quad || computes) && p.learned.asked() {
             p.note_learned();
         }
@@ -696,6 +748,17 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
         #[cfg(feature = "bench")]
         let audit = crate::gpu_profile::audit().then(std::time::Instant::now);
         start(p, REQUESTED);
+        if !first && crate::runtime_v7::predictive() {
+            crate::runtime_v7::REPEATS.fetch_add(1, Ordering::Relaxed);
+            // Reorder exactly once. Keep the original per-frame wait
+            // policy and never enqueue a second compile or count it twice.
+            if p.queue_state.load(Ordering::Relaxed) == REQUESTED
+                && !p.expedited.swap(true, Ordering::Relaxed)
+            {
+                let mut q = the_queue().lock().unwrap_or_else(|e| e.into_inner());
+                q.expedite(p);
+            }
+        }
         if !p.lasting()
             && may_drop(p)
             && let Some(budget) = pipeline_wait_budget()
@@ -1500,6 +1563,8 @@ fn listed() {
         .name("vint-pipelines-listed".into())
         .spawn(|| {
             let began = Instant::now();
+            let history = super::predictive::enabled().then(super::predictive::previous);
+            let mut families = super::predictive::Families::default();
             let mut list = super::created::list();
             let bytes = super::created::container_bytes();
             let mut stored = super::created::ListedShaders::new(&bytes);
@@ -1520,19 +1585,14 @@ fn listed() {
                 all_targets,
                 "VINT exact mask replay (VINT_PREWARM_SEEN_QUADS=0 disables automatic replay)"
             );
-            let hot_keys: HashSet<String> = if preload_resident_enabled() {
-                usage.hot.iter().take(hot_max()).cloned().collect()
-            } else {
-                HashSet::new()
-            };
-            let mut hot_marked = 0u64;
             // Pipelines actually drawn with in earlier runs come first: they are the ones
             // the title will need immediately, and on a cold cache they must not wait
             // behind the tens of thousands it never touches.
             let used = &usage.used;
             let selected = selected_compute();
             let prior = super::opening::previous();
-            if !used.is_empty()
+            if history.is_some()
+                || !used.is_empty()
                 || !selected.is_empty()
                 || !prior.is_empty()
                 || learned_compute + learned_masks > 0
@@ -1540,7 +1600,7 @@ fn listed() {
                 list.sort_by_cached_key(|listed| {
                     let key = listed.key();
                     let compute = matches!(listed.shaders.as_slice(), [("compute", _)]);
-                    if (compute && (selected.contains(&key) || learned.compute(&key)))
+                    let legacy = if (compute && (selected.contains(&key) || learned.compute(&key)))
                         || (!compute && learned.mask(&key))
                     {
                         0
@@ -1548,13 +1608,40 @@ fn listed() {
                         1
                     } else {
                         2
-                    }
+                    };
+                    // Keep demand ahead of background compilation and only
+                    // rank exact mask variants the replay already knows.
+                    history.map_or((legacy + 1, usize::MAX), |h| {
+                        let mask = (!compute
+                            && (with_variant.contains(&key) || learned.mask(&key)))
+                        .then(|| quad_key(&key));
+                        let priority = h.priority(&key, mask.as_deref(), legacy);
+                        if !compute && priority.0 == 0 && crate::runtime_v7::predictive() && !crate::runtime_v8::consolidate() {
+                            families.seed(&listed.shaders);
+                        }
+                        priority
+                    })
                 });
                 tracing::info!(
                     used = used.len(),
                     "pipelines: previously used pipelines prioritized"
                 );
             }
+            let reserve = if preload_resident_enabled() {
+                families.reserve(hot_max())
+            } else { 0 };
+            let hot_keys: HashSet<String> = if preload_resident_enabled() {
+                // Reserve part of the existing cap for inferred variants.
+                // Exact late keys keep first priority.
+                let mut candidates: Vec<_> = usage.hot.iter().collect();
+                if let Some(h) = history {
+                    candidates.sort_by_cached_key(|k| h.priority(k, None, 1));
+                }
+                candidates.into_iter().take(hot_max() - reserve).cloned().collect()
+            } else {
+                HashSet::new()
+            };
+            let mut hot_marked = 0u64;
             // Exact replay needs no second pass over every recipe to hash
             // its graphics state. Collect target-set diagnostics as we go.
             let mut target_sets = HashSet::new();
@@ -1624,7 +1711,15 @@ fn listed() {
                 if p.computes() && prior.contains(p.key()) {
                     prior_matches.insert(p.key().to_owned());
                 }
-                if !p.computes() && hot_keys.contains(p.key()) {
+                let related = reserve != 0 && graphics && !usage.graphics(p.key())
+                    && !hot_keys.contains(p.key()) && !DRAWN_COMMIT_LOW.load(Ordering::Relaxed)
+                    && left_out(&p.shaders).is_none() && super::skipped_shader(&p.shaders).is_none()
+                    && families.admit(&listed.shaders, reserve);
+                if related {
+                    p.family_pick.store(true, Ordering::Relaxed);
+                    crate::runtime_v7::PROMOTED.fetch_add(1, Ordering::Relaxed);
+                }
+                if related || (!p.computes() && hot_keys.contains(p.key())) {
                     p.preload_resident.store(true, Ordering::Relaxed);
                     hot_marked += 1;
                 }
@@ -1659,6 +1754,7 @@ fn listed() {
             let pretranslate = unique_shaders.len();
             if pretranslate > 0 {
                 let mut queue = the_queue().lock().unwrap_or_else(|e| e.into_inner());
+                SHADERS_QUEUED.store(pretranslate as u64, Ordering::Relaxed);
                 queue.pretranslate.extend(unique_shaders);
                 AVAILABLE.notify_all();
             }
@@ -1742,9 +1838,7 @@ pub fn wait_until_all_made() {
     let waiting = WAITING.load(Ordering::Relaxed);
     feeder();
     AT_PHASES.store(true, Ordering::Relaxed);
-    // After 60 s without a pipeline finished (the driver stuck on a last few), the title goes on: they are made
-    // when drawn.
-    let mut moved = (FINISHED.load(Ordering::Relaxed), Instant::now());
+    let mut watch = StartupWatch::new();
     // Hard cap: after this long, let the game start regardless. Pipelines that are
     // still missing will be compiled on-demand at first draw (a hitch, or pop-in
     // with smooth compiles). This prevents the multi-hour menu hold on cold caches.
@@ -1753,23 +1847,25 @@ pub fn wait_until_all_made() {
         .and_then(|v| v.trim().parse::<u64>().ok())
         .map(Duration::from_secs)
         .unwrap_or(Duration::from_secs(120));
-    while WAITING.load(Ordering::Relaxed) > 0 {
+    let mut left = WAITING.load(Ordering::Relaxed);
+    while left > 0 {
         std::thread::sleep(Duration::from_millis(50));
-        let f = FINISHED.load(Ordering::Relaxed);
-        if f != moved.0 {
-            moved = (f, Instant::now());
-        } else if moved.1.elapsed() > Duration::from_secs(60) {
+        left = WAITING.load(Ordering::Relaxed);
+        if left == 0 {
+            break;
+        }
+        if watch.stalled() {
             tracing::warn!(
-                left = WAITING.load(Ordering::Relaxed),
-                "pipelines: none finished for 60 s; the title gets its input, the last few are made later"
+                left,
+                "no pipeline or shader progress for 60 s, remaining jobs deferred"
             );
             break;
         }
         if began.elapsed() >= hard_cap {
             tracing::warn!(
-                left = WAITING.load(Ordering::Relaxed),
+                left,
                 elapsed_s = began.elapsed().as_secs(),
-                "pipelines: hard cap reached; the title goes on, remaining pipelines compiled on-demand"
+                "pipelines: hard cap reached, remaining pipelines compiled on demand"
             );
             break;
         }
@@ -1777,14 +1873,64 @@ pub fn wait_until_all_made() {
     AT_PHASES.store(false, Ordering::Relaxed);
     tracing::info!(
         queued_at_its_start = waiting,
+        remaining_at_release = left,
         ms = began.elapsed().as_millis() as u64,
-        "pipelines: the title's render phases are built, it was held until every queued pipeline was made"
+        "pipelines: render phase wait ended"
     );
 }
 
 /// Listed shaders taken for translation ahead of their pipelines: progress too while no pipeline finishes yet
 /// (the first start after an update translates them all again, minutes of it).
 static TRANSLATING: AtomicU64 = AtomicU64::new(0);
+
+// A single listing queues shader work ahead of the background PSOs.
+// Count returns separately from claims (TRANSLATING) and pipeline jobs.
+static SHADERS_QUEUED: AtomicU64 = AtomicU64::new(0);
+static SHADERS_FINISHED: AtomicU64 = AtomicU64::new(0);
+
+fn shader_progress() -> Option<(u64, u64)> {
+    let total = SHADERS_QUEUED.load(Ordering::Relaxed);
+    let done = SHADERS_FINISHED.load(Ordering::Relaxed);
+    (done < total).then_some((done, total))
+}
+
+/// Both in-game waits and the offline compiler can see a queue of
+/// thousands of translations before the next pipeline finishes. Keep
+/// translation activity separate from the HUD's completed job count.
+struct StartupWatch {
+    activity: (u64, u64),
+    last_change: Instant,
+    idle: Duration,
+}
+
+impl StartupWatch {
+    fn activity() -> (u64, u64) {
+        (
+            FINISHED.load(Ordering::Relaxed),
+            TRANSLATING.load(Ordering::Relaxed),
+        )
+    }
+
+    fn new() -> Self {
+        Self {
+            activity: Self::activity(),
+            last_change: Instant::now(),
+            idle: Duration::from_secs(60),
+        }
+    }
+
+    fn stalled(&mut self) -> bool {
+        self.observe(Self::activity(), Instant::now())
+    }
+
+    fn observe(&mut self, activity: (u64, u64), now: Instant) -> bool {
+        if self.activity != activity {
+            self.activity = activity;
+            self.last_change = now;
+        }
+        now.duration_since(self.last_change) > self.idle
+    }
+}
 
 /// Return the jobs scheduled by the launcher, including cache checks and
 /// those finished while the list was still being read.
@@ -1810,21 +1956,23 @@ pub(crate) fn precompile() -> u64 {
     let total = initial.total;
     let mut last = Instant::now();
     // The last few can be compiles the driver takes minutes over (or never ends): after 60 s without one finished,
-    // the rest is left to the game, and the count of those said.
+    // the rest is left to the game, and the count of those said. Offline
+    // bench runs can allow longer for a single expensive driver compile.
     // (Shaders being translated ahead count as progress: none of the pipelines finishes meanwhile.)
-    let mut moved = (
-        WAITING.load(Ordering::Relaxed),
-        TRANSLATING.load(Ordering::Relaxed),
-        Instant::now(),
-    );
+    let mut watch = StartupWatch::new();
+    #[cfg(feature = "bench")]
+    if let Some(seconds) = std::env::var("VINT_PRECOMPILE_IDLE_SECONDS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|v| (60..=600).contains(v))
+    {
+        watch.idle = Duration::from_secs(seconds);
+    }
     println!("precompile: {total} pipeline jobs including cache checks");
     loop {
         let left = WAITING.load(Ordering::Relaxed);
-        let translating = TRANSLATING.load(Ordering::Relaxed);
         let done = total.saturating_sub(left);
-        if left < moved.0 || translating > moved.1 {
-            moved = (left, translating, Instant::now());
-        } else if left > 0 && moved.2.elapsed() > Duration::from_secs(60) {
+        if left > 0 && watch.stalled() {
             println!(
                 "precompile: {left} left to the game (the driver is slow on them; {done} / {total} done)"
             );
@@ -1841,9 +1989,9 @@ pub(crate) fn precompile() -> u64 {
             let pct = 100.0 * done as f64 / total as f64;
             if left == 0 {
                 println!("precompile: done — {done} / {total} ({pct:.0}%), {elapsed:.0}s");
-            } else if done == 0 && translating > 0 {
+            } else if let Some((finished, shaders)) = shader_progress() {
                 println!(
-                    "precompile: translating shaders first ({translating} so far, once after an update), {elapsed:.0}s"
+                    "precompile: shaders {finished} / {shaders}, pipelines {done} / {total}, {elapsed:.0}s"
                 );
             } else if eta > 60.0 {
                 println!(
@@ -1875,6 +2023,7 @@ struct Progress {
     done: u64,
     total: u64,
     known: u64,
+    shaders: Option<(u64, u64)>,
 }
 
 impl Progress {
@@ -1883,16 +2032,19 @@ impl Progress {
             done: finished.saturating_sub(from),
             total: submitted.max(finished).saturating_sub(from),
             known,
+            shaders: None,
         }
     }
 
     fn snapshot(from: u64) -> Self {
-        Self::batch(
+        let mut progress = Self::batch(
             FINISHED.load(Ordering::Relaxed),
             SUBMITTED.load(Ordering::Relaxed),
             known(),
             from,
-        )
+        );
+        progress.shaders = shader_progress();
+        progress
     }
 }
 
@@ -1905,6 +2057,27 @@ fn finished() {
     if WAITING.fetch_sub(1, Ordering::Relaxed) == 1 {
         say_drained();
     }
+}
+
+fn idle_long_enough(empty_since: &mut Option<Instant>, waiting: u64, now: Instant) -> bool {
+    if waiting != 0 {
+        *empty_since = None;
+        return false;
+    }
+    now.duration_since(*empty_since.get_or_insert(now)) >= HOLD_EMPTY
+}
+
+#[test]
+fn pipeline_osd_restarts_grace_period_on_main_batch() {
+    let start = Instant::now();
+    let mut empty = None;
+    assert!(!idle_long_enough(&mut empty, 0, start));
+    let busy = start + HOLD_EMPTY;
+    assert!(!idle_long_enough(&mut empty, 85_454, busy));
+    assert_eq!(empty, None);
+    let drained = busy + HOLD_EMPTY;
+    assert!(!idle_long_enough(&mut empty, 0, drained));
+    assert!(idle_long_enough(&mut empty, 0, drained + HOLD_EMPTY));
 }
 
 /// Starts the thread that shows the queue's progress across the top of
@@ -1920,7 +2093,7 @@ fn progress() {
         let mut batch_from = 0;
         let mut empty_since: Option<Instant> = None;
         let mut shown = None;
-        let mut stuck = (FINISHED.load(Ordering::Relaxed), Instant::now());
+        let mut watch = StartupWatch::new();
         let mut recorded = false;
         let mut last_counts = Instant::now();
         loop {
@@ -1946,35 +2119,32 @@ fn progress() {
             let waiting = WAITING.load(Ordering::Relaxed);
             let current = Progress::snapshot(batch_from);
             let hold = HOLD.load(Ordering::Relaxed);
-            // Stuck on a last few the driver takes minutes over: the hold ends after 60 s without one finished.
             let finished_now = batch_from + current.done;
-            if finished_now != stuck.0 {
-                stuck = (finished_now, Instant::now());
-            } else if hold && waiting > 0 && listed && stuck.1.elapsed() > Duration::from_secs(60) {
+            if watch.stalled() && hold && waiting > 0 && listed {
                 HOLD.store(false, Ordering::Relaxed);
-                tracing::warn!(left = waiting, "pipelines: none finished for 60 s; the title gets its input, the last few are made later");
+                tracing::warn!(
+                    left = waiting,
+                    "no pipeline or shader progress for 60 s, remaining jobs deferred"
+                );
             }
-            if waiting == 0 {
-                let since = *empty_since.get_or_insert_with(Instant::now);
-                if hold && listed && since.elapsed() >= HOLD_EMPTY {
-                    HOLD.store(false, Ordering::Relaxed);
-                    tracing::info!(
-                        made = current.done,
-                        known_pipelines = current.known,
-                        "pipelines: every queued one is made, the title gets its input"
-                    );
-                }
-                if !HOLD.load(Ordering::Relaxed) {
-                    batch_from = finished_now;
-                    if shown.take().is_some() {
-                        crate::overlay::hide_top();
-                    }
-                    continue;
-                }
-            } else {
-                empty_since = None;
+            if idle_long_enough(&mut empty_since, waiting, Instant::now()) && hold && listed {
+                HOLD.store(false, Ordering::Relaxed);
+                tracing::info!(
+                    made = current.done,
+                    known_pipelines = current.known,
+                    "pipelines: every queued one is made, the title gets its input"
+                );
             }
             let held = HOLD.load(Ordering::Relaxed);
+            if waiting == 0 && !held {
+                batch_from = finished_now;
+                if shown.take().is_some() {
+                    crate::overlay::hide_top();
+                }
+                continue;
+            }
+            // Refresh while workers run, even if a smaller batch finished
+            // before the catalog reader enqueued the main batch.
             if (held || current.total >= SHOWN_FROM) && shown != Some((current, held)) {
                 shown = Some((current, held));
                 crate::overlay::show_at_top(progress_panel(current, held));
@@ -1987,6 +2157,9 @@ fn progress() {
             // different answer than a queue that cannot hand the work out).
             if last_counts.elapsed() >= Duration::from_secs(10) {
                 last_counts = Instant::now();
+                if let Some((done, total)) = current.shaders {
+                    tracing::info!(done, total, waiting, "startup: preparing shaders");
+                }
                 super::blobs::say("while the pipelines are being made");
             }
         }
@@ -2018,7 +2191,9 @@ fn progress_panel(progress: Progress, held: bool) -> crate::overlay::Panel {
             },
         ],
     };
-    let Progress { done, total, known } = progress;
+    let Progress {
+        done, total, known, ..
+    } = progress;
     let (count, filled) = if total == 0 {
         (String::new(), 0)
     } else {
@@ -2029,7 +2204,7 @@ fn progress_panel(progress: Progress, held: bool) -> crate::overlay::Panel {
         stat("overlay.compiling_pipelines", count),
         Row {
             band: Band::Meter {
-                parts: vec![(filled, [120, 170, 255])],
+                parts: vec![(filled, crate::overlay::accent())],
                 mark: None,
                 thick: 4,
             },
@@ -2037,6 +2212,12 @@ fn progress_panel(progress: Progress, held: bool) -> crate::overlay::Panel {
         },
         stat("perf.pipelines", known.to_string()),
     ];
+    if let Some((done, total)) = progress.shaders {
+        rows.push(stat(
+            "overlay.preparing_shaders",
+            format!("{done} / {total}"),
+        ));
+    }
     if held {
         rows.push(Row {
             band: Band::Plain,
@@ -2235,6 +2416,16 @@ impl Queue {
             self.queued.push_back(p.clone());
         }
         Some(prev == NOT_QUEUED)
+    }
+
+    fn expedite(&mut self, p: &Arc<Pending>) {
+        if p.queue_state.load(Ordering::Relaxed) == REQUESTED
+            && let Some(at) = self.requested.iter().position(|other| Arc::ptr_eq(other, p))
+            && at > 0
+        {
+            let pending = self.requested.remove(at).unwrap();
+            self.requested.push_front(pending);
+        }
     }
 
     fn pop(&mut self, worker: usize) -> Option<Work> {
@@ -2484,6 +2675,7 @@ fn workers() -> bool {
                             // pipeline that already has the code.
                             Work::Shader(shader) => {
                                 let _ = shader.translated();
+                                SHADERS_FINISHED.fetch_add(1, Ordering::Relaxed);
                                 let ns =
                                     |d: Duration| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX);
                                 let took = asked.elapsed();
@@ -2683,6 +2875,26 @@ fn left_out(shaders: &[Arc<Shader>]) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cold_start_counts_translation_progress_without_inflating_jobs() {
+        let start = Instant::now();
+        let mut watch = StartupWatch {
+            activity: (307, 0),
+            last_change: start,
+            ..StartupWatch::new()
+        };
+        let at = |seconds| start + Duration::from_secs(seconds);
+        assert!(!watch.observe((307, 500), at(58)));
+        assert!(!watch.observe((307, 501), at(111)));
+        assert!(!watch.observe((307, 501), at(171)));
+        assert!(!watch.observe((308, 501), at(172)));
+        assert!(watch.observe((308, 501), at(233)));
+        assert!(!watch.observe((309, 501), at(234)));
+        watch.idle = Duration::from_secs(300);
+        assert!(!watch.observe((309, 501), at(534)));
+        assert!(watch.observe((309, 501), at(535)));
+    }
 
     /// Use a private copy as read-only input. New processes exercise the
     /// actual startup queue, driver and writer against an isolated cache.
@@ -2892,7 +3104,9 @@ mod tests {
         let original = vint_core::i18n::language();
         for (lang, _) in vint_core::i18n::languages() {
             vint_core::i18n::set_language(Some(lang));
-            let p = progress_panel(Progress::batch(123_456, 234_567, 345_678, 0), true);
+            let mut progress = Progress::batch(123_456, 234_567, 345_678, 0);
+            progress.shaders = Some((12_345, 23_456));
+            let p = progress_panel(progress, true);
             crate::overlay::check_pipeline_panel(&p);
         }
         vint_core::i18n::set_language(Some(original));
@@ -3088,6 +3302,23 @@ mod tests {
     }
 
     #[test]
+    fn shader_work_is_visible_while_pipeline_count_is_stationary() {
+        let mut progress = Progress::batch(67, 93_671, 94_890, 0);
+        for (done, expected) in [(0, "0 / 19102"), (7_288, "7288 / 19102")] {
+            progress.shaders = Some((done, 19_102));
+            let panel = progress_panel(progress, true);
+            assert_eq!(panel.rows[0].spans[1].text, "67 / 93671");
+            assert_eq!(panel.rows[2].spans[1].text, "94890");
+            assert!(
+                panel
+                    .rows
+                    .iter()
+                    .any(|row| row.spans.iter().any(|s| s.text == expected))
+            );
+        }
+    }
+
+    #[test]
     fn pipeline_osd_distinguishes_the_catalog_from_the_meter() {
         use crate::overlay::Band;
         let panel = progress_panel(Progress::batch(45, 60, 94_400, 0), true);
@@ -3277,4 +3508,17 @@ fn compute_profile_requires_full_bounded_keys() {
     assert!(parse_prewarm_profile(&"x".repeat(32)).is_none());
     let too_many: String = (0..1025).map(|i| format!("{i:032x}\n")).collect();
     assert!(parse_prewarm_profile(&too_many).is_none());
+}
+
+#[test]
+fn runtime_v7_pending_promotion_preserves_work_and_fifo_peers() {
+    let mut q = Queue::new();
+    let ps = [(); 3].map(|_| Arc::new(Pending::new(Vec::new(), None)));
+    for p in &ps { assert_eq!(q.push(p, REQUESTED), Some(true)); }
+    q.expedite(&ps[2]);
+    q.expedite(&ps[2]);
+    assert_eq!(q.requested.len(), 3);
+    for i in [2, 0, 1] {
+        assert!(Arc::ptr_eq(&q.requested.pop_front().unwrap(), &ps[i]));
+    }
 }

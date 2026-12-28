@@ -64,6 +64,7 @@ fn skip_zero_sleep() -> bool {
 }
 
 struct Clock {
+    asked: Duration,
     start: Instant,
     interval: Duration,
     /// The tick number at `start` (ticks go on across interval changes).
@@ -91,18 +92,7 @@ pub(crate) extern "system" fn set_interval(
         0 => SIXTIETH,
         us => Duration::from_micros(u64::from(us)),
     };
-    // The title makes its interval a whole fraction of the display (60 / 40 rounds to 1: a 40 cap ran at 60, only
-    // 30 worked). The cap asked for (VINT_FRAME_RATE) is the shortest a frame may take; 0 (no cap) leaves it alone.
-    // 0 (no cap, "Uncapped"): the title's own interval (1/60) would still hold frames to 60, so frames may begin
-    // a millisecond apart: as fast as the PC runs.
-    let interval = match cap_interval() {
-        Cap::None => asked,
-        Cap::Uncapped => UNCAPPED,
-        // The title's fastest (1/60, its cap of 120 rounded to the display) gives way to a faster cap (75, 90, 120
-        // ran at 60); a slower interval it asks for itself (30) stays.
-        Cap::Rate(cap) if asked <= SIXTIETH => cap,
-        Cap::Rate(cap) => asked.max(cap),
-    };
+    let interval = render_interval(asked);
     tracing::info!(?asked, ?interval, "frame interval: asked by the title");
     // A new interval starts from now, after the last tick handed out.
     let first = LAST
@@ -111,6 +101,7 @@ pub(crate) extern "system" fn set_interval(
         .max()
         .unwrap_or(0);
     *clock() = Some(Clock {
+        asked,
         start: Instant::now(),
         interval,
         first,
@@ -138,7 +129,7 @@ enum Cap {
 static ASKED_CAP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(AS_SWITCH);
 const AS_SWITCH: u32 = u32::MAX;
 
-/// Asks for a frame-rate cap (frames a second, 0 none; `None`: as `VINT_FRAME_RATE` says), from any thread.
+/// Asks for a frame-rate cap (displayed frames a second, 0 none; `None`: as `VINT_FRAME_RATE` says), from any thread.
 pub fn ask_cap(rate: Option<u32>) {
     ASKED_CAP.store(rate.unwrap_or(AS_SWITCH), Ordering::Relaxed);
 }
@@ -163,6 +154,41 @@ fn cap_for_rate(rate: u32) -> Cap {
         0 => Cap::Uncapped,
         1..=1000 => Cap::Rate(Duration::from_secs_f64(1.0 / f64::from(rate))),
         _ => Cap::None,
+    }
+}
+
+/// Display deadlines use the cap directly. The title ticks once per
+/// group of pictures, even when the output rate is not divisible by its size.
+pub(crate) fn output_interval() -> Option<Duration> {
+    match cap_interval() {
+        Cap::Rate(step) => Some(step),
+        _ => None,
+    }
+}
+
+fn render_interval(asked: Duration) -> Duration {
+    let each = crate::xefg::shown_each().max(1 + crate::dlssfg::produced_each());
+    let cap = cap_interval();
+    let interval = title_interval(cap, asked, each);
+    // Leave up to 2 ms to the pre-input limiter. Keep the event clock
+    // as a backstop if simulation stops ticking or the driver under-waits.
+    if let Cap::Rate(step) = cap
+        && each == 2
+        && asked <= SIXTIETH
+        && crate::antilag::limiting(step)
+    {
+        return interval - (interval / 10).min(Duration::from_millis(2));
+    }
+    interval
+}
+
+fn title_interval(cap: Cap, asked: Duration, each: u32) -> Duration {
+    match cap {
+        Cap::None => asked,
+        Cap::Uncapped => UNCAPPED,
+        Cap::Rate(step) if asked <= SIXTIETH => step * each,
+        // Preserve a slower title request (e.g. videos).
+        Cap::Rate(step) => asked.max(step * each),
     }
 }
 
@@ -201,10 +227,22 @@ fn last(kind: u32) -> &'static AtomicU64 {
 fn next_tick(kind: u32) -> (u64, Duration) {
     let mut clock = clock();
     let c = clock.get_or_insert_with(|| Clock {
+        asked: SIXTIETH,
         start: Instant::now(),
         interval: SIXTIETH,
         first: 0,
     });
+    // Live generator switches and SDK fallback need no new SetFrameIntervalX.
+    let interval = render_interval(c.asked);
+    if interval != c.interval {
+        c.start = Instant::now();
+        c.first = LAST
+            .iter()
+            .map(|t| t.load(Ordering::Relaxed))
+            .max()
+            .unwrap_or(0);
+        c.interval = interval;
+    }
     let elapsed = c.start.elapsed().as_nanos();
     let interval = c.interval.as_nanos().max(1);
     let tick =
@@ -272,7 +310,7 @@ impl Drop for WaitTimer {
 /// plus a brief sub-0.5 ms spin tail so pacing is not quantized to the 1-15 ms system timer.
 /// `std::thread::sleep` parks on the OS timer, whose wake-up is a timer-interrupt boundary: a
 /// 4.67 ms wait can become 5-15 ms, so up to 10 ms of dead time lands on every frame.
-fn pace_sleep(duration: Duration) {
+pub(crate) fn pace_sleep(duration: Duration) {
     if duration.is_zero() {
         return;
     }
@@ -283,11 +321,7 @@ fn pace_sleep(duration: Duration) {
     };
     let coarse = duration.saturating_sub(SPIN_TAIL);
     if !coarse.is_zero() {
-        thread_local! {
-            static TIMER: Option<WaitTimer> = WaitTimer::new();
-        }
-        let waited = TIMER.with(|t| t.as_ref().is_some_and(|timer| timer.wait(coarse)));
-        if !waited {
+        if !high_resolution_wait(coarse) {
             let fallback = duration.saturating_sub(Duration::from_millis(1));
             if !fallback.is_zero() {
                 std::thread::sleep(fallback);
@@ -420,9 +454,37 @@ pub(crate) extern "system" fn statistics(
     S_OK
 }
 
+/// One relative, non-alertable wait with no spin tail. Callers choose
+/// their own fallback if the host cannot provide a high-resolution timer.
+pub fn high_resolution_wait(duration: Duration) -> bool {
+    thread_local! {
+        static TIMER: Option<WaitTimer> = WaitTimer::new();
+    }
+    TIMER.with(|t| t.as_ref().is_some_and(|timer| timer.wait(duration)))
+}
+
 #[cfg(test)]
 mod cap_tests {
     use super::*;
+
+    #[test]
+    fn cap_counts_displayed_pictures_and_follows_live_generation() {
+        let cap = cap_for_rate(60);
+        let step = Duration::from_nanos(16_666_667);
+        for each in [1, 2, 3, 4, 1] {
+            assert_eq!(title_interval(cap, SIXTIETH, each), step * each);
+            assert_eq!(title_interval(Cap::Uncapped, SIXTIETH, each), UNCAPPED);
+            assert_eq!(title_interval(Cap::None, SIXTIETH, each), SIXTIETH);
+        }
+        assert_eq!(
+            title_interval(cap_for_rate(75), SIXTIETH, 2),
+            Duration::from_nanos(26_666_666)
+        );
+        assert_eq!(
+            title_interval(cap_for_rate(144), SIXTIETH, 3),
+            Duration::from_nanos(20_833_332)
+        );
+    }
 
     #[test]
     fn cap_is_the_shortest_frame() {

@@ -8,6 +8,7 @@ Use ordinary gpu_profile.py checks first. Python 3.10+, standard library.
 import argparse
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
@@ -57,6 +58,8 @@ class Producers:
     heap: dict = field(default_factory=lambda: defaultdict(list))
     counts: Counter = field(default_factory=Counter)
     tasks: Tasks = field(default_factory=Tasks)
+    # Detailed list window -> preceding time and thread cycles from C to R.
+    pre_reset: dict = field(default_factory=dict)
 
 
 _HEAP_TAGS = tuple(f"K{i:X}".encode() for i in range(11))
@@ -91,7 +94,7 @@ def sidecar(path, lo, hi, *, bound_unpaired=False, members=False):
     """Resolve list identities in channel order. A reset invalidates the prior close."""
     data = Producers(tasks=Tasks(bound_unpaired=bound_unpaired))
     closed, previous, opened, pending, extra = {}, {}, {}, {}, {}
-    heap_pending = {}
+    heap_pending, prior_close = {}, {}
     beats = []
     with path.open("rb") as f:
         if next(f).strip() != b"vint-producer-v1":
@@ -133,9 +136,13 @@ def sidecar(path, lo, hi, *, bound_unpaired=False, members=False):
                 raise ValueError("mispaired recording detail")
             if k == b"R":
                 closed.pop(key, None)
-                opened[key] = t, tid, value, detail, stamp
+                # Only the next reset on this thread can use this close.
+                # Preserve channel order even for unsubmitted or nested lists.
+                opened[key] = t, tid, value, detail, stamp, prior_close.pop(tid, None)
             elif k == b"C":
-                began, creator, counter, cpu, reset = opened.pop(key, (0, 0, 0, 0, None))
+                if members:
+                    prior_close[tid] = t, value
+                began, creator, counter, cpu, reset, prior = opened.pop(key, (0, 0, 0, 0, None, None))
                 if creator != tid or began > t:
                     began = 0
                 if began and t >= lo and began < hi:
@@ -164,6 +171,9 @@ def sidecar(path, lo, hi, *, bound_unpaired=False, members=False):
                         values = {k: v*scale if k.endswith("_us") else v
                                   for k, v in zip(names, fields[1:], strict=True)}
                         data.breakdowns[key_window] = dict(values, callback_us=body*scale)
+                        if (prior and lo <= prior[0] < began and t <= hi
+                                and 0 < prior[1] < counter <= value):
+                            data.pre_reset[key_window] = began-prior[0], counter-prior[1]
                 closed[key] = [t, tid, False, began, elapsed, cpu, detail, fraction]
                 if members:
                     closed[key].extend((reset[2:] if reset and began else None,
@@ -458,8 +468,22 @@ def describe(prefixes, data, n):
                 worst=sorted(long, key=lambda p: -p["length_us"])[:15])
 
 
-def timeline(folder, *, bound_unpaired=False, extended=None, members=False):
-    """Join once so the idle budget and producer report share the same windows."""
+@dataclass
+class GraphicsTrace:
+    data: Producers
+    batch: list
+    sends: dict
+    labels: dict
+    stages: dict
+    wall: Callable[[int], float]
+    lo: int
+    hi: int
+    frames: int
+    error: float
+
+
+def graphics_trace(folder, *, bound_unpaired=False, extended=None, members=False):
+    """Read once for matching the same producer events to different clock bounds."""
     path, lo, hi, frames = profile_window(folder)
     data = sidecar(path.with_name(path.name.replace("gpu-", "producer-")), lo, hi,
                    bound_unpaired=bound_unpaired, members=members)
@@ -468,21 +492,37 @@ def timeline(folder, *, bound_unpaired=False, extended=None, members=False):
     if error is None or error > 50:
         raise ValueError("poor clock calibration")
     batch = sorted(lists[0], key=lambda r: r[0])
-    if wall(batch[0][0]) > lo or wall(batch[-1][1]) < hi:
+    return GraphicsTrace(data, batch, sends, labels, stages, wall, lo, hi, len(frames), error)
+
+
+def timeline(folder, *, bound_unpaired=False, extended=None, members=False):
+    return windows(graphics_trace(folder, bound_unpaired=bound_unpaired, extended=extended,
+                                  members=members))
+
+
+def windows(trace, subtract_us=0, gap_parts=None):
+    """Move only list timestamps. Sends, CPU events and presentation windows stay fixed."""
+    data, batch, wall = trace.data, trace.batch, trace.wall
+    sends, labels, stages = trace.sends, trace.labels, trace.stages
+    lo, hi = trace.lo, trace.hi
+    if wall(batch[0][0])-subtract_us > lo or wall(batch[-1][1])-subtract_us < hi:
         raise ValueError("incomplete graphics timeline")
-    reach, prior, last = wall(batch[0][0]), None, None
+    reach, prior, last = wall(batch[0][0])-subtract_us, None, None
     gaps = Counter()
     groups = {"sync": [], "other": []}
     unsent = {"sync": [], "other": []}
     for start, end, sid, labels_raw in batch:
-        a, b = wall(start), wall(end)
+        a, b = wall(start)-subtract_us, wall(end)-subtract_us
         left, right = max(lo, reach), min(hi, a)
         if left < right and prior is not None:
             send = sends.get((0, sid))
             if not send or not send[0] or wall(send[0]) > a+50:
                 raise ValueError("missing or inverted send")
             tick, tid, mask, _ = send
-            us = split_gap(left, right, wall(tick), sid == prior, mask).get("unsent", 0)
+            split = split_gap(left, right, wall(tick), sid == prior, mask)
+            if gap_parts is not None:
+                gap_parts.update(split)
+            us = split.get("unsent", 0)
             if us > 0:
                 if (0, sid) not in data.sends:
                     raise ValueError("missing producer send")
@@ -503,7 +543,7 @@ def timeline(folder, *, bound_unpaired=False, extended=None, members=False):
         if b >= reach:
             reach, prior = b, sid
             last = labels[int(labels_raw.rsplit(b"\t", 1)[-1].split(b":", 1)[0])][1]
-    return data, groups, unsent, gaps, lo, hi, len(frames), error
+    return data, groups, unsent, gaps, lo, hi, trace.frames, trace.error
 
 
 def report(folder, *, bound_unpaired=False):

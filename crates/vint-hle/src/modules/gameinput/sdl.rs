@@ -232,6 +232,7 @@ unsafe fn text(s: *const c_char) -> String {
 /// A slot's pad as the poll reads it.
 #[derive(Clone, Copy)]
 struct Snapshot {
+    sony: bool,
     state: PadState,
     /// What is down, in [`Packets`]' layout.
     down: u32,
@@ -259,6 +260,9 @@ impl Source for Sdl {
             self.packets.gone(slot);
             return None;
         };
+        if pad.state.pressed() {
+            super::prompt::pad(pad.sony);
+        }
         self.packets.read(slot, pad.changes, pad.down, &pad.state);
         Some(pad.state)
     }
@@ -340,6 +344,7 @@ fn sdl() -> Result<(Api, String), String> {
 
 /// A pad SDL opened, in a slot.
 struct Pad {
+    sony: bool,
     id: u32,
     gamepad: Gamepad,
     name: String,
@@ -503,7 +508,13 @@ impl Thread<'_> {
             let name = unsafe { text((self.api.get_gamepad_name)(gamepad)) };
             tracing::info!(slot, "host pads: connected: {name}");
             let raw = Raw::read(&self.api, gamepad);
+            // SAFETY: this gamepad has just been opened on the SDL thread.
+            let sony = EXTRA
+                .get()
+                .and_then(|e| e.gamepad_type)
+                .is_some_and(|f| matches!(unsafe { f(gamepad) }, 4..=6));
             self.pads[slot] = Some(Pad {
+                sony,
                 id,
                 gamepad,
                 name,
@@ -513,6 +524,7 @@ impl Thread<'_> {
             self.changes[slot] = self.changes[slot].wrapping_add(1);
             self.powered_at = None;
             lock(&self.shared.pads)[slot] = Some(Snapshot {
+                sony,
                 state: raw.state(),
                 down: raw.down(),
                 changes: self.changes[slot],
@@ -532,6 +544,7 @@ impl Thread<'_> {
                 pad.raw = raw;
                 self.changes[slot] = self.changes[slot].wrapping_add(1);
                 changed[slot] = Some(Snapshot {
+                    sony: pad.sony,
                     state: raw.state(),
                     down: raw.down(),
                     changes: self.changes[slot],

@@ -1248,11 +1248,23 @@ extern "system" fn close(this: This) -> HRESULT {
     crate::producer::list(this, true);
     S_OK
 }
+static GRAPHICS_RESET: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// Let the host placement policy identify actual title recording threads.
+pub fn on_graphics_reset(callback: fn()) {
+    let _ = GRAPHICS_RESET.set(callback);
+}
+
 extern "system" fn reset(this: This, allocator: This, pipeline: This) -> HRESULT {
     if allocator.is_null() {
         return E_INVALIDARG;
     }
     vint_tracy::title_thread_name("title: records lists");
+    if let Some(callback) = GRAPHICS_RESET.get()
+        && list_type(this) == 0
+    {
+        callback();
+    }
     let _zone = vint_tracy::zone!("list: reset");
     // Every submission of the list has run (submissions are waited for).
     // SAFETY: the title passes one of our lists.
@@ -1409,6 +1421,8 @@ extern "system" fn barrier(this: This, count: u32, barriers: *const Barrier) -> 
                 )
             };
             // SAFETY: an open list and live resources.
+            #[cfg(feature = "bench")]
+            let _light = crate::cardzones::lighting::barrier(list, "legacy", host.len(), 0);
             unsafe { list.list.ResourceBarrier(host) };
         }
     }
@@ -2897,7 +2911,6 @@ extern "system" fn execute_indirect(
         };
         with_state(this, |list, s| {
             ran = s.execute_indirect(list, (kind, stride, max), address, counter);
-            #[cfg(feature = "bench")]
             if !ran {
                 s.audit_indirect_drop(kind);
             }
@@ -2906,6 +2919,8 @@ extern "system" fn execute_indirect(
             }
         });
     } else {
+        crate::runtime_v5::reject("signature_or_buffer");
+        crate::pipeline::rejection(std::ptr::null_mut(), 8);
         #[cfg(feature = "bench")]
         crate::pipeline::audit_drop(std::ptr::null_mut(), 8);
         #[cfg(feature = "diagnostics")]

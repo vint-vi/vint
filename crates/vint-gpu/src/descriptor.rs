@@ -275,7 +275,13 @@ pub(crate) fn view_slot_returning(handle: u64) {
         && let Some(Some(host)) = heap.host.get()
         && host.keeps(index)
     {
-        mirror_now(handle);
+        if crate::runtime_v7::slots() {
+            // The heap is published and the pool cannot recycle the slot
+            // until this returns. Reuse the validated heap and index.
+            host.mirror_by(index, handle, host::By::Drain);
+        } else {
+            mirror_now(handle);
+        }
     }
 }
 
@@ -290,6 +296,24 @@ pub(crate) fn remake(handle: u64, by: host::By) {
     if let Some(Some(host)) = heap.host.get() {
         host.remake(index, handle, by);
     }
+}
+
+fn returned_null(tag: u32, made: u64) -> bool {
+    // A live tag, including a changed generation, needs normal resolution.
+    tag != VIEW_TAG && made != 0
+}
+
+#[test]
+fn runtime_v8_cleanup_keeps_live_generations() {
+    assert!(!returned_null(VIEW_TAG, 1 << 32));
+    assert!(!returned_null(!VIEW_TAG, 0));
+    assert!(returned_null(!VIEW_TAG, 1 << 32));
+}
+
+pub(crate) fn clear_returned(handle: u64, held: bool, retired: &mut Vec<windows::Win32::Graphics::Direct3D12::ID3D12Resource>) -> bool {
+    shader_slot(handle).is_some_and(|(heap, index)| {
+        matches!(heap.host.get(), Some(Some(host)) if host.clear_returned(index, handle, held, retired))
+    })
 }
 
 /// The title address of the top level that the structure view at `handle`
@@ -650,12 +674,22 @@ static SHAPE_INDEX: [std::sync::atomic::AtomicU32; SHAPES * 2] =
 /// A shape's hash: its low bits place it in a thread's [`SHAPE_NUMBERS`],
 /// its high bits in [`SHAPE_INDEX`].
 fn shape_hash(shape: &Shape) -> u64 {
-    let mut h = u64::from(shape.0);
-    for &word in shape.1.iter().chain(&shape.2) {
-        h = (h ^ u64::from(word)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        h ^= h >> 29;
+    // Hash the resource and view in parallel. This only chooses the
+    // two in-memory lookup positions. Compare the full Shape on a hit.
+    let mut resource = 0x9E37_79B9_7F4A_7C15;
+    let mut view = 0x243F_6A88_85A3_08D3;
+    let pair = |words: &[u32; 14], i: usize| u64::from(words[i]) | (u64::from(words[i + 1]) << 32);
+    for i in (0..14).step_by(2) {
+        resource = (resource ^ pair(&shape.1, i))
+            .rotate_left(29)
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        view = (view ^ pair(&shape.2, i))
+            .rotate_left(29)
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15);
     }
-    h
+    let h = resource ^ view.rotate_left(17) ^ u64::from(shape.0);
+    let h = (h ^ (h >> 31)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    h ^ (h >> 32)
 }
 
 /// The number of `shape`, whose hash is `h`, from [`SHAPE_INDEX`]; the
@@ -834,6 +868,32 @@ fn normalize_placed_desc(unordered: bool, desc: &[u32; 16]) -> [u32; 16] {
     out[11] = desc[11];
     // Words 12..16 are console-only trailing fields never read by the host layer.
     out
+}
+
+/// Exercise both the per-thread and shared indexes without creating a device.
+#[cfg(any(test, vint_pgo_train))]
+pub(crate) fn exercise_shapes() {
+    use std::hint::black_box;
+    for i in 0u32..262_144 {
+        // Repeated placements share shapes, even at different addresses.
+        let key = if i % 32 == 0 { (i / 32) % 2048 } else { i % 64 };
+        let mut resource = [0; 14];
+        resource[4] = 64 << (key % 6);
+        let mut desc = [0; 16];
+        desc[0] = 28;
+        desc[1] = if key % 3 == 0 { 1 } else { 4 };
+        desc[4] = key;
+        desc[10] = i * 256;
+        let (shape, address) = shape_of(i % 7 == 0, black_box(&resource), black_box(&desc));
+        let index = shape_number(shape).expect("descriptor training index");
+        let [slot, generation] = placed_words(index, address);
+        let placed = black_box(placed_of(slot, generation)).expect("placed view");
+        if cfg!(test) {
+            let unordered = i % 7 == 0;
+            let expected = normalize_placed_desc(unordered, &desc);
+            assert_eq!(placed, View::Placed(unordered, resource, expected));
+        }
+    }
 }
 
 /// A placed view's shape and its address.
@@ -1227,11 +1287,18 @@ pub(crate) fn make_waiting() {
         crate::resource::host_copy_stated(resource as This);
     }
     let made = std::mem::take(&mut *MADE_LATE.lock().unwrap_or_else(|e| e.into_inner()));
+    // Detach only the newly made resources under one lock. A racing
+    // wait_for requeues its own notification. Never mirror under WAITING.
+    let mut detached = if made.len() > 1 && crate::runtime_v6::publication() {
+        crate::runtime_v6::WAITING_BATCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut waiting = WAITING.lock().unwrap_or_else(|e| e.into_inner());
+        Some(made.iter().map(|r| waiting.remove(r)).collect::<Vec<_>>().into_iter())
+    } else { None };
     for resource in made {
-        let handles = WAITING
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&resource);
+        let handles = match &mut detached {
+            Some(iter) => iter.next().unwrap(),
+            None => WAITING.lock().unwrap_or_else(|e| e.into_inner()).remove(&resource),
+        };
         for handle in handles.into_iter().flatten() {
             // Only if the slot still holds a view of that texture: the
             // title may have written it since (and a view of another
@@ -1623,6 +1690,41 @@ pub(crate) fn constant_record_words(words: [u64; 4]) -> Option<(u64, u32)> {
         (code & 0x3fff) << 8
     };
     Some((payload & ((1 << CONSTANT_ADDRESS_BITS) - 1), size))
+}
+
+/// Decode a complete transient fill's stored bytes against the *current*
+/// resource generation, just as a direct descriptor read would.
+#[inline]
+pub(crate) fn view_words(words: [u64; 4]) -> Option<View> {
+    if words[0] as u32 != VIEW_TAG {
+        return None;
+    }
+    view_at((words[0] >> 32) as u32, words[1] as u32)
+}
+
+#[cfg(test)]
+#[test]
+fn stored_fill_words_decode_like_live_slots() {
+    let [i, generation] = constant_words(0x123400, 256).unwrap();
+    let mut words = [
+        u64::from(VIEW_TAG) | (u64::from(i) << 32),
+        u64::from(generation),
+        1,
+        2,
+    ];
+    assert!(matches!(
+        view_words(words),
+        Some(View::Constant(0x123400, 256))
+    ));
+    assert!(matches!(
+        view(words.as_ptr() as u64),
+        Some(View::Constant(0x123400, 256))
+    ));
+    words[0] = 0;
+    assert!(view_words(words).is_none());
+    words[0] = u64::from(VIEW_TAG) | (u64::from(u32::MAX) << 32);
+    words[1] = 1;
+    assert!(view_words(words).is_none());
 }
 
 /// The view recorded at `handle`, if one is (and its resource is alive).
@@ -2080,6 +2182,35 @@ static FUNCTIONS: Table<24> = {
 #[cfg(test)]
 mod tests {
     use super::{normalize_placed_desc, shape_of};
+
+    #[test]
+    fn conflicting_shape_buckets_never_replace_a_different_record() {
+        use super::{SHAPE_NUMBERS_KEPT, shape_at, shape_hash, shape_number};
+        let placed = (false, [3; 14], [7; 14]);
+        let bucket = |s: &super::Shape| shape_hash(s) as usize % SHAPE_NUMBERS_KEPT;
+        let first = shape_number(placed).unwrap();
+        let mut conflict = placed;
+        conflict.0 = true;
+        for word in 1..65536 {
+            conflict.2[13] = word;
+            if bucket(&conflict) == bucket(&placed) {
+                break;
+            }
+        }
+        assert_eq!(bucket(&conflict), bucket(&placed));
+        let second = shape_number(conflict).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(shape_at(first as usize), Some(&placed));
+        assert_eq!(shape_at(second as usize), Some(&conflict));
+        assert_eq!(shape_number(placed), Some(first));
+        assert_eq!(shape_number(conflict), Some(second));
+        std::thread::spawn(move || {
+            assert_eq!(shape_number(placed), Some(first));
+            assert_eq!(shape_number(conflict), Some(second));
+        })
+        .join()
+        .unwrap();
+    }
 
     #[test]
     fn normalize_placed_desc_preserves_tex1d_array_srv_min_lod_clamp() {

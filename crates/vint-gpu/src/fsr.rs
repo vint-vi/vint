@@ -88,6 +88,8 @@ const _: () = {
     assert!(std::mem::size_of::<DispatchUpscale>() == 0x1B0);
 };
 
+mod masks;
+
 const OUTPUT: usize = 6;
 /// The inputs the dispatch cannot do without: colour, depth, motion
 /// vectors.
@@ -193,6 +195,61 @@ struct Runtime {
     /// Whether the next dispatch asks the runtime to reset: the temporal
     /// history is gone when a context is adopted again.
     reset_next: AtomicBool,
+    history: Mutex<Option<History>>,
+    masks: Mutex<masks::State>,
+}
+
+#[derive(Clone, Copy)]
+struct History {
+    output: [u32; 2],
+    fov: f32,
+    camera: Option<crate::dlssfg::Camera>,
+}
+
+impl History {
+    // Render resolution can change under dynamic scaling without a camera cut.
+    // Reject only large discontinuities. Jitter and ordinary pans must survive.
+    fn cut(self, old: Self) -> bool {
+        if self.output != old.output || (self.fov - old.fov).abs() > 0.35 {
+            return true;
+        }
+        let (Some(a), Some(b)) = (self.camera, old.camera) else { return false };
+        let valid = |c: crate::dlssfg::Camera, fov: f32| {
+            (c.fov_degrees.to_radians() - fov).abs() < 0.03
+                && c.matrix.iter().flatten().all(|v| v.is_finite())
+                && (0..3).all(|i| {
+                    let norm = (0..3).map(|j| c.matrix[i][j].powi(2)).sum::<f32>();
+                    (norm - 1.).abs() < 0.02
+                })
+        };
+        if !valid(a, self.fov) || !valid(b, old.fov) {
+            return false;
+        }
+        let distance_sq = (0..3).map(|i| (a.matrix[3][i] - b.matrix[3][i]).powi(2)).sum::<f32>();
+        let facing = (0..3).map(|i| a.matrix[2][i] * b.matrix[2][i]).sum::<f32>();
+        distance_sq > 25. * 25. || facing < 0.5
+    }
+}
+
+#[test]
+fn history_rejects_teleports_and_cuts_but_ignores_unverified_cameras() {
+    let mut camera = crate::dlssfg::Camera {
+        matrix: std::array::from_fn(|i| std::array::from_fn(|j| if i == j { 1. } else { 0. })),
+        near: 0.1, far: 1000., fov_degrees: 60., aspect: 1.78,
+    };
+    let old = History { output: [2560, 1440], fov: 60_f32.to_radians(), camera: Some(camera) };
+    let next = |camera| History { camera: Some(camera), ..old };
+    camera.matrix[3][0] = 2.;
+    assert!(!next(camera).cut(old));
+    camera.matrix[3][0] = 50.;
+    assert!(next(camera).cut(old));
+    camera.matrix[3][0] = 0.;
+    camera.matrix[2][2] = -1.;
+    camera.matrix[0][0] = -1.;
+    assert!(next(camera).cut(old));
+    camera.matrix[2][2] = f32::NAN;
+    assert!(!next(camera).cut(old));
+    assert!(History { output: [1920, 1080], ..old }.cut(old));
 }
 
 /// What an upscaler context was made for, to tell one from another.
@@ -443,6 +500,8 @@ pub(crate) fn create(desc: *const u8) -> (Context, u32) {
                 context: Mutex::new(context),
                 identity,
                 reset_next: AtomicBool::new(false),
+                history: Mutex::new(None),
+                masks: Mutex::default(),
             })),
         },
         ffx::OK,
@@ -563,15 +622,21 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
             .filter(|&i| host[i].is_none())
             .collect();
         let mut result = None;
+        let mut effective_reset = title.reset != 0;
         if missing.is_empty() {
             let mut d = title;
             d.header.next = std::ptr::null_mut();
             d.command_list = list.list.as_raw();
             // A runtime taken back from an earlier context has no temporal
             // history: the first dispatch after that resets it.
-            if runtime.reset_next.swap(false, Relaxed) {
+            let now = History { output: d.upscale, fov: d.fov, camera: crate::dlssfg::current_camera() };
+            let mut context = runtime.context.lock().unwrap_or_else(|e| e.into_inner());
+            let cut = runtime.history.lock().unwrap_or_else(|e| e.into_inner())
+                .replace(now).is_some_and(|old| now.cut(old));
+            if runtime.reset_next.swap(false, Relaxed) || cut {
                 d.reset = 1;
             }
+            effective_reset = d.reset != 0;
             for (i, resource) in d.resources.iter_mut().enumerate() {
                 let stated = if moved.iter().any(|m| m.0 == i) {
                     needs(i)
@@ -583,10 +648,29 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
                     None => ffx::Resource::NONE,
                 };
             }
+            let slots = masks::requested([!named[4].is_null(), !named[5].is_null()]);
+            let _generated = if slots.contains(&true) {
+                runtime.masks.lock().unwrap_or_else(|e| e.into_inner()).apply(
+                    list, &mut d, [host[0].unwrap(), host[1].unwrap(), host[2].unwrap()], slots,
+                )
+            } else {
+                [false; 2]
+            };
             let sharpness = crate::sharpen::strength();
             d.sharpen = u8::from(sharpness > 0.0);
             d.sharpness = sharpness;
-            let mut context = runtime.context.lock().unwrap_or_else(|e| e.into_inner());
+            #[cfg(feature = "bench")]
+            if effective_reset || EVALUATED.load(Relaxed).is_multiple_of(600) {
+                tracing::info!(
+                    frame = crate::frame::current(), effective_reset, cut,
+                    render = ?d.render, output = ?d.upscale, jitter = ?d.jitter,
+                    vectors = ?d.vectors_scale, frame_ms = d.frame_ms, pre_exposure = d.pre_exposure,
+                    reactive = host[4].is_some() || _generated[0], composition = host[5].is_some() || _generated[1],
+                    generated = ?_generated,
+                    reactive_requested = !named[4].is_null(), composition_requested = !named[5].is_null(),
+                    sharpness, "FSR temporal inputs"
+                );
+            }
             #[cfg(feature = "bench")]
             crate::cardzones::own(list, "layer: FSR runtime");
             // SAFETY: the runtime's context, an open host list and live
@@ -595,6 +679,7 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
             #[cfg(feature = "bench")]
             crate::cardzones::own(list, "layer: after FSR runtime");
         } else {
+            runtime.reset_next.store(true, Relaxed);
             SKIPPED.fetch_add(1, Relaxed);
             static SAID: AtomicBool = AtomicBool::new(false);
             if !SAID.swap(true, Relaxed) {
@@ -614,6 +699,7 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
         // The list's run needs the context: destroyed only after it.
         list.hold(Box::new(runtime.clone()));
         if result != ffx::OK {
+            runtime.reset_next.store(true, Relaxed);
             once_failed("dispatching", result);
             return;
         }
@@ -630,7 +716,7 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
                     u64::from(title.upscale[0]),
                     u64::from(title.upscale[1]),
                     u64::from(crate::dlssfg::generated_each()),
-                    u64::from(title.reset),
+                    u64::from(effective_reset),
                 ],
             );
         }
@@ -647,7 +733,7 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
                 upscale: title.upscale,
                 vectors_scale: title.vectors_scale,
                 jitter: title.jitter,
-                reset: title.reset != 0,
+                reset: effective_reset,
                 planes: title.planes,
                 fov: title.fov,
                 depth_inverted: ctx_flags & DEPTH_INVERTED != 0,
@@ -657,6 +743,7 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
         );
     });
     if !ran {
+        runtime.reset_next.store(true, Relaxed);
         SKIPPED.fetch_add(1, Relaxed);
     }
     code

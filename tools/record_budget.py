@@ -26,6 +26,27 @@ def _comparable(row, candidate):
     return True
 
 
+def _pre_reset(data, call, peers, duration, pending, samples):
+    """Compare each peer's latest detailed member, without workload matching.
+
+    The preceding close may belong to any submission. The worker can be
+    doing unrelated work or spinning between that close and the next reset.
+    Cycles per elapsed microsecond describe relative activity only.
+    """
+    for stop, tid in peers:
+        start = call.closes[tid][1]
+        key = tid, start, stop
+        if key not in data.pre_reset:
+            continue
+        span, cycles = data.pre_reset[key]
+        phase = data.breakdowns[key]["phase"]
+        if phase >= 256 or length(pending, start-span, stop):
+            continue
+        group = "delayed" if duration and tid == peers[-1][1] else "other"
+        samples[str(phase)][group].append(dict(span_us=span, cycles=cycles,
+                                               cycles_per_us=cycles/span))
+
+
 def _match(samples, controls):
     """Same phase, member index and group size, within 10% on all three counts.
 
@@ -63,6 +84,7 @@ def describe(data, exposure, empty, pending, lo, hi, frames):
     controls, observed = defaultdict(list), []
     dropped = Counter()
     by_phase = defaultdict(list)
+    before = defaultdict(lambda: {"delayed": [], "other": []})
     heap = HeapBudget(data.heap, empty)
     for serial, call in data.calls.items():
         if (not call.windows or not call.valid or call.repeated
@@ -83,6 +105,8 @@ def describe(data, exposure, empty, pending, lo, hi, frames):
         if length(pending, start, stop) or length(pending, other, prev):
             dropped["pipeline"] += duration
             continue
+        if data.pre_reset:
+            _pre_reset(data, call, peers, duration, pending, before)
         detail = data.breakdowns.get((tid, start, stop))
         if not detail:
             dropped["missing"] += duration
@@ -116,4 +140,6 @@ def describe(data, exposure, empty, pending, lo, hi, frames):
                 excluded_ms=metrics(dropped, frames), phases_ms=metrics(phases, frames),
                 indices_ms=metrics(positions, frames), cut_20_ms=metrics(reductions, frames),
                 by_phase={k: _summary(by_phase[k]) for k, _ in phases.most_common()},
+                **({"pre_reset": {phase: {k: _summary(v) for k, v in groups.items()}
+                                  for phase, groups in before.items()}} if before else {}),
                 **({"heap": heap.report(frames)} if data.heap else {}), **_match(observed, controls))

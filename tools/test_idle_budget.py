@@ -1,8 +1,67 @@
 """Synthetic dependency and overlap checks for the idle budget."""
 import unittest
+from unittest.mock import patch
 
-from idle_budget import budget, callback_overlap
-from producer_profile import Call, Producers
+from idle_budget import budget, callback_overlap, clock_bounds, report
+from producer_profile import Call, Producers, GraphicsTrace
+
+
+class ClockBoundsTests(unittest.TestCase):
+    def setUp(self):
+        # One complete idle interval. The last list of send 1 must have
+        # ended before 1200. Send 3 gives the tightest start constraint.
+        self.data = Producers()
+        self.data.tasks.idle = [(1200, 1860, 0, 0)]
+        times = [800, 1050, 1850, 3800, 4600]
+        self.data.sends = {(0, i): (0, t, 4) for i, t in enumerate(times)}
+        sends = {(0, i): (t-1, 4, 0, 0) for i, t in enumerate(times)}
+        batch = [(930, 980, 0, b"1:50"), (1240, 1260, 1, b"1:20"),
+                 (1270, 1300, 1, b"1:30"), (1970, 2050, 2, b"1:80"),
+                 (3910, 4000, 3, b"1:90"), (4800, 5200, 4, b"1:400")]
+        self.trace = GraphicsTrace(self.data, batch, sends, {1: ("phase", "title")},
+                                   {4: []}, lambda t: t, 1000, 5000, 1, 0)
+
+    def test_replay_moves_lists_only_and_keeps_raw_report(self):
+        original = list(self.trace.batch)
+        with patch("idle_budget.graphics_trace", return_value=self.trace):
+            raw = report(None)
+            replay = report(None, clock_sensitivity=True)
+        bounds = replay.pop("clock_sensitivity")
+        self.assertEqual(raw, replay)
+        self.assertEqual(self.trace.batch, original)
+        self.assertEqual((bounds["lower_us"], bounds["upper_us"]), (100, 110))
+        self.assertEqual(bounds["matched_idle"], 1)
+        self.assertEqual(bounds["sends"], 4)
+        for name in ("lower", "upper"):
+            corrected = bounds[name]
+            self.assertEqual(corrected["idle_ms"], .66)
+            self.assertEqual(corrected["gaps_ms"]["inside"], .01)
+            self.assertEqual(corrected["partition_ms"]["other_prefix"], .649)
+            self.assertEqual(corrected["partition_ms"]["outside_unsent"], .011)
+        self.assertEqual(raw["partition_ms"]["outside_unsent"], .111)
+
+    def test_incompatible_constraints_rejected(self):
+        self.data.tasks.idle = [(1150, 1860, 0, 0)]
+        with self.assertRaisesRegex(ValueError, "inconsistent"):
+            clock_bounds(self.trace)
+
+    def test_ambiguous_send_in_idle_cannot_bound_completion(self):
+        self.data.sends[0, 5] = (0, 1830, 4)
+        with self.assertRaisesRegex(ValueError, "no matched"):
+            clock_bounds(self.trace)
+
+    def test_compute_queue_cannot_supply_graphics_completion(self):
+        self.data.sends[1, 5] = (0, 2000, 4)
+        with self.assertRaisesRegex(ValueError, "graphics-only"):
+            clock_bounds(self.trace)
+
+    def test_unmatched_send_invalidates_clock_check(self):
+        del self.data.sends[0, 3]
+        with self.assertRaisesRegex(ValueError, "missing producer"):
+            clock_bounds(self.trace)
+        self.data.sends[0, 3] = (0, 3800, 5)
+        with self.assertRaisesRegex(ValueError, "unmatched graphics"):
+            clock_bounds(self.trace)
 
 
 class IdleBudgetTests(unittest.TestCase):
@@ -157,6 +216,35 @@ class IdleBudgetTests(unittest.TestCase):
         self.assertEqual(participants["last_indices_ms"], {"1": 3.4})
         self.call.windows[0] = (6, 0, 0, 1900, None, None)
         self.assertEqual(self.result()["batch_peers"]["matched_pairs"], 0)
+
+    def test_pre_reset_is_separate_from_idle_and_excludes_pipeline_overlap(self):
+        self.call.windows = [(6, 0, 2000, 3000, None, None),
+                             (7, 1, 2000, 7000, None, None),
+                             (2, 2, 7350, 7400, None, None)]
+        for tid, _, a, b, *_ in self.call.windows:
+            self.data.breakdowns[tid, a, b] = dict(phase=78, callback_us=100)
+            self.data.pre_reset[tid, a, b] = 100*tid, 100*tid*tid
+
+        def recording(pipelines=()):
+            return budget(self.data, self.groups, self.unsent, 1000, 8000, 1,
+                          pipelines=pipelines)["recording"]
+
+        info = recording()
+        self.assertEqual(info["covered_ms"], 3.4)
+        phase = info["pre_reset"]["78"]
+        self.assertEqual(phase["delayed"]["span_us"]["p50"], 700)
+        self.assertEqual(phase["delayed"]["cycles_per_us"]["p50"], 7)
+        self.assertEqual(phase["other"]["cycles"]["n"], 1)
+        self.assertEqual(phase["other"]["cycles"]["p50"], 3600)
+        # Pending work only before the delayed reset cannot remove its
+        # recording from the existing last-peer budget.
+        info = recording([(1350, 1, 40, 0, 0, 1, 1, 2)])
+        self.assertEqual(info["covered_ms"], 3.4)
+        self.assertEqual(info["pre_reset"]["78"]["delayed"], {})
+        self.data.tasks.idle = []
+        self.assertEqual(recording()["pre_reset"]["78"]["other"]["span_us"]["n"], 2)
+        self.call.repeated = 1
+        self.assertNotIn("pre_reset", recording())
 
     def test_phase_costs_and_unexposed_controls_need_matching_work(self):
         from copy import deepcopy

@@ -5,6 +5,7 @@
 //! and [`gfx`] reads and rewrites vector shapes in Scaleform movies.
 
 pub mod bcpack;
+pub mod abc;
 pub mod gfx;
 pub mod texture;
 pub mod xma;

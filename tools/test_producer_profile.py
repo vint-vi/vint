@@ -151,6 +151,26 @@ H\t1101000\t0
         self.assertEqual(row["build_us"], 2400)
         self.assertEqual(row["work_us"], 1600)
 
+    def test_pre_reset_cycles_use_adjacent_list_events_on_the_same_thread(self):
+        def read(before):
+            text = self.detail_text().replace("1010000\t2\tD", before + "1010000\t2\tD")
+            text = text.replace("R\t5\t0\t0", "R\t5\t17000\t4").replace("C\t5\t0\t0", "C\t5\t26000\t4")
+            self.path.write_text(text)
+            return sidecar(self.path, 1000000, 1100000, members=True).pre_reset
+
+        prior = "1005000\t2\tC\t6\t2000\t1\n"
+        # Unsubmitted close on a different processor. A later event from
+        # another thread must not replace it or interfere with its pairing.
+        self.assertEqual(read(prior + "1009000\t3\tC\t9\t8000\t3\n"),
+                         {(2, 1010000, 1030000): (5000, 15000)})
+        for before in ("", "1009000\t3\tC\t9\t8000\t3\n",
+                       prior + "1006000\t2\tR\t7\t3000\t1\n",
+                       prior.replace("1005000", "999999"),
+                       prior.replace("1005000", "1010000"),
+                       prior.replace("2000", "0"), prior.replace("2000", "19000")):
+            with self.subTest(before=before):
+                self.assertEqual(read(before), {})
+
     def test_missing_reordered_or_mispaired_counter_rows_are_rejected(self):
         for a, b in [("D0\t5\t1010000", "D0\t5\t1010001"), ("D1\t5", "D2\t5"),
                      ("D2\t5", "D2\t6"), ("D3\t5", "D3\t4"),

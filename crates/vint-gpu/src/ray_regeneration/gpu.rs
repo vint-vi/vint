@@ -5,15 +5,31 @@ use crate::host::{root_param_constants, root_signature_from_params, transition};
 use windows::Win32::Graphics::Direct3D::{Fxc::D3DCompile, ID3DBlob};
 use windows::core::{Result as WinResult, s};
 
-pub(super) fn compile(resolve: bool, channel: Surface) -> Result<ID3DBlob, String> {
+#[derive(Clone, Copy, Default)]
+pub(super) struct Beer {
+    pub raw: bool,
+    pub full: bool,
+    pub rough: bool,
+    pub detail: bool,
+}
+
+pub(super) fn variant_shader(
+    resolve: bool,
+    channel: Surface,
+    beer: Beer,
+) -> Result<ID3DBlob, String> {
     let variant = match channel {
+        Surface::Opaque if beer.raw && beer.full => "#define BEER_RAW 1\n#define BEER_FULL 1",
+        Surface::Opaque if beer.raw => "#define BEER_RAW 1",
         Surface::Opaque => "",
         Surface::Water => "#define WATER 1",
         Surface::Glass => "#define GLASS 1",
     };
     let source = format!(
-        "{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}\n{}",
         variant,
+        if resolve && beer.detail { "#define BEER_DETAIL 1" } else { "" },
+        if beer.rough { "#define BEER_ROUGH 1" } else { "" },
         if resolve { "#define RESOLVE 1" } else { "" },
         if cfg!(feature = "bench") {
             "#define AUDIT 1"
@@ -22,6 +38,10 @@ pub(super) fn compile(resolve: bool, channel: Surface) -> Result<ID3DBlob, Strin
         },
         include_str!("opaque.hlsl")
     );
+    compile_source(&source)
+}
+
+pub(crate) fn compile_source(source: &str) -> Result<ID3DBlob, String> {
     let mut bytes = None;
     let mut errors: Option<ID3DBlob> = None;
     // SAFETY: all byte ranges and output slots are live through compilation.
@@ -55,15 +75,19 @@ pub(super) fn compile(resolve: bool, channel: Surface) -> Result<ID3DBlob, Strin
     bytes.ok_or_else(|| "empty compiled adapter".into())
 }
 
-fn signature(d: &ID3D12Device) -> WinResult<ID3D12RootSignature> {
+#[cfg(test)]
+#[path = "beer_tests.rs"]
+mod beer_tests;
+
+pub(crate) fn signature(d: &ID3D12Device) -> WinResult<ID3D12RootSignature> {
     let range = |kind, count| D3D12_DESCRIPTOR_RANGE {
         RangeType: kind,
         NumDescriptors: count,
         ..Default::default()
     };
     let ranges = [
-        range(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 8),
-        range(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 6),
+        range(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 9),
+        range(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 8),
     ];
     let param = |r: &D3D12_DESCRIPTOR_RANGE| D3D12_ROOT_PARAMETER {
         ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
@@ -93,8 +117,14 @@ pub(super) struct Kernels {
 impl Kernels {
     pub(super) fn create(device: &ID3D12Device, channel: Surface) -> Result<Self, String> {
         let root = signature(device).map_err(|e| e.to_string())?;
+        let beer = Beer {
+            raw: channel.raw(),
+            full: channel.full_rate(),
+            rough: channel.raw() && rough_enabled(),
+            detail: beer_detail(),
+        };
         let stage = |resolve| {
-            let code = compile(resolve, channel)?;
+            let code = variant_shader(resolve, channel, beer)?;
             // SAFETY: the borrowed signature and compiled bytecode outlive the call.
             unsafe {
                 device.CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
@@ -113,7 +143,7 @@ impl Kernels {
     }
 }
 
-fn image(
+pub(crate) fn image(
     d: &ID3D12Device,
     size: [u32; 2],
     format: DXGI_FORMAT,
@@ -159,6 +189,9 @@ const HALF: DXGI_FORMAT = DXGI_FORMAT_R16G16B16A16_FLOAT;
 
 pub(super) struct Images {
     pub(super) inputs: [ID3D12Resource; 6],
+    owners: Option<ID3D12Resource>,
+    previous: Option<ID3D12Resource>,
+    rough: Option<[ID3D12Resource; 2]>,
     pub(super) filtered: ID3D12Resource,
     pub(super) colour: ID3D12Resource,
     #[cfg(feature = "bench")]
@@ -174,6 +207,13 @@ impl Images {
         let ray = channel.extent(full);
         let input = || image(device, ray, HALF, READ);
         Ok(Self {
+            rough: if channel.raw() && rough_enabled() {
+                Some([image(device, full, DXGI_FORMAT_R16G16_FLOAT, READ)?,
+                      image(device, full, HALF, READ)?])
+            } else { None },
+            previous: channel.raw()
+                .then(|| image(device, full, HALF, READ))
+                .transpose()?,
             inputs: [
                 image(device, ray, DXGI_FORMAT_R32_FLOAT, READ)?,
                 input()?,
@@ -182,6 +222,11 @@ impl Images {
                 input()?,
                 image(device, full, HALF, READ)?,
             ],
+            owners: channel
+                .raw()
+                // Preserve the octahedral world direction as well as the owner.
+                .then(|| image(device, ray, DXGI_FORMAT_R32_UINT, READ))
+                .transpose()?,
             filtered: input()?,
             colour: image(device, full, HALF, LIGHT)?,
             #[cfg(feature = "bench")]
@@ -202,21 +247,52 @@ pub(super) struct Bindings {
 }
 
 impl Bindings {
-    pub(super) fn new(device: &ID3D12Device) -> WinResult<Self> {
+    pub(super) fn new(device: &ID3D12Device, images: &Images) -> WinResult<Self> {
         let kind = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         // SAFETY: the GPU-visible heap belongs to one list. No descriptor
         // is reused until its last reader has retired.
         unsafe {
-            Ok(Self {
+            let bindings = Self {
                 heap: device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
                     Type: kind,
-                    NumDescriptors: 28,
+                    NumDescriptors: 34,
                     Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
                     NodeMask: 0,
                 })?,
                 stride: device.GetDescriptorHandleIncrementSize(kind) as usize,
                 device: device.clone(),
-            })
+            };
+            // Populate private views once per heap. Only title SRVs
+            // (prepare t0..7 and resolve t5) can change across frames.
+            let cpu = bindings.heap.GetCPUDescriptorHandleForHeapStart().ptr;
+            let at = |slot: usize| D3D12_CPU_DESCRIPTOR_HANDLE {
+                ptr: cpu + slot * bindings.stride,
+            };
+            for (slot, r) in images.inputs.iter().chain(images.owners.iter()).enumerate() {
+                device.CreateUnorderedAccessView(r, None, None, at(9 + slot));
+            }
+            if let Some(previous) = &images.previous {
+                device.CreateShaderResourceView(previous, None, at(8));
+            }
+            if let Some([offset, prior]) = &images.rough {
+                device.CreateUnorderedAccessView(offset, None, None, at(9 + 7));
+                device.CreateShaderResourceView(offset, None, at(17 + 7));
+                device.CreateShaderResourceView(prior, None, at(17 + 8));
+            }
+            let i = &images.inputs;
+            for (slot, r) in [&i[0], &i[2], &i[4], &images.filtered, &i[5]]
+                .into_iter()
+                .enumerate()
+            {
+                device.CreateShaderResourceView(r, None, at(17 + slot));
+            }
+            if let Some(owner) = &images.owners {
+                device.CreateShaderResourceView(owner, None, at(17 + 6));
+            }
+            device.CreateUnorderedAccessView(&images.colour, None, None, at(17 + 9));
+            #[cfg(feature = "bench")]
+            device.CreateUnorderedAccessView(&images.samples, None, None, at(17 + 10));
+            Ok(bindings)
         }
     }
 
@@ -227,10 +303,9 @@ impl Bindings {
         resolve: bool,
         constants: &[u32; 36],
         srvs: &[&ID3D12Resource],
-        uavs: &[&ID3D12Resource],
     ) {
-        let base = 14 * usize::from(resolve);
-        debug_assert!(srvs.len() <= 8 && uavs.len() <= 6);
+        let base = 17 * usize::from(resolve);
+        debug_assert!(srvs.len() <= 8 && (!resolve || srvs.len() == 1));
         let l = &list.list;
         // SAFETY: all descriptors are within this list's heap. Resource
         // formats were checked at the title boundary or fixed at creation.
@@ -244,7 +319,8 @@ impl Bindings {
                 ptr: gpu + ((base + i) * self.stride) as u64,
             };
             for (i, &r) in srvs.iter().enumerate() {
-                if r.GetDesc().Format == DXGI_FORMAT_R32_TYPELESS {
+                let i = if resolve { 5 } else { i };
+                if !resolve && r.GetDesc().Format == DXGI_FORMAT_R32_TYPELESS {
                     // Water depth has a typeless allocation with a single
                     // float plane. Never infer a view from a typeless resource.
                     let desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
@@ -263,15 +339,11 @@ impl Bindings {
                     self.device.CreateShaderResourceView(r, None, at(i));
                 }
             }
-            for (i, &r) in uavs.iter().enumerate() {
-                self.device
-                    .CreateUnorderedAccessView(r, None, None, at(8 + i));
-            }
             l.SetDescriptorHeaps(&[Some(self.heap.clone())]);
             l.SetComputeRootSignature(&kernels.root);
             l.SetPipelineState(&kernels.stages[usize::from(resolve)]);
             l.SetComputeRootDescriptorTable(0, handle(0));
-            l.SetComputeRootDescriptorTable(1, handle(8));
+            l.SetComputeRootDescriptorTable(1, handle(9));
             l.SetComputeRoot32BitConstants(2, 36, constants.as_ptr().cast(), 0);
             l.Dispatch(constants[0].div_ceil(8), constants[1].div_ceil(8), 1);
         }
@@ -292,7 +364,32 @@ impl Bindings {
             list.list
                 .ResourceBarrier(&uavs.map(|r| transition(r, READ, WRITE)))
         };
-        self.execute(list, k, false, c, source, &uavs);
+        if let Some(owner) = &i.owners {
+            unsafe { list.list.ResourceBarrier(&[transition(owner, READ, WRITE)]) };
+        }
+        if let Some([offset, _]) = &i.rough {
+            unsafe { list.list.ResourceBarrier(&[transition(offset, READ, WRITE)]) };
+        }
+        self.execute(list, k, false, c, source);
+        if let Some([offset, _]) = &i.rough {
+            unsafe { list.list.ResourceBarrier(&[transition(offset, WRITE, READ)]) };
+        }
+        // Snapshot only after all previous-frame reads have completed. Both
+        // resources are private to this Work, ordered on the same direct queue.
+        if let Some(previous) = &i.previous {
+            let current = &i.inputs[5];
+            let src = D3D12_RESOURCE_STATE_COPY_SOURCE;
+            let dst = D3D12_RESOURCE_STATE_COPY_DEST;
+            // SAFETY: equal format/extent, restored before the common UAV barriers.
+            unsafe {
+                list.list.ResourceBarrier(&[transition(current, WRITE, src), transition(previous, READ, dst)]);
+                list.list.CopyResource(previous, current);
+                list.list.ResourceBarrier(&[transition(current, src, WRITE), transition(previous, dst, READ)]);
+            }
+        }
+        if let Some(owner) = &i.owners {
+            unsafe { list.list.ResourceBarrier(&[transition(owner, WRITE, READ)]) };
+        }
         unsafe {
             list.list
                 .ResourceBarrier(&uavs.map(|r| transition(r, WRITE, READ)))
@@ -311,10 +408,6 @@ impl Bindings {
         c: &[u32; 36],
         native: &ID3D12Resource,
     ) {
-        #[cfg(feature = "bench")]
-        let uavs = [&i.colour, &i.samples];
-        #[cfg(not(feature = "bench"))]
-        let uavs = [&i.colour];
         // SAFETY: Only the lighting target and optional diagnostic UAV change
         // state. The input set remains read-only for the rest of this pass.
         unsafe {
@@ -326,25 +419,19 @@ impl Bindings {
             list.list
                 .ResourceBarrier(&[transition(&i.samples, READ, WRITE)])
         };
-        self.execute(
-            list,
-            k,
-            true,
-            c,
-            &[
-                &i.inputs[0],
-                &i.inputs[2],
-                &i.inputs[4],
-                &i.filtered,
-                &i.inputs[5],
-                native,
-            ],
-            &uavs,
-        );
-        unsafe {
-            list.list
-                .ResourceBarrier(&[transition(&i.colour, WRITE, LIGHT)])
-        };
+        self.execute(list, k, true, c, &[native]);
+        if let Some([_, prior]) = &i.rough {
+            let src = D3D12_RESOURCE_STATE_COPY_SOURCE;
+            let dst = D3D12_RESOURCE_STATE_COPY_DEST;
+            // Copy after all previous history reads, before lighting samples the result.
+            unsafe {
+                list.list.ResourceBarrier(&[transition(&i.colour, WRITE, src), transition(prior, READ, dst)]);
+                list.list.CopyResource(prior, &i.colour);
+                list.list.ResourceBarrier(&[transition(&i.colour, src, LIGHT), transition(prior, dst, READ)]);
+            }
+        } else {
+            unsafe { list.list.ResourceBarrier(&[transition(&i.colour, WRITE, LIGHT)]) };
+        }
         #[cfg(feature = "bench")]
         unsafe {
             list.list

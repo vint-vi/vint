@@ -327,6 +327,21 @@ fn ask_run(j: &mut Journal, pieces: &[(usize, usize)]) {
 /// them in the journal under the ahead asking; false (and nothing changed)
 /// if the range is not write-watched memory of one reservation.
 fn ask_kernel(j: &mut Journal, first: usize, last: usize) -> bool {
+    ask_kernel_at::<false>(j, first, last, j.ahead_asked).is_some()
+}
+
+struct Sample {
+    count: usize,
+    granularity: u32,
+    bounds: Option<Range<usize>>,
+}
+
+fn ask_kernel_at<const BOUNDS: bool>(
+    j: &mut Journal,
+    first: usize,
+    last: usize,
+    now: u64,
+) -> Option<Sample> {
     let _zone = vint_tracy::zone!("write watch: GetWriteWatch over the asked run");
     use windows_sys::Win32::System::Memory::GetWriteWatch;
     const WRITE_WATCH_FLAG_RESET: u32 = 1;
@@ -358,7 +373,7 @@ fn ask_kernel(j: &mut Journal, first: usize, last: usize) -> bool {
     #[cfg(feature = "diagnostics")]
     calls::note(0, first, last, failed);
     if failed {
-        return false;
+        return None;
     }
     #[cfg(feature = "diagnostics")]
     {
@@ -367,16 +382,152 @@ fn ask_kernel(j: &mut Journal, first: usize, last: usize) -> bool {
         add(C::WatchUs, started.elapsed().as_micros() as u64);
         slow(started.elapsed().as_micros() as u64);
     }
-    let now = j.ahead_asked;
     let mut prev_page = usize::MAX;
+    let mut lo = last;
+    let mut hi = first;
     for k in 0..count {
         let page = j.found[k] / PAGE;
         if page != prev_page {
             prev_page = page;
             j.note(page, now);
+            if BOUNDS {
+                lo = lo.min(page);
+                hi = hi.max(page + 1);
+            }
         }
     }
-    true
+    Some(Sample {
+        count,
+        granularity,
+        bounds: (BOUNDS && lo < hi).then(|| lo * PAGE..hi * PAGE),
+    })
+}
+
+/// Get a fresh write interval for a CPU-owned object. A submission's
+/// earlier sample is insufficient for a lock close. Neither consume its
+/// snapshot nor wait for the journal while holding OWNED_SENDS. Only
+/// committed, non-remappable heaps can take this path.
+pub(crate) fn upload_span(start: usize, len: usize, since: u64) -> Option<(u64, Range<usize>)> {
+    let end = start.checked_add(len)?;
+    let first = start / PAGE * PAGE;
+    let last = end.checked_next_multiple_of(PAGE)?;
+    if len == 0 || !crate::regions::in_committed_heap(first, last - first) {
+        return None;
+    }
+    let fine = crate::shadow::span::mode() == crate::shadow::span::Mode::KernelPages;
+    JOURNAL.try_lock().ok()?.upload_at(start..end, since, fine)
+}
+
+impl Journal {
+    #[cfg(test)]
+    fn upload(&mut self, bytes: Range<usize>, since: u64) -> Option<(u64, Range<usize>)> {
+        self.upload_at(bytes, since, false)
+    }
+
+    fn unchanged_chunks(&self, pages: Range<usize>, since: u64) -> bool {
+        since != 0
+            && since <= self.asked
+            && !pages.is_empty()
+            && self
+                .chunk_marks
+                .range(pages.start / CHUNK_PAGES..pages.end.div_ceil(CHUNK_PAGES))
+                .all(|(_, &write)| write <= since)
+    }
+
+    fn dirty_bounds(&self, pages: Range<usize>, since: u64) -> Option<Range<usize>> {
+        let mut dirty = self
+            .written
+            .range(pages)
+            .filter_map(|(&p, &when)| (when > since).then_some(p));
+        let lo = dirty.next()?;
+        let hi = dirty.next_back().unwrap_or(lo);
+        Some(lo * PAGE..(hi + 1) * PAGE)
+    }
+
+    fn upload_at(
+        &mut self,
+        bytes: Range<usize>,
+        since: u64,
+        fine: bool,
+    ) -> Option<(u64, Range<usize>)> {
+        let first = bytes.start / PAGE;
+        let last = bytes.end.div_ceil(PAGE);
+        if self.ahead.iter().any(|&(a, b)| a < last && first < b) {
+            return None;
+        }
+
+        // Retain all observations for aliases, including pages outside
+        // this object's edges. Never move a submission's own timestamp.
+        let now = self.asked.checked_add(1)?;
+        // Preserve previous readers' 64 KiB observations before ask_kernel_at
+        // replaces their timestamps. Only the fresh, unconsumed kernel
+        // sample has enough information for finer bounds.
+        let prior = if fine && since != 0 && since < self.asked {
+            self.dirty_bounds(first..last, since)
+        } else {
+            None
+        };
+        // Only a proven, unchanged prior generation permits deriving the
+        // console-page bounds directly from this reset. Publish every new
+        // observation for aliases either way, under the same journal lock.
+        let owner = !fine && crate::bufobj::native_owner::enabled();
+        let direct = owner && self.unchanged_chunks(first..last, since);
+        let Sample {
+            count,
+            granularity,
+            bounds,
+        } = if direct {
+            ask_kernel_at::<true>(self, first, last, now)?
+        } else {
+            ask_kernel_at::<false>(self, first, last, now)?
+        };
+        self.asked = now;
+        if owner {
+            crate::bufobj::native_owner::upload(direct);
+        }
+        if since == 0 || since >= now {
+            return Some((now, 0..bytes.len()));
+        }
+        let dirty = if direct {
+            bounds
+        } else if fine && granularity as usize == KERNEL_PAGE {
+            let mut bounds = prior;
+            for &at in &self.found[..count] {
+                // GetWriteWatch returns page addresses, in no required order.
+                if let Some(r) = &mut bounds {
+                    r.start = r.start.min(at);
+                    r.end = r.end.max(at + KERNEL_PAGE);
+                } else {
+                    bounds = Some(at..at + KERNEL_PAGE);
+                }
+            }
+            bounds
+        } else {
+            self.dirty_bounds(first..last, since)
+        };
+        // A write at the edge of a shared 64 KiB page can be wholly
+        // outside this buffer. Preserve one transfer and its fence.
+        let range = dirty
+            .map(|r| r.start.max(bytes.start)..r.end.min(bytes.end))
+            .filter(|r| !r.is_empty())
+            .map(|r| r.start - bytes.start..r.end - bytes.start)
+            .unwrap_or(0..KERNEL_PAGE.min(bytes.len()));
+        Some((now, range))
+    }
+}
+
+/// One conservative range test on the same snapshot a normal refresh
+/// would use. Include the two partial chunks. Writes by another reader
+/// or this submission are visible here even after the kernel bits reset.
+pub(crate) fn unchanged_ahead(range: Range<usize>, since: u64) -> bool {
+    let j = journal();
+    let first = range.start / PAGE;
+    let end = range.end.div_ceil(PAGE);
+    j.kept
+        && since != 0
+        && since <= j.ahead_asked
+        && j.ahead.iter().any(|&(a, b)| a <= first && end <= b)
+        && j.unchanged_chunks(first..end, since)
 }
 
 /// What [`writes`] would say of `[start, end)` from the journal alone, if
@@ -1881,9 +2032,186 @@ pub(crate) mod calls {
     }
 }
 
+/// Real kernel write tracking for the journal and copy-queue replays.
+/// Keep this synthetic reservation out of the title's heap registry.
+#[cfg(any(test, vint_pgo_train))]
+pub(crate) struct TestWatch {
+    base: *mut u8,
+    len: usize,
+    journal: Journal,
+    since: u64,
+}
+
+#[cfg(any(test, vint_pgo_train))]
+impl TestWatch {
+    pub(crate) fn new(len: usize) -> Self {
+        use windows_sys::Win32::System::Memory::{
+            MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc,
+        };
+        const MEM_WRITE_WATCH: u32 = 0x20_0000;
+        assert!(len > 0 && len.is_multiple_of(PAGE));
+        // SAFETY: fresh private reservation, released by Drop.
+        let base = unsafe {
+            VirtualAlloc(
+                std::ptr::null(),
+                len,
+                MEM_COMMIT | MEM_RESERVE | MEM_WRITE_WATCH,
+                PAGE_READWRITE,
+            )
+        };
+        assert!(!base.is_null());
+        Self {
+            base: base.cast(),
+            len,
+            journal: Journal::default(),
+            since: 0,
+        }
+    }
+    pub(crate) fn data(&mut self) -> &mut [u8] {
+        // SAFETY: the reservation is live, exclusive and committed.
+        unsafe { std::slice::from_raw_parts_mut(self.base, self.len) }
+    }
+    #[cfg(test)]
+    pub(crate) fn take(&mut self) -> Range<usize> {
+        self.take_at(false)
+    }
+
+    pub(crate) fn take_at(&mut self, fine: bool) -> Range<usize> {
+        let start = self.base as usize;
+        let (now, range) = self
+            .journal
+            .upload_at(start..start + self.len, self.since, fine)
+            .unwrap();
+        self.since = now;
+        range
+    }
+}
+
+#[cfg(any(test, vint_pgo_train))]
+impl Drop for TestWatch {
+    fn drop(&mut self) {
+        use windows_sys::Win32::System::Memory::{MEM_RELEASE, VirtualFree};
+        // SAFETY: release our entire reservation, with no outstanding views.
+        unsafe {
+            VirtualFree(self.base.cast(), 0, MEM_RELEASE);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alternating_readers_never_lose_an_alias_write() {
+        let mut w = TestWatch::new(PAGE * 12);
+        let base = w.base as usize;
+        let mut copies = [
+            (9..PAGE * 11 + 12, 0, Vec::new()),
+            (PAGE * 2 + 7..PAGE * 7 - 13, 0, Vec::new()),
+            (PAGE * 6 + 351..PAGE * 12 - 2, 0, Vec::new()),
+        ];
+        let mut state = 9_645_u32;
+        let mut next = || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            state as usize
+        };
+        for step in 0..1024 {
+            for _ in 0..next() % 5 {
+                let at = next() % (w.len - 7);
+                w.data()[at..at + 7].fill((step + 1) as u8);
+            }
+            let i = next() % copies.len();
+            let (region, seen, image) = &mut copies[i];
+            let (now, send) = w
+                .journal
+                .upload_at(base + region.start..base + region.end, *seen, step % 5 != 0)
+                .unwrap();
+            assert!(!send.is_empty());
+            image.resize(region.len(), 0);
+            let data = &w.data()[region.clone()];
+            image[send.clone()].copy_from_slice(&data[send]);
+            assert_eq!(image.as_slice(), data, "reader {i} at {step}");
+            *seen = now;
+        }
+    }
+
+    #[test]
+    fn kernel_upload_keeps_prior_aliases_and_clips_to_object_edges() {
+        let mut w = TestWatch::new(4 * PAGE);
+        let base = w.base as usize;
+        let start = base + 13;
+        let end = base + 4 * PAGE - 19;
+        let bytes = start..end;
+        w.data().fill(7);
+        let (first, full) = w.journal.upload_at(bytes.clone(), 0, true).unwrap();
+        assert_eq!(full, 0..bytes.len());
+        w.data()[2 * KERNEL_PAGE + 17] = 1;
+        let (second, one) = w.journal.upload_at(bytes.clone(), first, true).unwrap();
+        assert_eq!(one, 2 * KERNEL_PAGE - 13..3 * KERNEL_PAGE - 13);
+
+        // A different CPU reader already reset the dirty bit. Its
+        // observation must still reach the older copy, conservatively.
+        w.data()[PAGE + 200] = 2;
+        let (alias, _) = w
+            .journal
+            .upload_at(base + PAGE..base + 2 * PAGE, first, false)
+            .unwrap();
+        w.data()[3 * PAGE + 90] = 3;
+        let (third, both) = w.journal.upload_at(bytes.clone(), second, true).unwrap();
+        assert_eq!(both, PAGE - 13..3 * PAGE + KERNEL_PAGE - 13);
+        assert!(alias < third);
+        w.data()[0] = 1;
+        w.data()[4 * PAGE - 1] = 1;
+        let (last, edges) = w.journal.upload_at(bytes.clone(), third, true).unwrap();
+        assert_eq!(edges, 0..bytes.len());
+        assert_eq!(
+            w.journal.upload_at(bytes, last, true).unwrap().1,
+            0..KERNEL_PAGE
+        );
+    }
+
+    #[test]
+    fn upload_uses_fresh_writes_and_preserves_aliases_after_reset() {
+        let mut w = TestWatch::new(5 * PAGE);
+        let start = w.base as usize;
+        let p = start / PAGE;
+        let alias = start + 9..start + 4 * PAGE + 3;
+        w.data().fill(5);
+        assert_eq!(w.take(), 0..5 * PAGE);
+        let prev = w.since;
+        assert_eq!(w.take(), 0..KERNEL_PAGE);
+
+        w.data()[PAGE + 6] = 2;
+        w.data()[4 * PAGE + 1] = 7;
+        // A different reader samples and resets both dirty pages.
+        assert_eq!(
+            w.journal.upload(alias.clone(), prev).unwrap().1,
+            PAGE - 9..alias.len()
+        );
+        assert_eq!(w.take(), PAGE..5 * PAGE);
+        assert_eq!(w.take(), 0..KERNEL_PAGE);
+        w.data()[12] = 4;
+        assert_eq!(
+            w.journal.upload(alias.clone(), w.since).unwrap().1,
+            0..PAGE - 9
+        );
+
+        w.journal.ahead.push((p - 1, p + 1));
+        w.journal.ahead_asked = w.since;
+        let before = w.journal.asked;
+        assert!(w.journal.upload(alias.clone(), w.since).is_none());
+        assert_eq!(w.journal.asked, before);
+        w.journal.ahead.clear();
+        w.journal.ahead.push((p + 5, p + 8));
+        let standing = w.journal.ahead_asked;
+        assert_eq!(w.take(), 0..PAGE);
+        assert_eq!(w.journal.ahead_asked, standing);
+        assert_eq!(w.journal.chunk_marks[&(p / CHUNK_PAGES)], before);
+        assert!(upload_span(start, PAGE, w.since).is_none());
+        assert!(upload_span(usize::MAX - 5, 10, 1).is_none());
+        assert!(upload_span(start, 0, 1).is_none());
+    }
 
     #[test]
     fn snapshots_pair_dirty_pages_with_whole_chunk_marks() {

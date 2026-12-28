@@ -49,11 +49,17 @@ pub(crate) enum Doing {
     PipelineWait,
     /// Making a pipeline on this thread (a draw or dispatch waits for it).
     PipelineMake,
+    /// Optional driver tracing. The argument is the current title frame.
+    AntiLagInput,
+    AntiLagSignal,
+    FsrPrepare,
+    GenerationPresent,
+    DeviceStatus,
 }
 
 impl Doing {
     fn from(n: u32) -> Doing {
-        const ALL: [Doing; 12] = [
+        const ALL: &[Doing] = &[
             Doing::Nothing,
             Doing::Idle,
             Doing::GuardsLock,
@@ -66,9 +72,35 @@ impl Doing {
             Doing::WideWait,
             Doing::PipelineWait,
             Doing::PipelineMake,
+            Doing::AntiLagInput,
+            Doing::AntiLagSignal,
+            Doing::FsrPrepare,
+            Doing::GenerationPresent,
+            Doing::DeviceStatus,
         ];
         ALL.get(n as usize).copied().unwrap_or(Doing::Nothing)
     }
+}
+
+#[test]
+fn presentation_stall_slots_preserve_the_outer_call() {
+    let outer = doing(Doing::FsrPrepare, 1);
+    let slot = slot().unwrap();
+    let current = || Doing::from(slot.what.load(Relaxed));
+    for call in [
+        Doing::AntiLagInput,
+        Doing::AntiLagSignal,
+        Doing::GenerationPresent,
+        Doing::DeviceStatus,
+    ] {
+        let inner = doing(call, 2);
+        assert_eq!(current(), call);
+        drop(inner);
+        assert_eq!(current(), Doing::FsrPrepare);
+        assert_eq!(slot.arg.load(Relaxed), 1);
+    }
+    drop(outer);
+    assert_eq!(current(), Doing::Nothing);
 }
 
 /// Threads with a slot at most; later ones note nothing.
@@ -177,6 +209,11 @@ fn zone(what: Doing) -> vint_tracy::Zone {
         Doing::WideWait => at!("wait: the other threads' refresh jobs"),
         Doing::PipelineWait => at!("pipeline: wait for another thread's"),
         Doing::PipelineMake => at!("pipeline: make here"),
+        Doing::AntiLagInput => at!("Anti-Lag 2 input update"),
+        Doing::AntiLagSignal => at!("Anti-Lag 2 mode or frame marker"),
+        Doing::FsrPrepare => at!("FSR frame generation setup and dispatch"),
+        Doing::GenerationPresent => at!("frame generation Present"),
+        Doing::DeviceStatus => at!("D3D12 device status"),
     })
 }
 

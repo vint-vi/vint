@@ -9,6 +9,11 @@ from route_report import compare, house, pass_totals, presentation, settings
 
 
 class RouteReport(unittest.TestCase):
+    def test_sixty_hz_budget_allows_timestamp_rounding(self):
+        frames = [(16666, 16666), (33333, 16667), (50000, 16667), (66668, 16668)]
+        self.assertEqual(presentation(0, 50000, frames)["over_60hz_pct"], 0)
+        self.assertEqual(presentation(0, 66668, frames)["over_60hz_pct"], 25)
+
     def test_boundary_population_keeps_the_outlier(self):
         # The first interval ends at the start and the last is post-roll.
         frames = [(0, 700), (30000, 30000), (150000, 120000), (180000, 30000), (210000, 30000)]
@@ -48,6 +53,15 @@ class RouteReport(unittest.TestCase):
             manifest = folder/"manifest.json"
             manifest.write_text(json.dumps(case))
             self.assertEqual(settings(folder)[0], case["sha256"])
+            for mode in ("precompile", "train", "profile"):
+                manifest.write_text(json.dumps(case | {"mode": mode}))
+                with self.assertRaisesRegex(ValueError, "scoring"):
+                    settings(folder)
+            manifest.write_text(json.dumps(case))
+            (folder/"walk.profraw").touch()
+            with self.assertRaisesRegex(ValueError, "training"):
+                settings(folder)
+            (folder/"walk.profraw").unlink()
             for game in ({}, {"upscaler_mode": "native"}, {"upscaler_mode": "auto"}):
                 manifest.write_text(json.dumps(case | {"game": game}))
                 with self.assertRaises(ValueError):

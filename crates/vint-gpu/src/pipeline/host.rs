@@ -399,6 +399,10 @@ pub(crate) struct Stage {
 /// What a bind of a stage reads of its program alone, laid out once when
 /// the host pipeline is made (`crate::draw`'s `bind` and `table_lists`).
 pub(crate) struct Plan {
+    pub(crate) native_bind: Option<Box<crate::draw::native_bind::Layout>>,
+    /// Adjacent title root constants. Entries that depend on resources or
+    /// on the current table placements still run through the ordinary bind.
+    pub(crate) constant_runs: Option<Box<crate::draw::root_spans::Runs>>,
     /// It reads its view tables through lists (`t<SLOT_TABLES>`).
     pub(crate) lists: bool,
     /// It reads title memory by address (`t<SLOT_MEMORY>`); it traces a
@@ -492,6 +496,8 @@ impl Plan {
             .collect();
         slots.sort_unstable();
         slots.dedup();
+        let native_bind = crate::draw::native_bind::Layout::plan(host, &slots);
+        let constant_runs = crate::draw::root_spans::Runs::plan(host, &slots);
         let tables = slots
             .into_iter()
             .map(|slot| {
@@ -563,6 +569,8 @@ impl Plan {
             })
             .collect();
         Plan {
+            native_bind,
+            constant_runs,
             lists: host.root_srvs.contains(&SLOT_TABLES),
             memory: host.root_srvs.contains(&SLOT_MEMORY),
             structures: host.root_srvs.iter().any(|&s| sites::is_rtas_slot(s)),
@@ -580,6 +588,10 @@ impl Plan {
 }
 
 impl Stage {
+    pub(crate) fn source_digest(&self) -> blake3::Hash {
+        blake3::hash(&self.shader.container)
+    }
+
     pub(crate) fn translated(&self) -> &Translated {
         if self.quad {
             self.shader.quad_translated()
@@ -631,6 +643,10 @@ fn shadow_pipeline(
 }
 
 pub(crate) struct HostPipeline {
+    pub(crate) native_pass: Option<Box<crate::native_pass::Candidate>>,
+    pub(crate) light_records: Option<Box<crate::native_pass::light_records::Pass>>,
+    pub(crate) mesh_constants: Option<Box<crate::native_pass::mesh_constants::Pass>>,
+    pub(crate) resolved: Option<Box<crate::native_pass::resolved::Pass>>,
     pub(crate) depth_bias: Option<[f32; 3]>,
     _shared_shadow: Option<Arc<ShadowSlot>>,
     /// A compute pipeline (else graphics).
@@ -904,7 +920,7 @@ impl HostPipeline {
             }
             bound.push(stage);
         }
-        let (root, root_blob) =
+        let (mut root, mut root_blob) =
             match root_signature(&host.device, &params, &samplers, compute.is_some()) {
                 Ok(root) => root,
                 Err(e) => {
@@ -913,7 +929,45 @@ impl HostPipeline {
                     return None;
                 }
             };
+        // Preserve every ordinary parameter and its position, including
+        // the execute-indirect constants. Both PSOs share the extension.
+        // Blob identities use the signature actually passed to D3D12.
+        let mut packet_param = None;
+        let mut base_signature = None;
+        if host.is_amd()
+            && crate::native_pass::resolved::wants_cbv(&bound)
+            && fits_packet_root(&params, crate::native_pass::resolved::wants_payload())
+        {
+            let param = params.len() as u32;
+            append_packet_root(
+                &mut params,
+                compute.is_some(),
+                crate::native_pass::resolved::wants_payload(),
+            );
+            match root_signature(&host.device, &params, &samplers, compute.is_some()) {
+                Ok((extended, bytes)) => {
+                    root = extended;
+                    base_signature = Some(std::mem::replace(&mut root_blob, bytes));
+                    packet_param = Some(param);
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "constant packet root unavailable, retaining shader views");
+                }
+            }
+        }
+        // Keep the specialized pair alive across blob lookup and PSO
+        // creation. These exact bytes must participate in the blob name.
+        let linked = mesh
+            .zip(find("pixel"))
+            .and_then(|(ms, ps)| super::mesh_link::get(ms, ps, quad));
         let code = |i: usize| {
+            if let Some(pair) = &linked {
+                let bytes = if i == 0 { &pair.mesh } else { &pair.pixel };
+                return D3D12_SHADER_BYTECODE {
+                    pShaderBytecode: bytes.as_ptr().cast(),
+                    BytecodeLength: bytes.len(),
+                };
+            }
             stages
                 .get(i)
                 .and_then(|&(s, _, quad)| translation(s, quad))
@@ -924,31 +978,44 @@ impl HostPipeline {
                     }
                 })
         };
-        if compute.is_some() {
-            let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
-                // SAFETY: a borrowed pointer the description never releases.
-                pRootSignature: unsafe { std::mem::transmute_copy(&root) },
-                CS: code(0),
-                ..Default::default()
-            };
-            let bytes = code_bytes(&desc.CS);
-            let name = super::blobs::name("compute", &root_blob, &[&bytes], "");
-            #[cfg(feature = "bench")]
-            super::analysis::record(&shaders[0].hash, &name, &root_blob, &bytes);
-            drop(bytes);
-            // Before the host compiles it: a crash in the driver's compiler
-            // leaves this line without the "made" line after it.
-            tracing::trace!(?shaders, "host pipeline: creating");
-            let made = super::blobs::pipeline(
-                &name,
-                "compute",
-                // SAFETY: the description points at live data; the cached
-                // blob outlives the call.
-                |cached| unsafe {
-                    host.device
-                        .CreateComputePipelineState(&*with_cached(&desc, cached, |d, c| {
-                            d.CachedPSO = c
-                        }))
+        if let Some(cs) = compute {
+            let made = compute_with_ray_fallback(
+                &cs.hash,
+                &root_blob,
+                &translation(cs, false)?.host.dxil,
+                |bytes| {
+                    let original = crate::shader_replace::ray_fallback(&cs.hash, bytes);
+                    if original.is_some() {
+                        // SAFETY: the device outlives this entire creation.
+                        unsafe { host.device.GetDeviceRemovedReason()? };
+                    }
+                    Ok(original)
+                },
+                |name, bytes| {
+                    let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
+                        // SAFETY: a borrowed pointer the description never releases.
+                        pRootSignature: unsafe { std::mem::transmute_copy(&root) },
+                        CS: D3D12_SHADER_BYTECODE {
+                            pShaderBytecode: bytes.as_ptr().cast(),
+                            BytecodeLength: bytes.len(),
+                        },
+                        ..Default::default()
+                    };
+                    #[cfg(feature = "bench")]
+                    super::analysis::record(&cs.hash, name, &root_blob, bytes);
+                    // A driver crash leaves this line without a "made" line.
+                    tracing::trace!(?shaders, "host pipeline: creating");
+                    super::blobs::pipeline(name, "compute", |cached| {
+                        // SAFETY: the description points at live data. Both
+                        // shader and cached blob outlive this synchronous call.
+                        unsafe {
+                            host.device.CreateComputePipelineState(&*with_cached(
+                                &desc,
+                                cached,
+                                |d, c| d.CachedPSO = c,
+                            ))
+                        }
+                    })
                 },
             );
             let pso = match made {
@@ -964,7 +1031,37 @@ impl HostPipeline {
             };
             tracing::trace!(?shaders, "host pipeline: made");
             crate::host::name(&pso, || format!("{shaders:?}"));
+            let resolved = if crate::native_pass::resolved::enabled() && host.is_amd() {
+                let stage = &bound[0];
+                crate::native_pass::resolved::Pass::prepare(
+                    stage,
+                    &stage.shader.container,
+                    None,
+                    packet_param,
+                    |bytes| {
+                        crate::native_pass::companion(
+                            &host.device,
+                            &root,
+                            bytes,
+                            &stage.shader.hash,
+                        )
+                    },
+                )
+            } else {
+                None
+            };
             return Some(HostPipeline {
+                resolved,
+                light_records: None,
+                mesh_constants: None,
+                native_pass: crate::native_pass::Candidate::prepare(
+                    &host.device,
+                    &root,
+                    &root_blob,
+                    &bound[0],
+                    &bound[0].shader.container,
+                    &samplers,
+                ),
                 depth_bias: None,
                 _shared_shadow: None,
                 compute: true,
@@ -1016,30 +1113,81 @@ impl HostPipeline {
             D3D12_PIPELINE_STATE_FLAG_NONE
         };
         if mesh.is_some() {
-            // "triangles": the stream names its topology (`mesh_pipeline`).
-            let name = super::blobs::name(
-                "mesh triangles",
-                &root_blob,
-                &[&code_bytes(&code(0)), &code_bytes(&code(1))],
-                &state,
-            );
             // Before the host compiles it: a crash in the driver's compiler
             // leaves this line without the "made" line after it.
             tracing::trace!(?shaders, "host pipeline: creating");
-            let made = shadow_pipeline(&name, depth_bias.is_some(), || {
-                mesh_pipeline(
-                    &host.device,
-                    &root,
-                    code(0),
-                    code(1),
-                    g,
-                    raster,
-                    flags,
-                    sample_mask,
-                    depth_bounds,
-                    &name,
+            let make = |signature: &ID3D12RootSignature,
+                        blob: &[u8],
+                        ms: D3D12_SHADER_BYTECODE,
+                        share: bool| {
+                let name = super::blobs::name(
+                    "mesh triangles",
+                    blob,
+                    &[&code_bytes(&ms), &code_bytes(&code(1))],
+                    &state,
+                );
+                shadow_pipeline(&name, share, || {
+                    mesh_pipeline(
+                        &host.device,
+                        signature,
+                        ms,
+                        code(1),
+                        g,
+                        raster,
+                        flags,
+                        sample_mask,
+                        depth_bounds,
+                        &name,
+                    )
+                })
+            };
+            // A private pair may use one extra two-DWORD raw root. Publish
+            // the extended signature only if both PSOs were accepted.
+            let mut extended = None;
+            let mesh_constants = if crate::native_pass::mesh_constants::enabled()
+                && host.is_amd()
+                && !quad
+                && linked.is_none()
+                && packet_param.is_none()
+                && fits_packet_root(&params, false)
+            {
+                crate::native_pass::mesh_constants::Pass::prepare(
+                    &bound[0],
+                    &bound[0].shader.container,
+                    params.len() as u32,
+                    |bytes| {
+                        params.push(D3D12_ROOT_PARAMETER1 {
+                            ParameterType: D3D12_ROOT_PARAMETER_TYPE_SRV,
+                            Anonymous: D3D12_ROOT_PARAMETER1_0 {
+                                Descriptor: D3D12_ROOT_DESCRIPTOR1 {
+                                    ShaderRegister: u32::from(vint_shader::emit::CONSTANT_SRV),
+                                    RegisterSpace: ROOT_CBV_SPACE,
+                                    Flags: D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
+                                },
+                            },
+                            ShaderVisibility: D3D12_SHADER_VISIBILITY_MESH,
+                        });
+                        let (signature, blob) =
+                            root_signature(&host.device, &params, &samplers, false).ok()?;
+                        let ms = D3D12_SHADER_BYTECODE {
+                            pShaderBytecode: bytes.as_ptr().cast(),
+                            BytecodeLength: bytes.len(),
+                        };
+                        let candidate = make(&signature, &blob, ms, false).ok()?.0;
+                        let control = make(&signature, &blob, code(0), depth_bias.is_some()).ok()?;
+                        extended = Some((signature, control));
+                        Some(candidate)
+                    },
                 )
-            });
+            } else {
+                None
+            };
+            let made = if let Some((signature, control)) = extended {
+                root = signature;
+                Ok(control)
+            } else {
+                make(&root, &root_blob, code(0), depth_bias.is_some())
+            };
             let (pso, shared) = match made {
                 Ok(pso) => pso,
                 // Its blob is on disk: not made now (`super::blobs::unless_on_disk`).
@@ -1053,6 +1201,10 @@ impl HostPipeline {
             tracing::trace!(?shaders, "host mesh pipeline: made");
             crate::host::name(&pso, || format!("{shaders:?}"));
             return Some(HostPipeline {
+                native_pass: None,
+                resolved: None,
+                light_records: None,
+                mesh_constants,
                 depth_bias,
                 _shared_shadow: shared,
                 compute: false,
@@ -1139,6 +1291,25 @@ impl HostPipeline {
             ),
         };
         let make = |desc: &D3D12_GRAPHICS_PIPELINE_STATE_DESC, name: &str| {
+            #[cfg(feature = "bench")]
+            if let Some(ps) = find("pixel") {
+                super::analysis::pixel(&ps.hash, name, &root_blob, || {
+                    (
+                        code_bytes(&desc.VS),
+                        code_bytes(&desc.PS),
+                        (desc.GS.BytecodeLength > 0).then(|| code_bytes(&desc.GS)),
+                        format!(
+                            "vertex={} inputs={} topology={} targets={:?} depth={} samples={}\n{state}",
+                            stages[0].0.hash,
+                            desc.InputLayout.NumElements,
+                            desc.PrimitiveTopologyType.0,
+                            &desc.RTVFormats[..desc.NumRenderTargets.min(8) as usize],
+                            desc.DSVFormat.0,
+                            desc.SampleDesc.Count
+                        ),
+                    )
+                });
+            }
             shadow_pipeline(name, depth_bias.is_some(), || {
                 if depth_bounds {
                     return graphics_depth_bounds_pipeline(
@@ -1167,7 +1338,8 @@ impl HostPipeline {
         // Before the host compiles it: a crash in the driver's compiler
         // leaves this line without the "made" line after it.
         tracing::trace!(?shaders, "host pipeline: creating");
-        let mut made = make(&desc, &name(rect_gs.as_ref()));
+        let first_name = name(rect_gs.as_ref());
+        let mut made = make(&desc, &first_name);
         if made.is_err() && super::blobs::passed_over() {
             // Its blob is on disk: not made now (`super::blobs::unless_on_disk`).
             return None;
@@ -1203,7 +1375,89 @@ impl HostPipeline {
             cull = g.rasterizer.CullMode.0,
             "host pipeline: graphics state"
         );
+        // The companion keeps the complete VS, rectangle GS and graphics
+        // state. Feed its own PS bytes into a separate ordinary blob key.
+        let material = |pixel: &[u8]| {
+            let variant = with_cached(&desc, None, |d, _| {
+                d.PS = D3D12_SHADER_BYTECODE {
+                    pShaderBytecode: pixel.as_ptr().cast(),
+                    BytecodeLength: pixel.len(),
+                };
+            });
+            let key = super::blobs::name(
+                "graphics rectangles",
+                &root_blob,
+                &[&code_bytes(&variant.VS), pixel, &code_bytes(&variant.GS)],
+                &state,
+            );
+            match make(&variant, &key) {
+                Ok((material, _)) => Some(material),
+                Err(error) => {
+                    tracing::warn!(%error, "material companion PSO unavailable");
+                    None
+                }
+            }
+        };
+        let (light_records, resolved) = if (crate::native_pass::light_records::enabled()
+            || crate::native_pass::resolved::enabled())
+            && host.is_amd()
+            && depth_bias.is_none()
+            && quad_stage.is_none()
+            && rect_gs.is_some()
+            && bound.len() == 2
+            && bound[0].shader.hash == crate::native_pass::light_records::VERTEX
+        {
+            let ps = &bound[1];
+            // For grouped reads the resolved companion can supply both
+            // paths from one packet. A separate decoder still owns its PSO.
+            let grouped = crate::native_pass::light_records::grouped();
+            let lut = crate::native_pass::resolved::enabled();
+            let records = || {
+                crate::native_pass::light_records::enabled()
+                    .then(|| {
+                        crate::native_pass::light_records::Pass::prepare(
+                            &host.device,
+                            &root_blob,
+                            ps,
+                            &ps.shader.container,
+                            material,
+                        )
+                    })
+                    .flatten()
+            };
+            let resolve = || {
+                crate::native_pass::resolved::Pass::prepare(
+                    ps,
+                    &ps.shader.container,
+                    // Validate the unmodified parameters against the pinned
+                    // material ABI. Only the unused private b13 can follow.
+                    Some(base_signature.as_deref().unwrap_or(&root_blob)),
+                    packet_param,
+                    material,
+                )
+                .filter(|pass| !bound[0].root_srvs.iter().any(|&(_, p)| p == pass.shifts))
+            };
+            if grouped && lut {
+                let resolved = resolve();
+                let light_records = if resolved.is_none() { records() } else { None };
+                (light_records, resolved)
+            } else {
+                let light_records = records();
+                let resolved = if light_records.is_none() && lut {
+                    resolve()
+                } else {
+                    None
+                };
+                (light_records, resolved)
+            }
+        } else {
+            (None, None)
+        };
         Some(HostPipeline {
+            native_pass: None,
+            light_records,
+            mesh_constants: None,
+            resolved,
             depth_bias,
             _shared_shadow: shared,
             compute: false,
@@ -1537,6 +1791,108 @@ fn code_bytes(code: &D3D12_SHADER_BYTECODE) -> Vec<u8> {
         .to_vec()
 }
 
+/// A refused optional ray shader can use the original replacement under
+/// its own cache name. Never intercept warm skips or device failures.
+fn compute_with_ray_fallback<T>(
+    hash: &str,
+    root: &[u8],
+    bytes: &[u8],
+    fallback: impl FnOnce(&[u8]) -> windows::core::Result<Option<&'static [u8]>>,
+    mut create: impl FnMut(&str, &[u8]) -> windows::core::Result<T>,
+) -> windows::core::Result<T> {
+    use windows::Win32::{
+        Foundation::{E_INVALIDARG, E_NOTIMPL},
+        Graphics::Dxgi::DXGI_ERROR_UNSUPPORTED,
+    };
+    let mut make = |code: &[u8]| {
+        let name = super::blobs::name("compute", root, &[code], "");
+        create(&name, code)
+    };
+    match make(bytes) {
+        Err(error)
+            if matches!(
+                error.code(),
+                E_INVALIDARG | E_NOTIMPL | DXGI_ERROR_UNSUPPORTED
+            ) && !super::blobs::passed_over() =>
+        {
+            let Some(original) = fallback(bytes)? else {
+                return Err(error);
+            };
+            tracing::warn!(hash, %error, "optional ray shader refused, retrying original replacement");
+            make(original)
+        }
+        result => result,
+    }
+}
+
+#[test]
+fn ray_driver_rejection_retries_only_original_under_its_own_blob_name() {
+    use windows::Win32::{
+        Foundation::{E_ABORT, E_INVALIDARG, E_NOTIMPL, E_OUTOFMEMORY},
+        Graphics::Dxgi::{DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_UNSUPPORTED},
+    };
+    const ORIGINAL: &[u8] = b"reviewed control";
+    const TRIAL: &[u8] = b"optional";
+    for error in [E_INVALIDARG, E_NOTIMPL, DXGI_ERROR_UNSUPPORTED] {
+        let mut calls = Vec::new();
+        compute_with_ray_fallback(
+            "test",
+            b"root",
+            TRIAL,
+            |code| {
+                assert_eq!(code, TRIAL);
+                Ok(Some(ORIGINAL))
+            },
+            |name, bytes| {
+                calls.push(name.to_owned());
+                if bytes == TRIAL {
+                    Err(error.into())
+                } else {
+                    Ok(())
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            calls,
+            [TRIAL, ORIGINAL].map(|code| super::blobs::name("compute", b"root", &[code], ""))
+        );
+        let refused = compute_with_ray_fallback::<()>(
+            "test",
+            b"root",
+            TRIAL,
+            |_| Ok(None),
+            |_, _| Err(error.into()),
+        );
+        assert_eq!(refused.unwrap_err().code(), error);
+    }
+    for error in [E_ABORT, E_OUTOFMEMORY, DXGI_ERROR_DEVICE_REMOVED] {
+        let refused = compute_with_ray_fallback::<()>(
+            "test",
+            b"root",
+            TRIAL,
+            |_| panic!("invalid retry"),
+            |_, _| Err(error.into()),
+        );
+        assert_eq!(refused.unwrap_err().code(), error);
+    }
+    let refused = compute_with_ray_fallback::<()>(
+        "test",
+        b"root",
+        TRIAL,
+        |_| Ok(Some(ORIGINAL)),
+        |_, code| {
+            Err(if code == TRIAL {
+                E_INVALIDARG
+            } else {
+                E_OUTOFMEMORY
+            }
+            .into())
+        },
+    );
+    assert_eq!(refused.unwrap_err().code(), E_OUTOFMEMORY);
+}
+
 /// Whether the driver suspended the device (DXGI_ERROR_DEVICE_SUSPENDED,
 /// 0x887A0005) or removed it (DXGI_ERROR_DEVICE_REMOVED, 0x887A0006): the
 /// card's driver stopped the device while the shaders were being built, so
@@ -1551,6 +1907,202 @@ fn suspended(code: windows::core::HRESULT) {
             error = ?code,
             "the driver stopped the device while building the shaders (the card's own compiler is overloaded): every shader after this is refused until the device is back. Lower the shader workers (VINT_PRELOAD_THREADS=4) or wait for the driver to recover"
         );
+    }
+}
+
+/// A private compute signature, separate from the original PSO and its
+/// blob key. Use the same heap flags and static sampler definitions.
+pub(crate) fn compact_root(
+    device: &ID3D12Device,
+    words: usize,
+    samplers: &[D3D12_STATIC_SAMPLER_DESC],
+    views: usize,
+) -> Option<ID3D12RootSignature> {
+    if !(8..=64).contains(&words)
+        || words % 4 != 0
+        || views > vint_shader::emit::CONSTANT_VIEWS
+        || words + 2 * views > 64
+    {
+        return None;
+    }
+    let constants = D3D12_ROOT_PARAMETER1 {
+        ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+        Anonymous: D3D12_ROOT_PARAMETER1_0 {
+            Constants: D3D12_ROOT_CONSTANTS {
+                ShaderRegister: 0,
+                RegisterSpace: USER_DATA_SPACE,
+                Num32BitValues: words as u32,
+            },
+        },
+        ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+    };
+    let mut params = vec![constants];
+    for i in 0..views {
+        params.push(D3D12_ROOT_PARAMETER1 {
+            ParameterType: D3D12_ROOT_PARAMETER_TYPE_SRV,
+            Anonymous: D3D12_ROOT_PARAMETER1_0 {
+                Descriptor: D3D12_ROOT_DESCRIPTOR1 {
+                    ShaderRegister: u32::from(vint_shader::emit::CONSTANT_SRV) + i as u32,
+                    RegisterSpace: ROOT_CBV_SPACE,
+                    Flags: D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
+                },
+            },
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+        });
+    }
+    match root_signature(device, &params, samplers, true) {
+        Ok((root, _)) => Some(root),
+        Err(error) => {
+            suspended(error.code());
+            tracing::warn!(%error, "native compact root unavailable");
+            None
+        }
+    }
+}
+
+fn fits_packet_root(params: &[D3D12_ROOT_PARAMETER1], payload: bool) -> bool {
+    // 64 DWORD limit less the private two-DWORD CBV and any SRV roots.
+    let mut left = 62u32
+        - if payload {
+            2 * vint_shader::emit::CONSTANT_VIEWS as u32
+        } else {
+            0
+        };
+    for p in params {
+        let cost = match p.ParameterType {
+            D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE => 1,
+            // SAFETY: this parameter selects the 32BitConstants union arm.
+            D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS => unsafe {
+                p.Anonymous.Constants.Num32BitValues
+            },
+            D3D12_ROOT_PARAMETER_TYPE_CBV
+            | D3D12_ROOT_PARAMETER_TYPE_SRV
+            | D3D12_ROOT_PARAMETER_TYPE_UAV => 2,
+            _ => return false,
+        };
+        let Some(new) = left.checked_sub(cost) else {
+            return false;
+        };
+        left = new;
+    }
+    true
+}
+
+fn append_packet_root(params: &mut Vec<D3D12_ROOT_PARAMETER1>, compute: bool, payload: bool) {
+    let packet = packet_cbv(compute);
+    params.push(packet);
+    if payload {
+        for i in 0..vint_shader::emit::CONSTANT_VIEWS {
+            params.push(D3D12_ROOT_PARAMETER1 {
+                ParameterType: D3D12_ROOT_PARAMETER_TYPE_SRV,
+                Anonymous: D3D12_ROOT_PARAMETER1_0 {
+                    Descriptor: D3D12_ROOT_DESCRIPTOR1 {
+                        ShaderRegister: u32::from(vint_shader::emit::CONSTANT_SRV) + i as u32,
+                        RegisterSpace: ROOT_CBV_SPACE,
+                        Flags: D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
+                    },
+                },
+                ShaderVisibility: packet.ShaderVisibility,
+            });
+        }
+    }
+}
+
+fn packet_cbv(compute: bool) -> D3D12_ROOT_PARAMETER1 {
+    D3D12_ROOT_PARAMETER1 {
+        ParameterType: D3D12_ROOT_PARAMETER_TYPE_CBV,
+        Anonymous: D3D12_ROOT_PARAMETER1_0 {
+            Descriptor: D3D12_ROOT_DESCRIPTOR1 {
+                ShaderRegister: u32::from(vint_shader::emit::RESOLVED_CBV),
+                RegisterSpace: ROOT_CBV_SPACE,
+                Flags: D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
+            },
+        },
+        ShaderVisibility: if compute {
+            D3D12_SHADER_VISIBILITY_ALL
+        } else {
+            D3D12_SHADER_VISIBILITY_PIXEL
+        },
+    }
+}
+
+/// Rebuild the same extended signature from the replay's pinned control.
+#[cfg(test)]
+pub(crate) fn packet_replay_root(
+    device: &ID3D12Device,
+    serialized: &[u8],
+    compute: bool,
+    payload: bool,
+) -> anyhow::Result<ID3D12RootSignature> {
+    use windows::core::Interface;
+    // SAFETY: the deserializer owns every nested pointer through the call
+    // to root_signature. A zero-length sampler range may have a null base.
+    unsafe {
+        let mut raw = std::ptr::null_mut();
+        D3D12CreateVersionedRootSignatureDeserializer(
+            serialized.as_ptr().cast(),
+            serialized.len(),
+            &ID3D12VersionedRootSignatureDeserializer::IID,
+            &mut raw,
+        )?;
+        anyhow::ensure!(!raw.is_null());
+        let reader = ID3D12VersionedRootSignatureDeserializer::from_raw(raw);
+        let desc = reader.GetRootSignatureDescAtVersion(D3D_ROOT_SIGNATURE_VERSION_1_1)?;
+        anyhow::ensure!(!desc.is_null());
+        let src = &(*desc).Anonymous.Desc_1_1;
+        anyhow::ensure!(src.NumParameters == if compute { 3 } else { 5 });
+        let mut params =
+            std::slice::from_raw_parts(src.pParameters, src.NumParameters as usize).to_vec();
+        let samplers = if src.NumStaticSamplers == 0 {
+            &[]
+        } else {
+            std::slice::from_raw_parts(src.pStaticSamplers, src.NumStaticSamplers as usize)
+        };
+        anyhow::ensure!(fits_packet_root(&params, payload));
+        let (_, original) = root_signature(device, &params, samplers, compute)?;
+        anyhow::ensure!(original == serialized, "root did not round trip");
+        append_packet_root(&mut params, compute, payload);
+        Ok(root_signature(device, &params, samplers, compute)?.0)
+    }
+}
+
+#[test]
+fn packet_root_respects_dword_limit_and_stage_visibility() {
+    let words = |num| D3D12_ROOT_PARAMETER1 {
+        ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+        Anonymous: D3D12_ROOT_PARAMETER1_0 {
+            Constants: D3D12_ROOT_CONSTANTS {
+                Num32BitValues: num,
+                ..Default::default()
+            },
+        },
+        ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+    };
+    let cbv = packet_cbv(false);
+    assert_eq!(cbv.ShaderVisibility, D3D12_SHADER_VISIBILITY_PIXEL);
+    assert_eq!(
+        packet_cbv(true).ShaderVisibility,
+        D3D12_SHADER_VISIBILITY_ALL
+    );
+    assert!(fits_packet_root(&[words(60), cbv], false));
+    assert!(!fits_packet_root(&[words(61), cbv], false));
+    assert!(!fits_packet_root(&[words(u32::MAX)], false));
+    assert!(fits_packet_root(&[words(50), cbv], true));
+    assert!(!fits_packet_root(&[words(51), cbv], true));
+    let mut params = vec![cbv];
+    append_packet_root(&mut params, false, true);
+    assert_eq!(params.len(), 2 + vint_shader::emit::CONSTANT_VIEWS);
+    for (index, p) in params[2..].iter().enumerate() {
+        assert_eq!(p.ParameterType, D3D12_ROOT_PARAMETER_TYPE_SRV);
+        assert_eq!(p.ShaderVisibility, D3D12_SHADER_VISIBILITY_PIXEL);
+        // SAFETY: index is inside the appended SRV range.
+        let desc = unsafe { p.Anonymous.Descriptor };
+        assert_eq!(
+            desc.ShaderRegister,
+            u32::from(vint_shader::emit::CONSTANT_SRV) + index as u32
+        );
+        assert_eq!(desc.RegisterSpace, ROOT_CBV_SPACE);
+        assert_eq!(desc.Flags, D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE);
     }
 }
 

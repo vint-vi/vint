@@ -1,0 +1,90 @@
+{
+  "status": "implementation-01",
+  "selected": {
+    "settings": "L1",
+    "pictureEditor": "L3",
+    "performance": ["H1", "H2", "H3"],
+    "preparation": "P1",
+    "notices": ["N1", "N2"]
+  },
+  "units": "reference pixels, top-left origin",
+  "reference": {
+    "width": 2560,
+    "height": 1440,
+    "sampledSrgb": {
+      "ink": "#2D2D41",
+      "paper": "#FFFFFF",
+      "control": "#FFD3FF",
+      "bottomLeft": "#664079",
+      "topLeft": "#975DA1",
+      "topRight": "#DE7BCF"
+    },
+    "settings": {
+      "marginX": 43,
+      "titleInkY": 44,
+      "tab": { "y": 102, "height": 47, "lean": 6, "gap": 7 },
+      "sectionInkY": 258,
+      "list": { "x": 43, "width": 1249, "firstRowY": 317, "rowPitch": 91, "inset": 22, "groupGap": 68 },
+      "scrollThumb": { "x": 1302, "width": 11, "top": 232 },
+      "gutter": 282,
+      "help": { "x": 1574, "width": 943, "ruleY": 316, "firstInkY": 361, "lineHeight": 52, "previewY": 339, "previewHeight": 530 },
+      "ruleThickness": 2,
+      "pageCountInkY": 1160,
+      "choice": { "valueRight": 1010, "currentX": 1046, "slashX": 1086, "totalX": 1124, "leftX": 1190, "rightX": 1239 },
+      "slider": { "width": 240, "height": 18, "thumbWidth": 8, "thumbHeight": 28 },
+      "switch": { "width": 82, "height": 40, "knob": 28 },
+      "radio": { "diameter": 44, "dot": 28 },
+      "prompt": { "diameter": 40, "gap": 14, "stackPitch": 69, "lastCenterX": 2488, "lastCenterY": 1382 }
+    },
+    "calibration": { "x": 43, "y": 37, "width": 693, "height": 528 },
+    "pauseCrop": { "width": 2531, "height": 1168, "railWidth": 696, "rowPitch": 96, "focusWidth": 640, "focusHeight": 85 },
+    "mapHeaderHeight": 123
+  },
+  "motion": {
+    "enterMs": 185, "exitMs": 145, "tabFadeMs": 150, "launcherPageMs": 130,
+    "minScale": 0.96, "perspective": 0.045, "desktopSkewDegrees": 2
+  },
+  "controller": {
+    "xbox": { "settings": "View + Menu", "hud": "View + Y", "handoff": "RS" },
+    "dualSense": { "settings": "Create + Options", "hud": "Create + Triangle", "handoff": "R3" }
+  },
+  "proposal": {
+    "scale": "min(outputWidth / 2560, outputHeight / 1440)",
+    "surface": { "fill": "#26263D", "opacity": 0.8, "radius": 0, "secondaryText": "#BCBDD3", "attention": "#FFFA94" },
+    "launcherSidebar": {
+      "units": "DIP", "fill": "#26263D", "opacity": 1,
+      "wordmark": { "text": "VINT", "family": "Bebas Neue", "fill": null, "stroke": "#FEB5ED", "strokeWidth": 2, "canvas": [155, 55], "capHeight": 49, "heightScale": 0.7 },
+      "subtitle": { "text": "Launcher", "family": "Kumbh Sans", "weight": 500, "fill": "#FFFFFF" },
+      "regular": { "width": 155, "subtitleSize": 17 },
+      "short": { "width": 120, "subtitleSize": 15 },
+      "compact": { "width": 56, "subtitleSize": 11 }
+    },
+    "sharedSurface": {
+      "appliesTo": ["pictureEditor", "compactHud", "expandedHud", "preparation", "notices"],
+      "opacitySource": "user preference in runtime, surface.opacity in review",
+      "bareFpsBackground": false,
+      "contentOpacity": 1
+    },
+    "pictureEditor": {
+      "x": 43, "y": 37, "xWithHud": 1753, "width": 764, "height": 530,
+      "focus": { "insetX": 22, "offsetY": 197, "height": 137 },
+      "gameControl": { "rowTintOpacity": 0.09, "accentWidth": 6 },
+      "toggle": { "gamepad": "RS / R3", "keyboard": "F6", "scope": "picture editor only" }
+    },
+    "focus": {
+      "radius": 0,
+      "text": "#2D2D41",
+      "stops": [[0, "#FFFFFF"], [0.78, "#FFFFFF"], [0.91, "#FFE4FF"], [1, "#E4BCE6"]]
+    },
+    "type": {
+      "display": { "family": "Bebas Neue", "weight": 400, "widthScale": 1.095, "size": 49, "targetCapHeight": 35, "case": "uppercase" },
+      "tabAndPrompt": { "inherit": "display", "size": 35, "targetCapHeight": 25 },
+      "body": { "family": "Kumbh Sans", "weight": 500, "size": 34, "focusWeight": 400, "emphasisWeight": 700 },
+      "figures": { "family": "VINT Figures", "cellWidth": 12, "em": 19, "fixedDigitAdvance": true },
+      "telemetry": { "label": 22, "value": 19, "rate": 38, "pitch": 22, "compactScale": 1.16, "expandedScale": 1.02, "bareScale": 1.52 },
+      "runtimeScale": { "settingsType": 0.85, "picture": 1.18, "preparation": 1.2, "notice": 1.2 }
+    },
+    "hud": { "x": 43, "y": 37, "compactWidth": 552, "expandedWidth": 776, "rateSize": 82, "bareOutline": 5 },
+    "top": { "centerX": 1280, "y": 37, "progressWidth": 904, "progressTrackHeight": 16, "noticeAccentWidth": 7, "noticeHeight": 88, "noticeWithDetailHeight": 143 }
+  }
+}

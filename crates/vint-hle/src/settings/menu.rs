@@ -1,7 +1,7 @@
 //! The settings menu over the game: toggled with F10, driven by a pad's
 //! d-pad or left stick, A and B and the shoulders, or by the keyboard's
 //! arrows, Enter, Escape, Tab and the page keys (`crate::modules::gameinput`
-//! gives the buttons held at each of its polls). While it is open the
+//! gives the buttons held at each of its polls). While the menu owns input the
 //! title gets no pad or keyboard input. At close
 //! only the keys and buttons still held wait for release. Drawn by
 //! `vint_gpu::overlay`.
@@ -35,6 +35,8 @@ pub const TOGGLE: u32 = 0x100;
 /// the bound camera key directly, leaving F7 available for other hooks.
 pub const FIRST_PERSON: u32 = 0x200;
 
+pub const HANDOFF: u32 = 0x400;
+
 const DIRECTIONS: u32 = UP | DOWN | LEFT | RIGHT;
 /// A direction held repeats after this, then this often.
 const REPEAT_AFTER: Duration = Duration::from_millis(350);
@@ -42,21 +44,22 @@ const REPEAT_EVERY: Duration = Duration::from_millis(90);
 
 const COLUMNS: u16 = 76;
 /// Options shown at once; the list scrolls past them.
-const VISIBLE: usize = 14;
+const VISIBLE: usize = 10;
 const LABEL_AT: u16 = 2;
 const VALUE_AT: u16 = 34;
 const WHEN_AT: u16 = 60;
 /// Rows of the selected option's description.
-const ABOUT_ROWS: usize = 2;
+const ABOUT_ROWS: usize = 3;
 /// Rows of when its change takes effect.
 const EFFECT_ROWS: usize = 2;
 
-const PAGE_COUNT: usize = 5;
+const PAGE_COUNT: usize = 6;
 const TAB_PICTURE: usize = 0;
 const TAB_CONTROLS: usize = 1;
 const TAB_UNTESTED: usize = 2;
 const TAB_HUD: usize = 3;
 const TAB_PAD: usize = 4;
+const TAB_EXPERIMENTS: usize = 5;
 /// The pages' names in the title row, as translation keys.
 const TAB_NAMES: [&str; PAGE_COUNT] = [
     "menu.tab.picture",
@@ -64,6 +67,7 @@ const TAB_NAMES: [&str; PAGE_COUNT] = [
     "menu.tab.untested",
     "menu.tab.hud",
     "menu.tab.pad",
+    "menu.tab.experiments",
 ];
 
 /// Recording actions come first. They never edit hud.ini or change the F9 mode.
@@ -135,6 +139,7 @@ static CONTROL_ROWS: LazyLock<Vec<ControlRow>> = LazyLock::new(|| {
 #[derive(Clone, Copy, Debug)]
 struct Rebind {
     control_idx: usize,
+    pad_key: usize,
     /// Wait for the Enter/A press that started rebinding to be released first.
     wait_release: bool,
 }
@@ -142,6 +147,7 @@ struct Rebind {
 #[derive(Default)]
 pub(super) struct Menu {
     open: bool,
+    pinned: bool,
     page: usize,
     /// Per page: the option the cursor is on and the first one shown.
     cursor: [usize; PAGE_COUNT],
@@ -166,11 +172,24 @@ pub(super) struct Menu {
     profile: Option<(profile::Status, Instant)>,
 }
 
-/// The options of a settings page (`TAB_PICTURE` or `TAB_UNTESTED`), by index.
+static BIND_KEYS: LazyLock<Vec<u8>> = LazyLock::new(|| {
+    (b'A'..=b'Z')
+        .chain(b'0'..=b'9')
+        .chain([
+            32, 16, 17, 18, 20, 8, 9, 13, 33, 34, 35, 36, 37, 38, 39, 40, 45, 1, 2, 4, 5, 6, 14, 15,
+        ])
+        .chain(0x70..=0x7B)
+        .filter(|&vk| vk != 0x79)
+        .chain([46])
+        .collect()
+});
+
+/// The options of a settings page, by index.
 fn on_page(s: &State, page: usize) -> Vec<usize> {
     let target = match page {
         TAB_PICTURE => Page::Picture,
         TAB_UNTESTED => Page::Untested,
+        TAB_EXPERIMENTS => Page::Experiments,
         _ => return Vec::new(),
     };
     (0..s.opts.len())
@@ -330,6 +349,8 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
     if ASK_QUIT.swap(false, std::sync::atomic::Ordering::Relaxed)
         && let Some(at) = CONTROL_ROWS.iter().position(|&r| r == ControlRow::Quit)
     {
+        discard_preview(s);
+        s.menu.pinned = false;
         s.menu.open = true;
         super::set_menu_open(true);
         s.menu.page = TAB_CONTROLS;
@@ -361,7 +382,32 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
             return true;
         }
         let mouse_vk = mnk::take_rebind_mouse_vk();
-        let key_vk = raw_vks.iter().copied().find(|&vk| vk != 0x79); // Ignore F10 itself during rebind.
+        // A controller-only player can also assign a keyboard or mouse
+        // binding. A real keyboard key keeps priority over the selector.
+        let pressed = held & !s.menu.held;
+        s.menu.held = held;
+        let key_vk = raw_vks.iter().copied().find(|&vk| vk != 0x79).or_else(|| {
+            if pressed & (BACK | TOGGLE) != 0 {
+                return Some(0x1B);
+            }
+            if pressed & CONFIRM != 0 {
+                return Some(BIND_KEYS[rb.pad_key]);
+            }
+            if pressed & DIRECTIONS != 0 {
+                let step = if pressed & (UP | DOWN) != 0 { 10 } else { 1 };
+                let n = BIND_KEYS.len();
+                rb.pad_key = (rb.pad_key
+                    + if pressed & (UP | LEFT) != 0 {
+                        n - step
+                    } else {
+                        step
+                    })
+                    % n;
+                s.menu.rebind = Some(rb);
+                show(s);
+            }
+            None
+        });
         if let Some(vk) = mouse_vk.or(key_vk) {
             s.menu.rebind = None;
             mnk::set_capturing_rebind(false);
@@ -420,7 +466,7 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
     {
         s.menu.held = held;
         let raw = padcfg::menu_raw();
-        if raw_vks.contains(&0x1B) || pb.since.elapsed() >= PAD_BIND_WAIT {
+        if raw_vks.contains(&0x1B) || held & TOGGLE != 0 || pb.since.elapsed() >= PAD_BIND_WAIT {
             s.menu.pad_bind = None;
             s.menu.rebind_swallow = true;
             s.menu.note = Some(vint_core::i18n::text("menu.pad.bind.cancelled").to_owned());
@@ -486,10 +532,17 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
         // (What was held as it closed waits for its release in the input hub: `HELD_AT_CLOSE`.)
         return false;
     }
+    if pressed & HANDOFF != 0 && s.menu.page == TAB_PICTURE && s.menu.edit.is_some() {
+        s.menu.pinned = !s.menu.pinned;
+        s.menu.repeat = None;
+        super::set_menu_open(!s.menu.pinned);
+        show(s);
+        return true;
+    }
     let now = Instant::now();
-    let mut act = pressed;
+    let mut act = if s.menu.pinned { 0 } else { pressed & !HANDOFF };
     match s.menu.repeat {
-        _ if pressed & DIRECTIONS != 0 => {
+        _ if !s.menu.pinned && pressed & DIRECTIONS != 0 => {
             let d = pressed & DIRECTIONS;
             s.menu.repeat = Some((d & d.wrapping_neg(), now + REPEAT_AFTER));
         }
@@ -501,7 +554,9 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
         _ => {}
     }
     if act != 0 {
-        act_on(s, act);
+        if !picture_action(s, act) {
+            act_on(s, act);
+        }
         if s.menu.open {
             show(s);
         }
@@ -522,7 +577,7 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
             show(s);
         }
     }
-    true
+    !s.menu.pinned
 }
 
 pub(super) fn reset_previous(s: &mut State) {
@@ -536,6 +591,8 @@ pub(super) fn reset_previous(s: &mut State) {
 }
 
 fn close(s: &mut State) {
+    discard_preview(s);
+    s.menu.pinned = false;
     s.menu.open = false;
     s.menu.pad_bind = None;
     super::set_menu_open(false);
@@ -616,6 +673,23 @@ fn act_on(s: &mut State, act: u32) {
     let list = on_page(s, page);
     let at = s.menu.cursor[page].min(list.len().saturating_sub(1));
     let Some(&o) = list.get(at) else { return };
+    // Left/right jump between common display rates. Up/down retain
+    // single-FPS precision, including custom values from the launcher.
+    if s.opts[o].def.key == "frame_rate"
+        && let Some(e) = s.menu.edit
+        && act & (LEFT | RIGHT) != 0
+    {
+        const STOPS: &[usize] = &[
+            0, 30, 40, 45, 60, 70, 75, 90, 120, 144, 165, 180, 240, 360, 480, 1000,
+        ];
+        let mut stops = std::iter::once(0).chain(STOPS.iter().map(|rate| rate + 1));
+        s.menu.edit = Some(if act & LEFT != 0 {
+            stops.rfind(|&stop| stop < e).unwrap_or(1001)
+        } else {
+            stops.find(|&stop| stop > e).unwrap_or(0)
+        });
+        return;
+    }
     let choices = s.opts[o].def.choices.len() + 1;
     match navigate(s, act, list.len(), choices) {
         Some(Confirm::Choice(e)) => change(s, o, pick(e)),
@@ -627,6 +701,252 @@ fn act_on(s: &mut State, act: u32) {
         },
         None => {}
     }
+}
+
+fn previewable(opt: &super::Opt) -> bool {
+    opt.env.is_none() && matches!(opt.def.target, Target::Exposure | Target::Sharpening
+        | Target::HdrMode | Target::HdrMapper | Target::HdrPeak | Target::HdrGame | Target::HdrUi)
+}
+
+fn preview(opt: &super::Opt, value: Pick) {
+    if previewable(opt) {
+        super::ours(opt.def, value.map(|i| opt.def.choices[i].value));
+    }
+}
+
+fn discard_preview(s: &State) {
+    if s.menu.page == TAB_PICTURE
+        && let Some(edit) = s.menu.edit
+        && let Some(&o) = on_page(s, TAB_PICTURE).get(s.menu.cursor[TAB_PICTURE])
+        && pick(edit) != s.opts[o].wanted
+    {
+        preview(&s.opts[o], s.opts[o].running);
+    }
+}
+
+// Keep the editor on screen after Apply. Never publish a reset or a new
+// preference until the complete file has been written successfully.
+fn picture_action(s: &mut State, act: u32) -> bool {
+    let Some(e) = s.menu.edit.filter(|_| s.menu.page == TAB_PICTURE) else {
+        return false;
+    };
+    let list = on_page(s, TAB_PICTURE);
+    let Some(&o) = list.get(s.menu.cursor[TAB_PICTURE]) else {
+        return false;
+    };
+    let opt = &s.opts[o];
+    let dirty = pick(e) != opt.wanted;
+    s.menu.note = None;
+    if act & BACK != 0 {
+        if dirty {
+            preview(opt, opt.running);
+        }
+        s.menu.edit = dirty.then(|| index(opt.wanted));
+    } else if act & CONFIRM != 0 {
+        if dirty {
+            let def = opt.def;
+            let mut next = s.file.clone();
+            next.set(
+                def.key,
+                pick(e).map_or("default", |i| def.choices[i].text),
+                def.page,
+            );
+            match save(&s.path, &next.text()) {
+                Ok(()) => {
+                    s.file = next;
+                    apply_change(s, o, pick(e), "saved");
+                    s.menu.note = Some("Saved".into());
+                }
+                Err(err) => s.menu.note = Some(format!("Save failed. Retry or cancel. {err}")),
+            }
+        }
+    } else if act & (PREV_PAGE | NEXT_PAGE) != 0 {
+        if dirty {
+            s.menu.note = Some("Apply or cancel before switching settings.".into());
+        } else {
+            let at = s.menu.cursor[TAB_PICTURE];
+            for i in 1..list.len() {
+                let offset = if act & NEXT_PAGE != 0 {
+                    i
+                } else {
+                    list.len() - i
+                };
+                let next = (at + offset) % list.len();
+                let option = &s.opts[list[next]];
+                if option.env.is_none() {
+                    s.menu.cursor[TAB_PICTURE] = next;
+                    s.menu.edit = Some(index(option.wanted));
+                    keep_cursor_in_view(s);
+                    break;
+                }
+            }
+        }
+    } else if act & DIRECTIONS != 0 {
+        // Auto exposure is neutral. Start with the adjacent EV step.
+        if e == 0
+            && opt.def.target == Target::Exposure
+            && let Some(zero) = opt.def.choices.iter().position(|c| c.value == 0.)
+        {
+            s.menu.edit = Some(zero + 1);
+        }
+        act_on(s, act & DIRECTIONS);
+        if let Some(value) = s.menu.edit {
+            preview(&s.opts[o], pick(value));
+        }
+    }
+    true
+}
+
+fn show_picture(s: &mut State, o: usize, e: usize) {
+    let opt = &s.opts[o];
+    let when = opt.when(s.live);
+    let pinned = s.menu.pinned;
+    let dirty = pick(e) != opt.wanted;
+    let live = dirty && previewable(opt);
+    let status = super::ours_status(opt.def.target);
+    s.menu.watch = Some((
+        opt.def.target,
+        status.clone(),
+        Instant::now() + Duration::from_millis(250),
+    ));
+    let title = vint_core::i18n::text(TAB_NAMES[TAB_PICTURE]);
+    let mut rows = vec![row(
+        Band::Title,
+        vec![
+            span(0, format!("VINT  /  {title}"), Tone::Heading),
+            span(
+                26,
+                if pinned {
+                    "Game control"
+                } else {
+                    "Menu control"
+                },
+                Tone::Value,
+            ),
+        ],
+    )];
+    let list = on_page(s, TAB_PICTURE);
+    let at = s.menu.cursor[TAB_PICTURE];
+    let neighbour = |step: usize| {
+        let opt = &s.opts[list[(at + step) % list.len()]];
+        let value = opt
+            .env
+            .as_ref()
+            .map_or_else(|| opt.display_text(opt.wanted), |v| v.0.clone());
+        row(
+            Band::Plain,
+            vec![
+                span(0, setting_label(opt.def), Tone::Dim),
+                span(23, value, Tone::Dim),
+            ],
+        )
+    };
+    rows.push(neighbour(list.len() - 1));
+    rows.push(row(
+        if pinned { Band::Plain } else { Band::Selected },
+        vec![
+            span(0, setting_label(opt.def), Tone::Text),
+            span(
+                21,
+                if pinned {
+                    opt.display_text(pick(e))
+                } else {
+                    edit_value(opt, e)
+                },
+                Tone::Value,
+            ),
+        ],
+    ));
+    let n = opt.def.choices.len();
+    if previewable(opt) && n > 1 && !matches!(opt.def.target, Target::HdrMode | Target::HdrMapper) {
+        let i = pick(e)
+            .or_else(|| opt.def.choices.iter().position(|c| c.value == 0.))
+            .unwrap_or(0);
+        let pos = (i * 65535 / (n - 1)) as u16;
+        rows.push(row(
+            Band::Meter {
+                parts: vec![(pos, overlay::accent())],
+                mark: Some(pos),
+                thick: 7,
+            },
+            vec![],
+        ));
+    }
+    rows.push(neighbour(1));
+    rows.push(rule());
+    if dirty {
+        rows.push(row(
+            Band::Plain,
+            vec![
+                span(0, if live { "Preview" } else { "Unapplied" }, Tone::Value),
+                span(
+                    12,
+                    format!("Saved   {}", opt.display_text(opt.wanted)),
+                    Tone::Text,
+                ),
+            ],
+        ));
+    }
+    if opt.queued.is_some() || opt.running != opt.wanted {
+        rows.push(row(
+            Band::Plain,
+            vec![
+                span(0, "This run", Tone::Dim),
+                span(12, opt.display_text(opt.running), Tone::Text),
+            ],
+        ));
+    }
+
+    let mut lines = |message: &str, count, tone| {
+        for line in wrap(message, 39).into_iter().take(count) {
+            rows.push(row(Band::Plain, vec![span(0, line, tone)]));
+        }
+    };
+    if let Some(note) = &s.menu.note {
+        lines(note, 2, Tone::Later);
+    }
+    if !previewable(opt) || status.is_empty() && !dirty {
+        lines(&file::when_localized(when), 3, Tone::Text);
+    }
+    lines(&status, 3, Tone::Dim);
+    rows.push(rule());
+    let sony = padcfg::playstation_names();
+    if !pinned {
+        if !dirty {
+            let tabs = if sony { "L1 / R1" } else { "LB / RB" };
+            rows.push(row(
+                Band::Plain,
+                vec![span(
+                    0,
+                    format!("{tabs}   Previous / next setting"),
+                    Tone::Dim,
+                )],
+            ));
+        }
+        let apply = if sony { "Cross" } else { "A" };
+        let back = if sony { "Circle" } else { "B" };
+        let action = if dirty { "Cancel" } else { "Back" };
+        let left = if dirty {
+            format!("{apply}/Enter Apply")
+        } else {
+            "Left / Right Adjust".into()
+        };
+        rows.push(row(
+            Band::Plain,
+            vec![span(0, format!("{left}   {back}/Esc {action}"), Tone::Text)],
+        ));
+    }
+    let stick = if sony { "R3" } else { "RS" };
+    let target = if pinned {
+        "Return to settings"
+    } else {
+        "Control game"
+    };
+    rows.push(row(
+        Band::Plain,
+        vec![span(0, format!("{stick}/F6   {target}"), Tone::Value)],
+    ));
+    overlay::show_picture(Panel { columns: 40, rows }, pinned);
 }
 
 fn control_choice_count(row: ControlRow) -> usize {
@@ -698,13 +1018,11 @@ fn control_edit_choice_text(row: ControlRow, idx: usize) -> String {
 fn apply_control_edit(s: &mut State, row: ControlRow, idx: usize) {
     if row == ControlRow::Restart {
         if idx == 1 {
-            match restart_through_launcher() {
-                // The same end as Quit's: the launcher's start waits for this process to be gone.
-                Ok(()) => crate::modules::lifecycle::end_title("restart from the menu", || {}),
-                Err(why) => {
-                    tracing::warn!(why = %why, "menu: the game could not be started again");
-                    s.menu.note = Some(vint_core::i18n::format("menu.restart.failed", &[&why]));
-                }
+            if !crate::modules::lifecycle::restart_desktop() {
+                s.menu.note = Some(vint_core::i18n::format(
+                    "menu.restart.failed",
+                    &[&"Start the game from the VINT desktop launcher."],
+                ));
             }
         }
         return;
@@ -838,6 +1156,7 @@ fn act_on_controls(s: &mut State, act: u32) {
                 let _ = mnk::take_rebind_mouse_vk();
                 s.menu.rebind = Some(Rebind {
                     control_idx,
+                    pad_key: 0,
                     wait_release: true,
                 });
                 s.menu.note = Some(
@@ -988,6 +1307,20 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
+// Keep the translated keyboard shortcuts and the original column widths.
+fn pad_hints(text: &str, playstation: bool) -> String {
+    if playstation {
+        text.replace("A/", "X/").replace("B/", "O/")
+    } else {
+        text.to_owned()
+    }
+}
+
+fn hint_row(text: &str) -> Row {
+    let hints = pad_hints(text, padcfg::playstation_names());
+    row(Band::Plain, vec![span(1, hints, Tone::Dim)])
+}
+
 fn span(column: u16, text: impl Into<String>, tone: Tone) -> Span {
     Span {
         column,
@@ -1043,7 +1376,7 @@ fn setting_about(def: &vint_game::settings::Setting) -> &str {
 
 fn title_row(page: usize) -> Row {
     let heading = vint_core::i18n::text("menu.title");
-    let mut title = vec![span(1, heading, Tone::Heading)];
+    let mut title = Vec::new();
     let names: Vec<String> = TAB_NAMES
         .iter()
         .enumerate()
@@ -1059,7 +1392,15 @@ fn title_row(page: usize) -> Row {
     // The tabs against the right edge, a column apart, after the heading whatever the language's words.
     let width = |text: &str| vint_core::i18n::display_width(text) as u16;
     let total: u16 = names.iter().map(|t| width(t) + 1).sum();
-    let mut column = COLUMNS.saturating_sub(total + 1).max(width(heading) + 3);
+    let mut column = COLUMNS.saturating_sub(total + 1).max(1);
+    let heading = if column >= width(heading) + 3 {
+        heading
+    } else {
+        "VINT"
+    };
+    if column >= width(heading) + 3 {
+        title.push(span(1, heading, Tone::Heading));
+    }
     for (i, text) in names.into_iter().enumerate() {
         let tone = if i == page { Tone::Value } else { Tone::Dim };
         let next = column + width(&text) + 1;
@@ -1174,8 +1515,14 @@ fn show_controls(s: &State) {
         } else {
             Tone::Now
         };
-        if selected && s.menu.rebind.is_some() {
-            spans.push(span(VALUE_AT, "[ Press key / mouse... ]", Tone::Later));
+        if selected && let Some(rb) = s.menu.rebind {
+            let vk = BIND_KEYS[rb.pad_key];
+            let name = if vk == 46 {
+                "Clear binding".to_owned()
+            } else {
+                mnk::vk_name(vk)
+            };
+            spans.push(span(VALUE_AT, format!("< {name} >"), Tone::Later));
             spans.push(span(WHEN_AT, "listening", Tone::Later));
         } else if selected && let Some(e) = s.menu.edit {
             spans.push(span(
@@ -1240,17 +1587,21 @@ fn show_controls(s: &State) {
     rows.push(status_row(status));
     rows.push(rule());
     let hints = if s.menu.rebind.is_some() {
-        "Press new key / mouse button / wheel   Esc cancel   Delete clear"
+        "D-pad choose key   A/Enter bind   B/Esc cancel   Delete clear"
     } else if s.menu.edit.is_some() {
         "Left/Right choose   A/Enter set   B/Esc cancel"
     } else {
-        "Up/Down move  Left/Right tab  Enter edit/rebind  Esc close  F10 hide"
+        "Up/Down move  Left/Right tab  A/Enter edit  B/Esc close  F10 hide"
     };
-    rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
-    overlay::show(Panel {
-        columns: COLUMNS,
-        rows,
-    });
+    rows.push(hint_row(hints));
+    overlay::show_settings(
+        s.menu.page,
+        padcfg::playstation_names(),
+        Panel {
+            columns: COLUMNS,
+            rows,
+        },
+    );
 }
 
 /// Editing adds two arrows. For longer localized defaults, keep the
@@ -1287,11 +1638,19 @@ fn show(s: &mut State) {
     }
     let list = on_page(s, page);
     let at = s.menu.cursor[page].min(list.len().saturating_sub(1));
+    if page == TAB_PICTURE
+        && let Some(e) = s.menu.edit
+        && let Some(&o) = list.get(at)
+    {
+        show_picture(s, o, e);
+        return;
+    }
     let top = s.menu.top[page];
     let mut rows = Vec::new();
     rows.push(title_row(page));
     let about_page = match page {
         TAB_PICTURE => vint_core::i18n::text("menu.picture.about"),
+        TAB_EXPERIMENTS => vint_core::i18n::text("menu.experiments.about"),
         _ => "Read by the title; their effect on this host is not known.",
     };
     rows.push(row(
@@ -1395,7 +1754,9 @@ fn show(s: &mut State) {
             Target::UpscalePreset
                 | Target::FsrVersion
                 | Target::FrameGen
-                | Target::RayRegeneration
+                | Target::FramePacing
+                | Target::FgReserve
+                | Target::RainFix | Target::RayRegeneration
                 | Target::DepthOfField
                 | Target::Vignette
                 | Target::TemporalAa
@@ -1427,11 +1788,15 @@ fn show(s: &mut State) {
     } else {
         vint_core::i18n::text("menu.hints.browse")
     };
-    rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
-    overlay::show(Panel {
-        columns: COLUMNS,
-        rows,
-    });
+    rows.push(hint_row(hints));
+    overlay::show_settings(
+        s.menu.page,
+        padcfg::playstation_names(),
+        Panel {
+            columns: COLUMNS,
+            rows,
+        },
+    );
 }
 
 /// Reads which of the F9 panel's parts show from hud.ini beside the settings file at `settings`: every part
@@ -1732,54 +2097,16 @@ fn show_hud(s: &mut State) {
     } else {
         vint_core::i18n::text("menu.hud.hints")
     };
-    rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
+    rows.push(hint_row(hints));
     s.menu.profile = Some((p, Instant::now() + Duration::from_millis(250)));
-    overlay::show(Panel {
-        columns: COLUMNS,
-        rows,
-    });
-}
-
-/// Starts the launcher again, once this process is gone, to start the game with the settings file as F10 left it
-/// (what takes effect only at a start: the resolution, the ultrawide size): `vint.ps1 -NoGui` beside the data folder
-/// the launcher passed (`VINT_DATA_DIR`), from a hidden PowerShell that waits for this process first. The caller ends
-/// the title after.
-fn restart_through_launcher() -> Result<(), String> {
-    let data = std::env::var_os("VINT_DATA_DIR")
-        .filter(|d| !d.is_empty())
-        .ok_or("not started by the launcher (no VINT_DATA_DIR)")?;
-    let root = std::path::Path::new(&data)
-        .parent()
-        .ok_or("no folder above the data folder")?;
-    let script = root.join("vint.ps1");
-    if !script.is_file() {
-        return Err(format!("{} is not there", script.display()));
-    }
-    let quoted = script.display().to_string().replace('\'', "''");
-    let command = format!(
-        "Wait-Process -Id {} -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1; & '{quoted}' -NoGui",
-        std::process::id()
+    overlay::show_settings(
+        s.menu.page,
+        padcfg::playstation_names(),
+        Panel {
+            columns: COLUMNS,
+            rows,
+        },
     );
-    let mut start = std::process::Command::new("powershell.exe");
-    start.args([
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-WindowStyle",
-        "Hidden",
-        "-Command",
-        &command,
-    ]);
-    start.current_dir(root);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP: no console, and not ended with this process's group.
-        start.creation_flags(0x0800_0000 | 0x0000_0200);
-    }
-    start.spawn().map(|_| ()).map_err(|e| e.to_string())?;
-    tracing::info!(script = %script.display(), "menu: restart asked; the launcher starts the game again once this process is gone");
-    Ok(())
 }
 
 /// F10 > Pad: waiting for a button on the pad for [`PadBind::target`].
@@ -2021,7 +2348,8 @@ fn show_pad(s: &State) {
         PadRow::Bind(_) => vint_core::i18n::text("menu.pad.bind.about"),
         PadRow::Reset => vint_core::i18n::text("menu.pad.reset.about"),
     };
-    let mut about = wrap(about_text, (COLUMNS - 2) as usize);
+    let about_text = pad_hints(about_text, padcfg::playstation_names());
+    let mut about = wrap(&about_text, (COLUMNS - 2) as usize);
     about.resize(ABOUT_ROWS, String::new());
     for line in about.into_iter().take(ABOUT_ROWS) {
         rows.push(row(Band::Plain, vec![span(1, line, Tone::Text)]));
@@ -2040,21 +2368,36 @@ fn show_pad(s: &State) {
     let hints = if s.menu.edit.is_some() {
         vint_core::i18n::text("menu.hints.edit")
     } else if s.menu.pad_bind.is_some() {
-        vint_core::i18n::text("menu.pad.bind.hints")
+        if padcfg::playstation_names() {
+            "Press a button   Create + Options / Esc cancel"
+        } else {
+            "Press a button   View + Menu / Esc cancel"
+        }
     } else {
         vint_core::i18n::text("menu.pad.hints")
     };
-    rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
-    overlay::show(Panel {
-        columns: COLUMNS,
-        rows,
-    });
+    rows.push(hint_row(hints));
+    overlay::show_settings(
+        s.menu.page,
+        padcfg::playstation_names(),
+        Panel {
+            columns: COLUMNS,
+            rows,
+        },
+    );
 }
 
 #[cfg(test)]
 mod picture_tests {
     use super::*;
     use crate::settings::{Opt, SETTINGS, parse};
+
+    #[test]
+    fn playstation_hints_preserve_localized_keyboard_shortcuts() {
+        let text = "A/Entrée modifier   B/Échap fermer";
+        assert_eq!(pad_hints(text, true), "X/Entrée modifier   O/Échap fermer");
+        assert_eq!(pad_hints(text, false), text);
+    }
 
     #[test]
     fn status_paths_fit_the_overlay_in_display_columns() {
@@ -2097,12 +2440,108 @@ mod picture_tests {
     }
 
     #[test]
+    fn picture_handoff_routes_gameplay_until_the_next_stick_click() {
+        let mut s = menu();
+        let list = on_page(&s, TAB_PICTURE);
+        let at = list
+            .iter()
+            .position(|&i| s.opts[i].def.target == Target::Exposure)
+            .unwrap();
+        s.menu.cursor[0] = at;
+        keep_cursor_in_view(&mut s);
+        *state() = Some(s);
+        assert!(input(TOGGLE, true));
+        assert!(input(CONFIRM, true));
+        assert!(input(HANDOFF, true));
+        assert!(!is_open());
+        assert!(!input(CONFIRM | BACK | RIGHT, true));
+        assert!(input(HANDOFF | RIGHT, true));
+        assert!(is_open());
+        assert!(input(RIGHT, true));
+        assert_eq!(state().as_ref().unwrap().menu.edit, Some(0));
+        assert!(input(BACK, true));
+        assert_eq!(state().as_ref().unwrap().menu.cursor[0], at);
+        assert!(input(TOGGLE, true));
+        *state() = None;
+    }
+
+    #[test]
+    fn picture_preview_is_reversible_and_failed_apply_is_retryable() {
+        let mut s = menu();
+        let list = on_page(&s, TAB_PICTURE);
+        let at = list
+            .iter()
+            .position(|&i| s.opts[i].def.target == Target::Exposure)
+            .unwrap();
+        s.menu.cursor[0] = at;
+        let o = list[at];
+        act_on(&mut s, CONFIRM);
+        assert!(picture_action(&mut s, RIGHT));
+        assert_eq!(vint_gpu::planes::exposure_ev(), 0.25);
+        assert!(!s.path.exists());
+        picture_action(&mut s, BACK);
+        assert_eq!(vint_gpu::planes::exposure_ev(), 0.);
+        assert_eq!(s.menu.edit, Some(0));
+        picture_action(&mut s, RIGHT);
+        let path = s.path.clone();
+        s.path = path.join("missing").join("file.ini");
+        std::fs::write(&path, "sentinel").unwrap();
+        picture_action(&mut s, CONFIRM);
+        assert_eq!(s.opts[o].wanted, None);
+        assert!(s.menu.note.as_deref().unwrap().contains("failed"));
+        s.path = path;
+        picture_action(&mut s, CONFIRM);
+        assert_eq!(s.opts[o].wanted, Some(7));
+        assert_eq!(s.menu.edit, Some(8));
+        assert!(std::fs::read_to_string(&s.path).unwrap().contains("+0.25"));
+        picture_action(&mut s, RIGHT);
+        discard_preview(&s);
+        assert_eq!(vint_gpu::planes::exposure_ev(), 0.25);
+        vint_gpu::planes::ask_exposure(0.);
+        std::fs::remove_file(s.path).unwrap();
+    }
+
+    #[test]
+    fn hdr_rows_preview_cancel_and_save_on_picture() {
+        let mut s = menu();
+        let list = on_page(&s, TAB_PICTURE);
+        for (key, value) in [
+            ("hdr_mode", "off"), ("hdr_tonemap", "psychov"),
+            ("hdr_peak", "600"), ("hdr_game_white", "203"), ("hdr_ui_white", "120"),
+        ] {
+            let at = list.iter().position(|&i| s.opts[i].def.key == key).unwrap();
+            s.menu.cursor[TAB_PICTURE] = at;
+            let o = list[at];
+            let opt = &s.opts[o];
+            assert!(previewable(opt));
+            assert_eq!(opt.when(false), When::Now);
+            let i = opt.def.choices.iter().position(|c| c.text == value).unwrap();
+            let original = vint_gpu::hdr::paper_white();
+            s.menu.edit = Some(i);
+            assert!(picture_action(&mut s, RIGHT));
+            if key == "hdr_ui_white" {
+                assert_eq!(vint_gpu::hdr::paper_white(), 120.);
+            }
+            assert!(picture_action(&mut s, BACK));
+            assert_eq!(vint_gpu::hdr::paper_white(), original);
+            assert_eq!(s.opts[o].wanted, None);
+            s.menu.edit = Some(i + 1);
+            assert!(picture_action(&mut s, CONFIRM));
+            assert_eq!(s.opts[o].running, Some(i));
+            assert!(std::fs::read_to_string(&s.path).unwrap().contains(&format!("{key} = {value}")));
+            super::super::ours(s.opts[o].def, None);
+        }
+        std::fs::remove_file(s.path).unwrap();
+    }
+
+    #[test]
     fn combined_fsr_only_defers_upscaler_changes() {
         let state = menu();
         for (key, guarded) in [
             ("upscaler_mode", true),
             ("fsr_version", true),
             ("frame_gen", false),
+            ("frame_pacing", false),
             ("ray_regeneration", false),
             ("dof", false),
         ] {
@@ -2157,6 +2596,7 @@ mod picture_tests {
             "upscaler_mode",
             "fsr_version",
             "frame_gen",
+            "frame_pacing",
             "ray_regeneration",
             "dof",
             "temporal_aa",
@@ -2176,6 +2616,31 @@ mod picture_tests {
         show(&mut state);
         assert!(state.menu.watch.is_none());
         overlay::hide();
+    }
+
+    #[test]
+    fn frame_rate_accepts_custom_display_rates_and_keeps_shortcuts() {
+        let mut state = menu();
+        let rows = on_page(&state, TAB_PICTURE);
+        let row = rows
+            .iter()
+            .position(|&i| state.opts[i].def.key == "frame_rate")
+            .unwrap();
+        let line = &state.opts[rows[row]];
+        for rate in [0, 1, 39, 60, 117, 144, 999, 1000] {
+            assert_eq!(parse(line.def, &rate.to_string()), Some(Some(rate)));
+            assert_eq!(line.text(Some(rate)), rate.to_string());
+        }
+        for bad in ["-1", "60.5", "1001"] {
+            assert_eq!(parse(line.def, bad), None);
+        }
+        state.menu.page = TAB_PICTURE;
+        state.menu.cursor[TAB_PICTURE] = row;
+        state.menu.edit = Some(index(Some(117)));
+        for (button, rate) in [(RIGHT, 120), (DOWN, 121), (LEFT, 120), (UP, 119)] {
+            act_on(&mut state, button);
+            assert_eq!(state.menu.edit, Some(index(Some(rate))));
+        }
     }
 
     #[test]
@@ -2275,11 +2740,25 @@ mod picture_tests {
         let s = menu();
         for (tag, _) in languages() {
             set_language(Some(tag));
+            for page in 0..PAGE_COUNT {
+                let row = title_row(page);
+                for col in &row.spans {
+                    assert!(
+                        col.column as usize + display_width(&col.text) <= COLUMNS as usize,
+                        "{tag} {page} {col:?}"
+                    );
+                }
+            }
             for opt in &s.opts {
                 if !matches!(
                     opt.def.key,
                     "ray_regeneration"
+                        | "rain_fix"
                         | "frame_gen"
+                        | "frame_pacing"
+                        | "fg_reserve"
+                        | "hdr_mode" | "hdr_tonemap" | "hdr_peak" | "hdr_game_white" | "hdr_ui_white"
+                        | "frame_rate"
                         | "fsr_version"
                         | "upscaler_mode"
                         | "dof"
@@ -2321,11 +2800,44 @@ mod picture_tests {
     }
 
     #[test]
+    fn fsr_reserve_is_live_only_on_the_experiments_tab() {
+        let mut s = menu();
+        s.menu.page = TAB_EXPERIMENTS;
+        let rows = on_page(&s, TAB_EXPERIMENTS);
+        assert_eq!(rows.len(), 1);
+        let i = rows[0];
+        let def = s.opts[i].def;
+        assert_eq!(def.key, "fg_reserve");
+        assert!(!on_page(&s, TAB_PICTURE).contains(&i));
+        assert_eq!(def.env, None);
+        assert_eq!(s.opts[i].when(false), When::Now);
+        for action in [CONFIRM, RIGHT, BACK] {
+            act_on(&mut s, action);
+        }
+        assert_eq!(s.opts[i].wanted, None);
+        for (value, choice) in [("off", Some(0)), ("on", Some(1)), ("default", None)] {
+            for action in [CONFIRM, RIGHT, CONFIRM] {
+                act_on(&mut s, action);
+            }
+            assert_eq!(s.opts[i].running, choice);
+            assert_eq!(s.opts[i].queued, None);
+            let text = std::fs::read_to_string(&s.path).unwrap();
+            assert!(text.contains("[experiments]"));
+            assert!(text.contains("fsr_version = 4.1"));
+            assert!(text.contains(&format!("fg_reserve = {value}")));
+            assert_eq!(parse(def, value), Some(choice));
+        }
+        std::fs::remove_file(s.path).unwrap();
+    }
+
+    #[test]
     fn live_picture_choices_can_be_cancelled_applied_and_reset_without_a_title_hook() {
         let mut s = menu();
         let rows = on_page(&s, TAB_PICTURE);
         for key in [
+            "frame_pacing",
             "ray_regeneration",
+            "rain_fix",
             "dof",
             "vignette",
             "temporal_aa",
@@ -2347,7 +2859,12 @@ mod picture_tests {
             }
             assert_eq!(s.opts[i].wanted, None);
             assert!(!s.file.entries().any(|e| e.key == key));
-            for (value, expected) in [("off", Some(0)), ("on", Some(1)), ("default", None)] {
+            let [first, second] = if key == "frame_pacing" {
+                ["immediate", "smooth"]
+            } else {
+                ["off", "on"]
+            };
+            for (value, expected) in [(first, Some(0)), (second, Some(1)), ("default", None)] {
                 for action in [CONFIRM, RIGHT, CONFIRM] {
                     act_on(&mut s, action);
                 }

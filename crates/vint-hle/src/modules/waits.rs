@@ -5,7 +5,8 @@
 //!
 //! The optional `VINT_WAIT_SPIN_US` setting (off by default) lets title-imported
 //! non-alertable single-object waits poll briefly before blocking in the kernel,
-//! reducing wake latency on short worker-job handoffs.
+//! reducing wake latency on short worker-job handoffs. With
+//! VINT_WAIT_SPIN_STARTUP_ONLY=1 the first busy present ends this polling.
 #![allow(non_snake_case)]
 
 use std::hint::spin_loop;
@@ -38,12 +39,14 @@ extern "system" fn sleep_from(ms: u32, caller: usize) {
         .iter()
         .find(|c| c.0 == place)
         .map_or(ms, |c| ms.min(c.1));
-    if ms <= 2 {
-        pacer();
-    }
-    // SAFETY: plain wait.
-    vint_gpu::framewaits::title_sleep(place, ms, || unsafe {
-        windows_sys::Win32::System::Threading::Sleep(ms)
+    // Classify the actual wait requested from Windows, including any
+    // diagnostic cap the user applied to this call site.
+    pacer(ms);
+    vint_gpu::framewaits::title_sleep(place, ms, || {
+        if !super::audio::wait_for_sound(ms) {
+            // SAFETY: plain wait.
+            unsafe { windows_sys::Win32::System::Threading::Sleep(ms) }
+        }
     });
 }
 
@@ -81,10 +84,26 @@ fn parse_wait_spin_us(raw: Option<&str>) -> u32 {
         .min(MAX_WAIT_SPIN_US)
 }
 
-/// Reads the opt-in spin window once before title imports are resolved.
-fn wait_spin_us() -> u32 {
-    static SPIN_US: OnceLock<u32> = OnceLock::new();
-    *SPIN_US.get_or_init(|| {
+#[derive(Clone, Copy)]
+struct SpinPolicy {
+    startup_us: u32,
+    startup_only: bool,
+}
+
+impl SpinPolicy {
+    fn window(self, world_frame: impl FnOnce() -> Option<u64>) -> u32 {
+        if self.startup_only && world_frame().is_some() {
+            return 0;
+        }
+        self.startup_us
+    }
+}
+
+/// Resolve hooks once. After startup the hook forwards the original wait,
+/// retaining producer traces and the host's alertable-wait handling.
+fn spin_policy() -> SpinPolicy {
+    static POLICY: OnceLock<SpinPolicy> = OnceLock::new();
+    *POLICY.get_or_init(|| {
         let raw = std::env::var("VINT_WAIT_SPIN_US").ok();
         let requested = raw
             .as_deref()
@@ -101,14 +120,24 @@ fn wait_spin_us() -> u32 {
         } else if raw.is_some() {
             tracing::warn!("invalid VINT_WAIT_SPIN_US; wait polling remains disabled");
         }
+        let startup_only =
+            std::env::var_os("VINT_WAIT_SPIN_STARTUP_ONLY").is_some_and(|v| v == "1");
         if spin_us != 0 {
             tracing::info!(
                 spin_us,
+                startup_only,
                 "opt-in title wait polling enabled (non-alertable single-object waits)"
             );
         }
-        spin_us
+        SpinPolicy {
+            startup_us: spin_us,
+            startup_only,
+        }
     })
+}
+
+fn wait_spin_us() -> u32 {
+    spin_policy().window(vint_gpu::capture::first_world_frame)
 }
 
 /// Polls a waitable object briefly before falling back to the blocking wait.
@@ -185,26 +214,28 @@ extern "system" fn WaitForSingleObjectEx(handle: HANDLE, timeout_ms: u32, alerta
 }
 
 thread_local! {
-    /// This thread's sleeps of 2 ms or less so far, and its processor time
+    /// This thread's sleeps of 1 or 2 ms so far, and its processor time
     /// and the clock at the 100th.
     static SHORT: std::cell::Cell<(u32, u64, Option<Instant>)> =
         const { std::cell::Cell::new((0, 0, None)) };
 }
-
-/// The threads [`pacer`] has put in the sound class.
-static PACERS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// The title paces its sound with threads that sleep 1 and 2 ms, over and
 /// over, and signal the mixer between: clocks, not workers. Left at normal
 /// priority beside a dozen of its own at the highest, on a PC whose cores are
 /// all busy their signal came 9 to 25 ms late about once a picture frame,
 /// and the sound broke up with it. A thread that has
-/// slept 2 ms or less 600 times and worked under 30 % of the time between its
+/// slept 1 or 2 ms 600 times and worked under 30 % of the time between its
 /// 100th and 600th such sleep is taken for one of them: up to three are put
 /// in Windows' class for sound threads (`VINT_SOUND_THREADS=0`: none).
-fn pacer() {
+fn pacer(ms: u32) {
+    // Sleep(0) yields to other runnable threads. A busy worker doing
+    // that under load must not take one of the sound clocks' slots.
+    if !matches!(ms, 1 | 2) {
+        return;
+    }
     let (n, cpu, at) = SHORT.get();
-    if n > 600 {
+    if n >= 600 {
         return;
     }
     let n = n + 1;
@@ -219,9 +250,7 @@ fn pacer() {
     let Some(at) = at else { return };
     let wall = (at.elapsed().as_nanos() / 100) as u64;
     let busy = thread_cpu().saturating_sub(cpu) * 100 / wall.max(1);
-    let class = busy < 30
-        && PACERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 3
-        && super::audio::sound_class();
+    let class = busy < 30 && super::audio::register_pacer();
     #[cfg(windows)]
     // SAFETY: the current thread's id.
     let thread = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
@@ -262,7 +291,7 @@ pub(crate) fn module() -> HleModule {
     let mut exports = vec![hle_export!(Sleep)];
     // Export wait hooks only when explicitly enabled so the default path
     // adds zero per-wait overhead.
-    if wait_spin_us() != 0 {
+    if spin_policy().startup_us != 0 {
         exports.push(hle_export!(WaitForSingleObject));
         exports.push(hle_export!(WaitForSingleObjectEx));
     }
@@ -280,6 +309,19 @@ mod tests {
     use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent};
 
     #[test]
+    fn only_one_and_two_ms_sleeps_count_toward_pacer_detection() {
+        SHORT.set((0, 0, None));
+        for ms in [0, 3, 10, u32::MAX].into_iter().cycle().take(800) {
+            pacer(ms);
+        }
+        assert_eq!(SHORT.get().0, 0);
+        pacer(1);
+        pacer(2);
+        assert_eq!(SHORT.get().0, 2);
+        SHORT.set((0, 0, None));
+    }
+
+    #[test]
     fn spin_setting_is_off_by_default_and_bounded() {
         assert_eq!(parse_wait_spin_us(None), 0);
         assert_eq!(parse_wait_spin_us(Some("0")), 0);
@@ -287,6 +329,28 @@ mod tests {
         assert_eq!(parse_wait_spin_us(Some("200")), 200);
         assert_eq!(parse_wait_spin_us(Some("201")), MAX_WAIT_SPIN_US);
         assert_eq!(parse_wait_spin_us(Some("bad")), 0);
+    }
+
+    #[test]
+    fn startup_polling_switch_keeps_timeout_and_host_result() {
+        let start = SpinPolicy {
+            startup_us: 50,
+            startup_only: true,
+        };
+        assert_eq!(start.window(|| None), 50);
+        assert_eq!(start.window(|| Some(0)), 0);
+        let normal = SpinPolicy {
+            startup_only: false,
+            ..start
+        };
+        assert_eq!(normal.window(|| panic!("no frame read")), 50);
+        let mut calls = Vec::new();
+        let result = wait_with_spin(100, start.window(|| Some(25)), |timeout| {
+            calls.push(timeout);
+            WAIT_TIMEOUT
+        });
+        assert_eq!(result, WAIT_TIMEOUT);
+        assert_eq!(calls, [100]);
     }
 
     #[test]

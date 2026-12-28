@@ -45,7 +45,7 @@ use std::collections::HashMap;
 
 use super::opt::{Effect, effect};
 use super::pairs::idoms;
-use super::{Attr, Module, Op, Term, V, map_operands, successors};
+use super::{Attr, Module, Op, Term, V, for_each_operand, map_operands, successors};
 
 /// `dx.op` codes whose result is the lane's own, whatever the operands.
 const SOURCES: &[i64] = &[
@@ -380,14 +380,164 @@ impl Module {
         var
     }
 
-    /// `VINT_UNIFORM_LOADS`: each 32-bit element (`f32` or `i32`) a read of [`FIRST_LANE`]
+    /// Keep scalar hints on control flow and resource addressing. Work
+    /// backwards through SSA (including loop phis) to find all contributing
+    /// extracts. Data used only by arithmetic or as a stored value can stay
+    /// in the load's original registers instead of crossing to scalar ones.
+    /// No existing wave instruction, including a heap index broadcast, moves.
+    fn broadcast_inputs(&self, order: &[usize]) -> Vec<bool> {
+        let mut needed = vec![false; self.insts.len()];
+        let mut pending = Vec::new();
+        for &b in order {
+            let block = &self.blocks[b];
+            if let Some(Term::CondBr(v, ..)) = block.term {
+                pending.push(v);
+            }
+            for &i in &block.body {
+                let op = &self.insts[i as usize].op;
+                match op {
+                    Op::Gep(..) => for_each_operand(op, |v| pending.push(v)),
+                    Op::Call(f, args) => {
+                        let name = self.funcs[*f as usize].name.as_str();
+                        if name.starts_with("dx.op.createHandle")
+                            || name.starts_with("dx.op.wave")
+                            || name.starts_with("dx.op.cbufferLoad")
+                            || READS.iter().any(|prefix| name.starts_with(prefix))
+                        {
+                            pending.extend_from_slice(args);
+                        } else if name.starts_with("dx.op.bufferStore.")
+                            || name.starts_with("dx.op.rawBufferStore.")
+                            || name.starts_with("dx.op.textureStore.")
+                            || name.starts_with("dx.op.atomic")
+                        {
+                            // Opcode, handle and coordinates. AtomicBinOp
+                            // also has an operation code before its offsets.
+                            let n = if name.starts_with("dx.op.atomicBinOp") {
+                                6
+                            } else if name.starts_with("dx.op.textureStore.")
+                                || name.starts_with("dx.op.atomicCompareExchange")
+                            {
+                                5
+                            } else {
+                                4
+                            };
+                            pending.extend(args.iter().take(n).copied());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        while let Some(v) = pending.pop() {
+            if let V::Inst(i) = v
+                && !std::mem::replace(&mut needed[i as usize], true)
+            {
+                for_each_operand(&self.insts[i as usize].op, |v| pending.push(v));
+            }
+        }
+        needed
+    }
+
+    /// An explicit first-lane read already takes the first active lane's
+    /// bits. Within its block the active mask is unchanged and a bitcast
+    /// commutes with that read. Keep the explicit instruction and avoid
+    /// adding another in front of it. A second use anywhere, even on a phi
+    /// edge, keeps the original hint on the load.
+    fn already_broadcast(&self, order: &[usize]) -> Vec<bool> {
+        let mut uses = vec![0u8; self.insts.len()];
+        let mut owner = vec![usize::MAX; self.insts.len()];
+        let mut count = |v| {
+            if let V::Inst(i) = v {
+                let n = &mut uses[i as usize];
+                *n = n.saturating_add(1);
+            }
+        };
+        for &b in order {
+            let block = &self.blocks[b];
+            for &i in block.phis.iter().chain(&block.body) {
+                owner[i as usize] = b;
+                for_each_operand(&self.insts[i as usize].op, &mut count);
+            }
+            if let Some(Term::CondBr(v, ..)) = block.term {
+                count(v);
+            }
+        }
+        let mut covered = vec![false; self.insts.len()];
+        for &b in order {
+            let sole = |i: u32| owner[i as usize] == b && uses[i as usize] == 1;
+            for &i in &self.blocks[b].body {
+                let Op::Call(f, args) = &self.insts[i as usize].op else {
+                    continue;
+                };
+                let [_, V::Inst(src)] = args.as_slice() else {
+                    continue;
+                };
+                if !sole(*src)
+                    || !self.funcs[*f as usize]
+                        .name
+                        .starts_with("dx.op.waveReadLaneFirst.")
+                {
+                    continue;
+                }
+                let input = match self.insts[*src as usize].op {
+                    Op::Cast(super::Cast::Bitcast, V::Inst(v)) if sole(v) => v,
+                    _ => *src,
+                };
+                covered[input as usize] = true;
+            }
+        }
+        covered
+    }
+
+    /// Merge and dead-code elimination can expose a sole user that was
+    /// hidden by a chain of register copies. Only bypass first-lane calls
+    /// inserted by broadcast_loads, never one from the original program.
+    pub(crate) fn trim_broadcasts(&mut self, hints: std::ops::Range<usize>) -> usize {
+        let (order, _, _) = self.analyze();
+        let covered = self.already_broadcast(&order);
+        let mut removed = HashMap::new();
+        for i in hints {
+            if covered[i]
+                && let Op::Call(_, args) = &self.insts[i].op
+            {
+                removed.insert(i as u32, args[1]);
+            }
+        }
+        if !removed.is_empty() {
+            for b in order {
+                self.blocks[b].body.retain(|i| !removed.contains_key(i));
+                for &i in &self.blocks[b].body {
+                    map_operands(&mut self.insts[i as usize].op, |v| {
+                        if let V::Inst(id) = *v
+                            && let Some(&src) = removed.get(&id)
+                        {
+                            *v = src;
+                        }
+                    });
+                }
+            }
+        }
+        removed.len()
+    }
+
+    pub(crate) fn instruction_count(&self) -> usize {
+        self.insts.len()
+    }
+
+    /// `VINT_UNIFORM_LOADS`: each eligible 32-bit element (`f32` or `i32`) a read of [`FIRST_LANE`]
     /// gives at a uniform place ([`Self::varying`]) goes through `WaveReadLaneFirst` right
     /// after it is taken from the read, and everything that read it reads the first lane's.
     /// The number of first-lane reads made.
     pub(crate) fn first_lane_loads(&mut self) -> usize {
+        self.broadcast_loads(crate::emit::tuning::options())
+    }
+
+    fn broadcast_loads(&mut self, options: u32) -> usize {
         let var = self.varying();
         let (f32t, i32t) = (self.float(), self.int(32));
         let (rpo, _, _) = self.analyze();
+        let needed = (options & crate::emit::OPT_SELECTIVE_BROADCAST != 0)
+            .then(|| self.broadcast_inputs(&rpo));
         let read = |m: &Module, v: V| -> bool {
             let V::Inst(c) = v else { return false };
             let Op::Call(f, _) = &m.insts[c as usize].op else {
@@ -403,7 +553,10 @@ impl Module {
                     continue;
                 };
                 let ty = self.insts[i as usize].ty;
-                if (ty == f32t || ty == i32t) && read(self, agg) {
+                if (ty == f32t || ty == i32t)
+                    && read(self, agg)
+                    && needed.as_ref().is_none_or(|inputs| inputs[i as usize])
+                {
                     made.push((b, i));
                 }
             }
@@ -562,6 +715,151 @@ mod tests {
         assert_eq!(args(&m, a[1])[1], uniform);
         assert_eq!(a[2], per_lane, "a per-lane read stays as it is");
         let _ = m.write();
+    }
+
+    #[test]
+    fn only_an_exclusive_same_block_first_lane_read_replaces_the_hint() {
+        use super::super::Cast;
+        use crate::emit::{OPT_SELECTIVE_BROADCAST, OPT_SINGLE_BROADCAST};
+
+        for (cast, separate, other_use, flags, expected) in [
+            (true, false, false, 0, 1),
+            (false, false, false, OPT_SINGLE_BROADCAST, 0),
+            (true, false, false, OPT_SINGLE_BROADCAST, 0),
+            (
+                true,
+                false,
+                false,
+                OPT_SINGLE_BROADCAST | OPT_SELECTIVE_BROADCAST,
+                0,
+            ),
+            (true, true, false, OPT_SINGLE_BROADCAST, 1),
+            (false, false, true, OPT_SINGLE_BROADCAST, 1),
+            (true, false, true, OPT_SINGLE_BROADCAST, 1),
+        ] {
+            let mut m = Module::default();
+            let p = parts(&mut m);
+            let (b, after) = (m.new_block(), m.new_block());
+            let (read, first, zero) = (m.i32(68), m.i32(118), m.i32(0));
+            let load = m.call(b, p.load, vec![read, zero, zero]);
+            let x = m.extract(b, load, 0);
+            let (name, ty, input) = if cast {
+                let ty = m.int(32);
+                ("waveReadLaneFirst.i32", ty, m.cast(b, Cast::Bitcast, x, ty))
+            } else {
+                ("waveReadLaneFirst.f32", m.float(), x)
+            };
+            let f = V::Func(m.dx_func(name, Attr::NoUnwind, ty, &[ty]));
+            let call = m.call(if separate { after } else { b }, f, vec![first, input]);
+            if other_use {
+                let phi = m.phi(after, ty);
+                m.set_phi(phi, vec![(input, b)]);
+            }
+            m.terminate(b, Term::Br(after));
+            m.terminate(after, Term::Ret);
+            let count = m.broadcast_loads(flags);
+            let end = m.instruction_count();
+            let trimmed = if flags & OPT_SINGLE_BROADCAST != 0 {
+                m.trim_broadcasts(end - count..end)
+            } else {
+                0
+            };
+            assert_eq!(count - trimmed, expected);
+            assert_eq!(args(&m, call)[0], first);
+            if expected == 0 {
+                assert_eq!(args(&m, call)[1], input);
+            }
+            let _ = m.write();
+        }
+    }
+
+    #[test]
+    fn selective_broadcast_keeps_branch_and_address_but_leaves_data_in_place() {
+        use super::super::{Bin, Cast};
+
+        for selective in [false, true] {
+            let mut m = Module::default();
+            let p = parts(&mut m);
+            let (b, yes, no) = (m.new_block(), m.new_block(), m.new_block());
+            let (i32t, load, zero, one) = (m.int(32), m.i32(68), m.i32(0), m.i32(1));
+            let row = m.call(b, p.load, vec![load, one, zero]);
+            let data = m.extract(b, row, 0);
+            let condition = m.extract(b, row, 1);
+            let index = m.extract(b, row, 2);
+            let index_bits = m.cast(b, Cast::Bitcast, index, i32t);
+            let next = m.bin(b, Bin::Add, index_bits, one);
+            let second = m.call(b, p.load, vec![load, one, next]);
+            let result = m.extract(b, second, 0);
+            let store = m.call(b, p.sink, vec![zero, data, result]);
+            let bits = m.cast(b, Cast::Bitcast, condition, i32t);
+            let test = m.cmp(b, pred::NE, bits, zero);
+            m.terminate(b, Term::CondBr(test, yes, no));
+            m.terminate(yes, Term::Ret);
+            m.terminate(no, Term::Ret);
+
+            let options = if selective {
+                crate::emit::OPT_SELECTIVE_BROADCAST
+            } else {
+                0
+            };
+            assert_eq!(m.broadcast_loads(options), if selective { 2 } else { 4 });
+            for (cast, original) in [(index_bits, index), (bits, condition)] {
+                let V::Inst(i) = cast else { panic!() };
+                let Op::Cast(_, source) = m.insts[i as usize].op else {
+                    panic!()
+                };
+                assert_eq!(callee(&m, source), Some("dx.op.waveReadLaneFirst.f32"));
+                assert_eq!(args(&m, source)[1], original);
+            }
+            let stored = args(&m, store);
+            assert_eq!(stored[1] == data, selective);
+            assert_eq!(stored[2] == result, selective);
+            assert_eq!(args(&m, second), [load, one, next]);
+            let _ = m.write();
+        }
+    }
+
+    #[test]
+    fn late_broadcast_reuses_only_reads_with_the_same_visible_contents() {
+        use super::super::opt::{DEAD, MODULE};
+
+        for separate in [false, true] {
+            let mut m = Module::default();
+            let p = parts(&mut m);
+            let b = m.new_block();
+            let (k68, k95, k0, k1) = (m.i32(68), m.i32(95), m.i32(0), m.i32(1));
+            let lane = m.call(b, p.tid, vec![k95, k0]);
+            let a = m.call(b, p.load, vec![k68, k1, k0]);
+            let a = m.extract(b, a, 0);
+            if separate {
+                // A generic output leaves buffer contents immutable. Use
+                // a buffer store so the fixed-read pass sees a writer.
+                let V::Func(sink_id) = p.sink else {
+                    unreachable!()
+                };
+                let store = m.function(
+                    "dx.op.bufferStore.f32",
+                    m.funcs[sink_id as usize].ty,
+                    Some(Attr::NoUnwind),
+                    false,
+                );
+                m.call(b, store, vec![k0, a, a]);
+            }
+            let d = m.call(b, p.load, vec![k68, k1, k0]);
+            let d = m.extract(b, d, 0);
+            let e = m.call(b, p.load, vec![k68, k1, lane]);
+            let e = m.extract(b, e, 0);
+            let sink = m.call(b, p.sink, vec![k0, a, d]);
+            let mixed = m.call(b, p.sink, vec![k0, d, e]);
+            m.terminate(b, Term::Ret);
+
+            m.optimise(MODULE & !DEAD);
+            assert_eq!(m.first_lane_loads(), 1 + usize::from(separate));
+            assert_eq!(args(&m, sink)[1] != args(&m, sink)[2], separate);
+            assert_eq!(args(&m, mixed)[2], e);
+            m.optimise(DEAD);
+            let _ = m.write();
+        }
     }
 
     #[test]

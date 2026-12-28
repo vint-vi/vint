@@ -1,4 +1,9 @@
+import json
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
+import house_match
 from house_walk import Pose, LIVING, FRONT, CENTER
 from house_match import segments, matched, EDGES
 
@@ -11,6 +16,73 @@ def track():
 
 
 class MatchTests(unittest.TestCase):
+    def test_startup_requires_a_warm_probe_and_final_blob_counts(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d)
+            self.assertEqual(len(house_match.startup(folder)["issues"]), 2)
+            log = folder/"err.log"
+            probe = 'mean_ms=0.4 samples=256 cold=false\n'
+            counts = 'loaded_with_blob=20 made_without=0 no_entry=0 refused=0\n'
+            log.write_text(probe + 'at="loading" ' + counts)
+            self.assertTrue(house_match.startup(folder)["issues"])
+            ok = probe + 'at="the end" ' + counts
+            log.write_text(ok + "remaining_at_release=0\n")
+            result = house_match.startup(folder)
+            self.assertEqual(result["issues"], [])
+            self.assertEqual(result["blobs"]["loaded"], 20)
+            self.assertEqual(result["driver"]["ms"], .4)
+            log.write_text(ok.replace("false", "true").replace("refused=0", "refused=1")
+                           + "remaining_at_release=44\nDXGI_ERROR_DEVICE_RESET\n")
+            self.assertEqual(len(house_match.startup(folder)["issues"]), 4)
+            log.write_text(ok + "pipelines: hard cap reached\n")
+            self.assertEqual(house_match.startup(folder)["issues"], ["incomplete pipeline hold"])
+
+    def test_abba_recomputes_both_orders_and_rejects_drift(self):
+        with tempfile.TemporaryDirectory() as base:
+            folders = [Path(base)/str(i) for i in range(4)]
+            for p in folders:
+                p.mkdir()
+                (p/"manifest.json").write_text(json.dumps(dict(game={}, history={"seed": "same"})))
+            rates = [40., 41., 44., 42.]
+            env = [dict(VINT_HOUSE_WALK="1", VINT_TEST=t) for t in "0110"]
+            scores = [dict(fps=rate, presents=100+i, frame_ms=1000/rate, p95_ms=29+i,
+                           p99_ms=32, low_1_fps=30, over_60hz_pct=99-i, over_33_pct=0, draws=8200, card_idle_ms=1,
+                           vram_used_mb=[13800,11500,11600,13820][i], flagged_rows=0) for i, rate in enumerate(rates)]
+            def measured(p):
+                whole = scores[int(p.name)]
+                section = {"frame_ms": whole["frame_ms"]}
+                return dict(whole=whole, matched=dict(whole, sections=[section]*8))
+
+            def settings(p):
+                k = int(p.name)
+                return "d"*64, env[k].copy(), True
+
+            with (patch.object(house_match, "settings", settings),
+                  patch.object(house_match, "score", lambda p: scores[int(p.name)]),
+                  patch.object(house_match, "report", measured)):
+                r = house_match.abba(folders)
+                self.assertEqual(r["trial"]["over_60hz_pct"], 97.5)
+                self.assertEqual(r["vram_saved_mb"], 2260)
+                self.assertAlmostEqual(r["fps_gain_pct"], 100*(42.5/41-1))
+                self.assertEqual(r["sections_faster"], 8)
+                self.assertEqual(r["changed_variables"], ["VINT_TEST"])
+                self.assertEqual(r["control"]["presents"], 203)
+                self.assertEqual(r["trial"]["fps_spread"], 3.)
+                self.assertFalse(r["build_changed"])
+                with self.assertRaisesRegex(ValueError, "independent"):
+                    house_match.abba(folders[:3]+folders[:1])
+                env[3]["VINT_TEST"] = "1"
+                with self.assertRaisesRegex(ValueError, "drifted"):
+                    house_match.abba(folders)
+                env[3]["VINT_TEST"] = "0"
+                scores[2]["flagged_rows"] = 1
+                with self.assertRaisesRegex(ValueError, "flagged"):
+                    house_match.abba(folders)
+                scores[2]["flagged_rows"] = 0
+                (folders[2]/"walk-setup.json").write_text("{}")
+                with self.assertRaisesRegex(ValueError, "approach"):
+                    house_match.abba(folders)
+
     def test_two_directions_and_interpolation(self):
         # Subdivide to the tracker's 10 Hz cadence.
         ps = dense_track()

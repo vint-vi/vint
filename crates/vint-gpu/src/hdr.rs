@@ -6,17 +6,16 @@
 //! it. Told HDR, the title presents its SDR interface first and its HDR scene
 //! second, so `crate::host` swaps them and `crate::planes` composes both in
 //! linear light: PQ or scRGB becomes PQ for the HDR10 chain, and an SDR plane
-//! is placed at paper white. A single PQ 10-bit plane is copied untouched.
+//! is placed at paper white. Native PQ can pass through unchanged.
 //!
 //! The output follows the display the window is on ([`Follow`]): Windows HDR
 //! switched, the window moved, or another display made the main one changes
-//! the chain's colour space and HDR10 metadata. HDR10 metadata carries
-//! Rec.2020/D65 and the display's mastering luminances.
+//! the chain's colour space and the target of the display transform.
 //!
 //! Ported from a GPL-3.0-or-later project.
 
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{LazyLock, OnceLock};
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Dxgi::Common::{
@@ -24,8 +23,8 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT, DXGI_FORMAT_R10G10B10A2_UNORM,
 };
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, DXGI_HDR_METADATA_HDR10, DXGI_HDR_METADATA_TYPE_HDR10, DXGI_OUTPUT_DESC1,
-    IDXGIFactory1, IDXGIOutput6, IDXGISwapChain3, IDXGISwapChain4,
+    CreateDXGIFactory1, DXGI_OUTPUT_DESC1, DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT,
+    IDXGIFactory1, IDXGIOutput6, IDXGISwapChain3,
 };
 use windows::Win32::Graphics::Gdi::{HMONITOR, MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
 use windows::core::Interface;
@@ -49,6 +48,8 @@ pub enum Space {
     /// Linear light on Rec.709 primaries, 1.0 = paper white. What a sampler
     /// hands back for an sRGB view the hardware has already decoded.
     LinearPaper = 3,
+    StudioPq2020 = 4,
+    StudioGamma22 = 5,
 }
 
 /// What the plane pass writes.
@@ -80,50 +81,170 @@ impl Display {
     }
 }
 
-/// Whether HDR10 output was opted in via `VINT_HDR=1`.
-pub fn hdr_enabled() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("VINT_HDR").is_ok_and(|v| asked_on(&v)))
+// The title chooses its source planes at startup. Keep that contract
+// separate from the live, display-dependent output policy.
+struct Control {
+    launch: f32,
+    bits: AtomicU32,
 }
 
-/// Whether a `VINT_HDR` value asks for HDR: `1`, with spaces around it left
-/// out (`set VINT_HDR=1 && vint.exe` in cmd leaves `1 `).
+impl Control {
+    fn new(value: f32) -> Self {
+        Self {
+            launch: value,
+            bits: AtomicU32::new(value.to_bits()),
+        }
+    }
+
+    fn get(&self) -> f32 {
+        f32::from_bits(self.bits.load(Ordering::Relaxed))
+    }
+
+    fn set(&self, value: Option<f64>) {
+        let n = value
+            .map(|v| v as f32)
+            .filter(|v| v.is_finite())
+            .unwrap_or(self.launch);
+        self.bits.store(n.to_bits(), Ordering::Relaxed);
+    }
+}
+
+fn launch_nits(key: &str, default: f32) -> Control {
+    Control::new(
+        std::env::var(key)
+            .ok()
+            .and_then(|s| s.trim().parse::<f32>().ok())
+            .filter(|v| v.is_finite())
+            .unwrap_or(default),
+    )
+}
+
 fn asked_on(value: &str) -> bool {
     value.trim() == "1"
 }
 
-/// Whether the swap chain is currently presenting in HDR10 (PQ / BT.2020).
+static MODE: LazyLock<Control> = LazyLock::new(|| {
+    let v = std::env::var("VINT_HDR").unwrap_or_default();
+    Control::new(if asked_on(&v) {
+        1.0
+    } else if v.trim().eq_ignore_ascii_case("auto") {
+        2.0
+    } else {
+        0.0
+    })
+});
+static PEAK: LazyLock<Control> = LazyLock::new(|| launch_nits("VINT_HDR_MAX_NITS", 0.0));
+static GAME: LazyLock<Control> = LazyLock::new(|| launch_nits("VINT_HDR_GAME_NITS", 203.0));
+static UI: LazyLock<Control> = LazyLock::new(|| launch_nits("VINT_HDR_PAPER_WHITE", 150.0));
+static MAPPER: LazyLock<Control> = LazyLock::new(|| {
+    let name = std::env::var("VINT_HDR_TONEMAP").unwrap_or_default();
+    Control::new(
+        ["game", "renodx", "renodrt", "psychov", "aces", "neutral"]
+            .iter()
+            .position(|m| name.trim().eq_ignore_ascii_case(m))
+            .unwrap_or(0) as f32,
+    )
+});
+static DISPLAY_PEAK: AtomicU32 = AtomicU32::new(1000f32.to_bits());
+static DISPLAY_CHANGED: AtomicBool = AtomicBool::new(false);
+
+pub fn ask_mode(value: Option<f64>) {
+    MODE.set(value);
+}
+pub fn ask_peak(value: Option<f64>) {
+    PEAK.set(value);
+}
+pub fn ask_game_white(value: Option<f64>) {
+    GAME.set(value);
+}
+pub fn ask_ui_white(value: Option<f64>) {
+    UI.set(value);
+}
+pub fn ask_mapper(value: Option<f64>) {
+    MAPPER.set(value);
+}
+
+pub fn hdr_enabled() -> bool {
+    MODE.get() != 0.0
+}
 pub fn hdr_active() -> bool {
     HDR_ACTIVE.load(Ordering::Relaxed)
 }
 
-/// SDR UI paper white brightness in nits on an HDR10 output (`VINT_HDR_PAPER_WHITE`, 80..=500, default 150).
+fn target_peak(display: f32, manual: f32) -> f32 {
+    if manual > 0.0 && manual.is_finite() {
+        manual.clamp(200.0, 10000.0)
+    } else {
+        display
+    }
+}
+
+fn peak() -> f32 {
+    target_peak(
+        f32::from_bits(DISPLAY_PEAK.load(Ordering::Relaxed)),
+        PEAK.get(),
+    )
+}
+
 pub fn paper_white() -> f32 {
-    static NITS: OnceLock<f32> = OnceLock::new();
-    *NITS.get_or_init(|| {
-        std::env::var("VINT_HDR_PAPER_WHITE")
-            .ok()
-            .and_then(|s| s.trim().parse::<f32>().ok())
-            .filter(|v| v.is_finite())
-            .unwrap_or(150.0)
-            .clamp(80.0, 500.0)
-    })
+    UI.get().clamp(80.0, 500.0).min(peak())
+}
+
+pub(crate) struct Mapping {
+    pub mapper: u32,
+    pub peak: f32,
+    pub white: f32,
+}
+
+impl Mapping {
+    fn new(mapper: u32, peak: f32, white: f32, source_peak: f32) -> Self {
+        let white = white.clamp(80.0, 500.0).min(peak);
+        // Preserve original PQ codes when the game already targets this
+        // display. Compress highlights if the window moved to a dimmer one.
+        let native = mapper == 0 && white == 203.0 && peak == source_peak;
+        Self {
+            mapper: if mapper == 0 && peak < source_peak {
+                5
+            } else {
+                mapper
+            },
+            peak: if native { 0.0 } else { peak },
+            white,
+        }
+    }
+}
+
+pub(crate) fn mapping() -> Mapping {
+    let source = display_info().map_or(0.0, |d| d[1]);
+    let mut mapping = Mapping::new(MAPPER.get() as u32, peak(), GAME.get(), source);
+    // The title calibrated its own signal before the live EV offset.
+    if mapping.peak == 0.0 && crate::planes::exposure_active() {
+        mapping.peak = source;
+    }
+    mapping
+}
+
+pub fn status() -> String {
+    if !hdr_active() {
+        return vint_core::i18n::text(if hdr_enabled() {
+            "status.hdr_wait"
+        } else {
+            "status.hdr_off"
+        })
+        .to_owned();
+    }
+    if !title_hdr() {
+        return vint_core::i18n::text("status.hdr_sdr_source").to_owned();
+    }
+    format!("HDR10 · {:.0} nits · UI {:.0} nits", peak(), paper_white())
 }
 
 fn output_desc() -> Option<DXGI_OUTPUT_DESC1> {
-    // SAFETY: plain factory creation; the factory is live for the walk.
     let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1().ok()? };
-    let found = outputs(&factory);
-    // An HDR output wins over an SDR one; among HDR outputs, the brightest.
-    if let Some(desc) = found
-        .iter()
-        .filter(|desc| desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020)
-        .max_by(|a, b| a.MaxLuminance.total_cmp(&b.MaxLuminance))
-        .cloned()
-    {
-        return Some(desc);
-    }
-    found.into_iter().next()
+    let monitor = crate::host::hdr_window().map_or(HMONITOR::default(), |hwnd| unsafe {
+        MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+    });
+    output_for_monitor(&factory, monitor)
 }
 
 /// Host display HDR luminance `[min, max, max_full_frame]` in nits when
@@ -152,31 +273,9 @@ pub fn display_info() -> Option<[f32; 3]> {
             );
             return None;
         }
-        let override_max = std::env::var("VINT_HDR_MAX_NITS")
-            .ok()
-            .and_then(|v| v.trim().parse::<f32>().ok())
-            .map(|n| n.clamp(200.0, 10_000.0));
-        let min = if d.MinLuminance > 0.0 && d.MinLuminance.is_finite() {
-            d.MinLuminance
-        } else {
-            0.001
-        };
-        let mut max = if d.MaxLuminance > 100.0 && d.MaxLuminance.is_finite() {
-            d.MaxLuminance
-        } else {
-            1000.0
-        };
-        let mut max_full = if d.MaxFullFrameLuminance > 100.0 && d.MaxFullFrameLuminance.is_finite()
-        {
-            d.MaxFullFrameLuminance
-        } else {
-            max
-        };
-        if let Some(m) = override_max {
-            max = m;
-            max_full = max_full.min(m);
-        }
-        Some([min, max, max_full])
+        let display = luminances(&d);
+        let max = target_peak(display.max_nits, PEAK.get());
+        Some([display.min_nits, max, display.max_full_frame_nits.min(max)])
     })
 }
 
@@ -192,20 +291,20 @@ pub fn title_hdr() -> bool {
 }
 
 fn luminances(desc: &DXGI_OUTPUT_DESC1) -> Display {
-    let max = if desc.MaxLuminance.is_finite() && desc.MaxLuminance > 0.0 {
-        desc.MaxLuminance
+    let max = if desc.MaxLuminance.is_finite() && desc.MaxLuminance > 100.0 {
+        desc.MaxLuminance.min(10000.0)
     } else {
         1000.0
     };
-    let min = if desc.MinLuminance.is_finite() {
+    let min = if desc.MinLuminance.is_finite() && desc.MinLuminance < 100.0 {
         desc.MinLuminance.clamp(0.0, max)
     } else {
         0.0
     };
-    let full = if desc.MaxFullFrameLuminance.is_finite() {
+    let full = if desc.MaxFullFrameLuminance.is_finite() && desc.MaxFullFrameLuminance > 0.0 {
         desc.MaxFullFrameLuminance.clamp(0.0, max)
     } else {
-        0.0
+        max
     };
     Display {
         min_nits: min,
@@ -239,7 +338,10 @@ fn outputs(factory: &IDXGIFactory1) -> Vec<DXGI_OUTPUT_DESC1> {
 /// The output that shows `monitor`, else the one at desktop (0,0), else the
 /// first found.
 fn output_for_monitor(factory: &IDXGIFactory1, monitor: HMONITOR) -> Option<DXGI_OUTPUT_DESC1> {
-    let found = outputs(factory);
+    select_output(outputs(factory), monitor)
+}
+
+fn select_output(found: Vec<DXGI_OUTPUT_DESC1>, monitor: HMONITOR) -> Option<DXGI_OUTPUT_DESC1> {
     let pick = found
         .iter()
         .position(|desc| !monitor.0.is_null() && desc.Monitor == monitor)
@@ -261,11 +363,14 @@ const FOLLOW_EVERY: u32 = 32;
 /// main one is noticed after the start.
 #[derive(Default)]
 pub struct Follow {
-    factory: Option<IDXGIFactory1>,
+    requested: bool,
     monitor: Option<HMONITOR>,
     presents: u32,
     state: Option<(bool, Display)>,
-    said_restart: bool,
+}
+
+pub(crate) fn display_changed() {
+    DISPLAY_CHANGED.store(true, Ordering::Release);
 }
 
 impl Follow {
@@ -281,41 +386,28 @@ impl Follow {
     /// Looks at the display `hwnd` is on on the first present and every
     /// `FOLLOW_EVERY`th after. Returns the new state when it differs.
     pub fn check(&mut self, hwnd: HWND) -> Option<(bool, Display)> {
-        let due = self.presents.is_multiple_of(FOLLOW_EVERY);
-        // (FOLLOW_EVERY divides 2^32, so the count keeps its rhythm when it wraps.)
+        let refresh = DISPLAY_CHANGED.swap(false, Ordering::Acquire);
+        let requested = hdr_enabled() && (title_hdr() || MODE.get() == 1.0);
+        let due =
+            refresh || self.requested != requested || self.presents.is_multiple_of(FOLLOW_EVERY);
         self.presents = self.presents.wrapping_add(1);
         if !due || hwnd.0.is_null() {
             return None;
         }
-        // SAFETY: a window of this process; the call only answers, and
-        // nearest always names a monitor.
         let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
-        // Only a move to another monitor is looked at: with an HDR swap chain the factory reads as not current
-        // at every check, and making a factory and walking every output on the present thread each time was a
-        // regular frame-time spike (HDR on, 07.1). The title takes HDR at its start anyway.
-        if self.monitor == Some(monitor) {
+        // IsCurrent can stay false under HDR. Recreate only on a move,
+        // Windows notification or live output switch, never every poll.
+        if !refresh && self.monitor == Some(monitor) && self.requested == requested {
             return None;
         }
-        // SAFETY: plain queries of our own objects; plain factory creation.
-        if self
-            .factory
-            .as_ref()
-            .is_none_or(|factory| !unsafe { factory.IsCurrent() }.as_bool())
-        {
-            self.factory = unsafe { CreateDXGIFactory1().ok() };
-        }
-        let factory = self.factory.as_ref()?;
-        let desc = output_for_monitor(factory, monitor)?;
+        let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1().ok()? };
+        let desc = output_for_monitor(&factory, monitor)?;
         self.monitor = Some(monitor);
-        let hdr10 = desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+        self.requested = requested;
+        let hdr10 = requested && desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
         let shown = luminances(&desc);
-        if !title_hdr() && hdr10 && !self.said_restart {
-            self.said_restart = true;
-            tracing::info!(
-                "HDR: this display reports HDR10 now, but the title was told SDR at the start; start again for HDR"
-            );
-        }
-        let changed = self.state != Some((hdr10, shown));
+        DISPLAY_PEAK.store(shown.max_nits.to_bits(), Ordering::Relaxed);
+        let changed = self.state != Some((hdr10, shown)) || hdr10 != hdr_active();
         self.state = Some((hdr10, shown));
         if changed {
             tracing::info!(
@@ -340,9 +432,11 @@ impl Follow {
 /// lets a 10-bit plane without a readable word be read as PQ.
 pub fn plane_space(colour_space: u32, format: DXGI_FORMAT, told_hdr: bool) -> Space {
     match colour_space {
-        12 | 14 => Space::Pq2020,
+        12 => Space::Pq2020,
+        14 => Space::StudioPq2020,
+        2 => Space::StudioGamma22,
         1 => Space::Linear709,
-        0 | 2 => {
+        0 => {
             // The pair a misread word would give: an HDR format called SDR.
             // Said once, because it would mean the word is read from the
             // wrong place (`crate::queue`'s 72-byte plane).
@@ -371,8 +465,7 @@ pub fn plane_space(colour_space: u32, format: DXGI_FORMAT, told_hdr: bool) -> Sp
 /// HDR: its SDR interface first and its HDR scene second. The scene has to go
 /// to the bottom, so the caller swaps the planes when this is true.
 pub fn scene_second(base: Space, over: Space) -> bool {
-    matches!(over, Space::Pq2020 | Space::Linear709)
-        && matches!(base, Space::Gamma22 | Space::LinearPaper)
+    is_hdr_plane(over) && !is_hdr_plane(base)
 }
 
 /// A single plane that can be copied untouched into the HDR10 back buffer.
@@ -382,7 +475,10 @@ pub fn passthrough(space: Space, format: DXGI_FORMAT) -> bool {
 
 /// Whether a plane is already HDR light (PQ or scRGB).
 pub fn is_hdr_plane(space: Space) -> bool {
-    matches!(space, Space::Pq2020 | Space::Linear709)
+    matches!(
+        space,
+        Space::Pq2020 | Space::StudioPq2020 | Space::Linear709
+    )
 }
 
 /// ST 2084 (PQ) encoding of linear light at `nits`, as a signal in 0..=1.
@@ -397,75 +493,35 @@ pub fn pq_encode_nits(nits: f32) -> f32 {
     ((C1 + C2 * p) / (1.0 + C3 * p)).powf(M2)
 }
 
-/// Puts the swap chain in HDR10 (`hdr10`) or SDR, and sends HDR10's static
-/// metadata when it is HDR10. `format` is the buffers' format: only a 10-bit
-/// chain can be HDR10.
-pub(crate) fn set_swap_chain(
-    swap_chain: &IDXGISwapChain3,
-    hdr10: bool,
-    format: DXGI_FORMAT,
-    display: Option<Display>,
-) -> bool {
-    let want_hdr = hdr10 && format == DXGI_FORMAT_R10G10B10A2_UNORM;
-    let cs = if want_hdr {
-        DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020
-    } else {
-        DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709
-    };
-    let ok = unsafe { swap_chain.SetColorSpace1(cs) }.is_ok();
-    HDR_ACTIVE.store(want_hdr && ok, Ordering::Relaxed);
-    if want_hdr && ok {
-        if let Some(display) = display {
-            set_metadata(swap_chain, display);
+/// Map to the output in the shader. DXGI static mastering metadata does
+/// not describe the live content and may be ignored by the display.
+pub(crate) fn set_swap_chain(chain: &IDXGISwapChain3, hdr10: bool, format: DXGI_FORMAT) -> bool {
+    let pq = DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+    let want = hdr10 && format == DXGI_FORMAT_R10G10B10A2_UNORM;
+    // SAFETY: use the live swap chain only at a settled present boundary.
+    let active = want
+        && unsafe {
+            chain.CheckColorSpaceSupport(pq).is_ok_and(|flags| {
+                flags & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT.0 as u32 != 0
+            }) && chain.SetColorSpace1(pq).is_ok()
+        };
+    if !active {
+        if want {
+            tracing::warn!("HDR10 unavailable on this chain, using SDR");
         }
-        tracing::info!("swap chain: HDR10 (DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020) active");
-    } else {
-        if want_hdr {
-            tracing::warn!("swap chain: SetColorSpace1(HDR10) failed; presenting SDR");
-        } else {
-            tracing::info!("swap chain: SDR (DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709) active");
+        if let Err(e) = unsafe { chain.SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709) } {
+            tracing::warn!(error = %e, "swap chain refused SDR colour space");
+            // Never start writing gamma into a chain still tagged as PQ.
+            return hdr_active();
         }
     }
-    want_hdr && ok
+    HDR_ACTIVE.store(active, Ordering::Relaxed);
+    tracing::info!(active, "swap chain HDR10");
+    active
 }
 
-/// Sends HDR10's static metadata: Rec.2020 primaries and D65, the display's
-/// mastering luminances, and its peak and full-frame nits.
-fn set_metadata(swap_chain: &IDXGISwapChain3, display: Display) {
-    let metadata = DXGI_HDR_METADATA_HDR10 {
-        RedPrimary: [35400, 14600],
-        GreenPrimary: [8500, 39850],
-        BluePrimary: [6550, 2300],
-        WhitePoint: [15635, 16450],
-        MaxMasteringLuminance: display.max_nits.round().clamp(0.0, u32::MAX as f32) as u32,
-        MinMasteringLuminance: display.min_nits.round().clamp(0.0, u32::MAX as f32) as u32,
-        MaxContentLightLevel: display.max_nits.round().clamp(0.0, u16::MAX as f32) as u16,
-        MaxFrameAverageLightLevel: display
-            .max_full_frame_nits
-            .round()
-            .clamp(0.0, u16::MAX as f32) as u16,
-    };
-    let Ok(chain) = swap_chain.cast::<IDXGISwapChain4>() else {
-        tracing::warn!("HDR: this swap chain cannot carry HDR10 metadata");
-        return;
-    };
-    // SAFETY: the struct is plain data and lives through the call.
-    let bytes = unsafe {
-        std::slice::from_raw_parts(
-            std::ptr::from_ref(&metadata).cast::<u8>(),
-            std::mem::size_of::<DXGI_HDR_METADATA_HDR10>(),
-        )
-    };
-    // SAFETY: the live swap chain and a struct of the type named.
-    if let Err(e) = unsafe { chain.SetHDRMetaData(DXGI_HDR_METADATA_TYPE_HDR10, Some(bytes)) } {
-        tracing::warn!(error = %e, "swap chain: HDR10 metadata refused");
-    }
-}
-
-/// Configures a new or resized swap chain from the display read at the start.
 pub(crate) fn apply_swap_chain(swap_chain: &IDXGISwapChain3, format: DXGI_FORMAT) {
-    let display = start_display();
-    set_swap_chain(swap_chain, display.is_some(), format, display);
+    set_swap_chain(swap_chain, title_hdr() && hdr_enabled(), format);
 }
 
 #[cfg(test)]
@@ -480,6 +536,150 @@ mod tests {
     const R16F: DXGI_FORMAT = DXGI_FORMAT_R16G16B16A16_FLOAT;
 
     #[test]
+    fn the_window_or_primary_wins_over_a_brighter_secondary() {
+        let monitor = |id| HMONITOR(id as *mut _);
+        let displays = || {
+            vec![
+                DXGI_OUTPUT_DESC1 {
+                    Monitor: monitor(1),
+                    MaxLuminance: 1600.,
+                    DesktopCoordinates: windows::Win32::Foundation::RECT {
+                        left: 1920,
+                        right: 3840,
+                        bottom: 1080,
+                        top: 0,
+                    },
+                    ..Default::default()
+                },
+                DXGI_OUTPUT_DESC1 {
+                    Monitor: monitor(2),
+                    MaxLuminance: 400.,
+                    DesktopCoordinates: windows::Win32::Foundation::RECT {
+                        right: 1920,
+                        bottom: 1080,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+            ]
+        };
+        for id in [0, 2] {
+            assert_eq!(
+                select_output(displays(), monitor(id)).unwrap().MaxLuminance,
+                400.
+            );
+        }
+        assert_eq!(
+            select_output(displays(), monitor(1)).unwrap().MaxLuminance,
+            1600.
+        );
+    }
+
+    #[test]
+    fn calibration_bounds_and_native_fast_path() {
+        let display = luminances(&DXGI_OUTPUT_DESC1 {
+            MinLuminance: f32::NAN,
+            MaxLuminance: 600.,
+            MaxFullFrameLuminance: 900.,
+            ..Default::default()
+        });
+        assert_eq!((display.min_nits, display.max_full_frame_nits), (0., 600.));
+        assert_eq!(target_peak(600., f32::NAN), 600.);
+        assert_eq!(target_peak(600., 0.), 600.);
+        assert_eq!(target_peak(600., 400.), 400.);
+        assert_eq!(Mapping::new(0, 600., 203., 600.).peak, 0.);
+        assert_eq!(Mapping::new(0, 400., 203., 600.).mapper, 5);
+        assert_eq!(Mapping::new(1, 300., 500., 600.).white, 300.);
+        for mapper in 1..=5 {
+            assert_eq!(Mapping::new(mapper, 600., 203., 600.).peak, 600.);
+        }
+    }
+
+    #[test]
+    #[ignore = "reports the actual Windows display capabilities"]
+    fn hdr_display_probe() {
+        let desc = output_desc().expect("a DXGI output for the primary monitor");
+        let hdr = desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+        let display = luminances(&desc);
+        println!(
+            "Windows HDR active={hdr}, bpc={}, DXGI luminance min={} peak={} full={}",
+            desc.BitsPerColor, desc.MinLuminance, desc.MaxLuminance, desc.MaxFullFrameLuminance
+        );
+        assert!(display.min_nits <= display.max_full_frame_nits);
+        assert!(display.max_full_frame_nits <= display.max_nits);
+    }
+
+    #[test]
+    #[ignore = "D3D12 swap chain on a Windows HDR desktop"]
+    fn hdr_output_switch() {
+        use windows::Win32::Graphics::{Direct3D12::*, Dxgi::*};
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        use windows::core::w;
+        let h = crate::host::host().expect("D3D12 adapter");
+        // SAFETY: the hidden window and unused swap chain belong to this
+        // thread. No presents or display mode changes are submitted.
+        unsafe {
+            let hwnd = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!("VINT HDR probe"),
+                WS_POPUP,
+                0,
+                0,
+                64,
+                64,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            let queue: ID3D12CommandQueue = h
+                .device
+                .CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC::default())
+                .unwrap();
+            let factory: IDXGIFactory2 = CreateDXGIFactory1().unwrap();
+            let chain: IDXGISwapChain3 = factory
+                .CreateSwapChainForHwnd(
+                    &queue,
+                    hwnd,
+                    &DXGI_SWAP_CHAIN_DESC1 {
+                        Width: 64,
+                        Height: 64,
+                        Format: R10,
+                        SampleDesc: Common::DXGI_SAMPLE_DESC {
+                            Count: 1,
+                            Quality: 0,
+                        },
+                        BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+                        BufferCount: 2,
+                        SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
+                        ..Default::default()
+                    },
+                    None,
+                    None,
+                )
+                .unwrap()
+                .cast()
+                .unwrap();
+            let mut follow = Follow::new();
+            ask_mode(Some(1.));
+            assert!(
+                follow.check(hwnd).unwrap().0,
+                "enable Windows HDR for this check"
+            );
+            assert!(set_swap_chain(&chain, true, R10));
+            ask_mode(Some(0.));
+            assert!(!follow.check(hwnd).unwrap().0);
+            assert!(!set_swap_chain(&chain, false, R10));
+            assert!(!hdr_active());
+            ask_mode(None);
+            drop(chain);
+            DestroyWindow(hwnd).unwrap();
+        }
+    }
+
+    #[test]
     fn hdr_is_asked_for_by_1_with_spaces_around_it() {
         for value in ["1", "1 ", " 1", "\t1\r\n"] {
             assert!(asked_on(value), "{value:?} asks for HDR");
@@ -492,10 +692,10 @@ mod tests {
     #[test]
     fn a_stated_colour_space_decides_over_the_format() {
         assert_eq!(plane_space(12, R10, true), Space::Pq2020);
-        assert_eq!(plane_space(14, R10, true), Space::Pq2020);
+        assert_eq!(plane_space(14, R10, true), Space::StudioPq2020);
         assert_eq!(plane_space(1, R16F, true), Space::Linear709);
         assert_eq!(plane_space(0, R10, true), Space::Gamma22);
-        assert_eq!(plane_space(2, R8, false), Space::Gamma22);
+        assert_eq!(plane_space(2, R8, false), Space::StudioGamma22);
     }
 
     #[test]
@@ -512,6 +712,7 @@ mod tests {
         assert!(!passthrough(Space::Pq2020, R8));
         assert!(!passthrough(Space::Linear709, R10));
         assert!(!passthrough(Space::Gamma22, R10));
+        assert!(!passthrough(Space::StudioPq2020, R10));
     }
 
     #[test]

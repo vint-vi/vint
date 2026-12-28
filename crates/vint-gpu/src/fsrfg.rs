@@ -4,18 +4,15 @@
 //! it, else FSR 3.1's frame interpolation). It generates one frame to each
 //! of the title's.
 //!
-//! It is driven by hand (`frame-interpolation-api.md`, "Dispatch frame
-//! generation"): AMD's replacement swap chain is not made, since
-//! [`crate::dlssfg`] shows and paces the pictures itself. The configuration
-//! and the preparation name `FFX_FRAMEGENERATION_FLAG_NO_SWAPCHAIN_CONTEXT_NOTIFY`
-//! (the generation has no flags), which keeps the
-//! context off the swap chain, as AMD's sample does where it has no
-//! replacement swap chain (`fsrapirendermodule.cpp`).
+//! Smooth FSR 2x can have the SDK dispatch generation during Present and
+//! pace the two flips. Other paths generate directly into VINT's texture
+//! with NO_SWAP_CHAIN and use VINT's scheduler. Both run the same prepare
+//! on the graphics queue before generation.
 //!
 //! A frame of the title's is given to it by three calls, in the order FSR 4
-//! requires (`frame-interpolation-ml.md`, "Call order"), all recorded at the
-//! title's present on [`crate::dlssfg`]'s list, on the graphics queue
-//! (no asynchronous work): the configuration; the preparation, with the
+//! requires (`frame-interpolation-ml.md`, "Call order"). All three use the
+//! graphics queue at the title's present. The configuration precedes
+//! the preparation, with the
 //! frame's depth, motion vectors, jitter and camera, as the title gives
 //! them to its own FidelityFX upscaler; and the generation, with the
 //! title's picture in and the frame before it out. The three name one
@@ -26,8 +23,12 @@
 //! safety"): it is made, used and destroyed under [`crate::dlssfg`]'s lock
 //! of its presenting side.
 
+pub(crate) mod swapchain;
+
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
+use windows::Win32::Graphics::Dxgi::IDXGISwapChain3;
 
 use windows::Win32::Graphics::Direct3D12::{ID3D12GraphicsCommandList, ID3D12Resource};
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_FORMAT_R16G16B16A16_FLOAT};
@@ -171,6 +172,26 @@ struct Configure {
     frame: u64,
 }
 
+impl Configure {
+    fn disabled(chain: &IDXGISwapChain3) -> Self {
+        Self {
+            header: Header::new(ffx::CONFIGURE_FRAMEGENERATION),
+            swap_chain: chain.as_raw(),
+            present_callback: std::ptr::null(),
+            present_callback_context: std::ptr::null_mut(),
+            generation_callback: std::ptr::null(),
+            generation_callback_context: std::ptr::null_mut(),
+            enabled: false,
+            allow_async: false,
+            hudless: Resource::NONE,
+            flags: 0,
+            only_generated: false,
+            rect: [0; 4],
+            frame: 0,
+        }
+    }
+}
+
 /// `ffxDispatchDescFrameGenerationPrepareV2`.
 #[repr(C)]
 struct Prepare {
@@ -265,6 +286,7 @@ fn hdr(picture: DXGI_FORMAT) -> bool {
 /// A frame generation context of the runtime's.
 pub(crate) struct Context {
     handle: ffx::Context,
+    armed: Mutex<Option<(IDXGISwapChain3, Arc<swapchain::Callback>)>>,
     /// The number of the next frame given to it.
     next: AtomicU64,
     /// The version the runtime runs for it, as it names it.
@@ -281,10 +303,7 @@ unsafe impl Sync for Context {}
 impl Drop for Context {
     fn drop(&mut self) {
         let Some(api) = ffx::api() else { return };
-        // Every list of ours that named the context has run (as for NGX's
-        // feature, `crate::dlssfg`). The SDK's shutdown configures the
-        // context off first to flush its replacement swap chain's work,
-        // which there is none of here.
+        self.pause();
         // SAFETY: a context the runtime made.
         let result = unsafe { (api.destroy)(&mut self.handle, std::ptr::null()) };
         if result != OK {
@@ -296,10 +315,17 @@ impl Drop for Context {
     }
 }
 
+/// The destination is either VINT's texture or the SDK's output during Present.
+#[derive(Clone, Copy)]
+pub(crate) enum Output<'a> {
+    Manual(&'a ID3D12Resource),
+    Proxy(&'a swapchain::Proxy),
+}
+
 /// What one generation is given.
 pub(crate) struct Frame<'a> {
     /// The swap chain the pictures are shown on.
-    pub swap_chain: *mut c_void,
+    pub swap_chain: &'a IDXGISwapChain3,
     /// Our copies of the frame's depth and motion vectors, in the state of
     /// a shader's read outside the pixel stage.
     pub depth: &'a ID3D12Resource,
@@ -307,7 +333,7 @@ pub(crate) struct Frame<'a> {
     /// The title's picture, in the same state; and the generated one's
     /// texture, in the state of unordered access. Each is left as it was.
     pub picture: &'a ID3D12Resource,
-    pub output: &'a ID3D12Resource,
+    pub output: Output<'a>,
     pub size: [u32; 2],
     pub format: DXGI_FORMAT,
     pub render: [u32; 2],
@@ -412,14 +438,42 @@ impl Context {
         };
         Ok(Context {
             handle,
+            armed: Mutex::new(None),
             next: AtomicU64::new(0),
             provider,
             memory,
         })
     }
 
-    /// Records the generation of the frame before `f`'s picture on `list`;
-    /// Err: the call that failed and its code.
+    /// Stop callbacks before native presentation, a reset or replacing
+    /// any resource the proxy may still use. Only the active context may
+    /// disable the swap chain. Retired contexts have already let go.
+    pub(crate) fn pause(&self) {
+        let mut armed = self.armed.lock().unwrap_or_else(|e| e.into_inner());
+        let Some((chain, callback)) = armed.take() else {
+            return;
+        };
+        callback.clear();
+        crate::antilag::proxy_frame(&chain, false);
+        let Some(api) = ffx::api() else { return };
+        let mut handle = self.handle;
+        let desc = Configure::disabled(&chain);
+        // SAFETY: the chain and the callback both outlive this call.
+        let result = unsafe { (api.configure)(&mut handle, &desc.header) };
+        if result != OK {
+            tracing::error!(result, "FSR swap chain: could not disable frame generation");
+        }
+    }
+
+    pub(crate) fn dispatched(&self, accepted: bool) -> bool {
+        self.armed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .is_some_and(|(_, callback)| callback.take(accepted))
+    }
+
+    /// Configure and prepare, then generate now or in the proxy's Present.
     pub(crate) fn generate(
         &self,
         list: &ID3D12GraphicsCommandList,
@@ -429,33 +483,37 @@ impl Context {
         let frame = self.next.fetch_add(1, Relaxed);
         let rect = [0, 0, f.size[0] as i32, f.size[1] as i32];
         let mut handle = self.handle;
-        let configure = Configure {
-            header: Header::new(ffx::CONFIGURE_FRAMEGENERATION),
-            swap_chain: f.swap_chain,
-            present_callback: std::ptr::null(),
-            present_callback_context: std::ptr::null_mut(),
-            generation_callback: std::ptr::null(),
-            generation_callback_context: std::ptr::null_mut(),
-            enabled: true,
-            allow_async: false,
-            hudless: f.hudless.map_or(Resource::NONE, |t| {
-                ffx::resource(t, ffx::STATE_COMPUTE_READ)
-            }),
-            flags: NO_SWAP_CHAIN,
-            only_generated: false,
-            rect,
-            frame,
-        };
+        let mut configure = Configure::disabled(f.swap_chain);
+        configure.frame = frame;
+        configure.rect = rect;
+        configure.enabled = true;
+        configure.hudless = f.hudless.map_or(Resource::NONE, |t| {
+            ffx::resource(t, ffx::STATE_COMPUTE_READ)
+        });
+        if let Output::Proxy(proxy) = f.output {
+            configure.generation_callback = swapchain::dispatch as *const c_void;
+            configure.generation_callback_context = Arc::as_ptr(&proxy.callback).cast_mut().cast();
+        } else {
+            configure.flags = NO_SWAP_CHAIN;
+        }
         // SAFETY: a context the runtime made and a description that lives
         // until the call returns.
         let result = unsafe { (api.configure)(&mut handle, &configure.header) };
         if result != OK {
             return Err(format!("configuring returned FidelityFX {result}"));
         }
+        if let Output::Proxy(proxy) = f.output {
+            self.armed
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get_or_insert_with(|| (f.swap_chain.clone(), proxy.callback.clone()));
+            crate::antilag::proxy_frame(f.swap_chain, true);
+            proxy.callback.arm(self.handle);
+        }
         let prepare = Prepare {
             header: Header::new(ffx::DISPATCH_FRAMEGENERATION_PREPARE_V2),
             frame,
-            flags: NO_SWAP_CHAIN,
+            flags: configure.flags,
             list: list.as_raw(),
             render: f.render,
             jitter: f.jitter,
@@ -479,8 +537,11 @@ impl Context {
         if result != OK {
             return Err(format!("the preparation returned FidelityFX {result}"));
         }
+        let Output::Manual(output) = f.output else {
+            return Ok(());
+        };
         let mut outputs = [Resource::NONE; 4];
-        outputs[0] = ffx::resource(f.output, ffx::STATE_UNORDERED_ACCESS);
+        outputs[0] = ffx::resource(output, ffx::STATE_UNORDERED_ACCESS);
         // scRGB's 1.0 is 80 nits; PQ is encoded against the display's peak.
         let (transfer, luminance) = if f.hdr10 {
             // PQ's encoding spans 0 to 10,000 nits; the display's own peak is

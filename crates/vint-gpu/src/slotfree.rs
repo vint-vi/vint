@@ -205,7 +205,10 @@ pub fn defer(slot: u64) {
         .get_or_insert_with(Default::default)
         .insert(slot);
     let push = PUSH.load(Relaxed);
+    let timing = (crate::runtime_v7::slots() && crate::play_profile::active())
+        .then(std::time::Instant::now);
     let (ready, early, waited_frames) = {
+        // Eligibility under the original queue lock.
         let mut q = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
         let frame = crate::frame::current();
         q.push(slot, frame);
@@ -219,6 +222,9 @@ pub fn defer(slot: u64) {
         HAS_WAITING.store(!q.entries.is_empty(), Release);
         out
     };
+    if let Some(start) = timing {
+        crate::runtime_v7::SLOT_TAKE_US.fetch_add(start.elapsed().as_micros() as u64, Relaxed);
+    }
     if push != 0 {
         finish_send(push, ready, early, waited_frames);
     }
@@ -233,7 +239,10 @@ pub(crate) fn send() {
     if push == 0 || !HAS_WAITING.load(Acquire) {
         return;
     }
+    let timing = (crate::runtime_v7::slots() && crate::play_profile::active())
+        .then(std::time::Instant::now);
     let (ready, early, waited_frames) = {
+        // Eligibility under the original queue lock.
         let mut q = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
         if q.entries.is_empty() {
             HAS_WAITING.store(false, Release);
@@ -247,7 +256,32 @@ pub(crate) fn send() {
         }
         out
     };
+    if let Some(start) = timing {
+        crate::runtime_v7::SLOT_TAKE_US.fetch_add(start.elapsed().as_micros() as u64, Relaxed);
+    }
     finish_send(push, ready, early, waited_frames);
+}
+
+fn return_groups(slots: &[u64], mut clean: impl FnMut(&[u64]), mut publish: impl FnMut(&[u64])) {
+    for group in slots.chunks(64) {
+        clean(group);
+        publish(group);
+    }
+}
+
+#[test]
+fn runtime_v7_slot_returns_follow_cleanup_in_original_order() {
+    let slots: Vec<_> = (0..135).rev().collect();
+    let cleaned = std::cell::Cell::new(0);
+    let mut sent = Vec::new();
+    return_groups(&slots, |group| {
+        assert!(group.len() <= 64);
+        cleaned.set(cleaned.get() + group.len());
+    }, |group| {
+        sent.extend_from_slice(group);
+        assert_eq!(sent.len(), cleaned.get());
+    });
+    assert_eq!(sent, slots);
 }
 
 fn finish_send(push: usize, ready: Vec<u64>, early: u64, waited_frames: u64) {
@@ -277,6 +311,24 @@ fn finish_send(push: usize, ready: Vec<u64>, early: u64, waited_frames: u64) {
     // freed and nothing has taken since; a compare-and-exchange loop on the
     // pool's list, on any thread.
     let push: extern "system" fn(u64) -> u64 = unsafe { std::mem::transmute(push) };
+    if crate::runtime_v7::slots() || crate::runtime_v8::cleanup() {
+        let timing = crate::play_profile::active();
+        return return_groups(&ready, |group| {
+            let start = timing.then(std::time::Instant::now);
+            crate::texevents::returning_group(group);
+            if let Some(t) = start {
+                crate::runtime_v7::SLOT_CLEAN_US.fetch_add(t.elapsed().as_micros() as u64, Relaxed);
+            }
+        }, |group| {
+            let start = timing.then(std::time::Instant::now);
+            for &slot in group { push(slot); }
+            if let Some(t) = start {
+                crate::runtime_v7::SLOT_RETURN_US.fetch_add(t.elapsed().as_micros() as u64, Relaxed);
+                crate::runtime_v7::SLOT_COUNT.fetch_add(group.len() as u64, Relaxed);
+                crate::runtime_v7::SLOT_BATCHES.fetch_add(1, Relaxed);
+            }
+        });
+    }
     for slot in ready {
         // Before the push: once the pool has the slot, a view written there
         // on another thread is made at once and must find no hold.

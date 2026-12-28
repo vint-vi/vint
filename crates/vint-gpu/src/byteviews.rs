@@ -159,14 +159,15 @@ fn byte_offset_desc(desc: &D3D12_SHADER_RESOURCE_VIEW_DESC, element: u64) -> Opt
 /// by byte offset where the device has it, else by element. `element` is the
 /// bytes of one of its elements (4 for a raw view, the stride of a
 /// structured one, the format's size of a typed one). A view the runtime
-/// refuses by byte offset leaves the slot as it was, said once.
+/// refuses by byte offset leaves the slot as it was, said once. Only a
+/// successful, non-null write can be used as a staged raw input.
 pub(crate) fn srv(
     device: &ID3D12Device,
     buffer: &ID3D12Resource,
     desc: &D3D12_SHADER_RESOURCE_VIEW_DESC,
     element: u64,
     at: D3D12_CPU_DESCRIPTOR_HANDLE,
-) {
+) -> bool {
     let Some(by_offset) = by_offset(device).filter(|_| element > 0) else {
         // By element (a device without byte offset views, AMD RDNA 2 among them): a view that
         // ends past the buffer's first 4 GiB is one Microsoft's runtime does not take (see the
@@ -190,12 +191,12 @@ pub(crate) fn srv(
             // SAFETY: a null view of the same kind into a slot of a heap of ours.
             unsafe { device.CreateShaderResourceView(None, Some(&null_desc), at) };
             crate::shows::wrote(at, None, "as a null buffer view");
-            return;
+            return false;
         }
         // SAFETY: a live buffer and a slot of a heap of ours.
         unsafe { device.CreateShaderResourceView(buffer, Some(desc), at) };
         crate::shows::wrote(at, Some(buffer), "as a buffer view");
-        return;
+        return true;
     };
     let Some(by_bytes) = byte_offset_desc(desc, element) else {
         // SAFETY: the caller's view is a buffer's.
@@ -213,7 +214,7 @@ pub(crate) fn srv(
         // SAFETY: a null view of the same kind into a slot of a heap of ours.
         unsafe { device.CreateShaderResourceView(None, Some(&null_desc), at) };
         crate::shows::wrote(at, None, "as a null buffer view");
-        return;
+        return false;
     };
     // SAFETY: the device's own method, a live buffer, a slot of a heap of ours.
     let made =
@@ -235,6 +236,7 @@ pub(crate) fn srv(
             );
         });
     }
+    made.is_ok()
 }
 
 #[cfg(test)]

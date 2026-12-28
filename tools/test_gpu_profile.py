@@ -6,6 +6,20 @@ from gpu_profile import analyze, clock, cpu_overlap, fence_split, split_gap
 
 
 class ProfileTests(unittest.TestCase):
+    def test_mesh_pairs_rank_draws_and_canonicalize_selection(self):
+        from gpu_profile import mesh_pairs
+        a, b, c = (s * 16 for s in "abc")
+        q = dict(missing_sends=0, starts_before_send_50us=0, programs_ms={
+            f"draws: mesh {b} + pixel {c}": 2, f"draws: mesh {a} + pixel {b}": 1,
+            f"draws: mesh {b} + pixel {a}": 0, f"draws: vertex {a} + pixel {c}": 9,
+            f"draws: mesh {c}": 4,
+        })
+        self.assertEqual(mesh_pairs(q, 1), f"{b}:{c}")
+        self.assertEqual(mesh_pairs(q, 5), f"{a}:{b},{b}:{c}")
+        for bad in (q | {"missing_sends": 1}, q | {"programs_ms": {}}, q | {"starts_before_send_50us": 1}):
+            with self.assertRaises(ValueError):
+                mesh_pairs(bad, 2)
+
     def test_calibration_and_outlier(self):
         wall, scale, _ = clock([(100, 2_000_000, 499, 501), (200, 2_000_000, 900, 1200)])
         self.assertEqual(scale, .5)

@@ -28,135 +28,6 @@ use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 
-const SOURCE: &str = r#"
-Texture2D<float4> plane : register(t0);
-Texture2D<float4> overlay_plane : register(t1);
-SamplerState stretch : register(s0);
-cbuffer Params : register(b0) {
-    float exposure_mul;
-    float paper_white_nits;
-    uint flags;          // bit 0: compose two planes in linear light
-    uint base_space;     // hdr::Space codes
-    uint over_space;
-    uint over_on;
-    uint out_kind;       // hdr::Out codes
-    uint reserved;
-};
-struct Corner {
-    float4 at : SV_Position;
-    float2 uv : TEXCOORD0;
-};
-Corner corner(uint i : SV_VertexID) {
-    Corner c;
-    c.uv = float2(float(i & 1), float(i >> 1)) * 2.0;
-    c.at = float4(c.uv.x * 2.0 - 1.0, 1.0 - c.uv.y * 2.0, 0.0, 1.0);
-    return c;
-}
-// ST 2084 (PQ) and the Rec.709 <-> Rec.2020 matrices, as the standard and
-// the primaries define them.
-static const float m1 = 2610.0 / 16384.0;
-static const float m2 = 2523.0 / 4096.0 * 128.0;
-static const float c1 = 3424.0 / 4096.0;
-static const float c2 = 2413.0 / 4096.0 * 32.0;
-static const float c3 = 2392.0 / 4096.0 * 32.0;
-static const float3x3 p709_to_p2020 = float3x3(
-    0.6274039, 0.3292830, 0.0433131,
-    0.0690973, 0.9195404, 0.0113623,
-    0.0163914, 0.0880133, 0.8955953);
-static const float3x3 p2020_to_p709 = float3x3(
-    1.6604910, -0.5876411, -0.0728499,
-    -0.1245505, 1.1328999, -0.0083494,
-    -0.0181508, -0.1005789, 1.1187297);
-static const float sdr_knee = 0.75;
-float3 pq_to_linear(float3 pq) {
-    float3 p = pow(max(pq, 0.0), 1.0 / m2);
-    return pow(max(p - c1, 0.0) / max(c2 - c3 * p, 1e-6), 1.0 / m1) * 10000.0;
-}
-float3 linear_to_pq(float3 nits) {
-    float3 p = pow(saturate(nits / 10000.0), m1);
-    return pow((c1 + c2 * p) / (1.0 + c3 * p), m2);
-}
-// One colour of a plane as linear light in Rec.2020, in nits.
-float3 decode_plane(float3 c, uint space) {
-    c = any(isnan(c)) ? float3(0.0, 0.0, 0.0) : c;
-    float3 nits;
-    if (space == 1u) {
-        // scRGB keeps wide-gamut colour in negative channels until the
-        // matrix has run.
-        nits = max(mul(p709_to_p2020, c * 80.0), 0.0);
-    } else {
-        c = max(c, 0.0);
-        if (space == 2u) {
-            nits = pq_to_linear(c);
-        } else if (space == 3u) {
-            nits = mul(p709_to_p2020, c * paper_white_nits);
-        } else {
-            nits = mul(p709_to_p2020, pow(c, 2.2) * paper_white_nits);
-        }
-    }
-    return nits;
-}
-// One colour of a plane as the output takes it. For HDR10 that is its light
-// in Rec.2020 nits. For SDR the same light goes back to Rec.709 with 1.0 =
-// paper white; only a plane decoded from HDR light gets the shoulder, so an
-// SDR interface keeps its exact colours.
-float3 light(float3 c, uint space) {
-    float3 nits = decode_plane(c, space);
-    float3 x = nits;
-    if (out_kind == 2u) {
-        x = max(mul(p2020_to_p709, nits) / max(paper_white_nits, 1.0), 0.0);
-        if (space == 1u || space == 2u) {
-            x = min(x, sdr_knee) + (1.0 - sdr_knee) * (1.0 - exp(-max(x - sdr_knee, 0.0) / (1.0 - sdr_knee)));
-        }
-    }
-    return x;
-}
-float4 texel(Corner c) : SV_Target {
-    float4 col = plane.Sample(stretch, c.uv);
-    // flags & 1: the HDR composer, both planes blended in linear light and
-    // written as PQ (HDR10) or gamma 2.2 (the way down to SDR).
-    if ((flags & 1u) != 0u) {
-        // Already PQ in and out, no overlay: the values stand as they are.
-        if (over_on == 0u && base_space == 2u && out_kind == 1u && exposure_mul == 1.0) {
-            return col;
-        }
-        float4 over = over_on != 0u ? overlay_plane.Sample(stretch, c.uv) : float4(0.0, 0.0, 0.0, 0.0);
-        float a = saturate(over.a);
-        // An opaque interface hides the scene: only its own light is needed.
-        if (over_on != 0u && a >= 1.0 && out_kind == 1u) {
-            return float4(linear_to_pq(light(over.rgb, over_space)), 1.0);
-        }
-        float3 over_light = float3(0.0, 0.0, 0.0);
-        if (over_on != 0u) {
-            if (over_space == 1u || over_space == 3u) {
-                // Linear light is homogeneous: the premultiplied value
-                // decodes as it is, additive pixels included.
-                over_light = light(over.rgb, over_space);
-            } else {
-                // A gamma curve over a premultiplied value darkens edges:
-                // decode the straight colour and scale, then add whatever
-                // colour is beyond what the alpha covers.
-                float3 covered = saturate(over.rgb / max(a, 1e-4));
-                float3 extra = max(over.rgb - covered * a, 0.0);
-                over_light = light(covered, over_space) * a + light(extra, over_space);
-            }
-        }
-        float3 scene_light = light(col.rgb, base_space) * exposure_mul;
-        float3 sum = over_light + scene_light * (1.0 - a);
-        if (out_kind == 2u) {
-            return float4(pow(saturate(sum), 1.0 / 2.2), 1.0);
-        }
-        return float4(linear_to_pq(sum), 1.0);
-    }
-    // The plain SDR path: one plane over the back buffer, as before.
-    if (exposure_mul != 1.0) {
-        float3 lin = pow(max(col.rgb, 0.0), 2.2) * exposure_mul;
-        col.rgb = pow(saturate(lin), 1.0 / 2.2);
-    }
-    return col;
-}
-"#;
-
 /// Live exposure offset in EV (`VINT_EXPOSURE`, -2.0 to +2.0, 0.0 = off), stored as f32 bits.
 static EXPOSURE_EV: AtomicU32 = AtomicU32::new(0);
 
@@ -206,7 +77,7 @@ struct Pass {
     step: u32,
     next: AtomicU32,
     root: ID3D12RootSignature,
-    made: Mutex<Vec<(i32, bool, Option<ID3D12PipelineState>)>>,
+    made: Mutex<Vec<(i32, bool, bool, Option<ID3D12PipelineState>)>>,
 }
 
 // SAFETY: D3D12 objects are free-threaded.
@@ -253,7 +124,7 @@ impl Pass {
                     Constants: D3D12_ROOT_CONSTANTS {
                         ShaderRegister: 0,
                         RegisterSpace: 0,
-                        Num32BitValues: 8,
+                        Num32BitValues: 10,
                     },
                 },
                 ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
@@ -316,19 +187,23 @@ impl Pass {
         device: &ID3D12Device,
         format: DXGI_FORMAT,
         blend: bool,
+        mapped: bool,
     ) -> Option<ID3D12PipelineState> {
         let mut made = self.made.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((_, _, pipeline)) = made.iter().find(|m| (m.0, m.1) == (format.0, blend)) {
+        if let Some((_, _, _, pipeline)) = made
+            .iter()
+            .find(|m| (m.0, m.1, m.2) == (format.0, blend, mapped))
+        {
             return pipeline.clone();
         }
-        let pipeline = match self.make(device, format, blend) {
+        let pipeline = match self.make(device, format, blend, mapped) {
             Ok(pipeline) => Some(pipeline),
             Err(e) => {
                 tracing::warn!(error = %e, format = format.0, blend, "present planes: no pipeline to draw one, it is not shown");
                 None
             }
         };
-        made.push((format.0, blend, pipeline.clone()));
+        made.push((format.0, blend, mapped, pipeline.clone()));
         pipeline
     }
 
@@ -337,10 +212,14 @@ impl Pass {
         device: &ID3D12Device,
         format: DXGI_FORMAT,
         blend: bool,
+        mapped: bool,
     ) -> windows::core::Result<ID3D12PipelineState> {
-        use windows::core::s;
-        let vs = crate::host::compile(SOURCE, s!("corner"), s!("vs_5_1"))?;
-        let ps = crate::host::compile(SOURCE, s!("texel"), s!("ps_5_1"))?;
+        let vs = include_bytes!(concat!(env!("OUT_DIR"), "/corner.dxil"));
+        let ps: &[u8] = if mapped {
+            include_bytes!(concat!(env!("OUT_DIR"), "/mapped.dxil"))
+        } else {
+            include_bytes!(concat!(env!("OUT_DIR"), "/texel.dxil"))
+        };
         let code = |bytes: &[u8]| D3D12_SHADER_BYTECODE {
             pShaderBytecode: bytes.as_ptr().cast(),
             BytecodeLength: bytes.len(),
@@ -365,7 +244,7 @@ impl Pass {
             let desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
                 pRootSignature: std::mem::transmute_copy(&self.root),
                 VS: code(&vs[..]),
-                PS: code(&ps[..]),
+                PS: code(ps),
                 BlendState: blending,
                 SampleMask: u32::MAX,
                 RasterizerState: D3D12_RASTERIZER_DESC {
@@ -438,7 +317,7 @@ pub(crate) fn aspect_viewport(buf: [u32; 2]) -> Option<D3D12_VIEWPORT> {
 }
 
 /// Records the one draw both entry points use. `constants` is the whole
-/// eight-dword root constant block the shader declares.
+/// ten-dword root constant block the shader declares.
 fn draw(
     host: &crate::host::Host,
     list: &ID3D12GraphicsCommandList,
@@ -449,12 +328,13 @@ fn draw(
     overlay: Option<(&ID3D12Resource, DXGI_FORMAT)>,
     blend: bool,
     fit_window: bool,
-    constants: [u32; 8],
+    constants: [u32; 10],
 ) -> bool {
     let Some(pass) = pass(&host.device) else {
         return false;
     };
-    let Some(pipeline) = pass.pipeline(&host.device, format, blend) else {
+    let mapped = constants[6] == crate::hdr::Out::Pq as u32 && constants[8] != 0;
+    let Some(pipeline) = pass.pipeline(&host.device, format, blend, mapped) else {
         return false;
     };
     // Two adjacent slots. One is left unused at the end so a descriptor
@@ -549,6 +429,8 @@ pub(crate) fn record(
         0,
         0,
         0,
+        0,
+        0,
     ];
     draw(
         host,
@@ -564,11 +446,39 @@ pub(crate) fn record(
     )
 }
 
+/// One SDR draw, reading the same UNORM texel that CopyResource would have written.
+pub(crate) fn record_pair(
+    host: &crate::host::Host,
+    list: &ID3D12GraphicsCommandList,
+    back: &ID3D12Resource,
+    size: [u32; 2],
+    format: DXGI_FORMAT,
+    base: (&ID3D12Resource, DXGI_FORMAT),
+    overlay: (&ID3D12Resource, DXGI_FORMAT),
+) -> bool {
+    let mut constants = [0; 10];
+    constants[0] = 1f32.to_bits();
+    constants[2] = 2;
+    draw(
+        host,
+        list,
+        back,
+        size,
+        format,
+        base,
+        Some(overlay),
+        false,
+        true,
+        constants,
+    )
+}
+
 fn hdr_constants(
     base: crate::hdr::Space,
     overlay: Option<crate::hdr::Space>,
     out: crate::hdr::Out,
-) -> [u32; 8] {
+) -> [u32; 10] {
+    let mapping = crate::hdr::mapping();
     [
         exposure_ev().exp2().to_bits(),
         crate::hdr::paper_white().to_bits(),
@@ -577,7 +487,9 @@ fn hdr_constants(
         overlay.map_or(0, |space| space as u32),
         u32::from(overlay.is_some()),
         out as u32,
-        0,
+        mapping.mapper,
+        mapping.peak.to_bits(),
+        mapping.white.to_bits(),
     ]
 }
 
@@ -594,8 +506,14 @@ pub(crate) fn record_hdr(
     base: (&ID3D12Resource, DXGI_FORMAT, crate::hdr::Space),
     overlay: Option<(&ID3D12Resource, DXGI_FORMAT, crate::hdr::Space)>,
     out: crate::hdr::Out,
+    already_mapped: bool,
 ) -> bool {
-    let constants = hdr_constants(base.2, overlay.map(|(_, _, space)| space), out);
+    let mut constants = hdr_constants(base.2, overlay.map(|(_, _, space)| space), out);
+    if already_mapped {
+        // The generator's input already passed through record_hdr_whole.
+        constants[0] = 1f32.to_bits();
+        constants[8] = 0;
+    }
     let overlay = overlay.map(|(resource, viewed, _)| (resource, viewed));
     draw(
         host,
@@ -656,5 +574,306 @@ mod tests {
         let uw = aspect_viewport_for([3840, 2160], [3440, 1440]).unwrap();
         assert_eq!(uw.TopLeftY, 0.0);
         assert!((uw.Width - 2857.67).abs() < 1.0);
+    }
+
+    // Use actual shader bytecode, R10 quantization and the compositor's
+    // root constants. Run alone because this creates the process GPU host.
+    #[test]
+    #[ignore = "offscreen D3D12 HDR plane readback"]
+    fn hdr_plane_readback() {
+        use crate::hdr::{Out, Space, pq_encode_nits};
+        use crate::host::{host, transition};
+        let h = host().expect("D3D12 adapter");
+        let rt = D3D12_RESOURCE_STATE_RENDER_TARGET;
+        let make = |format, width, height| {
+            crate::dlssfg::texture(
+                &D3D12_RESOURCE_DESC {
+                    Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+                    Width: width,
+                    Height: height,
+                    DepthOrArraySize: 1,
+                    MipLevels: 1,
+                    Format: format,
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
+                    Flags: D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
+                    ..Default::default()
+                },
+                rt,
+            )
+            .unwrap()
+        };
+        // Runtime V1 replaces a same-size SDR copy and premultiplied blend.
+        // Compare real UNORM output, including opacity endpoints and channel order.
+        for format in [DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM] {
+            let scene = make(format, 3, 1);
+            let ui = make(format, 3, 1);
+            let target = make(format, 3, 1);
+            let render = |pair| {
+                let cmd = h.new_list().unwrap();
+                let list = &cmd.list;
+                let srv = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+                let copy = D3D12_RESOURCE_STATE_COPY_SOURCE;
+                let dest = D3D12_RESOURCE_STATE_COPY_DEST;
+                // SAFETY: private resources held until synchronous execution finishes.
+                unsafe {
+                    let base = h.rtv(0, Some(&scene), None);
+                    list.ClearRenderTargetView(base, &[0.8, 0.4, 0.2, 1.0], None);
+                    let hud = h.rtv(1, Some(&ui), None);
+                    for i in 0..3 {
+                        let a = i as f32 * 0.5;
+                        let rect = RECT {
+                            left: i,
+                            right: i + 1,
+                            top: 0,
+                            bottom: 1,
+                        };
+                        list.ClearRenderTargetView(hud, &[0.0, a, a * 0.5, a], Some(&[rect]));
+                    }
+                    list.ResourceBarrier(&[transition(&ui, rt, srv)]);
+                    if pair {
+                        list.ResourceBarrier(&[transition(&scene, rt, srv)]);
+                        assert!(record_pair(
+                            h,
+                            list,
+                            &target,
+                            [3, 1],
+                            format,
+                            (&scene, format),
+                            (&ui, format)
+                        ));
+                        list.ResourceBarrier(&[transition(&scene, srv, rt)]);
+                    } else {
+                        list.ResourceBarrier(&[
+                            transition(&scene, rt, copy),
+                            transition(&target, rt, dest),
+                        ]);
+                        list.CopyResource(&target, &scene);
+                        list.ResourceBarrier(&[
+                            transition(&scene, copy, rt),
+                            transition(&target, dest, rt),
+                        ]);
+                        assert!(record(h, list, &target, [3, 1], format, &ui, format, true));
+                    }
+                    list.ResourceBarrier(&[
+                        transition(&target, rt, copy),
+                        transition(&ui, srv, rt),
+                    ]);
+                    let (read, footprint) =
+                        crate::capture::read_back(&h.device, list, &target).unwrap();
+                    list.ResourceBarrier(&[transition(&target, copy, rt)]);
+                    cmd.close();
+                    h.execute(&[&cmd]);
+                    h.device.GetDeviceRemovedReason().unwrap();
+                    let mut p = std::ptr::null_mut();
+                    read.Map(0, None, Some(&mut p)).unwrap();
+                    let pixels = p
+                        .byte_add(footprint.Offset as usize)
+                        .cast::<[u8; 12]>()
+                        .read();
+                    read.Unmap(0, Some(&D3D12_RANGE { Begin: 0, End: 0 }));
+                    pixels
+                }
+            };
+            let reference = render(false);
+            let paired = render(true);
+            assert_ne!(reference[..4], reference[8..]);
+            assert!(
+                paired
+                    .iter()
+                    .zip(reference)
+                    .all(|(a, b)| a.abs_diff(b) <= 1),
+                "SDR {format:?} {reference:?} vs {paired:?}"
+            );
+        }
+        let f = DXGI_FORMAT_R32G32B32A32_FLOAT;
+        let r10 = DXGI_FORMAT_R10G10B10A2_UNORM;
+        let base = make(f, 7, 1);
+        let hud = make(f, 7, 1);
+        let out = make(r10, 7, 1);
+        let code = |n| (pq_encode_nits(n) * 1023.).round() as u32;
+        for peak in [400f32, 600., 1000.] {
+            let mut swatches = Vec::new();
+            for space in [Space::Linear709, Space::Pq2020, Space::StudioPq2020] {
+                for mapper in 0..=5 {
+                    let cmd = h.new_list().unwrap();
+                    let list = &cmd.list;
+                    // SAFETY: these private textures and readback buffer are
+                    // held through synchronous execution. Restore RT each time.
+                    unsafe {
+                        let rect = |i| RECT {
+                            left: i,
+                            top: 0,
+                            right: i + 1,
+                            bottom: 1,
+                        };
+                        let scene = h.rtv(0, Some(&base), None);
+                        for (i, nits) in [0., 10., 36.54, 203., 400., 4000., 800.]
+                            .into_iter()
+                            .enumerate()
+                        {
+                            let v = if space == Space::Linear709 {
+                                nits / 80.
+                            } else if space == Space::StudioPq2020 {
+                                (64. + 876. * pq_encode_nits(nits)) / 1023.
+                            } else {
+                                pq_encode_nits(nits)
+                            };
+                            let color = if i == 6 {
+                                [v, v * 0.4, v * 0.2, 1.]
+                            } else {
+                                [v, v, v, 1.]
+                            };
+                            list.ClearRenderTargetView(scene, &color, Some(&[rect(i as i32)]));
+                        }
+                        let ui = h.rtv(1, Some(&hud), None);
+                        list.ClearRenderTargetView(ui, &[0.; 4], None);
+                        list.ClearRenderTargetView(ui, &[1.; 4], Some(&[rect(1)]));
+                        let srv = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+                        let copy = D3D12_RESOURCE_STATE_COPY_SOURCE;
+                        list.ResourceBarrier(&[
+                            transition(&base, rt, srv),
+                            transition(&hud, rt, srv),
+                        ]);
+                        let constants = [
+                            1f32.to_bits(),
+                            150f32.to_bits(),
+                            1,
+                            space as u32,
+                            Space::Gamma22 as u32,
+                            1,
+                            Out::Pq as u32,
+                            mapper,
+                            peak.to_bits(),
+                            203f32.to_bits(),
+                        ];
+                        assert!(draw(
+                            h,
+                            list,
+                            &out,
+                            [7, 1],
+                            r10,
+                            (&base, f),
+                            Some((&hud, f)),
+                            false,
+                            false,
+                            constants
+                        ));
+                        list.ResourceBarrier(&[transition(&out, rt, copy)]);
+                        let (read, footprint) =
+                            crate::capture::read_back(&h.device, list, &out).unwrap();
+                        list.ResourceBarrier(&[
+                            transition(&out, copy, rt),
+                            transition(&base, srv, rt),
+                            transition(&hud, srv, rt),
+                        ]);
+                        cmd.close();
+                        h.execute(&[&cmd]);
+                        h.device.GetDeviceRemovedReason().unwrap();
+                        let mut p = std::ptr::null_mut();
+                        read.Map(0, None, Some(&mut p)).unwrap();
+                        let pixels = p
+                            .byte_add(footprint.Offset as usize)
+                            .cast::<[u32; 7]>()
+                            .read();
+                        read.Unmap(0, Some(&D3D12_RANGE { Begin: 0, End: 0 }));
+                        let red = pixels.map(|v| v & 1023);
+                        println!("{peak} nits, {space:?} {mapper} {red:?}");
+                        assert!(red[0] <= 1);
+                        assert!(red[1].abs_diff(code(150.)) <= 1);
+                        assert!(red[2] > 0 && red[2..6].windows(2).all(|w| w[0] <= w[1]));
+                        if mapper == 0 || mapper == 5 {
+                            assert!(red[3].abs_diff(code(203.)) <= 1);
+                        }
+                        for word in pixels {
+                            for shift in [0, 10, 20] {
+                                assert!((word >> shift) & 1023 <= code(peak) + 1);
+                            }
+                        }
+                        if space == Space::Linear709 {
+                            swatches.push(pixels);
+                        } else {
+                            for i in 0..6 {
+                                assert!(red[i].abs_diff(swatches[mapper as usize][i] & 1023) <= 2);
+                            }
+                        }
+                    }
+                }
+            }
+            swatches.sort();
+            swatches.dedup();
+            assert_eq!(
+                swatches.len(),
+                6,
+                "all six looks must be distinct on the test strip"
+            );
+        }
+
+        // A 4K interface over a 1440p PQ picture. A 3x3 marker must cover
+        // exactly 2x2 destination pixels, including at the last texel.
+        let scene = make(r10, 2560, 1440);
+        let ui = make(DXGI_FORMAT_R8G8B8A8_UNORM, 3840, 2160);
+        let target = make(r10, 2560, 1440);
+        let cmd = h.new_list().unwrap();
+        let list = &cmd.list;
+        let markers = [(0, 0), (960, 540), (3837, 2157)];
+        let rects = markers.map(|(left, top)| RECT {
+            left,
+            top,
+            right: left + 3,
+            bottom: top + 3,
+        });
+        // SAFETY: all resources live through synchronous execution. The
+        // readback uses the device row pitch and only the output extent.
+        unsafe {
+            let base = h.rtv(0, Some(&scene), None);
+            let hud = h.rtv(1, Some(&ui), None);
+            list.ClearRenderTargetView(base, &[pq_encode_nits(40.); 4], None);
+            list.ClearRenderTargetView(hud, &[0.; 4], None);
+            list.ClearRenderTargetView(hud, &[1.; 4], Some(&rects));
+            let srv = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+            list.ResourceBarrier(&[transition(&scene, rt, srv), transition(&ui, rt, srv)]);
+            let mut constants = hdr_constants(Space::Pq2020, Some(Space::Gamma22), Out::Pq);
+            constants[0] = 1f32.to_bits();
+            constants[1] = 150f32.to_bits();
+            constants[8] = 0;
+            assert!(draw(
+                h,
+                list,
+                &target,
+                [2560, 1440],
+                r10,
+                (&scene, r10),
+                Some((&ui, DXGI_FORMAT_R8G8B8A8_UNORM)),
+                false,
+                false,
+                constants
+            ));
+            list.ResourceBarrier(&[transition(&target, rt, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
+            let (read, footprint) = crate::capture::read_back(&h.device, list, &target).unwrap();
+            cmd.close();
+            h.execute(&[&cmd]);
+            h.device.GetDeviceRemovedReason().unwrap();
+            let mut p = std::ptr::null_mut();
+            read.Map(0, None, Some(&mut p)).unwrap();
+            let white = code(150.);
+            let background = code(40.);
+            for y in 0..1440 {
+                let offset = footprint.Offset as usize + y * footprint.Footprint.RowPitch as usize;
+                let row = std::slice::from_raw_parts(p.byte_add(offset).cast::<u32>(), 2560);
+                for (x, &pixel) in row.iter().enumerate() {
+                    let marked = [(0, 0), (640, 360), (2558, 1438)]
+                        .iter()
+                        .any(|&(u, v)| (u..u + 2).contains(&x) && (v..v + 2).contains(&y));
+                    let expected = if marked { white } else { background };
+                    for shift in [0, 10, 20] {
+                        assert!(((pixel >> shift) & 1023).abs_diff(expected) <= 1, "{x},{y}");
+                    }
+                }
+            }
+            read.Unmap(0, Some(&D3D12_RANGE { Begin: 0, End: 0 }));
+        }
     }
 }

@@ -78,6 +78,18 @@ fn header(file: &mut File) -> io::Result<()> {
     let pci = play::ADAPTER.load(Relaxed);
     let threads = std::thread::available_parallelism().map_or(0, |n| n.get());
     let fields = Frame::FIELDS;
+    let pools = crate::hostmem::POOLS.map(|p| format!("{p:?}"));
+    let runtime_v7 = crate::runtime_v7::switches();
+    let runtime_v9 = crate::runtime_v9::switches();
+    let rewrites = vint_shader::runtime_v9_counts();
+    let runtime_v8 = crate::runtime_v8::switches();
+    let runtime_v6 = crate::runtime_v6::switches();
+    let runtime_v5 = crate::runtime_v5::switches();
+    let mode = crate::runtime_v5::mode();
+    let runtime_v4 = crate::runtime_v4::switches();
+    let runtime_v3 = crate::runtime_v3::switches();
+    let runtime_v2 = crate::runtime_v2::switches();
+    let runtime_v1 = crate::runtime_v1::enabled();
     let fast = crate::host::late();
     let model = crate::console::current();
     let overlay = crate::overlay::perf::state();
@@ -90,8 +102,8 @@ fn header(file: &mut File) -> io::Result<()> {
         file,
         "{{\"type\":\"profile\",\"version\":1,\"release\":\"{release}\",\"unix_ms\":{time},\
         \"vendor\":{vendor},\"device\":{device},\"threads\":{threads},\"console\":\"{model:?}\",\
-        \"send_ahead\":{fast},\"hud\":{overlay},\"bench\":{bench},\"diagnostics\":{diagnostics},\"tracy\":{tracy},\
-        \"known\":{known},\"made\":{made},\"loaded\":{loaded},\"fields\":{fields:?}}}"
+        \"runtime_v7\":{runtime_v7:?},\"runtime_v9\":{runtime_v9:?},\"v9_rewrites\":{rewrites:?},\"runtime_v8\":{runtime_v8:?},\"runtime_v6\":{runtime_v6:?},\"runtime_v5\":{runtime_v5:?},\"v5_mode\":\"{mode}\",\"runtime_v4\":{runtime_v4:?},\"runtime_v3\":{runtime_v3:?},\"runtime_v2\":{runtime_v2:?},\"runtime_v1\":{runtime_v1},\"send_ahead\":{fast},\"hud\":{overlay},\"bench\":{bench},\"diagnostics\":{diagnostics},\"tracy\":{tracy},\
+        \"known\":{known},\"made\":{made},\"loaded\":{loaded},\"vram_pool_names\":{pools:?},\"fields\":{fields:?}}}"
     )?;
     file.flush()
 }
@@ -105,6 +117,7 @@ pub(super) struct Log<W> {
     frames: u64,
     swaps: u64,
     marks: u64,
+    foliage: super::foliage::History,
 }
 
 impl<W: Write> Log<W> {
@@ -118,6 +131,7 @@ impl<W: Write> Log<W> {
             frames: 0,
             swaps: 0,
             marks: 0,
+            foliage: Default::default(),
         }
     }
 
@@ -127,6 +141,20 @@ impl<W: Write> Log<W> {
 
     pub(super) fn event(&mut self, event: Event) -> io::Result<()> {
         match event {
+            Event::Group(at,number,queue,g) => {
+                let t = self.us(at);
+                let times = g.times.map(|s| if s == 0 { 0 } else { t.saturating_sub(g.times[7].saturating_sub(s)) });
+                writeln!(self.out, "{{\"type\":\"group\",\"t_us\":{t},\"id\":{number},\"queue\":{queue},\"token\":{},\"lists\":{},\"stages_us\":{times:?}}}",g.token,g.lists)
+            }
+            Event::GpuGap(at,token,idle,busy,ready,waiting) => {
+                let t = self.us(at);
+                writeln!(self.out, "{{\"type\":\"gpu_gap\",\"t_us\":{t},\"token\":{token},\"idle_us\":{idle},\"busy_us\":{busy},\"ready\":{ready},\"waiting\":{waiting}}}")
+            }
+            Event::Foliage(row) => self.foliage.push(row, self.start, &mut self.out),
+            Event::Rejected(at, token, kind, key, state, why) => {
+                let t = self.us(at);
+                writeln!(self.out, "{{\"type\":\"rejected\",\"t_us\":{t},\"token\":{token},\"kind\":{kind},\"key\":\"{key:032x}\",\"state\":{state},\"reason\":\"{why}\"}}")
+            }
             Event::Frame(at, frame) => {
                 self.frames += 1;
                 self.last_frame = at;
@@ -143,6 +171,7 @@ impl<W: Write> Log<W> {
                 seq,
                 cost_us,
                 generated,
+                proxy_generated,
                 result,
                 flags,
             } => {
@@ -152,11 +181,12 @@ impl<W: Write> Log<W> {
                 writeln!(
                     self.out,
                     "{{\"type\":\"swap\",\"t_us\":{t},\"seq\":{seq},\"call_us\":{cost_us},\
-                    \"generated\":{generated},\"result\":{result},\"flags\":{flags}}}"
+                    \"generated\":{generated},\"proxy_generated\":{proxy_generated},\"result\":{result},\"flags\":{flags}}}"
                 )
             }
             Event::Mark(at, n) => {
                 self.marks += 1;
+                self.foliage.mark(at, self.start, &mut self.out)?;
                 let t = self.us(at);
                 writeln!(self.out, "{{\"type\":\"mark\",\"t_us\":{t},\"id\":{n}}}")
             }
@@ -265,14 +295,23 @@ impl<W: Write> Log<W> {
         let rr = crate::ray_regeneration::enabled();
         let hud = crate::overlay::perf::state();
         let flags = flags();
+        let account = crate::hostmem::now();
+        let pools = account.pools.map(|p| p[crate::hostmem::Place::Card as usize]);
+        let heap_free = account.free[crate::hostmem::Place::Card as usize];
+        let stream_free = account.streamed_free;
+        let evicted = crate::mips::EVICTED_BYTES.load(Relaxed);
+        let groups = crate::mips::COLD_GROUPS.load(Relaxed);
+        let pack = crate::texheap::packing();
+        let hot = crate::runtime_v4::snapshot();
         writeln!(
             self.out,
             "{{\"type\":\"sample\",\"t_us\":{t},\"token\":{token},\"flags\":{flags},\
             \"hud\":{hud},\"process_pct\":{process},\"top_pct\":{hottest},\"submit_pct\":{submitter},\
             \"free\":{free},\"commit\":{commit},\"resident\":{resident},\"vram_token\":{memory_token},\
-            \"vram_budget\":{budget},\"vram_used\":{used},\"shared\":{shared},\"sizes\":{sizes:?},\
+            \"vram_pack\":{pack},\"vram_pools\":{pools:?},\"heap_free\":{heap_free},\"stream_free\":{stream_free},\
+            \"mip_evicted_bytes\":{evicted},\"cold_groups\":{groups},\"vram_budget\":{budget},\"vram_used\":{used},\"shared\":{shared},\"sizes\":{sizes:?},\
             \"upscaler\":\"{up}\",\"fsr\":\"{fsr}\",\"fg\":\"{fg}\",\"multiplier\":{multiplier},\
-            \"dof\":{dof},\"vignette\":{vignette},\"taa\":{taa},\"haze\":{haze},\"rr_requested\":{rr},\"lost\":{lost}}}"
+            \"dof\":{dof},\"vignette\":{vignette},\"taa\":{taa},\"haze\":{haze},\"rr_requested\":{rr}{hot},\"lost\":{lost}}}"
         )
     }
 
@@ -291,7 +330,8 @@ pub(super) fn run(id: u64, folder: &Path, limit: u64) -> io::Result<()> {
     let (mut file, path) = create(folder, &name())?;
     header(&mut file)?;
     let mut bytes = file.metadata()?.len();
-    let (tx, rx) = sync_channel(1024);
+    // Leave headroom while the writer serializes a marker’s pre-roll.
+    let (tx, rx) = sync_channel(4096);
     let stream = Stream::new(id, tx);
     let lost = stream.lost.clone();
     let start = Instant::now();
@@ -301,7 +341,13 @@ pub(super) fn run(id: u64, folder: &Path, limit: u64) -> io::Result<()> {
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned();
+    #[cfg(vint_pgo_train)]
+    let mut training = false;
     if begin(id, filename, start, stream) {
+        #[cfg(vint_pgo_train)]
+        {
+            training = crate::pgo::start_capture();
+        }
         tracing::info!(path = %path.display(), "VINT profile started");
         notice(vint_core::i18n::text("profile.started").to_owned());
         log.sample(start, 0)?;
@@ -346,6 +392,10 @@ pub(super) fn run(id: u64, folder: &Path, limit: u64) -> io::Result<()> {
         }
     }
     let reason = CONTROL.read().unwrap_or_else(|e| e.into_inner()).reason;
+    #[cfg(vint_pgo_train)]
+    if training && reason == "stop" && log.frames > 0 {
+        crate::pgo::finish_capture(log.frames)?;
+    }
     log.end(reason, lost.load(Relaxed))?;
     file.write_all(&log.out)?;
     file.flush()?;

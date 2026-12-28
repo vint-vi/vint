@@ -49,10 +49,11 @@ namespace Vint.Launcher
             Heading("Preferences");
             Line();
             Row("Recommended settings", "Apply display and shader settings for " + Machine.Gpu + ".", ButtonFor("Review", Recommend));
+            Row("4K Native AA", "Use PS5 Pro graphics with Smooth pacing and expanded F9.", ButtonFor("Review", IndoorNative));
             Row("1440p Quality", "Use the RX 9070 XT house walk picture settings.", ButtonFor("Review", IndoorQuality));
             Row("Share settings", "Export a portable .vint.ini without paths, crash preferences or advanced switches.",
                 ButtonFor("Export", Export));
-            Row("Import settings", "Read settings from a VINT or Classic INI file.", ButtonFor("Import", Import));
+            Row("Import settings", "Read settings from a VINT INI file.", ButtonFor("Import", Import));
             Row("Reset settings", "Keep your folders, colour and saved profiles.", ButtonFor("Reset", () => Reset(null)));
         }
 
@@ -100,6 +101,15 @@ namespace Vint.Launcher
             }
         }
 
+        async void IndoorNative()
+        {
+            if (!await Ask("Apply 4K Native AA?",
+                "Apply PS5 Pro defaults for streaming, shadows, reflections, global illumination, volumetrics, particles and hair. Use 3840 × 2160, FSR 4.1 Native AA, a 60 FPS cap, Smooth pacing, expanded F9, complete shader compilation and 0.2 sharpening. Turn off frame generation, Ray Regeneration, ultrawide, motion blur and vignette. Keep add-ons, folders and advanced switches.", "Apply")) return;
+            Preferences.IndoorNative(Settings);
+            Changed(); Draw(true);
+            Notify("Applied 4K Native AA.");
+        }
+
         async void IndoorQuality()
         {
             if (!await Ask("Apply 1440p Quality?",
@@ -113,7 +123,7 @@ namespace Vint.Launcher
         {
             var scope = page.HasValue ? Label(page.Value) : "all settings";
             string message = page.HasValue ? "Restore the original choices for this page." :
-                "Restore all gameplay settings and clear advanced switches. Keep your profiles, colour, folders and Classic preferences.";
+                "Restore all gameplay settings and clear advanced switches. Keep your profiles, colour, folders and local preferences.";
             if (!await Ask("Reset " + scope + "?", message, "Reset")) return;
             var defaults = Preferences.Defaults();
             foreach (var opt in Option.All.Where(x => page.HasValue ? x.Page == page.Value : x.Portable))
@@ -128,11 +138,23 @@ namespace Vint.Launcher
             try
             {
                 var dialog = new SaveFileDialog { Filter = "VINT settings (*.vint.ini)|*.vint.ini", FileName = "my-settings.vint.ini", AddExtension = true };
-                if (dialog.ShowDialog(this) != true) return;
-                if (string.Equals(Files.Ini, dialog.FileName, StringComparison.OrdinalIgnoreCase))
+                string destination;
+                if (usingPad)
+                {
+                    var folder = await ChooseFolder("Export settings", Files.Root);
+                    if (folder == null) return;
+                    destination = Path.Combine(folder,dialog.FileName);
+                    if (File.Exists(destination) && !await Ask("Replace existing settings?",destination,"Replace")) return;
+                }
+                else
+                {
+                    if (dialog.ShowDialog(this) != true) return;
+                    destination = dialog.FileName;
+                }
+                if (string.Equals(Files.Ini, destination, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("Choose a file other than your active launcher settings.");
                 var data = Preferences.Export(Settings).Serialize();
-                await Task.Run(() => Store.Write(dialog.FileName, data));
+                await Task.Run(() => Store.Write(destination, data));
                 Notify("Settings exported.");
             }
             catch (Exception e) { Notify(e.Message, true); }
@@ -143,8 +165,10 @@ namespace Vint.Launcher
             try
             {
                 var dialog = new OpenFileDialog { Filter = "VINT settings (*.ini)|*.ini", CheckFileExists = true };
-                if (dialog.ShowDialog(this) != true) return;
-                var changes = await Task.Run(() => Preferences.Import(File.ReadAllText(dialog.FileName)));
+                var source = usingPad ? await ChooseFolder("Import settings", Files.Root, true) :
+                    dialog.ShowDialog(this) == true ? dialog.FileName : null;
+                if (source == null) return;
+                var changes = await Task.Run(() => Preferences.Import(File.ReadAllText(source)));
                 if (changes.Count == 0) throw new InvalidDataException("No matching settings in this file.");
                 if (!await Ask("Import " + changes.Count + " settings?", "Replace matching choices from this file. Game and cache folders, crash preferences and advanced switches stay unchanged.", "Import")) return;
                 foreach (var change in changes) Settings[change.Key] = change.Value;
@@ -161,6 +185,10 @@ namespace Vint.Launcher
             Row("Saves and backups", "Open this game’s data and automatic backups.", ButtonFor("Open folder", () => Open("data"), icon:"Open", trail:true));
             Row("Logs", "Inspect local launch logs and settings summaries.", ButtonFor("Open folder", () => Open("logs"), icon:"Open", trail:true));
             Row("Performance captures", "Use F10 → HUD or Shift+F9 to record. Press Ctrl+F9 to mark a hitch.", ButtonFor("Open folder", () => Open("profiles"), icon:"Open", trail:true));
+            Row("Personal CPU optimization", "Build VINT for your gameplay using a private save copy. Requires Python 3.11+, Rust and Visual Studio C++ tools.",
+                ButtonFor("Train VINT", TrainRunner));
+            if (File.Exists(PersonalBuild.Backup(Files)))
+                Row("Previous runner", "Swap the current and previous local builds.", ButtonFor("Restore", RestoreRunner));
             RunnerControls();
             Heading("VISE");
             Line();
@@ -180,12 +208,15 @@ namespace Vint.Launcher
             Row("Precompile shaders", "Build pipelines using your current graphics settings.", ButtonFor("Compile", () => Run(ActionKind.Precompile)));
             Heading("Diagnostics");
             Line();
-            Row("Isolated benchmark", @"Use a new copy of bench\save with the Classic benchmark preset. Your normal saves stay separate.",
+            Row("Isolated benchmark", @"Use a new copy of bench\save with the 1440p benchmark preset. Your normal saves stay separate.",
                 ButtonFor("Run benchmark", () => Run(ActionKind.Benchmark)));
             Row("Reload preferences", "Read the settings file and profile slots again.", ButtonFor("Reload", Reload));
-            Row("Classic tools", "Access add-on setup, tuning, translations, save management and repair tools.",
-                ButtonFor("Open Classic", () => Run(ActionKind.Classic), icon:"Open", trail:true));
             Heading("Advanced switches");
+            if (Machine.Vram == 16)
+                Row("Render memory sharing", "On by default. Disable if water edges or grass show a tint at night.",
+                    ButtonFor("Review", SharingOverride));
+            Row("Lighting and recording", "Try the RX 9070 XT and Ryzen 9 5950X indoor settings for eight lighting shaders and command recording.",
+                ButtonFor("Review", LightingTrial));
             ContentStack.Children.Add(LabelText("Enter supported VINT_ settings as NAME=value pairs separated by semicolons. Overrides take precedence on Play.",
                 13.5, "Muted", null, true));
             var text = new TextBox { Text = Settings["Extra"], Margin = new Thickness(0,12,0,0), TextWrapping = TextWrapping.Wrap,
@@ -197,6 +228,41 @@ namespace Vint.Launcher
                 Changed();
             };
             ContentStack.Children.Add(text);
+        }
+
+        async void SharingOverride()
+        {
+            bool remove;
+            string next;
+            if (!Preferences.TrySeparateMemory(Settings["Extra"], out remove, out next))
+            {
+                Notify("Custom memory sharing switches are already set. Your switches are unchanged.", true);
+                return;
+            }
+            if (!await Ask(remove ? "Restore memory sharing?" : "Disable memory sharing?",
+                remove ? "Restore the default for 16 GB cards on the next launch." :
+                "Separate allocations can reduce tint on grass and water edges at night. They also use more VRAM. Review again to restore sharing.",
+                remove ? "Restore" : "Disable")) return;
+            Settings["Extra"] = next;
+            Changed(); Draw(true);
+            Notify(remove ? "Restored memory sharing." : "Disabled memory sharing for the next launch.");
+        }
+
+        async void LightingTrial()
+        {
+            bool remove;
+            string next;
+            if (!Preferences.TryLightingTrial(Settings["Extra"], out remove, out next))
+            {
+                Notify("Existing shader or recording overrides overlap this trial. Your switches are unchanged.", true);
+                return;
+            }
+            if (!await Ask(remove ? "Remove the lighting and recording trial?" : "Try lighting and recording changes?",
+                "This changes the lighting and recording switches. Picture settings stay the same. Precompile shaders before playing to avoid first-use stalls.",
+                remove ? "Remove" : "Apply")) return;
+            Settings["Extra"] = next;
+            Changed(); Draw(true);
+            Notify(remove ? "Removed the trial switches." : "Added the trial switches. Review again to remove them.");
         }
 
         async void Reload()

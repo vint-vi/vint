@@ -40,6 +40,30 @@ fn pad_and_hud_changes_follow_the_loaded_settings_file() {
         format!("\u{feff}{item} = off # hide\n"),
     )
     .unwrap();
+    // The PS5 Pro overlay changes the actual title block, leaves explicit
+    // choices intact, and disappears when the same file loads on Series X.
+    let ini = "[picture]\nframe_rate = 117\nhdr_ui_white = 180\nhdr_tonemap = psychov\n[untested]\nlighting_quality = medium\nbvh_quality = default\n";
+    fs::write(&first, ini).unwrap();
+    let block = |pro| {
+        settings::load_profile(first.clone(), pro);
+        let mut bytes = [0u8; vint_game::settings::BLOCK_SIZE];
+        // SAFETY: exclusive access to a complete settings block.
+        unsafe { settings::applying(bytes.as_mut_ptr()) };
+        bytes
+    };
+    let pro = block(true);
+    assert_eq!(vint_gpu::hdr::paper_white(), 180.);
+    assert_eq!(u32::from_le_bytes(pro[0x660..0x664].try_into().unwrap()), 117);
+    assert_eq!(pro[0x4b4], 1); // lighting override
+    assert_eq!(pro[0x4bc], 2); // mirrors high
+    assert_eq!(pro[0x4f8], 3); // BVH ultra
+    let stock = block(false);
+    assert_eq!(vint_gpu::hdr::paper_white(), 180.);
+    assert_eq!(stock[0x4b4], 1);
+    assert_eq!(stock[0x4bc], 0);
+    assert_eq!(stock[0x4f8], 0);
+    assert_eq!(fs::read_to_string(&first).unwrap(), ini);
+
     settings::load(first.clone());
     assert_eq!(padcfg::layout(), 2);
     assert_eq!(padcfg::bound(2), 3);
@@ -48,9 +72,20 @@ fn pad_and_hud_changes_follow_the_loaded_settings_file() {
     assert_eq!(padcfg::dead_zone(), 20);
     assert_eq!(perf::items() & bit, 0);
 
-    // Picture -> Pad -> Vibration. A confirmed edit survives a reload.
+    // Back from Picture opens Experiments. A confirmed live change
+    // survives a reload and remains idle without an eligible swap chain.
     for key in [
-        TOGGLE, PREV_PAGE, DOWN, DOWN, CONFIRM, RIGHT, CONFIRM, TOGGLE,
+        TOGGLE, PREV_PAGE, CONFIRM, RIGHT, RIGHT, CONFIRM, TOGGLE,
+    ] {
+        press(key);
+    }
+    assert_eq!(vint_gpu::dlssfg::reserve_status(), Some(false));
+    assert!(fs::read_to_string(&first).unwrap().contains("fg_reserve = on"));
+    settings::load(first.clone());
+    assert_eq!(vint_gpu::dlssfg::reserve_status(), Some(false));
+    // Picture -> Experiments -> Pad -> Vibration.
+    for key in [
+        TOGGLE, PREV_PAGE, PREV_PAGE, DOWN, DOWN, CONFIRM, RIGHT, CONFIRM, TOGGLE,
     ] {
         press(key);
     }
@@ -68,9 +103,9 @@ fn pad_and_hud_changes_follow_the_loaded_settings_file() {
     assert_eq!(padcfg::bound(2), 2);
     assert_eq!(padcfg::dead_zone(), 0);
     assert_ne!(perf::items() & bit, 0);
-    // Picture -> Pad -> HUD -> first item. The first profile stays intact.
+    // Picture -> Experiments -> Pad -> HUD -> first item. The first profile stays intact.
     for key in [
-        TOGGLE, PREV_PAGE, PREV_PAGE, DOWN, DOWN, DOWN, CONFIRM, TOGGLE,
+        TOGGLE, PREV_PAGE, PREV_PAGE, PREV_PAGE, DOWN, DOWN, DOWN, CONFIRM, TOGGLE,
     ] {
         press(key);
     }

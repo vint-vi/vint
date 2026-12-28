@@ -49,6 +49,13 @@
     <Compile Include="*.cs" />
     <Compile Include="tests\*.cs" Condition="'$(LauncherTests)' == 'true'" />
     <Page Include="*.xaml" />
+    <Resource Include="..\assets\dusk.png"><Link>dusk.png</Link></Resource>
+    <Resource Include="..\assets\fonts\bebas-neue\BebasNeue.ttf;..\assets\fonts\bebas-neue\OFL.txt">
+      <Link>Display\%(Filename)%(Extension)</Link>
+    </Resource>
+    <Resource Include="..\assets\fonts\vint-figures\*.ttf;..\assets\fonts\vint-figures\OFL.txt">
+      <Link>Figures\%(Filename)%(Extension)</Link>
+    </Resource>
     <Resource Include="..\assets\fonts\kumbh-sans\*.ttf;..\assets\fonts\kumbh-sans\OFL.txt">
       <Link>Fonts\%(Filename)%(Extension)</Link>
     </Resource>

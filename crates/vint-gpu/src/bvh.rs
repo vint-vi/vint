@@ -277,8 +277,7 @@ pub(crate) fn report(frames: f64) {
 
 /// The title's programs that walk structures (`image_bvh*`): vint hash,
 /// name.
-#[cfg(feature = "diagnostics")]
-const WALKERS: [(&str, &str); 13] = [
+pub(crate) const WALKERS: [(&str, &str); 13] = [
     ("0873f80dd84a3c5c", "RaytraceShadows_Mixed"),
     (
         "17829ac71aab4e8d",

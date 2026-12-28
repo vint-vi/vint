@@ -46,6 +46,7 @@ namespace Vint.Launcher
         internal Shell()
         {
             InitializeComponent();
+            SetupPad();
             Minimise.Click += (_, _) => SystemCommands.MinimizeWindow(this);
             Maximise.Click += (_, _) =>
             {
@@ -218,21 +219,22 @@ namespace Vint.Launcher
             double rail = narrow ? 75 : 213;
             double pad = width < 840 ? 23 : width < 1030 ? 30 : 38;
             bool two = width - rail - 2 * pad < 737;
-            bool shortMenu = height < 675;
+            bool shortMenu = height < 740;
             bool large = width >= 1260 && height >= 835;
             bool changed = mini != narrow || twoColumns != two || shortRail != shortMenu || wide != large;
             mini = narrow; twoColumns = two; shortRail = shortMenu; wide = large;
             RailWidth.Width = new GridLength(rail);
             Head.Margin = new Thickness(pad, 2, pad, shortMenu ? 10 : 21);
             Head.MaxWidth = 1360;
-            PageTitle.FontSize = narrow ? 27 : 32;
+            PageTitle.FontSize = narrow ? 32 : 39;
             Notice.Margin = new Thickness(pad, 0, pad, 14);
             SearchPanel.Width = narrow ? 184 : 238;
             Shortcut.Visibility = Shown(!narrow && !Search.IsKeyboardFocusWithin && Search.Text.Length == 0);
             PageHost.Margin = new Thickness(pad, 0, pad, 23);
             if (!changed && tabs[Section.Overview].Content != null) return;
-            Brand.Margin = new Thickness(mini ? 18 : 29, shortMenu ? 18 : 28, 0, shortMenu ? 21 : 47);
-            Wordmark.Visibility = Shown(!mini);
+            Brand.Margin = new Thickness(0, shortMenu ? 16 : 26, 0, shortMenu ? 16 : 25);
+            BrandScale.Width = mini ? 56 : shortMenu ? 120 : 155;
+            BrandSubtitle.FontSize = mini ? 11 : shortMenu ? 15 : 17;
             Build.Visibility = Shown(!mini && !shortRail);
             Nav.Margin = mini ? new Thickness(12, 0, 12, 0) : new Thickness(15, 0, 15, 0);
             RailFoot.Margin = new Thickness(mini ? 12 : 20, 12, mini ? 12 : 20, shortMenu ? 10 : 22);
@@ -247,8 +249,9 @@ namespace Vint.Launcher
                     : WithIcon(pair.Key.ToString(), Label(pair.Key), 20, 13);
                 button.ToolTip = mini ? Label(pair.Key) : null;
                 button.Height = shortMenu ? 38 : 43;
+                button.Margin = shortMenu ? new Thickness(0) : new Thickness(0, 2, 0, 2);
             }
-            if (Settings != null) Draw(true);
+            if (Settings != null) { commitRate?.Invoke(); Draw(true); }
         }
 
         static string Label(Section page) => page == Section.World ? "World detail" : page == Section.Search ? "Search results" : page.ToString();
@@ -256,12 +259,14 @@ namespace Vint.Launcher
         internal void Navigate(Section section)
         {
             if (Busy || Settings == null) return;
+            commitRate?.Invoke();
             if (section != Section.Search && Search.Text.Length > 0)
             {
                 updatingSearch = true;
                 Search.Text = "";
                 updatingSearch = false;
             }
+            if (Current != section) AnimatePanel(PageHost, true);
             Current = section;
             Draw();
         }
@@ -275,7 +280,7 @@ namespace Vint.Launcher
                 pair.Value.Tag = pair.Key == Current ? "Active" : null;
             UpdatePlay();
             ContentStack.Visibility = Visibility.Collapsed;
-            if (Current >= Section.Display && Current <= Section.System)
+            if (Current >= Section.Display && Current <= Section.Experiments)
             {
                 // Keep visited setting pages connected but collapsed. Reusing a
                 // warm WPF template tree avoids layout and font work on every
@@ -310,13 +315,14 @@ namespace Vint.Launcher
             Scroll.ScrollToVerticalOffset(offset);
         }
 
-        string PageStamp() => twoColumns + "|" + HasDenoiser + "|" +
+        string PageStamp() => twoColumns + "|" + HasDenoiser + "|" + (Current == Section.Display ? Settings["Extra"] : "") + "|" +
             string.Join("|", Option.All.Where(x => x.Page == Current).Select(x => Settings[x.Key]));
 
         void OnShortcut(object sender, KeyEventArgs e)
         {
             if (answer != null)
             {
+                if (e.IsRepeat && (e.Key == Key.Enter || e.Key == Key.Space)) e.Handled = true;
                 if (e.Key == Key.Escape) { EndDialog(false); e.Handled = true; }
                 return;
             }
@@ -388,6 +394,7 @@ namespace Vint.Launcher
 
         async void OnClosing(object sender, CancelEventArgs e)
         {
+            commitRate?.Invoke();
             if (closeWhenClean) return;
             if (closing || answer != null || Busy && !firstLoad)
             {
@@ -436,6 +443,7 @@ namespace Vint.Launcher
             Message.Foreground = BrushOf(error ? "Error" : "Accent");
             Notice.Background = BrushOf(error ? "Warning" : "Soft");
             Retry.Visibility = Shown(reload);
+            AnimatePanel(Notice);
             Notice.Visibility = Visibility.Visible;
             if (!error && !reload) toast.Start();
         }
@@ -443,10 +451,11 @@ namespace Vint.Launcher
         void HideNotice()
         {
             toast.Stop();
-            Notice.Visibility = Visibility.Collapsed;
+            if (Notice.Visibility == Visibility.Visible)
+                AnimatePanel(Notice, false, true, () => Notice.Visibility = Visibility.Collapsed);
         }
 
-        Task<bool> Ask(string title, string detail, string accept)
+        Task<bool> Ask(string title, string detail, string accept, bool guide = false)
         {
             if (answer != null) return Task.FromResult(false);
             answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -454,17 +463,34 @@ namespace Vint.Launcher
             Question.Text = title;
             Description.Text = detail;
             Accept.Content = accept;
+            Guide.Visibility = Shown(guide);
             Shade.Visibility = Visibility.Visible;
+            AnimatePanel(Dialog);
             Rail.IsEnabled = Main.IsEnabled = false;
-            Cancel.Focus();
+            dialogFocus = guide ? Accept : Cancel;
+            dialogFocus.Focus();
             return answer.Task;
         }
 
+        bool dialogClosing;
         void EndDialog(bool value)
         {
-            if (answer == null) return;
+            if (answer == null || dialogClosing) return;
+            dialogClosing = true;
+            Dialog.IsHitTestVisible = false;
+            AnimatePanel(Dialog, false, true, () => FinishDialog(value));
+        }
+
+        void FinishDialog(bool value)
+        {
+            dialogClosing = false;
+            editor = null;
+            dialogFocus = null;
+            Dialog.IsHitTestVisible = true;
+            Accept.IsEnabled = true;
             var source = answer;
             answer = null;
+            PadContent.Content = null;
             Shade.Visibility = Visibility.Collapsed;
             Rail.IsEnabled = Main.IsEnabled = true;
             if (lastFocus != null) Keyboard.Focus(lastFocus);

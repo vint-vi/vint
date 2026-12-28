@@ -34,6 +34,7 @@ mod copyheaps;
 mod copystat;
 pub mod dlss;
 pub mod dlssfg;
+pub mod pacing;
 pub mod ffx;
 pub mod framewaits;
 pub mod fsr;
@@ -47,6 +48,7 @@ mod made;
 /// The programs translated with `VINT_SHADER_OPT` bit 4096, named at a GPU failure.
 mod minmax_watch;
 pub mod mips;
+mod native_pass;
 mod ownedslab;
 pub mod pager;
 /// What ends the host's render passes, counted.
@@ -59,6 +61,15 @@ pub mod picture;
 pub mod pieces;
 mod pix;
 pub mod play_profile;
+pub mod runtime_v1;
+pub mod runtime_v2;
+pub mod runtime_v3;
+pub mod runtime_v4;
+pub mod runtime_v5;
+pub mod runtime_v6;
+pub mod runtime_v8;
+pub mod runtime_v9;
+pub mod runtime_v7;
 mod poolheap;
 #[cfg(feature = "bench")]
 pub mod producer;
@@ -107,6 +118,8 @@ mod nodof;
 mod nullviews;
 pub mod object;
 pub mod overlay;
+#[cfg(any(test, vint_pgo_train))]
+pub mod pgo;
 #[cfg(feature = "diagnostics")]
 mod pickwatch;
 mod picture_program;
@@ -152,8 +165,8 @@ pub mod wcheap;
 mod writers;
 
 pub use host::{
-    alt_enter, ask_borderless, borderless_status, on_every_report, on_failure, on_frame_thread,
-    on_hang, on_report,
+    alt_enter, ask_borderless, borderless_launch_mode, borderless_status, on_every_report,
+    on_failure, on_frame_thread, on_hang, on_report,
 };
 pub use hostmem::title_wc_heap;
 pub use titleviews::title_memory_view;
@@ -237,3 +250,6 @@ pub use watch::{
 pub fn draws_so_far() -> u64 {
     draw::drawn()
 }
+
+#[cfg(test)]
+mod workload;

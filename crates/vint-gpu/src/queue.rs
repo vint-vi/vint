@@ -147,10 +147,12 @@ const VALUE_WATCH: std::time::Duration = std::time::Duration::from_micros(100);
 /// 60).
 fn watch_values() {
     crate::host::frame_thread();
+    let mut probes = 0u8;
     loop {
         {
             let mut stands = lock(&STANDS_AT_VALUE.0);
             while !*stands {
+                probes = 0;
                 let _noted = crate::stall::doing(crate::stall::Doing::Idle, 0);
                 stands = STANDS_AT_VALUE
                     .1
@@ -158,7 +160,19 @@ fn watch_values() {
                     .unwrap_or_else(|e| e.into_inner());
             }
         }
-        std::thread::sleep(VALUE_WATCH);
+        // An empty GPU can be waiting for a CPU-written gate. Look
+        // immediately, then yield a bounded number of times before sleeping.
+        let low = crate::runtime_v5::STARVED.load(Ordering::Relaxed);
+        if crate::runtime_v7::submission() && !crate::runtime_v8::consolidate() && probes < if low { 12 } else { 2 } {
+            if probes != 0 { std::thread::yield_now(); }
+            probes += 1;
+        } else if crate::runtime_v5::submission() && low && probes < 4 {
+            probes += 1;
+            std::thread::yield_now();
+        } else {
+            std::thread::sleep(VALUE_WATCH);
+            probes = 0;
+        }
         // Without a wait for a lock a looker holds: it looks itself.
         let met = WAITING.try_lock().is_ok_and(|waiting| {
             waiting.iter().any(|&q| {
@@ -176,6 +190,9 @@ fn watch_values() {
                     times = seen,
                     "queues: a memory value a queue stood at was stored with no call behind it; the queues are looked at"
                 );
+            }
+            if crate::runtime_v7::submission() && !crate::runtime_v8::consolidate() {
+                crate::runtime_v7::GATE_WAKES.fetch_add(1, Ordering::Relaxed);
             }
             release_held(false, Releaser::Watcher);
         }

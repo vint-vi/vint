@@ -90,7 +90,10 @@ pub(crate) fn signature(elements: &[SigElement], input: bool) -> Vec<u8> {
         }
     }
     let mut order: Vec<usize> = (0..elements.len()).collect();
-    order.sort_by_key(|&i| (elements[i].row.unwrap_or(u32::MAX), elements[i].col));
+    // DxcAssembler keeps declaration order within a packed row. Sorting
+    // by column as well disagrees with ISG1/OSG1 when a later declaration
+    // occupies an earlier free component in the same register.
+    order.sort_by_key(|&i| elements[i].row.unwrap_or(u32::MAX));
     for i in order {
         let (e, offset) = (&elements[i], offsets[i]);
         let used = e.usage << e.col;
@@ -113,6 +116,21 @@ pub(crate) fn signature(elements: &[SigElement], input: bool) -> Vec<u8> {
         out.push(0);
     }
     out
+}
+
+/// Packed pixel inputs must share an interpolation mode. A read overrides
+/// the declared mode during lowering. Match unused, ordinary float fields
+/// to a live neighbour without altering any read or system value.
+pub(crate) fn align_unused_inputs(inputs: &mut [SigElement]) {
+    for i in 0..inputs.len() {
+        let e = &inputs[i];
+        if e.usage != 0 || e.row.is_none() || e.kind != 0 || e.comp != 9 {
+            continue;
+        }
+        if let Some(read) = inputs.iter().find(|r| r.row == e.row && r.usage != 0) {
+            inputs[i].interp = read.interp;
+        }
+    }
 }
 
 /// The most a mesh shader's outputs may take, in bytes (D3D12).
@@ -497,6 +515,35 @@ fn md5_block(state: &mut [u32; 4], block: &[u8; 64]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packed_signatures_preserve_declaration_order_and_live_interpolation() {
+        let field = |index, row, col, usage, interp| SigElement {
+            name: "TEXCOORD".into(),
+            index,
+            kind: 0,
+            comp: 9,
+            interp,
+            row: Some(row),
+            col,
+            cols: 1,
+            usage,
+            half: false,
+        };
+        let mut e = [
+            field(4, 5, 3, 1, 1),
+            field(5, 5, 0, 0, 2),
+            field(6, 1, 2, 1, 4),
+        ];
+        align_unused_inputs(&mut e);
+        assert_eq!(e.each_ref().map(|x| x.interp), [1, 1, 4]);
+        for input in [true, false] {
+            let data = signature(&e, input);
+            let indices =
+                [16, 48, 80].map(|i| u32::from_le_bytes(data[i..i + 4].try_into().unwrap()));
+            assert_eq!(indices, [6, 4, 5]);
+        }
+    }
 
     /// Original reference implementation (dynamic `sin()` + `Vec` allocations).
     fn hash_reference(data: &[u8]) -> [u8; 16] {

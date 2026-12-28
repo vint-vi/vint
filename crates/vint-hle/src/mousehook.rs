@@ -679,6 +679,7 @@ unsafe extern "C" fn map_update_entered(regs: *mut Regs) {
             LIVE_MAP_HANDLER.store(handler as usize, Ordering::Release);
             LAST_MAP_UPDATE_US.store(gameinput::monotonic_us(), Ordering::Release);
         } else if LIVE_MAP_HANDLER.load(Ordering::Relaxed) == handler as usize {
+            crate::mapmouse::clear();
             LIVE_MAP_HANDLER.store(0, Ordering::Release);
             LIVE_MAP_CAM.store(0, Ordering::Release);
             LAST_MAP_UPDATE_US.store(0, Ordering::Release);
@@ -716,6 +717,7 @@ unsafe extern "C" fn map_unbind_or_dtor_entered(regs: *mut Regs) {
     // SAFETY: `callhook`'s saved volatile registers.
     let handler = unsafe { (*regs).rcx as usize };
     if handler != 0 && LIVE_MAP_HANDLER.load(Ordering::Acquire) == handler {
+        crate::mapmouse::clear();
         LIVE_MAP_HANDLER.store(0, Ordering::Release);
         LIVE_MAP_CAM.store(0, Ordering::Release);
         LAST_MAP_UPDATE_US.store(0, Ordering::Release);
@@ -768,6 +770,7 @@ unsafe extern "C" fn map_cam_returned(rax: u64, slot: *mut u64) {
 
     let base = BASE.load(Ordering::Acquire);
     if base == 0 || !ptr_ok(rax) || (rax & 0x0f) != 0 {
+        crate::mapmouse::clear();
         let _ = gameinput::take_map_drag_step();
         let _ = gameinput::take_map_zoom_wheel_delta();
         return;
@@ -776,6 +779,7 @@ unsafe extern "C" fn map_cam_returned(rax: u64, slot: *mut u64) {
     let handler = LIVE_MAP_HANDLER.load(Ordering::Acquire) as u64;
     // SAFETY: `handler` and `rax` are pointer-validated before inspecting map state.
     if !unsafe { is_map_active_at(base, handler, rax, true) } {
+        crate::mapmouse::clear();
         let _ = gameinput::take_map_drag_step();
         let _ = gameinput::take_map_zoom_wheel_delta();
         return;
@@ -795,12 +799,22 @@ unsafe extern "C" fn map_cam_returned(rax: u64, slot: *mut u64) {
         return;
     }
 
-    let drag_step = gameinput::take_map_drag_step();
+    let touch = if gameinput::playstation_touchpad_map_enabled()
+        && !crate::settings::menu_open()
+        && gameinput::input_focused()
+    {
+        crate::mapmouse::frame(MAP_UPDATE_STALE_US)
+    } else {
+        crate::mapmouse::clear();
+        Default::default()
+    };
+    let pinch = touch.pinch;
+    let drag_step = gameinput::take_map_drag_step().or(touch.drag);
     let wheel_delta = gameinput::take_map_zoom_wheel_delta();
     let _ = gameinput::take_map_cursor_if_moved();
     let mouse_cursor = gameinput::map_mouse_cursor_active();
 
-    if !mouse_cursor && drag_step.is_none() && wheel_delta == 0 {
+    if !mouse_cursor && drag_step.is_none() && wheel_delta == 0 && pinch == 0.0 {
         return;
     }
 
@@ -871,12 +885,12 @@ unsafe extern "C" fn map_cam_returned(rax: u64, slot: *mut u64) {
                 }
             }
 
-            if wheel_delta != 0 && MAP_ZOOM_HOOK_ACTIVE.load(Ordering::Relaxed) {
+            if (wheel_delta != 0 || pinch != 0.0) && MAP_ZOOM_HOOK_ACTIVE.load(Ordering::Relaxed) {
                 ensure_map_cursor_ready(base, handler);
                 cancel_map_pan_lerp(rax);
                 let in_interior = ((rax + 0x3cc) as *const u8).read() != 0;
                 if in_interior {
-                    if wheel_delta < 0 && MAP_HELPERS_OK.load(Ordering::Relaxed) {
+                    if (wheel_delta < 0 || pinch < 0.0) && MAP_HELPERS_OK.load(Ordering::Relaxed) {
                         let map_mgr = ((base + MAP_MGR) as *const u64).read_unaligned();
                         let locked_interior =
                             ptr_ok(map_mgr) && ((map_mgr + 0x486) as *const u8).read() != 0;
@@ -894,9 +908,13 @@ unsafe extern "C" fn map_cam_returned(rax: u64, slot: *mut u64) {
                     }
                 } else {
                     let steps = (wheel_delta as f32 / 120.0).clamp(-12.0, 12.0);
-                    let factor = 1.24_f32.powf(steps);
+                    let factor = 1.24_f32.powf(steps) * pinch.exp();
                     if factor.is_finite() && factor > 0.0 {
-                        let [nx, ny] = gameinput::ui_cursor_norm();
+                        let [nx, ny] = if wheel_delta == 0 {
+                            [0.5, 0.5]
+                        } else {
+                            gameinput::ui_cursor_norm()
+                        };
                         let pivot = AlignedVec4([nx, ny, 0.0, 0.0]);
                         type ZoomStepPivotFn =
                             unsafe extern "C" fn(u64, f32, *const [f32; 4]) -> u8;
@@ -2319,6 +2337,11 @@ pub unsafe fn install(base: usize) {
         crate::pager::set_menu_paused_probe(paused_for_streaming);
     }
     if !gameinput::native_mouse_hooks_wanted() {
+        if known && gameinput::playstation_touchpad_map_enabled() {
+            BASE.store(base, Ordering::Release);
+            // SAFETY: same checked build; controller mode needs only the map callbacks.
+            unsafe { install_map(base) };
+        }
         tracing::info!("native mouse aiming disabled (VINT_MNK=0 or VINT_NATIVE_MOUSE=0)");
         return;
     }
@@ -2387,6 +2410,14 @@ pub unsafe fn install(base: usize) {
         ),
     }
 
+    // SAFETY: same stopped and checked image.
+    unsafe { install_map(base) };
+
+    // SAFETY: same stopped and checked image.
+    unsafe { install_menu(base) };
+}
+
+unsafe fn install_map(base: usize) {
     // SAFETY: caller's promise; `hook_entry` validates the exact 8-byte prologue.
     let map_update_ok = match unsafe {
         callhook::hook_entry(
@@ -2544,7 +2575,9 @@ pub unsafe fn install(base: usize) {
             "native map drag hook skipped: prologue at 0x1422daac0 differs (using stick fallback)"
         );
     }
+}
 
+unsafe fn install_menu(base: usize) {
     let fwui_ok = bytes(base, FWUI_GET_BOUNDS, FWUI_GET_BOUNDS_PROLOGUE.len())
         == FWUI_GET_BOUNDS_PROLOGUE
         && bytes(

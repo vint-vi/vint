@@ -228,7 +228,8 @@ fn world_on() -> bool {
 /// The first present that ran 500 draws or more.
 static WORLD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
 
-pub(crate) fn first_world_frame() -> Option<u64> {
+/// First present with at least 500 draws. Recorded even when capture is off.
+pub fn first_world_frame() -> Option<u64> {
     let first = WORLD.load(std::sync::atomic::Ordering::Relaxed);
     (first != u64::MAX).then_some(first)
 }
@@ -267,12 +268,12 @@ pub(crate) fn frame_drew(frame: u64, drawn: u64) {
 
 /// The house tracker can request a single full-size reference outside the
 /// measured window. Keep ordinary capture, powers of two and draw dumps off.
-#[cfg(feature = "bench")]
+#[cfg(any(feature = "bench", vint_pgo_train))]
 static WALK_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-#[cfg(feature = "bench")]
+#[cfg(any(feature = "bench", vint_pgo_train))]
 static WALK_FRAME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
 
-#[cfg(feature = "bench")]
+#[cfg(any(feature = "bench", vint_pgo_train))]
 pub fn request_walk_reference(dir: &std::path::Path) -> Result<u64, String> {
     vint_core::ensure_outside_repo(dir).map_err(|e| e.to_string())?;
     if !dir.is_dir() || WALK_DIR.get_or_init(|| dir.to_owned()) != dir {
@@ -309,7 +310,7 @@ fn walk_reference_selects_only_the_requested_frame_and_keeps_full_resolution() {
     std::fs::remove_dir(dir).unwrap();
 }
 
-#[cfg(feature = "bench")]
+#[cfg(any(feature = "bench", vint_pgo_train))]
 pub(crate) fn picture_due(frame: u64) -> bool {
     WALK_FRAME.load(std::sync::atomic::Ordering::Acquire) == frame
 }
@@ -317,12 +318,12 @@ pub(crate) fn picture_due(frame: u64) -> bool {
 /// Capture the actual OSD for startup and menu checks only when requested.
 /// Ordinary walk references and diagnostic dumps exclude the overlay.
 pub(crate) fn include_osd() -> bool {
-    #[cfg(feature = "bench")]
+    #[cfg(any(feature = "bench", vint_pgo_train))]
     {
         static OSD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *OSD.get_or_init(|| std::env::var("VINT_OSD_REFERENCES").as_deref() == Ok("1"))
     }
-    #[cfg(not(feature = "bench"))]
+    #[cfg(not(any(feature = "bench", vint_pgo_train)))]
     {
         false
     }
@@ -330,7 +331,7 @@ pub(crate) fn include_osd() -> bool {
 
 /// Whether frame `n` is saved.
 pub(crate) fn wanted(n: u64) -> bool {
-    #[cfg(feature = "bench")]
+    #[cfg(any(feature = "bench", vint_pgo_train))]
     if n == WALK_FRAME.load(std::sync::atomic::Ordering::Acquire) {
         return true;
     }
@@ -359,7 +360,7 @@ pub(crate) fn wanted(n: u64) -> bool {
 
 /// Saves 8-bit RGBA or BGRA rows (`pitch` bytes apart) as frame `n`.
 pub(crate) fn save(n: u64, width: u32, height: u32, pitch: usize, bgra: bool, rows: &[u8]) {
-    #[cfg(feature = "bench")]
+    #[cfg(any(feature = "bench", vint_pgo_train))]
     if n == WALK_FRAME.load(std::sync::atomic::Ordering::Acquire)
         && let Some(dir) = WALK_DIR.get()
     {

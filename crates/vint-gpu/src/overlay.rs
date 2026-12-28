@@ -6,7 +6,8 @@
 //! Drawn on the host side, at the output size, after the title's frame is
 //! copied into the swap chain's buffer.
 //!
-//! A panel is opaque. It is drawn into pixels on the processor once per
+//! Opaque panels use direct copies. Translucent panels composite over a
+//! private copy of the covered rectangle. Panels are rasterized once per
 //! change of its content, into an upload buffer of its own, and each
 //! present while it shows copies that buffer into the back buffer
 //! (`CopyTextureRegion`), on either path a picture reaches the swap chain
@@ -14,6 +15,9 @@
 //! shown, the present reads one flag and nothing else is done; nothing runs
 //! on the recording threads.
 
+mod composite;
+mod settings;
+use std::time::Instant;
 pub mod perf;
 pub(crate) mod threads;
 
@@ -108,7 +112,7 @@ const PLACES: [Place; 3] = [Place::Middle, Place::Corner, Place::Top];
 /// more at each show, over all places).
 struct Slot {
     shown: AtomicBool,
-    panel: Mutex<Option<(u64, Panel)>>,
+    panel: Mutex<Option<Visible>>,
 }
 
 static SLOTS: [Slot; 3] = [const {
@@ -124,73 +128,168 @@ static SHOWN: AtomicBool = AtomicBool::new(false);
 static CHANGING: Mutex<()> = Mutex::new(());
 static NUMBER: AtomicU64 = AtomicU64::new(0);
 
-fn put(place: Place, panel: Panel) -> u64 {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Surface {
+    #[default]
+    Panel,
+    Settings(usize, bool),
+    Picture(bool),
+    Notice,
+    Hud(u32),
+}
+
+struct Visible {
+    number: u64,
+    surface: Surface,
+    panel: Panel,
+    closing: Option<Instant>,
+    instance: u64,
+}
+
+fn put(place: Place, panel: Panel, surface: Surface) -> u64 {
     let slot = &SLOTS[place as usize];
+    let mut current = slot.panel.lock().unwrap_or_else(|e| e.into_inner());
     let number = NUMBER.fetch_add(1, Ordering::Relaxed) + 1;
-    *slot.panel.lock().unwrap_or_else(|e| e.into_inner()) = Some((number, panel));
+    let instance = current
+        .as_ref()
+        .filter(|p| {
+            p.closing.is_none()
+                && (p.surface == surface
+                    || matches!(
+                        (p.surface, surface),
+                        (Surface::Settings(..), Surface::Settings(..))
+                            | (Surface::Picture(_), Surface::Picture(_))
+                    ))
+                && surface != Surface::Notice
+        })
+        .map_or(number, |p| p.instance);
+    *current = Some(Visible {
+        number,
+        panel,
+        surface,
+        instance,
+        closing: None,
+    });
     let _changing = CHANGING.lock().unwrap_or_else(|e| e.into_inner());
     slot.shown.store(true, Ordering::Release);
     SHOWN.store(true, Ordering::Release);
     number
 }
 
-fn take_away(place: Place) {
+fn take_away(place: Place, only: Option<u64>) {
+    let mut current = SLOTS[place as usize]
+        .panel
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(p) = current.as_mut()
+        && only.is_none_or(|id| id == p.number)
+    {
+        p.closing.get_or_insert_with(Instant::now);
+    }
+}
+
+// Finish a close under the same lock as publication so a replacement
+// notice or a reopened menu cannot be removed by the previous exit.
+fn visible(place: Place) -> bool {
+    let slot = &SLOTS[place as usize];
+    if !slot.shown.load(Ordering::Acquire) {
+        return false;
+    }
+    let mut current = slot.panel.lock().unwrap_or_else(|e| e.into_inner());
+    if current
+        .as_ref()
+        .and_then(|p| p.closing)
+        .is_none_or(|at| at.elapsed().as_millis() < 145)
+    {
+        return true;
+    }
+    *current = None;
     let _changing = CHANGING.lock().unwrap_or_else(|e| e.into_inner());
-    SLOTS[place as usize].shown.store(false, Ordering::Release);
+    slot.shown.store(false, Ordering::Release);
     SHOWN.store(
         SLOTS.iter().any(|s| s.shown.load(Ordering::Acquire)),
         Ordering::Release,
     );
+    drop(_changing);
+    drop(current);
+    if place == Place::Middle {
+        copy::release_menu_cache();
+    }
+    false
+}
+
+pub fn show_settings(page: usize, sony: bool, panel: Panel) {
+    put(Place::Middle, panel, Surface::Settings(page, sony));
+}
+
+pub fn show_picture(panel: Panel, pinned: bool) {
+    put(Place::Middle, panel, Surface::Picture(pinned));
+}
+
+fn motion(age: f32, closing: Option<f32>) -> (f32, f32) {
+    let enter = |t: f32| 1. - (1. - (t / 0.185).clamp(0., 1.)).powi(3);
+    if let Some(elapsed) = closing {
+        let exit = (elapsed / 0.145).clamp(0., 1.).powi(2);
+        (enter(age - elapsed) * (1. - exit), -exit)
+    } else {
+        let fade = enter(age);
+        (fade, 1. - fade)
+    }
+}
+
+#[test]
+fn panel_motion_reverses_and_finishes() {
+    assert_eq!(motion(0., None), (0., 1.));
+    assert_eq!(motion(0.2, None), (1., 0.));
+    assert_eq!(motion(1., Some(0.15)), (0., -1.));
+    assert!(motion(1., Some(0.08)).1 < 0.);
+    assert!(motion(0.08, Some(0.04)).0 < motion(0.04, None).0);
 }
 
 /// Shows `panel` in the middle from the next present on, in place of the
 /// one shown there.
 pub fn show(panel: Panel) {
-    put(Place::Middle, panel);
+    put(Place::Middle, panel, Surface::Panel);
 }
 
 /// Shows no panel in the middle from the next present on.
 pub fn hide() {
-    take_away(Place::Middle);
+    take_away(Place::Middle, None);
 }
 
 /// Shows `panel` in the top left corner from the next present on, in place
 /// of the one shown there.
 pub(crate) fn show_in_corner(panel: Panel) {
-    put(Place::Corner, panel);
+    put(Place::Corner, panel, Surface::Hud(perf::state()));
 }
 
 /// Shows no panel in the corner from the next present on.
 pub(crate) fn hide_corner() {
-    take_away(Place::Corner);
+    take_away(Place::Corner, None);
 }
 
 /// Shows `panel` in the middle of the top from the next present on, in
 /// place of the one shown there.
 pub(crate) fn show_at_top(panel: Panel) {
-    put(Place::Top, panel);
+    put(Place::Top, panel, Surface::Panel);
 }
 
 /// Shows `panel` in the middle of the top from the next present on and returns
 /// its panel number so the caller can later hide only this panel
 /// ([`hide_top_if`]).
 pub(crate) fn show_at_top_numbered(panel: Panel) -> u64 {
-    put(Place::Top, panel)
+    put(Place::Top, panel, Surface::Notice)
 }
 
 /// Shows no panel at the top from the next present on.
 pub(crate) fn hide_top() {
-    take_away(Place::Top);
+    take_away(Place::Top, None);
 }
 
 /// Shows no panel at the top from the next present on, only if the panel
 /// currently stored there is still the one numbered `number`.
 pub(crate) fn hide_top_if(number: u64) {
-    let slot = &SLOTS[Place::Top as usize];
-    let panel = slot.panel.lock().unwrap_or_else(|e| e.into_inner());
-    if panel.as_ref().is_some_and(|(n, _)| *n == number) {
-        take_away(Place::Top);
-    }
+    take_away(Place::Top, Some(number));
 }
 
 /// Whether a panel is to be drawn.
@@ -362,9 +461,9 @@ fn osd_typography_defaults_and_explicit_themes() {
     let default = pick_palette(None, None, "");
     assert_eq!(default.background, INK);
     assert_eq!(default.heading, ACCENT);
-    let launch = pick_palette(hex("#CBA6F7"), hex("#151515"), "purple");
-    assert_eq!(launch.text, [0xf8; 3]);
-    assert_eq!(launch.heading, mocha::MAUVE);
+    let launch = pick_palette(hex("#FFD3FF"), hex("#26263D"), "purple");
+    assert_eq!(launch.text, [255; 3]);
+    assert_eq!(launch.heading, ACCENT);
     assert_eq!(launch.selected_band, mocha::SELECTED);
     assert_eq!(launch.rule, mocha::RULE);
     assert_eq!(
@@ -380,7 +479,7 @@ fn osd_typography_defaults_and_explicit_themes() {
 }
 
 /// The skin's accent (its headings' colour), for a panel's own marks: the F9 panel's "FPS".
-pub(crate) fn accent() -> [u8; 3] {
+pub fn accent() -> [u8; 3] {
     palette().heading
 }
 
@@ -398,6 +497,9 @@ fn tone(tone: Tone) -> [u8; 3] {
         Tone::Now if mocha => mocha::NOW,
         Tone::Fixed if mocha => mocha::FIXED,
         Tone::Later if mocha => mocha::LATER,
+        Tone::Rgb([120, 220, 230]) if mocha => mocha::DIM,
+        Tone::Rgb([245, 140, 50] | [236, 236, 238]) if mocha => mocha::PAPER,
+        Tone::Rgb([240, 90, 160] | [132, 204, 148]) if mocha => ACCENT,
         Tone::Rgb(colour) if mocha => mocha::label(colour),
         Tone::Value => [120, 220, 230],
         Tone::Fixed => [245, 140, 50],
@@ -405,6 +507,18 @@ fn tone(tone: Tone) -> [u8; 3] {
         Tone::Later => [242, 184, 64],
         Tone::Rgb(colour) => colour,
     }
+}
+
+fn overlay_scale(surface: Surface, unit: f32, desktop: f32) -> f32 {
+    // Scale the panel and its grid together. Keep a readable minimum
+    // on smaller displays before the available-space fit in record_one.
+    let factor = match surface {
+        Surface::Hud(1) => 1.16,
+        Surface::Hud(3) => 1.52,
+        Surface::Hud(_) => 1.02,
+        _ => 1.2,
+    };
+    (unit * factor).max(desktop * 0.8).max(0.75)
 }
 
 fn row_height(band: &Band, look: &Look) -> u32 {
@@ -456,6 +570,7 @@ pub(crate) struct Picture {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) pixels: Vec<[u8; 3]>,
+    coverage: Vec<u8>,
 }
 
 fn text_grid(panel: &Panel, look: Look, width: u32, height: u32) -> Grid {
@@ -481,7 +596,48 @@ fn text(span: &Span) -> Text<'_> {
 }
 
 /// Draw bands before blending the scaled Kumbh Sans glyphs over them.
+// Straight-alpha source-over keeps antialiased edges free of a dark halo.
+fn over(pixel: &mut [u8; 3], alpha: &mut u8, ink: [u8; 3], coverage: u8) {
+    let fg = u32::from(coverage) * 255;
+    let bg = u32::from(*alpha) * (255 - u32::from(coverage));
+    let total = fg + bg;
+    if total > 0 {
+        *pixel = std::array::from_fn(|i| {
+            ((u32::from(ink[i]) * fg + u32::from(pixel[i]) * bg + total / 2) / total) as u8
+        });
+        *alpha = ((total + 127) / 255) as u8;
+    }
+}
+
+#[test]
+fn glyph_coverage_survives_transparent_panels() {
+    let mut pixel = [17; 3];
+    let mut alpha = 0;
+    over(&mut pixel, &mut alpha, [210; 3], 128);
+    assert_eq!((pixel, alpha), ([210; 3], 128));
+    over(&mut pixel, &mut alpha, [255; 3], 255);
+    assert_eq!((pixel, alpha), ([255; 3], 255));
+}
+
+#[cfg(test)]
 fn raster(panel: &Panel, look: Look) -> Picture {
+    raster_panel(panel, look, Surface::Panel)
+}
+
+// (Display face, em size, alignment, top inset). Label boxes centre their
+// text, so smaller text needs an inset to share the large rate's baseline.
+fn hud_text(row: &Row, i: usize) -> (bool, f32, f32, u32) {
+    let last = i + 1 == row.spans.len();
+    match (&row.band, i) {
+        (Band::Head, 0) => (false, 38., 0., 0),
+        (Band::Head, _) if row.spans[i].text.eq_ignore_ascii_case("fps") => (true, 22., 0., 6),
+        (Band::Head, _) => (false, 19., if last { 1. } else { 0. }, 11),
+        (_, 0) => (true, 22., 0., 0),
+        _ => (false, 19., if last { 1. } else { 0. }, 3),
+    }
+}
+
+fn raster_panel(panel: &Panel, look: Look, surface: Surface) -> Picture {
     let (w, h) = size(panel, &look);
     let px = |v: u32| look.px(v);
     let (width, height) = (px(w).max(1), px(h).max(1));
@@ -494,12 +650,30 @@ fn raster(panel: &Panel, look: Look) -> Picture {
         };
         (width * height) as usize
     ];
+    let opacity = *composite::OPACITY;
+    let mut coverage = if !look.bare && opacity < 255 {
+        vec![opacity; pixels.len()]
+    } else {
+        Vec::new()
+    };
     let mut fill = |x0: u32, y0: u32, x1: u32, y1: u32, colour: [u8; 3]| {
         let (x0, x1) = (x0.min(width), x1.min(width));
         for y in y0..y1.min(height) {
             let row = (y * width) as usize;
             if x0 < x1 {
-                pixels[row + x0 as usize..row + x1 as usize].fill(colour);
+                let range = row + x0 as usize..row + x1 as usize;
+                pixels[range.clone()].fill(colour);
+                if !coverage.is_empty() {
+                    let alpha = if colour == palette().title_band {
+                        opacity
+                    } else if colour == palette().selected_band {
+                        // Keep the menu cursor visible even with a clear background.
+                        opacity.max(112)
+                    } else {
+                        255
+                    };
+                    coverage[range].fill(alpha);
+                }
             }
         }
     };
@@ -520,7 +694,7 @@ fn raster(panel: &Panel, look: Look) -> Picture {
                 y0,
                 width - px(look.margin / 2),
                 y1,
-                palette().selected_band,
+                [255; 3],
             ),
             Band::Rule => {
                 let line = px(y + rh / 2);
@@ -588,12 +762,70 @@ fn raster(panel: &Panel, look: Look) -> Picture {
                 Band::Plain | Band::Title | Band::Selected | Band::Head
             )
         {
-            grid.rgb(
-                &mut pixels,
-                y..y + rh,
-                row.band == Band::Head,
-                row.spans.iter().map(text),
-            );
+            let hud = matches!(surface, Surface::Hud(_));
+            if hud || matches!(surface, Surface::Picture(_) | Surface::Notice)
+                || row.band == Band::Title
+                || (surface == Surface::Panel
+                    && std::ptr::eq(row, &panel.rows[0])
+                    && !look.bare
+                    && row.band == Band::Plain)
+            {
+                for (i, span) in row.spans.iter().enumerate() {
+                    let left = px(look.margin + CELL_W * u32::from(span.column));
+                    let right = px(look.margin
+                        + CELL_W
+                            * u32::from(row.spans.get(i + 1).map_or(panel.columns, |s| s.column)));
+                    let (display, em, align, inset) = if hud {
+                        hud_text(row, i)
+                    } else {
+                        let display = row.band == Band::Title
+                            || (i == 0 && !matches!(surface, Surface::Picture(_)));
+                        let em = if display { 24. } else { 19. };
+                        (display, em, if i == 0 { 0. } else { 1. }, 0)
+                    };
+                    let ink = if row.band == Band::Selected {
+                        INK
+                    } else if display && i == 0 && !hud {
+                        mocha::PAPER
+                    } else {
+                        tone(span.tone)
+                    };
+                    let end = if i + 1 < row.spans.len() {
+                        right.saturating_sub(px(5))
+                    } else {
+                        right
+                    };
+                    grid.label(
+                        &span.text,
+                        [left, px(y + inset), end, px(y + rh)],
+                        look.scale * em,
+                        align,
+                        display,
+                        |at, a| {
+                            if coverage.is_empty() {
+                                pixels[at] = mix(pixels[at], ink, a as f32 / 255.);
+                            } else {
+                                over(&mut pixels[at], &mut coverage[at], ink, a);
+                            }
+                        },
+                    );
+                }
+                y += rh;
+                continue;
+            }
+            let spans = row.spans.iter().map(text);
+            if coverage.is_empty() {
+                grid.rgb(&mut pixels, y..y + rh, row.band == Band::Head, spans);
+            } else {
+                grid.paint(
+                    y..y + rh,
+                    row.band == Band::Head,
+                    spans,
+                    |at, colour, alpha| {
+                        over(&mut pixels[at], &mut coverage[at], colour, alpha);
+                    },
+                );
+            }
         }
         y += rh;
     }
@@ -601,6 +833,7 @@ fn raster(panel: &Panel, look: Look) -> Picture {
         width,
         height,
         pixels,
+        coverage,
     }
 }
 
@@ -709,30 +942,6 @@ pub(crate) unsafe fn encode(picture: &Picture, texel: Texel, to: *mut u8, pitch:
     }
 }
 
-/// The panel to draw at `place`: its number, its picture and the look it
-/// was drawn with (`look_of` gives it, or none if the panel does not fit),
-/// unless it is the one numbered `drawn`. Drawn outside the place's lock,
-/// which [`show`] takes.
-fn picture(
-    place: Place,
-    drawn: u64,
-    look_of: impl FnOnce(&Panel) -> Option<Look>,
-) -> Option<(u64, Picture, Look)> {
-    let (number, panel) = {
-        let panel = SLOTS[place as usize]
-            .panel
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let (number, panel) = panel.as_ref()?;
-        if *number == drawn {
-            return None;
-        }
-        (*number, panel.clone())
-    };
-    let look = look_of(&panel)?;
-    Some((number, raster(&panel, look), look))
-}
-
 #[cfg(test)]
 pub(crate) fn check_pipeline_panel(panel: &Panel) {
     for row in &panel.rows {
@@ -759,6 +968,38 @@ pub(crate) fn check_pipeline_panel(panel: &Panel) {
 }
 
 #[test]
+fn hud_uses_display_labels_and_scales_with_the_output() {
+    let row = Row {
+        band: Band::Plain,
+        spans: vec![
+            Span {
+                column: 0,
+                text: "FRAME VAR".into(),
+                tone: Tone::Dim,
+            },
+            Span {
+                column: 12,
+                text: "0.32 ms²".into(),
+                tone: Tone::Value,
+            },
+        ],
+    };
+    assert!(hud_text(&row, 0).0);
+    assert!(!hud_text(&row, 1).0);
+    for (surface, factor) in [
+        (Surface::Hud(1), 1.16),
+        (Surface::Hud(2), 1.02),
+        (Surface::Hud(3), 1.52),
+        (Surface::Panel, 1.2),
+        (Surface::Notice, 1.2),
+    ] {
+        assert_eq!(overlay_scale(surface, 1., 0.75), factor);
+        assert_eq!(overlay_scale(surface, 1.5, 0.75), factor * 1.5);
+        assert!(overlay_scale(surface, 0.5, 0.5) >= 0.75);
+    }
+}
+
+#[test]
 fn osd_typography_opaque_and_bare_fps_keep_the_same_grid() {
     let panel = Panel {
         columns: 11,
@@ -780,8 +1021,8 @@ fn osd_typography_opaque_and_bare_fps_keep_the_same_grid() {
     };
     for scale in [0.75, 1.0, 1.125, 1.5] {
         let look = Look::corner(scale);
-        let opaque = raster(&panel, look);
-        let bare = raster(&panel, Look { bare: true, ..look });
+        let opaque = settings::small(&panel, look, Surface::Hud(1));
+        let bare = settings::small(&panel, Look { bare: true, ..look }, Surface::Hud(3));
         let expected = (look.px(156), look.px(68));
         assert_eq!((opaque.width, opaque.height), expected);
         assert_eq!((bare.width, bare.height), expected);
@@ -799,23 +1040,33 @@ fn osd_typography_opaque_and_bare_fps_keep_the_same_grid() {
     }
 }
 
-pub(crate) use copy::record;
+pub(crate) use copy::{record, record_present};
 
 /// The copy of the drawn panel into the back buffer (D3D12).
 mod copy {
+    #[cfg(test)]
+    mod panel_replay;
+    mod upload;
+
     use std::sync::Mutex;
 
     use windows::Win32::Graphics::Direct3D12::*;
     use windows::Win32::Graphics::Dxgi::Common::*;
 
-    use super::{Look, PLACES, Panel, Place, SLOTS, Texel, encode, picture, scale, size};
+    use super::{Instant, Look, PLACES, Panel, Place, SLOTS, Surface, Texel, encode, scale, size};
 
     /// A place's drawn panel: an upload buffer laid out as a texture of the
     /// back buffer's format, for one output, and the number of the panel in
     /// it. A changed panel is drawn into a new buffer; the one before lives
     /// on with the lists that copy from it.
     struct Drawn {
-        output: (u32, u32, i32),
+        surface: Surface,
+        instance: u64,
+        entered: Instant,
+        previous: Option<(ID3D12Resource, Instant)>,
+        composite: bool,
+        scratch: super::composite::Pool,
+        output: (u32, u32, i32, u32),
         buffer: Option<(ID3D12Resource, D3D12_PLACED_SUBRESOURCE_FOOTPRINT)>,
         number: u64,
         /// How far the picture stands in from the output's edges (the
@@ -848,6 +1099,17 @@ mod copy {
 
     static DRAWN: [Mutex<Option<Drawn>>; 3] = [const { Mutex::new(None) }; 3];
 
+    // The full-screen upload and transition scratch can cost several
+    // frames of memory. Outstanding command lists own their own leases.
+    // Never wait on DRAWN while holding a slot lock (see record_one).
+    pub(super) fn release_menu_cache() {
+        let index = Place::Middle as usize;
+        let mut drawn = DRAWN[index].lock().unwrap_or_else(|e| e.into_inner());
+        if !SLOTS[index].shown.load(std::sync::atomic::Ordering::Acquire) {
+            *drawn = None;
+        }
+    }
+
     fn texel(format: DXGI_FORMAT) -> Option<Texel> {
         Some(match format {
             DXGI_FORMAT_R8G8B8A8_UNORM => Texel::Rgba8,
@@ -856,6 +1118,18 @@ mod copy {
             DXGI_FORMAT_R16G16B16A16_FLOAT => Texel::Rgba16f,
             _ => return None,
         })
+    }
+
+    type Recorded = (
+        ID3D12Resource,
+        Option<super::composite::Lease>,
+        Option<ID3D12Resource>,
+    );
+
+    #[derive(Clone, Copy, Default)]
+    struct Inputs<'a> {
+        original: Option<&'a ID3D12Resource>,
+        local_upload: bool,
     }
 
     /// Records into `list` the copies of the panels shown into `back` (in
@@ -870,7 +1144,62 @@ mod copy {
         format: DXGI_FORMAT,
         width: u32,
         height: u32,
-    ) -> Option<Vec<ID3D12Resource>> {
+    ) -> Option<Vec<Recorded>> {
+        record_all(host, list, back, format, width, height, Inputs::default())
+    }
+
+    /// A native present may offer its original texture as a source for
+    /// the first translucent panel. Generated frames never enter here.
+    pub(crate) fn record_present(
+        host: &crate::host::Host,
+        copy: &crate::host::HostList,
+        back: &ID3D12Resource,
+        format: DXGI_FORMAT,
+        width: u32,
+        height: u32,
+        original: Option<&ID3D12Resource>,
+    ) -> Option<Vec<Recorded>> {
+        use super::composite;
+        let direct = composite::source_enabled();
+        let local = upload::enabled();
+        if !direct && !local {
+            return record(host, &copy.list, back, format, width, height);
+        }
+        let source = original.filter(|texture| {
+            crate::dlssfg::generated_each() == 0
+                && !crate::xefg::can_run()
+                && composite::source_matches(texture, back, format, [width, height])
+        });
+        let inputs = Inputs {
+            original: source.filter(|_| direct),
+            local_upload: local && source.is_some(),
+        };
+        let recorded = record_all(host, &copy.list, back, format, width, height, inputs);
+        if !direct {
+            return recorded;
+        }
+        let used = source.filter(|_| {
+            recorded
+                .as_ref()
+                .and_then(|panels| panels.first())
+                .is_some_and(|first| first.1.is_some())
+        });
+        if let Some(resource) = used {
+            copy.keep(resource);
+        }
+        composite::note_source(source.is_some(), used.is_some());
+        recorded
+    }
+
+    fn record_all(
+        host: &crate::host::Host,
+        list: &ID3D12GraphicsCommandList,
+        back: &ID3D12Resource,
+        format: DXGI_FORMAT,
+        width: u32,
+        height: u32,
+        mut inputs: Inputs<'_>,
+    ) -> Option<Vec<Recorded>> {
         let texel = texel(format)?;
         // A ten-bit HDR10 back buffer holds PQ, so the panel's SDR values
         // are placed at paper white instead of written as PQ codes.
@@ -879,15 +1208,29 @@ mod copy {
         } else {
             texel
         };
-        let buffers: Vec<ID3D12Resource> = PLACES
-            .iter()
-            .filter(|&&place| {
-                SLOTS[place as usize]
-                    .shown
-                    .load(std::sync::atomic::Ordering::Acquire)
-            })
-            .filter_map(|&place| record_one(host, list, back, format, texel, width, height, place))
-            .collect();
+        let settings = SLOTS[Place::Middle as usize]
+            .shown
+            .load(std::sync::atomic::Ordering::Acquire)
+            && SLOTS[Place::Middle as usize]
+                .panel
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .is_some_and(|p| matches!(p.surface, Surface::Settings(..)));
+        let mut buffers = Vec::new();
+        for place in PLACES {
+            if !super::visible(place) || (settings && place == Place::Corner) {
+                continue;
+            }
+            // Even an opaque copy or a run of bare text may intersect a
+            // subsequent panel. Later panels must read the current output.
+            if let Some(panel) = record_one(
+                host, list, back, format, texel, width, height, place, inputs,
+            ) {
+                buffers.push(panel);
+                inputs.original = None;
+            }
+        }
         (!buffers.is_empty()).then_some(buffers)
     }
 
@@ -902,43 +1245,95 @@ mod copy {
         width: u32,
         height: u32,
         place: Place,
-    ) -> Option<ID3D12Resource> {
+        inputs: Inputs<'_>,
+    ) -> Option<Recorded> {
         let mut drawn = DRAWN[place as usize]
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let output = (width, height, format.0);
+        // HDR and SDR can share an R10 buffer. Invalidate encoded
+        // panels on a colour space or interface white change too.
+        let white = if texel == Texel::Rgb10a2Pq { crate::hdr::paper_white().to_bits() } else { 0 };
+        let output = (width, height, format.0, white);
         if drawn.as_ref().is_some_and(|d| d.output != output) {
             *drawn = None;
         }
         let d = drawn.get_or_insert_with(|| Drawn {
+            surface: Surface::Panel,
+            instance: 0,
+            entered: Instant::now(),
+            previous: None,
+            composite: false,
+            scratch: Default::default(),
             output,
             buffer: None,
             number: 0,
             inset: 0,
             runs: Vec::new(),
         });
-        let look_of = |panel: &Panel| match place {
-            Place::Middle => {
-                let s = scale(panel, width, height);
-                (s > 0).then(|| Look::menu(s))
-            }
-            Place::Corner | Place::Top => {
-                let look = Look {
-                    bare: place == Place::Corner && super::perf::fps_only(),
-                    ..Look::corner(corner_scale(height))
-                };
-                let (w, h) = size(panel, &look);
-                (look.px(w + 2 * CORNER_INSET) <= width && look.px(h + 2 * CORNER_INSET) <= height)
-                    .then_some(look)
-            }
+        let (closing, update) = {
+            let current = SLOTS[place as usize]
+                .panel
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let p = current.as_ref()?;
+            (
+                p.closing,
+                (p.number != d.number).then(|| (p.number, p.instance, p.surface, p.panel.clone())),
+            )
         };
-        if let Some((number, picture, look)) = picture(place, d.number, look_of) {
+        if let Some((number, instance, surface, panel)) = update {
+            let look_of = |panel: &Panel| match place {
+                Place::Middle if matches!(surface, Surface::Settings(..)) => Some(Look::menu(1)),
+                Place::Middle if matches!(surface, Surface::Picture(_)) => Some(Look {
+                    scale: (height as f32 / 1440.).min(width as f32 / 2560.) * 1.18,
+                    margin: 18,
+                    row: 28,
+                    border: false,
+                    bare: false,
+                }),
+                Place::Middle => {
+                    let s = scale(panel, width, height);
+                    (s > 0).then(|| Look::menu(s))
+                }
+                Place::Corner | Place::Top => {
+                    let unit = (height as f32 / 1440.).min(width as f32 / 2560.);
+                    let mut look = Look {
+                        bare: surface == Surface::Hud(3),
+                        ..Look::corner(super::overlay_scale(surface, unit, corner_scale(height)))
+                    };
+                    let (w, h) = size(panel, &look);
+                    // Leave a centre lane for notices and a separate edge for Picture.
+                    let lane = if place == Place::Top { 0.37 } else { 0.31 };
+                    look.scale = look
+                        .scale
+                        .min(width as f32 * lane / (w + 2 * CORNER_INSET) as f32)
+                        .min(height as f32 / (h + 2 * CORNER_INSET) as f32);
+                    (look.px(w + 2 * CORNER_INSET) <= width
+                        && look.px(h + 2 * CORNER_INSET) <= height)
+                        .then_some(look)
+                }
+            };
+            let look = look_of(&panel)?;
+            let picture = match surface {
+                Surface::Settings(page, sony) => {
+                    super::settings::full(&panel, page, sony, width, height)
+                }
+                _ => super::settings::small(&panel, look, surface),
+            };
             let pitch = (picture.width as u64 * texel.bytes() as u64)
                 .next_multiple_of(u64::from(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT));
-            let (resource, data) = host.upload_buffer(
-                crate::hostmem::Pool::Upload,
-                pitch * u64::from(picture.height),
-            )?;
+            let bytes = pitch * u64::from(picture.height);
+            let allocation = bytes + (picture.coverage.len() as u64).next_multiple_of(4);
+            let local = if inputs.local_upload
+                && upload::eligible(place, surface, !picture.coverage.is_empty())
+            {
+                upload::local(host, allocation)
+            } else {
+                None
+            };
+            let mapped_on_card = local.is_some();
+            let (resource, data) = local
+                .or_else(|| host.upload_buffer(crate::hostmem::Pool::Upload, allocation))?;
             let footprint = D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
                 Offset: 0,
                 Footprint: D3D12_SUBRESOURCE_FOOTPRINT {
@@ -952,9 +1347,44 @@ mod copy {
             // SAFETY: the new buffer, mapped, is `pitch` bytes a row for the
             // picture's rows, and nothing reads it yet.
             unsafe { encode(&picture, texel, data, pitch as usize) };
+            d.composite = !picture.coverage.is_empty();
+            if d.composite {
+                // SAFETY: the allocation includes this mask, rounded up for
+                // the final aligned dword load. Every live byte is defined.
+                unsafe {
+                    let dst = data.add(bytes as usize);
+                    std::ptr::copy_nonoverlapping(
+                        picture.coverage.as_ptr(),
+                        dst,
+                        picture.coverage.len(),
+                    );
+                    dst.add(picture.coverage.len()).write_bytes(
+                        0,
+                        picture.coverage.len().next_multiple_of(4) - picture.coverage.len(),
+                    );
+                }
+            }
+            if mapped_on_card {
+                upload::finish(&resource);
+            }
+            if d.instance != instance {
+                if matches!(d.surface, Surface::Settings(..))
+                    && !matches!(surface, Surface::Settings(..))
+                {
+                    d.scratch = Default::default();
+                }
+                d.instance = instance;
+                d.entered = Instant::now();
+                d.previous = None;
+            } else if matches!(surface, Surface::Settings(..)) && surface != d.surface {
+                d.previous = d.buffer.take().map(|(old, _)| (old, Instant::now()));
+            }
+            d.surface = surface;
             d.buffer = Some((resource, footprint));
             d.number = number;
-            d.inset = if place == Place::Middle {
+            d.inset = if matches!(surface, Surface::Picture(_)) {
+                look.px(25)
+            } else if place == Place::Middle {
                 0
             } else {
                 look.px(CORNER_INSET)
@@ -986,10 +1416,46 @@ mod copy {
             return None;
         }
         let (x, y) = match place {
+            Place::Middle if matches!(d.surface, Surface::Picture(_)) => {
+                let hud = SLOTS[Place::Corner as usize]
+                    .shown
+                    .load(std::sync::atomic::Ordering::Acquire);
+                (if hud { width - f.Width - inset } else { inset }, inset)
+            }
             Place::Middle => ((width - f.Width) / 2, (height - f.Height) / 2),
             Place::Corner => (inset, inset),
             Place::Top => ((width - f.Width) / 2, inset),
         };
+        let (fade, tilt) = super::motion(
+            d.entered.elapsed().as_secs_f32(),
+            closing.map(|t| t.elapsed().as_secs_f32()),
+        );
+        let tab = d
+            .previous
+            .as_ref()
+            .map_or(1., |(_, at)| (at.elapsed().as_secs_f32() / 0.15).min(1.));
+        if tab >= 1. {
+            d.previous = None;
+        }
+        let previous = d.previous.as_ref().map(|(old, _)| old);
+        if ((d.composite && d.runs.is_empty()) || fade < 1. || previous.is_some())
+            && let Some(lease) = d.scratch.draw(
+                host,
+                list,
+                back,
+                buffer,
+                *footprint,
+                texel,
+                x,
+                y,
+                d.composite,
+                [fade, tilt, tab],
+                previous,
+                inputs.original,
+            )
+        {
+            return Some((buffer.clone(), Some(lease), previous.cloned()));
+        }
         let from = D3D12_TEXTURE_COPY_LOCATION {
             // SAFETY: a borrowed pointer the location never releases.
             pResource: unsafe { std::mem::transmute_copy(buffer) },
@@ -1025,6 +1491,6 @@ mod copy {
             // SAFETY: as above; the box lies inside the footprint.
             unsafe { list.CopyTextureRegion(&to, x + x0, y + row, 0, &from, Some(&src)) };
         }
-        Some(buffer.clone())
+        Some((buffer.clone(), None, None))
     }
 }

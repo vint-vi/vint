@@ -4,31 +4,37 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="VINT Launcher" Background="{StaticResource Paper}" Foreground="{StaticResource Ink}"
         Width="1110" Height="768" MinWidth="680" MinHeight="510" WindowStartupLocation="CenterScreen"
-        FontFamily="{StaticResource Kumbh}" FontSize="14" UseLayoutRounding="True"
+        FontFamily="{StaticResource Body}" FontSize="14" UseLayoutRounding="True"
         SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Ideal"
         WindowStyle="SingleBorderWindow" ResizeMode="CanResize">
   <WindowChrome.WindowChrome>
     <WindowChrome UseAeroCaptionButtons="False" CaptionHeight="27" ResizeBorderThickness="5"
                   NonClientFrameEdges="Left,Right,Bottom" GlassFrameThickness="0,1,0,0"/>
   </WindowChrome.WindowChrome>
-  <Grid Name="Root" Background="{StaticResource Paper}">
+  <Grid Name="Root">
+    <Grid.Background><ImageBrush ImageSource="/dusk.png" Stretch="UniformToFill"/></Grid.Background>
     <Grid.ColumnDefinitions>
       <ColumnDefinition Name="RailWidth" Width="213"/>
       <ColumnDefinition Width="*"/>
     </Grid.ColumnDefinitions>
-    <Grid Background="{StaticResource Rail}" Name="Rail">
+    <Grid Background="{StaticResource Paper}" Name="Rail">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/>
       </Grid.RowDefinitions>
-      <StackPanel Name="Brand" Orientation="Horizontal" Margin="29,40,0,47">
-        <Viewbox Width="38" Height="28" VerticalAlignment="Center">
-          <Canvas Width="48" Height="35">
-            <Path Name="LeftWing" Data="M0 0H11L23 24L17.5 35Z" Fill="{StaticResource MochaMauve}"/>
-            <Path Name="RightWing" Data="M19 35L36.5 0H48L30.5 35Z" Fill="{StaticResource MochaPeach}"/>
+      <StackPanel Name="Brand" HorizontalAlignment="Center" Margin="0,26,0,25">
+        <!-- Bebas Neue outlines at 70% cap height. Scale the geometry only to keep a uniform stroke. -->
+        <Viewbox Name="BrandScale" Width="155">
+          <Canvas Width="155" Height="55">
+            <Path Name="Wordmark" AutomationProperties.Name="VINT"
+                  Stroke="{StaticResource WordmarkStroke}" StrokeThickness="2" StrokeMiterLimit="2"
+                  Data="M3 3H14.1L21.3 41.01H21.5L28.7 3H38.8L28.2 52H13.6Z
+                        M50 3H61V52H50Z
+                        M72 3H85.8L96.5 32.33H96.7V3H106.5V52H95.2L82 16.23H81.8V52H72Z
+                        M117.5 3H151.5V10H140V52H129V10H117.5Z"/>
           </Canvas>
         </Viewbox>
-        <TextBlock Name="Wordmark" Text="VINT" Foreground="{StaticResource WordmarkGradient}" FontSize="26"
-                   FontWeight="Bold" Margin="11,-1,0,0"/>
+        <TextBlock Name="BrandSubtitle" Text="Launcher" FontSize="17" FontWeight="Medium"
+                   Margin="0,5,0,0" HorizontalAlignment="Center" Foreground="{StaticResource Ink}"/>
       </StackPanel>
       <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
         <StackPanel Name="Nav" Margin="15,0"/>
@@ -46,11 +52,11 @@
       </StackPanel>
     </Grid>
 
-    <Grid Grid.Column="1" Name="Main">
+    <Grid Grid.Column="1" Name="Main" Background="#56211A39">
       <Grid.RowDefinitions><RowDefinition Height="32"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
       <Grid Grid.Row="1" Name="Head" Margin="38,10,38,24">
         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <TextBlock Name="PageTitle" Text="Overview" FontSize="32" FontWeight="SemiBold"
+        <TextBlock Name="PageTitle" Text="Overview" FontSize="39" FontFamily="{StaticResource Display}"
                    TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
         <Grid Grid.Column="1" Name="SearchPanel" Width="238" VerticalAlignment="Center">
           <TextBox Name="Search" Background="{StaticResource Paper}" Padding="35,6,36,6" Height="38"
@@ -66,7 +72,7 @@
           </Button>
         </Grid>
       </Grid>
-      <Border Grid.Row="2" Name="Notice" CornerRadius="6" Padding="14,9,8,9" Visibility="Collapsed">
+      <Border Grid.Row="2" Name="Notice" CornerRadius="0" Padding="14,9,8,9" Visibility="Collapsed">
         <DockPanel>
           <Button DockPanel.Dock="Right" Name="Dismiss" Style="{StaticResource TextButton}" AutomationProperties.Name="Dismiss" ToolTip="Dismiss" Margin="8,0,0,0">
             <Path Stroke="{StaticResource Ink}" StrokeThickness="1.5" Data="M0,0 L9,9 M0,9 L9,0"/>
@@ -80,6 +86,8 @@
         <StackPanel Name="PageHost" Margin="38,0,38,32" MaxWidth="1360"/>
       </ScrollViewer>
     </Grid>
+    <TextBlock Name="PadHint" Grid.Column="1" Margin="20,0,148,0" VerticalAlignment="Top" Height="29" LineHeight="29"
+        TextTrimming="CharacterEllipsis" Visibility="Collapsed" FontFamily="{StaticResource Display}" FontSize="17"/>
     <StackPanel Grid.Column="1" Orientation="Horizontal" Name="CaptionButtons"
                 VerticalAlignment="Top" HorizontalAlignment="Right" KeyboardNavigation.TabNavigation="Continue">
       <Button Name="Minimise" Style="{StaticResource CaptionButton}" AutomationProperties.Name="Minimise" ToolTip="Minimise">
@@ -93,11 +101,23 @@
       </Button>
     </StackPanel>
     <Grid Name="Shade" Background="#73000000" Grid.ColumnSpan="2" Visibility="Collapsed">
-      <Border Name="Dialog" MaxWidth="466" VerticalAlignment="Center" HorizontalAlignment="Center"
-              Background="{StaticResource Paper}" Padding="28" CornerRadius="10">
+      <Border Name="Dialog" MaxWidth="536" VerticalAlignment="Center" HorizontalAlignment="Center"
+              Background="{StaticResource Paper}" Padding="28" RenderTransformOrigin="0.5,0.5">
         <StackPanel KeyboardNavigation.TabNavigation="Cycle">
-          <TextBlock Name="Question" FontWeight="SemiBold" FontSize="23" TextWrapping="Wrap"/>
+          <TextBlock Name="Question" FontFamily="{StaticResource Display}" FontSize="32" TextWrapping="Wrap"/>
           <TextBlock Name="Description" TextWrapping="Wrap" Foreground="{StaticResource Muted}" LineHeight="21" Margin="0,12,0,24"/>
+          <StackPanel Name="Guide" Visibility="Collapsed" Margin="0,0,0,18">
+            <TextBlock Text="Xbox    /    DualSense" FontFamily="{StaticResource Display}" FontSize="21" Foreground="{StaticResource Accent}"/>
+            <Border BorderThickness="0,1" BorderBrush="{StaticResource Hairline}" Margin="0,6,0,12" Padding="0,12">
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <TextBlock LineHeight="29" Text="F10   Settings&#10;F9     Performance HUD&#10;F6     Picture control"/>
+                <TextBlock Grid.Column="1" LineHeight="29" FontWeight="SemiBold" Text="View + Menu   /   Create + Options&#10;View + Y   /   Create + Triangle&#10;Right stick click   /   R3"/>
+              </Grid>
+            </Border>
+            <CheckBox Name="HideGuide" Foreground="White" Content="Don't show this again" Padding="5,3" VerticalContentAlignment="Center"/>
+          </StackPanel>
+          <ContentControl Name="PadContent" Focusable="False" Margin="0,0,0,10"/>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
             <Button Name="Cancel" Content="Cancel" Margin="0,0,12,0"/>
             <Button Name="Accept" Style="{StaticResource Primary}" MinHeight="38" Padding="16,8" FontSize="14"/>

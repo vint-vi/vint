@@ -98,6 +98,19 @@
 
 mod alike;
 mod bitcode;
+pub use bitcode::opt::v9::runtime_v9_counts;
+pub use bitcode::opt::deferred::with_deferred_level;
+pub use bitcode::opt::light_records::with_light_records;
+pub use bitcode::opt::light_rows::with_light_rows;
+pub use bitcode::opt::mesh_constants::with_mesh_constants;
+pub use bitcode::opt::placement::lighting_kernel_placed;
+#[cfg(feature = "product-probe")]
+pub use bitcode::opt::products::products_probe;
+pub use bitcode::opt::resolved::{CHECKER_REACH, with_checker_rows};
+pub use bitcode::opt::resolved::{
+    CONSTANT_SRV, CONSTANT_VIEWS, ConstantView, RESOLVED_CBV, ResolvedOrigin, ResolvedWord,
+    with_constant_views, with_resolved, with_resolved_cbv, with_resolved_origins,
+};
 pub(crate) mod by_hash;
 pub use by_hash::{code_key, rules_for};
 mod container;
@@ -106,12 +119,14 @@ mod counted;
 pub mod host;
 mod lower;
 mod made;
+pub mod mesh_link;
 mod own_bits;
 mod rect;
 mod sampler;
 mod shader;
 pub mod sites;
 mod threading;
+mod tuning;
 pub mod validator;
 mod wave;
 
@@ -130,8 +145,8 @@ pub use shader::{
     BYTES_IN_HEAP, CONSTANTS_IN_HEAP, CONSTANTS_REACH, MEMORY_FAULTS, MEMORY_PAGES, ROOT_CBV_SPACE,
     SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SLOT_SHIFTS, SLOT_STRIDES, SLOT_STRIDES_COUNT,
     SLOT_TABLES, USER_DATA_SPACE, USER_GROUP_BASE, USER_MEMORY_BASE, USER_QUAD_MASK,
-    USER_VIEW_ADDRESS, USER_VIEW_BIAS, heap_view_slot, set_view_heap_limit, set_view_title_limit,
-    view_heap_limit, view_title_limit,
+    USER_TABLE_ACTIVE, USER_TABLE_ENTRY, USER_TABLE_SHIFT, USER_VIEW_ADDRESS, USER_VIEW_BIAS,
+    heap_view_slot, set_view_heap_limit, set_view_title_limit, view_heap_limit, view_title_limit,
 };
 pub use shader::{LOOP_REPORT_ENTRIES, loop_report_read, loop_report_slot};
 
@@ -319,8 +334,15 @@ const FOLDED_PROGRAMS: &[u64] = &[
 ///   [`OPT_NATIVE_F16`] (128), [`OPT_PLAIN_LEGACY_MUL`] (256),
 ///   [`OPT_SCRUBBED_LEGACY_MUL`] (512), [`OPT_MINMAX_CONST`] (1024),
 ///   [`OPT_PLAIN_MINMAX`] (2048), [`OPT_MINMAX_EQUAL`] (4096). `0xff`: every
-///   pass and native 16-bit
-///   rounding.
+///   pass and native 16-bit rounding.
+/// - [`OPT_F16_WIDEN`] (32768), [`OPT_F16_OPS`] (65536), [`OPT_F16_RNE`]
+///   (131072), [`OPT_COMPACT_MATH`] (262144), [`OPT_LATE_BROADCAST`]
+///   (524288), [`OPT_TABLE_WORDS`] (1048576), [`OPT_PROVEN_OFFSETS`]
+///   (2097152), [`OPT_WIDE_SMEM`] (8388608), [`OPT_TABLE_SHIFTS`]
+///   (16777216), [`OPT_UMAX_SHIFT`] (33554432), [`OPT_SELECTIVE_BROADCAST`]
+///   (67108864), [`OPT_SINGLE_BROADCAST`] (134217728), [`OPT_SHORT_EXITS`]
+///   (268435456) and [`OPT_ZERO_PAIRS`] (536870912). The last eleven may also
+///   be added per program with `VINT_SHADER_TUNE` (see `tuning`).
 ///
 /// Part of the translation: the shader cache keys on it (`vint-gpu`'s
 /// does), so a run with an extra bit keeps translations of its own.
@@ -434,6 +456,48 @@ pub const OPT_F16_WIDEN: u32 = 32768;
 /// a NaN takes no step (their rest is a NaN).
 pub const OPT_F16_RNE: u32 = 131072;
 
+/// Shorter half conversions and zero guards. Independent of the diagnostic
+/// options that relax legacy multiplication's zero rule.
+pub const OPT_COMPACT_MATH: u32 = 262144;
+
+/// Merge redundant compute loads and their dependants before inserting
+/// broadcasts. A source wave operation still depends on the active mask.
+pub const OPT_LATE_BROADCAST: u32 = 524288;
+
+/// Serve static compute descriptor indices from root constants. Dynamic
+/// accesses and binds without every requested entry use the original lists.
+pub const OPT_TABLE_WORDS: u32 = 1048576;
+
+/// Omit a host byte or element cap only where the unsigned arithmetic
+/// already bounds every value by that same cap.
+pub const OPT_PROVEN_OFFSETS: u32 = 2097152;
+
+/// Combine adjacent words of one scalar buffer read when its last byte
+/// offset is in range even after the largest possible view shift.
+pub const OPT_WIDE_SMEM: u32 = 8388608;
+
+/// Also pass the raw byte biases of promoted table entries as constants
+/// where the host owns the staged view. Includes table word promotion.
+pub const OPT_TABLE_SHIFTS: u32 = 16777216;
+
+/// Use the unsigned maximum of the original and biased byte offsets
+/// for the wrapping addition guard on raw buffer views.
+pub const OPT_UMAX_SHIFT: u32 = 33554432;
+
+/// Only add first-lane broadcasts of uniform compute reads feeding
+/// branches, resource lookups, memory addresses or explicit wave operations.
+pub const OPT_SELECTIVE_BROADCAST: u32 = 67108864;
+
+/// Omit the implicit first-lane read if a compute load's only use is
+/// already a first-lane read in the same block, possibly through a bitcast.
+pub const OPT_SINGLE_BROADCAST: u32 = 134217728;
+
+/// Shorten compute search chains that test for a common exit.
+pub const OPT_SHORT_EXITS: u32 = 268435456;
+
+/// Combine two single-use float zero tests in a compute shader on RDNA.
+pub const OPT_ZERO_PAIRS: u32 = 536870912;
+
 /// The float forms in use on this host: the ones the host's own instructions
 /// give the console's results with (none off RDNA). This is the EFFECTIVE
 /// value, what the translation really used - it belongs in the shader
@@ -533,6 +597,17 @@ const OPT_EXTRA: u32 = OPT_NATIVE_F16
     | OPT_MINMAX_EQUAL
     | OPT_F16_WIDEN
     | OPT_F16_RNE
+    | OPT_COMPACT_MATH
+    | OPT_LATE_BROADCAST
+    | OPT_TABLE_WORDS
+    | OPT_PROVEN_OFFSETS
+    | OPT_WIDE_SMEM
+    | OPT_TABLE_SHIFTS
+    | OPT_UMAX_SHIFT
+    | OPT_SELECTIVE_BROADCAST
+    | OPT_SINGLE_BROADCAST
+    | OPT_SHORT_EXITS
+    | OPT_ZERO_PAIRS
     | OPT_F16_OPS;
 
 /// Whether the host device runs native 16-bit operations: not told (the
@@ -684,6 +759,22 @@ pub struct UserData {
     pub root: RootType,
     /// Dword within the parameter.
     pub dword: u32,
+}
+
+/// Companion kernels used outside the ordinary translation cache. The
+/// caller checks the complete program identity and the binding contract.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LightingKernel {
+    /// One direct dispatch with a zero group base.
+    Probe,
+    /// Each record supplies its own group base.
+    Gather,
+}
+
+/// Produce a separate PSO input without affecting the worker's next
+/// translation, the regular shader cache or unrelated programs.
+pub fn lighting_kernel(container: &[u8], kernel: LightingKernel) -> Result<HostShader, ShaderError> {
+    tuning::with_kernel(kernel, || translate(container))
 }
 
 /// Translates the vertex, pixel, compute or mesh program of a console
@@ -1149,7 +1240,9 @@ fn emit_forms(
     lower::take_live_quads();
     // the rules of this one program, for every form of it tried below
     let _rules = by_hash::enter(by_hash::rules(c));
-    let _hash = by_hash::enter_hash(by_hash::hash(c));
+    let hash = by_hash::hash(c);
+    let _hash = by_hash::enter_hash(hash);
+    let _tuning = tuning::enter(hash);
     // and its lowering details by its own hash ([`by_hash::Lowering`])
     let _lowering = by_hash::enter_lowering(by_hash::lowering(c));
     // A program named in [`by_hash`]: each host wave as a wave of its own, where its wave-wide
@@ -1828,6 +1921,23 @@ mod opt_bits_tests {
         );
         // Bits above them are no switch.
         assert_eq!(parse_shader_opt(Some("0x2000")), 0);
+        assert_eq!(parse_shader_opt(Some("0x40000")), OPT_COMPACT_MATH);
+        assert_eq!(parse_shader_opt(Some("0x80000")), OPT_LATE_BROADCAST);
+        assert_eq!(parse_shader_opt(Some("0x100000")), OPT_TABLE_WORDS);
+        assert_eq!(parse_shader_opt(Some("0x200000")), OPT_PROVEN_OFFSETS);
+        assert_eq!(parse_shader_opt(Some("0x400000")), 0);
+        assert_eq!(parse_shader_opt(Some("0x800000")), OPT_WIDE_SMEM);
+        assert_eq!(parse_shader_opt(Some("0x1000000")), OPT_TABLE_SHIFTS);
+        assert_eq!(parse_shader_opt(Some("0x2000000")), OPT_UMAX_SHIFT);
+        assert_eq!(parse_shader_opt(None) & OPT_UMAX_SHIFT, 0);
+        assert_eq!(parse_shader_opt(Some("0x4000000")), OPT_SELECTIVE_BROADCAST);
+        assert_eq!(parse_shader_opt(None) & OPT_SELECTIVE_BROADCAST, 0);
+        assert_eq!(parse_shader_opt(Some("0x8000000")), OPT_SINGLE_BROADCAST);
+        assert_eq!(parse_shader_opt(None) & OPT_SINGLE_BROADCAST, 0);
+        assert_eq!(parse_shader_opt(Some("0x10000000")), OPT_SHORT_EXITS);
+        assert_eq!(parse_shader_opt(None) & OPT_SHORT_EXITS, 0);
+        assert_eq!(parse_shader_opt(Some("0x20000000")), OPT_ZERO_PAIRS);
+        assert_eq!(parse_shader_opt(None) & OPT_ZERO_PAIRS, 0);
         assert_eq!(bitcode::opt::ALL & OPT_EXTRA, 0);
     }
 }

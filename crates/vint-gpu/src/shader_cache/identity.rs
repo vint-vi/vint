@@ -37,6 +37,21 @@ pub(super) fn field(name: &str) -> String {
     name.replacen("VINT_", "JAXE_", 1)
 }
 
+// Keep the audit outside shader_cache.rs. That file's verbatim contents
+// are part of every translation key, even for test-only declarations.
+#[cfg(windows)]
+impl crate::pipeline::BindingDigest for super::HostShader {
+    fn translation_digest(&self) -> blake3::Hash {
+        blake3::hash(&super::encode(self))
+    }
+
+    #[cfg(test)]
+    fn binding_digest(&self) -> blake3::Hash {
+        assert!(self.dxil.is_empty());
+        self.translation_digest()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,7 +107,7 @@ mod tests {
     }
 
     #[test]
-    fn pre_rename_source_codec_and_field_bytes() {
+    fn current_translator_with_original_codec_and_field_bytes() {
         let mut hash = blake3::Hasher::new();
         let original = codec(include_str!("../shader_cache.rs"));
         for text in vint_shader::sources().chain([original.into()]) {
@@ -106,7 +121,7 @@ mod tests {
         }
         assert_eq!(
             hash.finalize().to_hex().as_str(),
-            "950552f52a3dc16a416217e41e1d01e012d253180153fea63944240b2807cf96"
+            "f51ad3bed50c632c876d3db19860fb7883413ea4a03b8a43bee08b5ca65258ba"
         );
         assert_eq!(codec("some future codec"), "some future codec");
     }

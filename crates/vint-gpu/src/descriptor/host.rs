@@ -95,6 +95,10 @@ pub(crate) struct HostHeap {
     /// shows, its first address and its end (both 0: no view), and under
     /// the lock whether its making was tried ([`HostHeap::heap_view`]).
     heap_view: ([std::sync::atomic::AtomicU64; 2], Mutex<bool>),
+    // Only single slots made specifically for constant views are eligible.
+    // A list owns its singles until submission retirement. The heap view
+    // owns its reserved slot permanently. No mutable title slots here.
+    constant_windows: ConstantWindows,
     /// The record (view index and generation) each slot was last made from
     /// ([`HostHeap::make_from`]). Its lock is held by every making from the
     /// read of the record to the end of its judgement.
@@ -579,6 +583,17 @@ impl HostHeap {
             dynamic_base,
             sampler,
             heap_view: Default::default(),
+            constant_windows: ConstantWindows::new(
+                dynamic_base,
+                if !sampler && (crate::native_pass::resolved::wants_payload()
+                    || crate::native_pass::compact::gi_constants_enabled()
+                    || crate::native_pass::mesh_constants::enabled())
+                {
+                    dynamic
+                } else {
+                    0
+                },
+            ),
             made: MadeKeys::new(count as usize, crate::texevents::fast_descriptors()),
             made_fast: (0..count as usize)
                 .map(|_| std::sync::atomic::AtomicU64::new(0))
@@ -1202,7 +1217,10 @@ impl HostHeap {
         let (buffer, from, len) = crate::heapfeed::card_buffer()?;
         *tried = true;
         let len = len.min(vint_shader::emit::CONSTANTS_REACH);
-        self.raw_at(self.dynamic_base, &buffer, 0, len);
+        // Publish a heap span only after the view is readable. A refused
+        // write leaves the previous slot untouched and must take the per-view path.
+        self.constant_at(self.dynamic_base, &buffer, 0, len)
+            .then_some(())?;
         tracing::debug!(
             "heap view: a raw view of {from:#x}+{len:#x} of the title's graphics heap fed in the card's memory at \
              view heap slot {}; tables' constants there are read through it by offset",
@@ -1240,6 +1258,18 @@ impl HostHeap {
     /// The table of raw view shifts by host slot (see the field).
     pub(crate) fn shifts_buffer(&self) -> Option<&ID3D12Resource> {
         self.shifts.as_ref().map(|s| &s.0)
+    }
+
+    /// A slot made by staging has one immutable descriptor through
+    /// retirement of the lists holding it. Only those slots, on the heap
+    /// actually bound, can supply a shift at recording time. Never read
+    /// the GPU upload mapping. Title-writable slots stay on the GPU path.
+    pub(crate) fn staged_shift(&self, index: u32) -> Option<u32> {
+        if !super::stage::region_in(&self.heap) {
+            return None;
+        }
+        super::stage::numbered(index)?;
+        self.shifts.as_ref()?.2.raw_shift(index)
     }
 
     /// Host slot `index` now holds a view that begins `shift` bytes before
@@ -1420,6 +1450,13 @@ impl HostHeap {
         std::mem::take(&mut *changed).into_iter().collect()
     }
 
+    /// What the next [`HostHeap::buffer_changes`] gives, left in place.
+    #[cfg(feature = "bench")]
+    pub(crate) fn buffer_changes_named(&self) -> Vec<u32> {
+        let changed = self.changed.lock().unwrap_or_else(|e| e.into_inner());
+        changed.iter().copied().collect()
+    }
+
     /// Whether title slot `index` is among those the next
     /// [`HostHeap::buffer_changes`] gives.
     #[cfg(feature = "diagnostics")]
@@ -1570,6 +1607,7 @@ impl HostHeap {
                     if !*taken {
                         continue;
                     }
+                    self.constant_windows.set(self.dynamic_base + at + i as u32, None);
                     *taken = false;
                     released_slots += 1;
                     let idx = (self.dynamic_base + at) as usize + i;
@@ -1618,6 +1656,14 @@ impl HostHeap {
 
     /// Makes slot `index` read nothing: a null view, or a plain sampler.
     pub(crate) fn make_null(&self, index: u32) {
+        self.null_descriptor(index);
+        if !self.held_by_lists(index) {
+            self.keep(index, None);
+        }
+    }
+
+    fn null_descriptor(&self, index: u32) {
+        self.constant_windows.set(index, None);
         if self.sampler {
             self.null_sampler(index);
         } else {
@@ -1626,9 +1672,32 @@ impl HostHeap {
         self.set_shift(index, 0);
         #[cfg(feature = "diagnostics")]
         self.set_null_why(index, 0);
-        if !self.held_by_lists(index) {
-            self.keep(index, None);
+    }
+
+    /// Only during return to the title pool, before any slot in this batch
+    /// is published. The freed texture hold has already been detached.
+    pub(super) fn clear_returned(&self, index: u32, handle: u64, held: bool,
+                                 retired: &mut Vec<ID3D12Resource>) -> bool {
+        if self.sampler || index >= self.count || (!held && !self.keeps(index)) {
+            return false;
         }
+        let (lock, offset) = self.made.at(index as usize);
+        let mut made = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let [tag, _, _] = super::read_record::<3>(handle);
+        if !super::returned_null(tag, made[offset]) {
+            return false;
+        }
+        made[offset] = 0;
+        self.made_fast[index as usize].store(0, std::sync::atomic::Ordering::Release);
+        self.null_descriptor(index);
+        if let Some(slot) = self.kept.get(index as usize) {
+            if let Some(old) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                retired.push(old);
+            }
+            self.kept_flag[index as usize].store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.note_buffer(index, None);
+        true
     }
 
     /// Whether slot `index` keeps nothing itself: a slot past the title's.
@@ -1642,6 +1711,7 @@ impl HostHeap {
     /// Makes slot `index` (a single slot of a list) from `view`, a null view if the host cannot: the host resource it
     /// shows, for the list to hold.
     pub(crate) fn make_held(&self, index: u32, view: &View) -> Option<ID3D12Resource> {
+        self.constant_windows.set(index, None);
         #[cfg(feature = "diagnostics")]
         {
             crate::nullviews::clear();
@@ -1665,6 +1735,7 @@ impl HostHeap {
     /// Makes slot `index` (as [`HostHeap::make_held`]) a null view of the
     /// kind `view` is.
     pub(crate) fn make_null_for(&self, index: u32, view: &View) {
+        self.constant_windows.set(index, None);
         null_for(view, self.cpu(index));
         self.set_shift(index, 0);
     }
@@ -1717,12 +1788,65 @@ impl HostHeap {
         }
     }
 
+    /// Publish the exact raw span only after a successful descriptor
+    /// write into a dedicated single. The retained resource and the
+    /// byte window have the same lifetime as the bounded descriptor.
+    pub(crate) fn constant_at(
+        &self,
+        index: u32,
+        buffer: &ID3D12Resource,
+        offset: u64,
+        len: u64,
+    ) -> bool {
+        let made = self.raw_at(index, buffer, offset, len);
+        if made && !self.constant_windows.slots.is_empty() {
+            // SAFETY: the descriptor was created on this live buffer.
+            let (address, bytes) =
+                unsafe { (buffer.GetGPUVirtualAddress(), buffer.GetDesc().Width) };
+            let span = constant_window(address, bytes, offset, len);
+            self.constant_windows.set(index, span);
+            #[cfg(feature = "bench")]
+            if let Some(sources) = &self.constant_windows.sources
+                && span.is_some() && self.constant_windows.get(index) == span
+            {
+                sources.lock().unwrap_or_else(|e| e.into_inner()).insert(index, buffer.clone());
+            }
+        }
+        made
+    }
+
+    // Only immutable list slots already checked for direct reads. Never
+    // expose a CPU pointer or use a previous sample to choose a shader.
+    #[cfg(feature = "bench")]
+    pub(crate) fn audit_constant(&self, index: u32) -> Option<ID3D12Resource> {
+        self.constant_windows.sources.as_ref()?.lock().ok()?.get(&index).cloned()
+    }
+
+    pub(crate) fn constant_window(&self, index: u32) -> Option<(u64, u64)> {
+        self.constant_windows.get(index)
+    }
+
+    // Some mesh constants add t253 even for a dedicated single. Include
+    // the bound heap's own mirrored adjustment in the dispatch proof.
+    pub(crate) fn mesh_constant_window(&self, index: u32) -> Option<(u64, u64, u32)> {
+        if let Some((base, bytes)) = self.constant_window(index) {
+            return Some((base, bytes, self.shifts.as_ref()?.2.raw_shift(index)?));
+        }
+        // A listed structured/raw SRV can also live in the staged region.
+        // staged_shift verifies the actual heap owns that region. The
+        // ordinary bind already retains this exact descriptor and buffer.
+        let shift = self.staged_shift(index)?;
+        let (base, bytes) = super::stage::mesh_window(index)?;
+        Some((base, bytes, shift))
+    }
+
     /// Makes slot `index` (a dynamic one) a raw buffer view of `len` bytes
     /// of `buffer` from byte `offset` (a multiple of 16): a root SRV with a
     /// size, whose reads past it return zeros instead of reaching whatever
     /// the host placed after the buffer.
-    pub(crate) fn raw_at(&self, index: u32, buffer: &ID3D12Resource, offset: u64, len: u64) {
-        let Some(host) = host() else { return };
+    #[must_use = "a refused buffer view must not be published or reused"]
+    pub(crate) fn raw_at(&self, index: u32, buffer: &ID3D12Resource, offset: u64, len: u64) -> bool {
+        let Some(host) = host() else { return false };
         let elements = (len / 4).clamp(1, u64::from(u32::MAX)) as u32;
         let desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
             Format: DXGI_FORMAT_R32_TYPELESS,
@@ -1737,14 +1861,17 @@ impl HostHeap {
                 },
             },
         };
-        crate::byteviews::srv(&host.device, buffer, &desc, 4, self.cpu(index));
+        let made = crate::byteviews::srv(&host.device, buffer, &desc, 4, self.cpu(index));
+        self.constant_windows.set(index, None);
         self.set_shift(index, 0);
         self.keep_shown(index, buffer);
+        made
     }
 
     /// Makes slot `index` (a dynamic one) a raw buffer view that reads
     /// zeros.
     pub(crate) fn null_raw_at(&self, index: u32) {
+        self.constant_windows.set(index, None);
         null_buffer_view(self.cpu(index));
         self.set_shift(index, 0);
         self.keep(index, None);
@@ -1755,6 +1882,7 @@ impl HostHeap {
     /// root UAV with a size, whose accesses past it do nothing instead of
     /// reaching whatever the host placed after the buffer.
     pub(crate) fn raw_uav_at(&self, index: u32, buffer: &ID3D12Resource, offset: u64, len: u64) {
+        self.constant_windows.set(index, None);
         let Some(host) = host() else { return };
         let elements = (len / 4).clamp(1, u64::from(u32::MAX)) as u32;
         let desc = D3D12_UNORDERED_ACCESS_VIEW_DESC {
@@ -2727,6 +2855,16 @@ static SHIFTS_SET: [std::sync::atomic::AtomicU64; 2] =
     [const { std::sync::atomic::AtomicU64::new(0) }; 2];
 
 impl Shifts {
+    /// Only a raw buffer's possible 16-byte alignment adjustments. Reject
+    /// the structure marker and a shift too large for the CPU mirror.
+    fn raw_shift(&self, index: u32) -> Option<u32> {
+        let shift = self
+            .held
+            .get(index as usize)?
+            .load(std::sync::atomic::Ordering::Relaxed);
+        matches!(shift, 0 | 4 | 8 | 12).then_some(u32::from(shift))
+    }
+
     /// Over the table mapped at `card`: `SLOT_STRIDES_COUNT` dwords of zero.
     fn new(card: *mut u32) -> Self {
         let held = (0..vint_shader::emit::SLOT_STRIDES_COUNT)
@@ -2755,18 +2893,53 @@ pub(super) fn write_shift(shifts: Option<&Shifts>, index: u32, shift: u32) {
     let Some((shifts, held)) = shifts.and_then(|s| Some((s, s.held.get(index as usize)?))) else {
         return;
     };
-    // (A shift past a byte never equals what is held, and is stored.)
-    let same = u32::from(held.load(Relaxed)) == shift;
+    // Reserve 255 as unknown. A larger offset must never truncate to a
+    // plausible raw bias, or make an actual 255 look unchanged.
+    let same = shift < u32::from(u8::MAX) && u32::from(held.load(Relaxed)) == shift;
     #[cfg(feature = "diagnostics")]
     SHIFTS_SET[usize::from(same)].fetch_add(1, Relaxed);
     if same {
         return;
     }
-    held.store(shift as u8, Relaxed);
+    held.store(u8::try_from(shift).unwrap_or(u8::MAX), Relaxed);
     // SAFETY: inside the mapping; shaders read it while we write (a
     // dword, written with the slot's descriptor, which they read at the
     // same time likewise).
     unsafe { shifts.card.add(index as usize).write_volatile(shift) };
+}
+
+#[test]
+fn staged_shifts_never_truncate_or_classify_other_views_as_raw() {
+    let mut gpu = [0u32; 2];
+    let table = Shifts {
+        card: gpu.as_mut_ptr(),
+        held: (0..2)
+            .map(|_| std::sync::atomic::AtomicU8::new(0))
+            .collect(),
+    };
+    for value in [
+        0,
+        4,
+        12,
+        8,
+        12,
+        SHIFT_STRUCTURE,
+        4,
+        260,
+        4,
+        256,
+        255,
+        0,
+        128,
+        4,
+    ] {
+        write_shift(Some(&table), 1, value);
+        let expected = matches!(value, 0 | 4 | 8 | 12).then_some(value);
+        assert_eq!(table.raw_shift(1), expected);
+        assert_eq!(gpu, [0, value]);
+    }
+    assert_eq!(table.raw_shift(0), Some(0));
+    assert_eq!(table.raw_shift(2), None);
 }
 
 /// The report's line (diagnostics builds).
@@ -3202,13 +3375,22 @@ fn buffer_srv_on(
         () if stride > 0 => u64::from(stride),
         () => crate::resource::element(desc.Format.0 as u32).map_or(0, |e| e.0),
     };
-    crate::byteviews::srv(
+    if !crate::byteviews::srv(
         &host.device,
         on_grid.as_ref().unwrap_or(&shadow.buffer),
         &desc,
         bytes,
         at,
-    );
+    ) {
+        return None;
+    }
+    // Only the final, successfully written raw extent is authoritative.
+    // An element-clipped window cannot prove complete light rows.
+    if let Some((first, requested, shift)) = window {
+        super::stage::note_raw_written(
+            at, first, requested, count, shift, offset, len, &shadow.buffer,
+        );
+    }
     #[cfg(feature = "diagnostics")]
     made_how(
         false,
@@ -3717,6 +3899,7 @@ pub(super) fn make(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<(Kept
                     )
                 };
                 crate::shows::wrote(at, Some(texture), "as a shader view of an object");
+                super::stage::note_sampled(at, texture, desc.as_ref());
                 Some((Some(texture.clone()), 0))
             } else if let (Some((data, len)), Some(desc)) =
                 (crate::resource::buffer_bytes(resource), desc)
@@ -3911,6 +4094,7 @@ fn make_event_found(
             .CreateShaderResourceView(texture, Some(&desc), at)
     };
     crate::shows::wrote(at, Some(texture), "as a view of a placed texture");
+    super::stage::note_sampled(at, texture, Some(&desc));
     Some((Some(texture.clone()), hosted))
 }
 
@@ -4284,4 +4468,87 @@ pub(super) fn null_view(at: D3D12_CPU_DESCRIPTOR_HANDLE) {
             .CreateShaderResourceView(None::<&ID3D12Resource>, Some(&desc), at)
     };
     crate::shows::wrote(at, None, "null");
+}
+
+// Retain address and length as one coherent record. Only present in the
+// direct constant experiment. Never read the mapped payload on the CPU.
+struct ConstantWindows {
+    #[cfg(feature = "bench")]
+    sources: Option<Mutex<std::collections::HashMap<u32, ID3D12Resource>>>,
+    first: u32,
+    slots: Box<[Mutex<Option<(u64, u64)>>]>,
+}
+
+fn constant_window(address: u64, bytes: u64, offset: u64, len: u64) -> Option<(u64, u64)> {
+    let start = address.checked_add(offset)?;
+    // raw_at uses up to 2^32 - 1 elements of four bytes each.
+    if address == 0
+        || !offset.is_multiple_of(16)
+        || !start.is_multiple_of(16)
+        || len < 4
+        || !len.is_multiple_of(4)
+        || len / 4 > u64::from(u32::MAX)
+        || offset.checked_add(len)? > bytes
+    {
+        return None;
+    }
+    start.checked_add(len)?;
+    Some((start, len))
+}
+
+impl ConstantWindows {
+    fn new(first: u32, slots: u32) -> Self {
+        Self {
+            #[cfg(feature = "bench")]
+            sources: (slots != 0 && crate::native_pass::material_audit::enabled())
+                .then(Default::default),
+            first,
+            slots: (0..slots).map(|_| Mutex::new(None)).collect(),
+        }
+    }
+    fn get(&self, index: u32) -> Option<(u64, u64)> {
+        let slot = self.slots.get(index.checked_sub(self.first)? as usize)?;
+        *slot.lock().ok()?
+    }
+    fn set(&self, index: u32, value: Option<(u64, u64)>) {
+        if let Some(slot) = self.slots.get(index.wrapping_sub(self.first) as usize) {
+            #[cfg(feature = "bench")]
+            if let Some(sources) = &self.sources {
+                sources.lock().unwrap_or_else(|e| e.into_inner()).remove(&index);
+            }
+            *slot.lock().unwrap_or_else(|e| e.into_inner()) = value;
+        }
+    }
+}
+
+#[test]
+fn constant_windows_keep_only_proven_complete_singles_until_retirement() {
+    let off = ConstantWindows::new(100, 0);
+    let windows = ConstantWindows::new(100, 2);
+    let span = constant_window(0x1000, 0x400, 0x100, 0x300);
+    assert_eq!(span, Some((0x1100, 0x300)));
+    off.set(100, span);
+    assert_eq!(off.get(100), None);
+    for index in [0, 99, 102, u32::MAX] {
+        windows.set(index, span);
+        assert_eq!(windows.get(index), None);
+    }
+    windows.set(100, span);
+    assert_eq!(windows.get(100), span);
+    assert_eq!(windows.get(101), None);
+    windows.set(100, None);
+    assert_eq!(windows.get(100), None);
+    for (address, offset, len) in [
+        (0, 0, 4),
+        (4, 0, 16),
+        (16, 3, 16),
+        (16, 0, 2),
+        (16, 0, 5),
+        (16, 0x400, 4),
+        (16, 16, u64::MAX - 3),
+        (u64::MAX - 15, 0, 16),
+        (u64::MAX - 15, 16, 4),
+    ] {
+        assert_eq!(constant_window(address, 0x400, offset, len), None);
+    }
 }

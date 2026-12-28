@@ -364,11 +364,8 @@ static LIVE_TRIGGER_INTENSITY: std::sync::atomic::AtomicU8 = std::sync::atomic::
 fn configured_trigger_intensity() -> super::ps5_trigger::Intensity {
     static INTENSITY: std::sync::LazyLock<super::ps5_trigger::Intensity> =
         std::sync::LazyLock::new(|| {
-            let word = crate::switch::word(
-                "VINT_DS_TRIGGER_STRENGTH",
-                &["strong", "medium", "weak", "off"],
-            );
-            super::ps5_trigger::Intensity::parse(word)
+            let value = std::env::var("VINT_DS_TRIGGER_STRENGTH").ok();
+            super::ps5_trigger::Intensity::parse(value.as_deref())
         });
     *INTENSITY
 }
@@ -385,7 +382,7 @@ pub(super) fn trigger_intensity() -> super::ps5_trigger::Intensity {
 /// Updates the DualSense trigger effect intensity live from the F10 menu.
 pub(super) fn set_live_trigger_intensity(spec: &str) {
     let intensity = super::ps5_trigger::Intensity::parse(Some(spec));
-    LIVE_TRIGGER_INTENSITY.store(intensity as u8, std::sync::atomic::Ordering::Release);
+    LIVE_TRIGGER_INTENSITY.store(intensity.raw(), std::sync::atomic::Ordering::Release);
 }
 
 /// Gives the trigger effect intensity back to `VINT_DS_TRIGGER_STRENGTH` (no live override).
@@ -1829,6 +1826,7 @@ mod host {
                 // Silent: whatever was held is not held any more, and the
                 // pad may be gone without the read failing.
                 touchpad.reset();
+                crate::mapmouse::disconnect(id);
                 set(None, Some(None));
                 if !full_reports(handle, kind, &mut reports.feature) {
                     // SAFETY: cancel the read and wait for it to end, so
@@ -1845,6 +1843,7 @@ mod host {
             let mut pulse_update: Option<Option<(u32, Instant)>> = None;
             let state = if dongle && dongle_empty(report) {
                 touchpad.reset();
+                crate::mapmouse::disconnect(id);
                 pulse_update = Some(None);
                 Some(None)
             } else {
@@ -1865,11 +1864,9 @@ mod host {
                         if out.click_as_menu {
                             apply_split_click(&mut state, create_held);
                         }
-                        if out.map_pan != [0.0, 0.0] {
-                            crate::mapmouse::on_touchpad_drag(out.map_pan[0], out.map_pan[1]);
-                        }
-                        if out.map_zoom != 0 {
-                            crate::mapmouse::on_touchpad_zoom(out.map_zoom);
+                        if out.map_pan != [0.0, 0.0] || out.map_zoom != 0.0 {
+                            super::super::prompt::pad(true);
+                            crate::mapmouse::submit(id, out.map_pan, out.map_to, out.map_zoom);
                         }
                         if out.clear_pulse {
                             pulse_update = Some(None);
@@ -1890,6 +1887,7 @@ mod host {
                 wanted = asked;
             }
         };
+        crate::mapmouse::disconnect(id);
         if RELEASING.load(Ordering::Acquire) {
             if let Some(pad) = lock().iter_mut().find(|pad| pad.id == id) {
                 pad.releasing = true;

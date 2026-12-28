@@ -9,6 +9,33 @@ fn bundled_typefaces_are_the_requested_static_weights() {
     }
 }
 
+#[test]
+fn figures_keep_their_column_and_cap_height_at_both_weights() {
+    for bold in [false, true] {
+        for c in '0'..='9' {
+            let key = Key {
+                display: false,
+                c,
+                eighths: (EM * 8.) as u16,
+                bold,
+                wide: false,
+                traditional: false,
+            };
+            let g = Glyph::new(key);
+            assert!(figures(bold).has_glyph(c));
+            assert_eq!(g.advance, CELL_W as f32);
+            assert_eq!(g.mask, figures(bold).rasterize(c, EM).1);
+            assert!(g.x >= 0 && g.x + g.width as i32 <= CELL_W as i32);
+            assert!((-15..=-13).contains(&g.y));
+            let prompt = Glyph::new(Key {
+                display: true,
+                ..key
+            });
+            assert_eq!(prompt.mask, display_face().rasterize(c, EM).1);
+        }
+    }
+}
+
 const GRID: Grid = Grid {
     columns: 24,
     margin: 12,
@@ -178,6 +205,7 @@ fn repeated_draws_reuse_the_same_masks() {
 #[test]
 fn a_full_cache_keeps_hits_until_a_new_mask_needs_space() {
     let key = Key {
+        display: false,
         c: ' ',
         eighths: 1,
         bold: false,

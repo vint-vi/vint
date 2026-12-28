@@ -1,8 +1,13 @@
-# Build a portable, single-file WPF app with the installed .NET Framework toolchain.
+# Build the PGO runner and the portable WPF launcher. Tests build only their fixture.
 [CmdletBinding()]
 param(
     [string]$OutputDirectory,
-    [switch]$Tests
+    [switch]$Tests,
+    [switch]$LauncherOnly,
+    [switch]$NoPgo,
+    [switch]$Native,
+    [switch]$Thin,
+    [string]$RunnerCache
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -61,5 +66,14 @@ $parameters = @(
     (Join-Path $repo 'launcher\VintLauncher.csproj'), '/nologo', '/verbosity:minimal', '/nodeReuse:false',
     "/p:LauncherTests=$($Tests.IsPresent)", "/p:BaseIntermediateOutputPath=$intermediate/", "/p:OutputPath=$out/"
 )
+if (!$Tests -and !$LauncherOnly) {
+    $runnerArgs = @('-B', (Join-Path $PSScriptRoot 'build_vint.py'), '--output', $out)
+    if ($NoPgo) { $runnerArgs += '--no-pgo' }
+    if ($Native) { $runnerArgs += '--native' }
+    if ($Thin) { $runnerArgs += '--thin' }
+    if ($RunnerCache) { $runnerArgs += @('--cache', $RunnerCache) }
+    & python @runnerArgs
+    if ($LASTEXITCODE) { throw "Runner build failed with exit code $LASTEXITCODE." }
+}
 & $msbuild @parameters
 if ($LASTEXITCODE) { throw "Launcher build failed with exit code $LASTEXITCODE." }

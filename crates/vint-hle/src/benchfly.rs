@@ -417,7 +417,7 @@ fn wait_world(plan: &Plan, log: &TpLog) -> Result<(), String> {
     }
 }
 
-#[cfg(feature = "bench")]
+#[cfg(any(feature = "bench", vint_pgo_train))]
 #[derive(Debug, PartialEq, Eq)]
 enum RouteStart {
     Fly,
@@ -425,7 +425,7 @@ enum RouteStart {
     House,
 }
 
-#[cfg(feature = "bench")]
+#[cfg(any(feature = "bench", vint_pgo_train))]
 fn route_start(
     house: Option<&str>,
     manual: bool,
@@ -460,16 +460,83 @@ fn picture_marker(kind: &str, index: u32) -> Option<String> {
     (index <= 999).then(|| format!("{kind}-{index:03}"))
 }
 
+// The training build links the LLVM profile runtime via -Cprofile-generate.
+// Only this explicit snapshot is used in the guided build.
+#[cfg(vint_pgo_train)]
+mod walk_profile {
+    use std::ffi::CString;
+    use std::path::Path;
+
+    unsafe extern "C" {
+        fn __llvm_profile_reset_counters();
+        fn __llvm_profile_set_filename(name: *const std::ffi::c_char);
+        fn __llvm_profile_dump() -> i32;
+    }
+
+    pub(super) enum Window {
+        Waiting,
+        Measuring,
+        Done,
+    }
+
+    impl Window {
+        pub(super) fn tick(&mut self, dir: &Path, after: &Path) -> Result<(), String> {
+            match self {
+                Self::Waiting if dir.join("walk-start.json").is_file() && !after.exists() => {
+                    // SAFETY: the instrumented executable owns the linked runtime.
+                    unsafe { __llvm_profile_reset_counters() };
+                    *self = Self::Measuring;
+                }
+                Self::Measuring if after.is_file() => {
+                    *self = Self::Done;
+                    let path = dir.join("walk.profraw");
+                    vint_core::ensure_outside_repo(&path).map_err(|e| e.to_string())?;
+                    // LLVM interprets percent escapes as filename templates.
+                    let text = path
+                        .to_str()
+                        .filter(|s| !s.contains('%'))
+                        .ok_or("invalid path for the LLVM profile")?;
+                    static NAME: std::sync::OnceLock<CString> = std::sync::OnceLock::new();
+                    let file_name = CString::new(text).map_err(|e| e.to_string())?;
+                    let name = NAME.get_or_init(|| file_name);
+                    if name.as_bytes() != text.as_bytes() {
+                        return Err("an indoor profile was already requested".into());
+                    }
+                    std::fs::File::create_new(&path).map_err(|e| e.to_string())?;
+                    // SAFETY: the runtime retains a single process-wide name.
+                    // Keep it alive through exit. Its file writer includes
+                    // value profile records required by llvm-profdata.
+                    let status = unsafe {
+                        __llvm_profile_set_filename(name.as_ptr());
+                        __llvm_profile_dump()
+                    };
+                    let len = path.metadata().map_err(|e| e.to_string())?.len();
+                    if status != 0 || len == 0 {
+                        return Err("LLVM could not snapshot the indoor walk".into());
+                    }
+                    tracing::info!(bytes = len, "saved the indoor compiler profile");
+                }
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+}
+
 /// Only the ordinary pad controls motion while this runs. Positions are
 /// observations, never targets for the entity setter or the flight driver.
-#[cfg(feature = "bench")]
+#[cfg(any(feature = "bench", vint_pgo_train))]
 fn track_walk(plan: &Plan, log: &TpLog, house: bool) -> Result<String, String> {
     let dir = plan.dir.as_ref().ok_or("STOP: missing drive folder")?;
     vint_core::ensure_outside_repo(dir).map_err(|e| e.to_string())?;
     let references = house && var("VINT_HOUSE_REFERENCES").as_deref() == Some("1");
     let signals = [dir.join("walk-before"), dir.join("walk-after")];
+    #[cfg(vint_pgo_train)]
+    let mut training = walk_profile::Window::Waiting;
     let mut next_reference = 0;
+    #[cfg(feature = "bench")]
     let pictures = picture_requests(house, var("VINT_PICTURE_CAPTURES").as_deref());
+    #[cfg(feature = "bench")]
     let mut picture = 1;
     #[cfg(feature = "diagnostics")]
     let mut record = 1;
@@ -482,6 +549,7 @@ fn track_walk(plan: &Plan, log: &TpLog, house: bool) -> Result<String, String> {
     });
     let finish = dir.join("finish");
     for _ in 0..18000 {
+        #[cfg(feature = "bench")]
         if pictures {
             // Compare the original and replaced lighting at a fixed pose.
             // This bench hook may only suppress an opted-in effect.
@@ -497,6 +565,10 @@ fn track_walk(plan: &Plan, log: &TpLog, house: bool) -> Result<String, String> {
                 log.say(&format!("picture: requested pass snapshot {record}"));
                 record += 1;
             }
+        }
+        #[cfg(vint_pgo_train)]
+        if references {
+            training.tick(dir, &signals[1])?;
         }
         if references && signals.get(next_reference).is_some_and(|p| p.is_file()) {
             if next_reference != 0 || !dir.join("walk-start.json").exists() {
@@ -535,7 +607,7 @@ fn track_walk(plan: &Plan, log: &TpLog, house: bool) -> Result<String, String> {
 }
 
 fn drive(plan: &Plan, log: &TpLog) -> Result<String, String> {
-    #[cfg(feature = "bench")]
+    #[cfg(any(feature = "bench", vint_pgo_train))]
     let selection = route_start(
         var("VINT_HOUSE_WALK").as_deref(),
         var("VINT_DRIVE_MANUAL").as_deref() == Some("1"),
@@ -553,9 +625,9 @@ fn drive(plan: &Plan, log: &TpLog) -> Result<String, String> {
         .atan2(ROUTE[1][1] - ROUTE[0][1])
         .to_degrees();
     log.say("hook started (drive bench)");
-    #[cfg(feature = "bench")]
+    #[cfg(any(feature = "bench", vint_pgo_train))]
     let house = selection == RouteStart::House;
-    #[cfg(not(feature = "bench"))]
+    #[cfg(not(any(feature = "bench", vint_pgo_train)))]
     let house = false;
     if house {
         log.say("house walk: leaving the initial pose at the save location");
@@ -587,11 +659,11 @@ fn drive(plan: &Plan, log: &TpLog) -> Result<String, String> {
     seen.checked()
         .map_err(|why| format!("STOP: player structure not plausible: {why}"))?;
     match clock(12, 0) {
-        #[cfg(feature = "bench")]
+        #[cfg(any(feature = "bench", vint_pgo_train))]
         Err(line) if house => return Err(format!("STOP: house clock failed: {line}")),
         Ok(line) | Err(line) => log.say(&format!("clock 12 0 freeze -> {line}")),
     }
-    #[cfg(feature = "bench")]
+    #[cfg(any(feature = "bench", vint_pgo_train))]
     if house {
         return track_walk(plan, log, true);
     }

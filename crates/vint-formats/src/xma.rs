@@ -64,7 +64,7 @@ pub fn packet(data: &[u8], index: usize) -> Option<Packet> {
 }
 
 /// One frame's bits gathered out of its packets.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Frame {
     /// The frame from its length field on, MSB first.
     pub data: Vec<u8>,
@@ -114,12 +114,22 @@ impl Cursor<'_> {
 /// Reads the frame starting at bit `start` (a frame start inside a packet's
 /// payload) of `data`, a buffer of whole packets of one stream.
 pub fn read_frame(data: &[u8], start: usize) -> Option<Frame> {
+    let mut frame = Frame::default();
+    read_frame_into(data, start, &mut frame)?;
+    Some(frame)
+}
+
+/// Like [`read_frame`], reusing the caller's packet scratch. Only a
+/// successful read leaves a complete frame in `frame`.
+pub fn read_frame_into(data: &[u8], start: usize, frame: &mut Frame) -> Option<()> {
     let mut cursor = Cursor { data, pos: start };
     let bits = cursor.bits(LENGTH_BITS)? as usize;
     if bits <= LENGTH_BITS as usize || bits == 0x7fff {
         return None;
     }
-    let mut out = Vec::with_capacity(bits.div_ceil(8));
+    let out = &mut frame.data;
+    out.clear();
+    out.reserve(bits.div_ceil(8));
     let mut cursor = Cursor { data, pos: start };
     let mut rem_bytes = bits / 8;
     while rem_bytes > 0 {
@@ -151,14 +161,10 @@ pub fn read_frame(data: &[u8], start: usize) -> Option<Frame> {
     if tail != 0 {
         out.push((cursor.bits(tail)? << (8 - tail)) as u8);
     }
-    let end = cursor.pos;
-    let next = next_frame(data, start, end);
-    Some(Frame {
-        data: out,
-        bits,
-        start,
-        next,
-    })
+    frame.bits = bits;
+    frame.start = start;
+    frame.next = next_frame(data, start, cursor.pos);
+    Some(())
 }
 
 /// Where the frame after the one at `start`..`end` begins: right after it,
@@ -2047,6 +2053,17 @@ mod tests {
         assert_eq!(c.bits, 60);
         // C was packet 1's only frame: the next would be in packet 2.
         assert_eq!(c.next, None);
+
+        let mut reused = b;
+        let storage = reused.data.as_ptr();
+        assert!(read_frame_into(&data[..PACKET_BYTES], 132, &mut reused).is_none());
+        read_frame_into(&data, c_start, &mut reused).unwrap();
+        assert_eq!(reused.data.as_ptr(), storage);
+        assert_eq!(reused.data, c.data);
+        assert_eq!(
+            (reused.start, reused.bits, reused.next),
+            (c_start, 60, None)
+        );
     }
 
     /// Deterministic xorshift64 noise.

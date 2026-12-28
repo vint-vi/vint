@@ -81,6 +81,9 @@ pub const BYTES_IN_HEAP: u32 = CONSTANTS_IN_HEAP;
 /// translation keeps the byte offset of every raw load below 2^31 - 64.
 pub const CONSTANTS_REACH: u64 = 0x7fff_0000;
 
+/// Largest starting byte coordinate passed to a DXIL raw buffer operation.
+pub(super) const RAW_BYTE_LIMIT: u32 = 0x7fff_ffc0;
+
 /// The view-heap slot of the raw view of the title memory the card reads
 /// in place (the title's graphics heap), which a table's constants are
 /// read through by offset ([`CONSTANTS_IN_HEAP`]): the first slot past the
@@ -179,6 +182,14 @@ pub const USER_GROUP_BASE: u32 = 0x104;
 /// without one gets in its variant (`super::quad_mask_ps`).
 /// (`sites::USER_RTAS` takes 0x105 to 0x108.)
 pub const USER_QUAD_MASK: u32 = 0x109;
+
+/// Final slot list word at the table-relative descriptor dword in UserData.
+pub const USER_TABLE_ENTRY: u32 = 0x10a;
+/// Nonzero only after the host has populated every promoted slot.
+pub const USER_TABLE_ACTIVE: u32 = 0x10b;
+/// Raw byte bias of a promoted descriptor. If any word or bias cannot
+/// be resolved, USER_TABLE_ACTIVE is zero and the whole group uses SRVs.
+pub const USER_TABLE_SHIFT: u32 = 0x10c;
 
 /// `ShaderFlags` bits (metadata) and their `SFI0` feature bits.
 pub(crate) mod flags {
@@ -497,10 +508,14 @@ impl Shader {
                 let most = if matches!(opcode, 68 | 69) {
                     0x07ff_ffff
                 } else {
-                    0x7fff_ffc0
+                    RAW_BYTE_LIMIT
                 };
                 let i32t = self.t.i32;
-                if args.len() > at && self.m.type_of(args[at]) == i32t {
+                if args.len() > at
+                    && self.m.type_of(args[at]) == i32t
+                    && !(super::tuning::options() & super::OPT_PROVEN_OFFSETS != 0
+                        && self.m.fits_unsigned(args[at], most, 6))
+                {
                     let last = self.m.i32(most);
                     let v = self.op(
                         block,
@@ -881,27 +896,90 @@ impl Shader {
     pub fn finish(mut self) -> Vec<u8> {
         let ud_size = (self.user_data * 4).next_multiple_of(16);
         self.fix_user_data_size(ud_size);
-        // (`VINT_UNIFORM_LOADS`: before the clean-up, which takes away the
-        // first-lane reads nothing reads; compute programs only, as measured:
-        // in 3 of the 9 pixel programs the upstream build changed, the
-        // driver's code ran fewer waves)
-        if self.threads.is_some()
-            && self.mesh.is_none()
-            && super::uniform_loads()
-            && self.m.first_lane_loads() > 0
-        {
+        let opt = super::tuning::options();
+        let passes = opt & super::bitcode::opt::MODULE;
+        let uniform = self.threads.is_some() && self.mesh.is_none() && super::uniform_loads();
+        // Wave operations depend on the active mask. Introducing a fresh
+        // broadcast at every occurrence prevents commoning the address
+        // arithmetic, handles and reads downstream of a uniform load.
+        // Do that work on the original IR, then re-evaluate uniformity on
+        // the resulting CFG. Leave dead-code removal until after insertion
+        // so no discarded declaration is consulted by the analysis.
+        let early = if uniform && opt & super::OPT_LATE_BROADCAST != 0 {
+            passes & !super::bitcode::opt::DEAD
+        } else {
+            0
+        };
+        if early != 0 {
+            self.m.optimise(early);
+        }
+        let broadcasts = if uniform {
+            self.m.first_lane_loads()
+        } else {
+            0
+        };
+        let end = self.m.instruction_count();
+        if broadcasts > 0 {
             self.flags |= flags::WAVE_OPS;
         }
         // The clean-up, before anything is declared about the code: a
         // feature whose last use it removed must not be declared (the
         // validator compares the flags with what the code uses).
-        let passes = super::shader_opt() & super::bitcode::opt::MODULE;
         if passes != 0 {
-            self.m.optimise(passes);
+            self.m.tiled_lighting(self.pixel, passes);
+            if self.threads.is_some() && self.mesh.is_none() {
+                self.m.march(passes);
+            }
+            let early = self.stage_mesh_allocation(passes, early);
+            self.m.optimise(passes & !early);
+            self.m.lane_demand(passes);
+            self.m.products(passes);
+            self.m.zero_tests(passes);
+            if opt & super::OPT_ZERO_PAIRS != 0
+                && self.threads.is_some()
+                && self.mesh.is_none()
+                && super::host_rdna_float() & super::rdna::MAX_MIN != 0
+            {
+                self.m.combine_zero_pairs();
+            }
+            if broadcasts != 0 && opt & super::OPT_SINGLE_BROADCAST != 0 {
+                self.m.trim_broadcasts(end - broadcasts..end);
+            }
+            if opt & super::OPT_SHORT_EXITS != 0 && self.threads.is_some() && self.mesh.is_none() {
+                self.m.shorten_exits();
+            }
+            if opt & super::tuning::SHARE_OFFSETS != 0
+                && self.threads.is_some()
+                && self.mesh.is_none()
+            {
+                self.m.share_offsets();
+                self.m.place_probe_values(passes);
+            }
+            if self.mesh.is_some() && opt & super::tuning::MESH_GUARDS != 0 {
+                self.m.mesh_guards(passes);
+            }
+            if self.threads.is_some() && self.mesh.is_none() {
+                self.m.place_ray_values(passes, opt);
+                self.m.march_rows(passes);
+            }
+            self.march_depth(passes);
+            self.march_slices(passes);
+            if self.mesh.is_some() {
+                self.m.mesh_rows(passes);
+                self.mesh_constants(passes);
+            }
+            self.m.light_rows(self.pixel, passes);
+            self.m.light_records(self.pixel, passes);
+            self.resolved_views(passes);
+            self.m.deferred_level(passes);
+            self.m.hustler_profile(passes);
+            self.m.runtime_v8(passes);
+            self.m.runtime_v9(passes);
             let used = self.m.usage();
             for (flag, used) in [
                 (flags::WAVE_OPS, used.wave_ops),
                 (flags::INT64, used.int64),
+                (flags::NATIVE_16BIT, used.native16),
                 (flags::TYPED_UAV_LOADS, used.typed_uav_loads),
                 (flags::RESOURCE_HEAP, used.heap_views),
                 (flags::SAMPLER_HEAP, used.heap_samplers),
@@ -911,6 +989,9 @@ impl Shader {
                     self.flags &= !flag;
                 }
             }
+        }
+        if self.pixel {
+            container::align_unused_inputs(&mut self.inputs);
         }
         let mut resources = None;
         let mut bindings = Vec::new();
@@ -1227,13 +1308,16 @@ impl Shader {
 
         // (`VINT_JOIN_EDGES`: one exit block for a loop whose exits all lead
         // to one join, as DXC writes them; before the latches are made one)
-        // Only the classified light gathers ([`JOIN_EDGE_PROGRAMS`]): their register count is what
+        // Normally only classified light gathers ([`JOIN_EDGE_PROGRAMS`]): their register count is what
         // the cleanup lowers (192 -> 168 VGPRs on RDNA 4); over every program it gave players
         // freezes of 5-12 s. `VINT_JOIN_EDGES=0` turns it off.
         if super::join_edges()
-            && JOIN_EDGE_PROGRAMS
+            && (JOIN_EDGE_PROGRAMS
                 .binary_search(&super::by_hash::current_hash())
                 .is_ok()
+                || (self.threads.is_some()
+                    && self.mesh.is_none()
+                    && opt & super::tuning::JOIN_EDGES != 0))
         {
             self.m.skip_empty_edges();
         }
@@ -1423,7 +1507,7 @@ mod tests {
                     &[h_srv, off, undef, mask, four],
                 )
             } else {
-                let last = s.m.i32(0x7fff_ffc0);
+                let last = s.m.i32(RAW_BYTE_LIMIT);
                 let clamped = slow_op(
                     &mut s,
                     b,
@@ -1470,7 +1554,7 @@ mod tests {
                 &[h_uav, store_off, undef, acc, acc, acc, acc, mask, four],
             );
         } else {
-            let last = s.m.i32(0x7fff_ffc0);
+            let last = s.m.i32(RAW_BYTE_LIMIT);
             let clamped = slow_op(
                 &mut s,
                 b,

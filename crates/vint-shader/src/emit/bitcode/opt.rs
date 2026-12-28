@@ -42,6 +42,51 @@
 //! Which passes run is `emit::shader_opt()` (`VINT_SHADER_OPT`), part of
 //! the translation and so of the shader cache's key.
 
+#[path = "opt/tiled/deferred.rs"]
+pub(crate) mod deferred;
+mod exits;
+pub(crate) mod hustler;
+#[path = "opt/tiled/light_records.rs"]
+pub(crate) mod light_records;
+#[path = "opt/tiled/light_rows.rs"]
+pub(crate) mod light_rows;
+#[path = "opt/tiled/march.rs"]
+pub(crate) mod march;
+#[path = "opt/tiled/march_constants.rs"]
+pub(crate) mod march_constants;
+#[path = "opt/tiled/march_depth.rs"]
+pub(crate) mod march_depth;
+#[path = "opt/tiled/march_rows.rs"]
+pub(crate) mod march_rows;
+#[path = "opt/tiled/march_slices.rs"]
+pub(crate) mod march_slices;
+#[path = "opt/tiled/mesh_allocation.rs"]
+pub(crate) mod mesh_allocation;
+#[path = "opt/tiled/mesh_constants.rs"]
+pub(crate) mod mesh_constants;
+mod mesh_guards;
+#[path = "opt/tiled/mesh_rows.rs"]
+pub(crate) mod mesh_rows;
+mod offsets;
+pub(crate) mod placement;
+pub(crate) mod v9;
+pub(crate) mod v8;
+#[path = "opt/tiled/lane_demand.rs"]
+pub(crate) mod lane_demand;
+#[path = "opt/tiled/products.rs"]
+pub(crate) mod products;
+#[path = "opt/tiled/resolved.rs"]
+pub(crate) mod resolved;
+#[path = "opt/tiled/rows.rs"]
+mod rows;
+#[path = "opt/tiled/shadow_faces.rs"]
+pub(crate) mod shadow_faces;
+#[path = "opt/tiled/shadows.rs"]
+pub(crate) mod shadows;
+pub(crate) mod tiled;
+#[path = "opt/tiled/zero_tests.rs"]
+pub(crate) mod zero_tests;
+
 use std::hash::{Hash, Hasher};
 
 use super::{
@@ -86,6 +131,8 @@ pub(crate) struct Usage {
     pub wave_ops: bool,
     /// A 64-bit integer, as a result or an operand.
     pub int64: bool,
+    /// A surviving instruction reads or writes an i16 or half.
+    pub native16: bool,
     /// A typed load of several components from a UAV.
     pub typed_uav_loads: bool,
     /// A handle from the view heap.
@@ -469,6 +516,82 @@ pub(super) fn effect(f: &Func) -> Effect {
 }
 
 impl Module {
+    /// RDNA's f32 minimum ignores one NaN. Thus the smaller magnitude
+    /// compares equal to zero exactly when either input does. Two NaNs
+    /// still compare false. Keep the original product and select, so
+    /// neither underflow nor the sign of a zero product changes. Only use
+    /// the abs source modifiers when neither comparison is shared.
+    pub(crate) fn combine_zero_pairs(&mut self) -> usize {
+        let mut uses = vec![0u8; self.insts.len()];
+        let mut owner = vec![usize::MAX; self.insts.len()];
+        let mut count = |v| {
+            if let V::Inst(i) = v {
+                let n = &mut uses[i as usize];
+                *n = n.saturating_add(1);
+            }
+        };
+        for (b, block) in self.blocks.iter().enumerate() {
+            for &i in block.phis.iter().chain(&block.body) {
+                owner[i as usize] = b;
+                for_each_operand(&self.insts[i as usize].op, &mut count);
+            }
+            if let Some(Term::CondBr(v, ..)) = block.term {
+                count(v);
+            }
+        }
+        let mut changed = 0;
+        let mut pairs = Vec::new();
+        for b in 0..self.blocks.len() {
+            let input = |i: u32| {
+                let id = i as usize;
+                if owner[id] != b || uses[id] != 1 {
+                    return None;
+                }
+                let Op::Cmp(pred::OEQ, x, zero) = self.insts[id].op else {
+                    return None;
+                };
+                (matches!(self.types[self.type_of(x).0 as usize], TypeDef::Float)
+                    && self.float_bits(zero) == Some(0))
+                .then_some(x)
+            };
+            for &i in &self.blocks[b].body {
+                if let Op::Bin(Bin::Or, V::Inst(a), V::Inst(d)) = self.insts[i as usize].op
+                    && let (Some(x), Some(y)) = (input(a), input(d))
+                {
+                    pairs.push((i, a, d, x, y));
+                }
+            }
+            if pairs.is_empty() {
+                continue;
+            }
+            let ty = self.float();
+            let abs = self.dx_func("unary.f32", Attr::ReadNone, ty, &[ty]);
+            let min = self.dx_func("binary.f32", Attr::ReadNone, ty, &[ty, ty]);
+            let (six, fmin, zero) = (self.i32(6), self.i32(36), self.f32(0));
+            changed += pairs.len();
+            // Reuse the two comparison slots for the magnitudes and
+            // insert the minimum immediately before the original OR.
+            let old = std::mem::take(&mut self.blocks[b].body);
+            self.blocks[b].body.reserve(old.len() + pairs.len());
+            let mut next = pairs.drain(..).peekable();
+            for i in old {
+                if next.peek().is_some_and(|pair| pair.0 == i) {
+                    let (_, a, d, x, y) = next.next().unwrap();
+                    for (id, v) in [(a, x), (d, y)] {
+                        self.insts[id as usize] = Inst {
+                            ty,
+                            op: Op::Call(abs, vec![six, v]),
+                        };
+                    }
+                    let least = self.call(b, V::Func(min), vec![fmin, V::Inst(a), V::Inst(d)]);
+                    self.insts[i as usize].op = Op::Cmp(pred::OEQ, least, zero);
+                }
+                self.blocks[b].body.push(i);
+            }
+        }
+        changed
+    }
+
     /// Runs the clean-up passes named in `passes` ([`ALL`]: every one).
     pub(crate) fn optimise(&mut self, passes: u32) {
         if passes & (FOLD | REUSE | FACTS | LOADS | FIXED) != 0 {
@@ -492,6 +615,83 @@ impl Module {
         if passes & DEAD != 0 {
             self.drop_dead();
         }
+    }
+
+    /// Each retained field maps to its new ID and the relative columns
+    /// kept, in order. Both ends use the same mask. Never discard an
+    /// actual pixel read, even if the input signature reported it unused.
+    pub(crate) fn link_signature(&mut self, pixel: bool, ids: &[Option<(u32, u8)>]) -> bool {
+        let mut edits = Vec::new();
+        for block in &self.blocks {
+            for &i in &block.body {
+                let Op::Call(f, args) = &self.insts[i as usize].op else {
+                    continue;
+                };
+                let name = &self.funcs[*f as usize].name;
+                let applies = if pixel {
+                    name.starts_with("dx.op.loadInput.")
+                        || name.starts_with("dx.op.attributeAtVertex.")
+                        || name.starts_with("dx.op.evalCentroid.")
+                        || name.starts_with("dx.op.evalSampleIndex.")
+                        || name.starts_with("dx.op.evalSnapped.")
+                } else {
+                    name.starts_with("dx.op.storeVertexOutput.")
+                };
+                if !applies {
+                    continue;
+                }
+                let Some(id) = args
+                    .get(1)
+                    .and_then(|v| self.int_value(*v))
+                    .and_then(|id| usize::try_from(id).ok())
+                else {
+                    return false;
+                };
+                let Some(&field) = ids.get(id) else {
+                    return false;
+                };
+                // All the listed DXIL calls address a column relative to
+                // the start of the element. Unknown columns are unsafe.
+                let Some(col) = args
+                    .get(3)
+                    .and_then(|v| self.int_value(*v))
+                    .and_then(|col| u8::try_from(col).ok())
+                else {
+                    return false;
+                };
+                if col >= 4 {
+                    return false;
+                }
+                let new = field.and_then(|(id, mask)| {
+                    let bit = 1u8 << col;
+                    (mask & bit != 0).then_some((id, (mask & (bit - 1)).count_ones() as u8))
+                });
+                if pixel && new.is_none() {
+                    return false;
+                }
+                if new != Some((id as u32, col)) {
+                    edits.push((i, new));
+                }
+            }
+        }
+        let mut remove = vec![false; self.insts.len()];
+        for (i, new) in edits {
+            if let Some((new, col)) = new {
+                let id = self.i32(new);
+                let column = self.i8(col);
+                let Op::Call(_, args) = &mut self.insts[i as usize].op else {
+                    unreachable!()
+                };
+                args[1] = id;
+                args[3] = column;
+            } else {
+                remove[i as usize] = true;
+            }
+        }
+        for block in &mut self.blocks {
+            block.body.retain(|&i| !remove[i as usize]);
+        }
+        true
     }
 
     /// Per function: what a call of it does.
@@ -638,6 +838,78 @@ impl Module {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Prove a buffer coordinate already fits the host clamp. Stop at
+    /// unknown values and joins. The input's bits are unsigned, even when
+    /// a byte offset arose from a signed instruction.
+    pub(crate) fn fits_unsigned(&self, v: V, limit: u32, depth: u8) -> bool {
+        if limit == u32::MAX {
+            return true;
+        }
+        let constant = |v| {
+            self.int_k(v)
+                .and_then(|(n, k)| (n == 32).then_some(k as u32))
+        };
+        if let Some(k) = constant(v) {
+            return k <= limit;
+        }
+        let V::Inst(i) = v else { return false };
+        if depth == 0 || self.int_bits(self.type_of(v)) != Some(32) {
+            return false;
+        }
+        let fits = |v, bound| self.fits_unsigned(v, bound, depth - 1);
+        match &self.insts[i as usize].op {
+            Op::Bin(Bin::LShr, x, y) => constant(*y).is_some_and(|s| {
+                s < 32 && (u32::MAX >> s <= limit || fits(*x, (limit << s) | ((1 << s) - 1)))
+            }),
+            Op::Bin(Bin::Shl, x, y) => constant(*y).is_some_and(|s| s < 32 && fits(*x, limit >> s)),
+            Op::Bin(Bin::And, a, b) => fits(*a, limit) || fits(*b, limit),
+            Op::Bin(Bin::Add, a, b) => {
+                let sum = |x, y| constant(y).is_some_and(|n| n <= limit && fits(x, limit - n));
+                sum(*a, *b) || sum(*b, *a)
+            }
+            Op::Select(_, a, b) => fits(*a, limit) && fits(*b, limit),
+            Op::Cast(Cast::ZExt, x) => self
+                .int_bits(self.type_of(*x))
+                .is_some_and(|bits| mask(bits) <= u64::from(limit)),
+            Op::Call(f, args) if self.funcs[*f as usize].name == "dx.op.binary.i32" => {
+                matches!(args.as_slice(), [op, a, b] if constant(*op) == Some(40)
+                    && (fits(*a, limit) || fits(*b, limit)))
+            }
+            _ => false,
+        }
+    }
+
+    /// A record aligned to its width cannot wrap halfway through a guest
+    /// read. Prove this on the original integer expression before folding.
+    pub(crate) fn record_aligned(&self, v: V, bytes: u32, depth: u8) -> bool {
+        debug_assert!(bytes.is_power_of_two());
+        if let Some((32, n)) = self.int_k(v) {
+            return n as u32 & (bytes - 1) == 0;
+        }
+        let V::Inst(i) = v else { return false };
+        if depth == 0 || self.int_bits(self.type_of(v)) != Some(32) {
+            return false;
+        }
+        let aligned = |x| self.record_aligned(x, bytes, depth - 1);
+        match self.insts[i as usize].op {
+            Op::Bin(Bin::Add | Bin::Or | Bin::Sub, a, b) => aligned(a) && aligned(b),
+            Op::Bin(Bin::And | Bin::Mul, a, b) => aligned(a) || aligned(b),
+            Op::Bin(Bin::Shl, _, shift) => {
+                let k = if let V::Inst(j) = shift
+                    && let Op::Bin(Bin::And, a, b) = self.insts[j as usize].op
+                {
+                    self.int_k(a)
+                        .zip(self.int_k(b))
+                        .map(|((_, x), (_, y))| x & y)
+                } else {
+                    self.int_k(shift).map(|(_, x)| x)
+                };
+                k.is_some_and(|x| x < 32 && x >= u64::from(bytes.trailing_zeros()))
+            }
+            _ => false,
         }
     }
 
@@ -1075,6 +1347,7 @@ impl Module {
         // (those of the blocks above it in the tree, and its own so far).
         let mut known = InstSet::default();
         let mut known_undo: Vec<(u64, u32)> = Vec::new();
+        let mut scoped = hustler::Scoped::current();
         // The reads of the block being walked since its last store.
         let mut read = InstSet::default();
         let mut facts = Facts::new(self.insts.len());
@@ -1193,6 +1466,8 @@ impl Module {
                     _ => false,
                 };
                 if unchanging {
+                    let (known, known_undo) =
+                        scoped.table(self, b, i, class, &mut known, &mut known_undo);
                     match known.get_or_insert(&self.insts, &self.types, i) {
                         Lookup::Hit(first) if !kinds_apart(&index_kinds, i, first) => {
                             if let V::Inst(f) = first {
@@ -1613,7 +1888,11 @@ impl Module {
     pub(crate) fn usage(&self) -> Usage {
         let mut u = Usage::default();
         let reached = self.reached();
-        let wide = |ty: Ty| self.types[ty.0 as usize] == TypeDef::Int(64);
+        let mark = |u: &mut Usage, ty: Ty| match self.types[ty.0 as usize] {
+            TypeDef::Int(64) => u.int64 = true,
+            TypeDef::Half | TypeDef::Int(16) => u.native16 = true,
+            _ => {}
+        };
         let mut call_kind = Vec::with_capacity(self.funcs.len());
         let mut annotate_id = None;
         for (idx, f) in self.funcs.iter().enumerate() {
@@ -1663,8 +1942,8 @@ impl Module {
         for (_, blk) in self.blocks.iter().enumerate().filter(|(b, _)| reached[*b]) {
             for &i in blk.phis.iter().chain(&blk.body) {
                 let inst = &self.insts[i as usize];
-                u.int64 |= wide(inst.ty);
-                for_each_operand(&inst.op, |v| u.int64 |= wide(self.type_of(v)));
+                mark(&mut u, inst.ty);
+                for_each_operand(&inst.op, |v| mark(&mut u, self.type_of(v)));
                 let Op::Call(f, args) = &inst.op else {
                     continue;
                 };
@@ -1792,6 +2071,302 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
+
+    #[test]
+    fn aligned_records_require_the_entire_group_to_fit_before_wrap() {
+        let mut s = crate::emit::shader::Shader::new(true);
+        let b = s.entry;
+        let m = &mut s.m;
+        let index = m.undef(s.t.i32);
+        let (nine, mask, field, word) = (m.i32(9), m.i32(31), m.i32(64), m.i32(4));
+        let shift = m.bin(b, Bin::And, nine, mask);
+        let row = m.bin(b, Bin::Shl, index, shift);
+        let offset = m.bin(b, Bin::Or, row, field);
+        let unaligned = m.bin(b, Bin::Add, offset, word);
+        assert!(m.record_aligned(offset, 16, 8));
+        assert!(!m.record_aligned(offset, 16, 1));
+        assert!(!m.record_aligned(unaligned, 16, 8));
+        assert!(!m.record_aligned(index, 8, 8));
+        assert!(!m.record_aligned(mask, 8, 8));
+    }
+
+    #[test]
+    fn zero_pairs_require_two_private_ordered_float_comparisons() {
+        for (shared, predicate, expected) in [
+            (false, pred::OEQ, 1),
+            (true, pred::OEQ, 0),
+            (false, pred::UEQ, 0),
+        ] {
+            let mut s = crate::emit::shader::Shader::new(false);
+            let b = s.entry;
+            let (x, y, zero) = (s.m.f32(1), s.m.f32(0x7fc0_0001), s.m.f32(0));
+            let a = s.m.cmp(b, predicate, x, zero);
+            let d = s.m.cmp(b, pred::OEQ, y, zero);
+            let either = s.m.bin(b, Bin::Or, a, d);
+            let product = s.m.bin(b, Bin::Mul, x, y);
+            let guarded = s.m.select(b, either, zero, product);
+            let end = s.m.new_block();
+            let exit = s.m.new_block();
+            s.m.terminate(b, Term::CondBr(if shared { a } else { either }, end, exit));
+            s.m.terminate(end, Term::Ret);
+            s.m.terminate(exit, Term::Ret);
+            assert_eq!(s.m.combine_zero_pairs(), expected);
+            let op = |v| match v {
+                V::Inst(i) => &s.m.insts[i as usize].op,
+                _ => panic!(),
+            };
+            assert!(matches!(op(guarded), Op::Select(c, t, f)
+                if (*c, *t, *f) == (either, zero, product)));
+            if expected == 1 {
+                let Op::Cmp(pred::OEQ, least, _) = op(either) else {
+                    panic!()
+                };
+                assert!(matches!(op(*least), Op::Call(_, args)
+                    if s.m.int_value(args[0]) == Some(36) && args[1..] == [a, d]));
+                for (v, source) in [(a, x), (d, y)] {
+                    assert!(matches!(op(v), Op::Call(_, args)
+                        if s.m.int_value(args[0]) == Some(6) && args[1] == source));
+                }
+            } else {
+                assert!(matches!(op(either), Op::Bin(Bin::Or, _, _)));
+            }
+            let _ = s.m.write();
+        }
+    }
+
+    #[test]
+    fn zero_pair_predicate_includes_both_zero_signs_and_ignores_one_nan() {
+        let values = [
+            0,
+            1,
+            0x007f_ffff,
+            0x0080_0000,
+            0x3f80_0000,
+            0x7f80_0000,
+            0x7f80_0001,
+            0x7fc0_0001,
+        ];
+        let signed = || {
+            values
+                .into_iter()
+                .flat_map(|b| [b, b | 0x8000_0000])
+                .map(f32::from_bits)
+        };
+        for x in signed() {
+            for y in signed() {
+                assert_eq!(x == 0.0 || y == 0.0, x.abs().min(y.abs()) == 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn host_bounds_keep_unknown_or_wrapping_offsets_clamped() {
+        let mut s = crate::emit::shader::Shader::new(false);
+        let (b, ty) = (s.entry, s.t.i32);
+        let x = s.m.undef(ty);
+        let shift = s.m.i32(5);
+        let two = s.m.i32(2);
+        let index = s.m.bin(b, Bin::LShr, x, shift);
+        let bytes = s.m.bin(b, Bin::Shl, index, two);
+        assert!(s.m.fits_unsigned(bytes, 0x1fff_fffc, 6));
+        assert!(!s.m.fits_unsigned(bytes, 0x1fff_fffb, 6));
+        assert!(!s.m.fits_unsigned(bytes, 0x7fff_ffc0, 1));
+        let last = s.m.i32(0x1f_ffff);
+        let cap = s.op(b, "binary.i32", Attr::ReadNone, ty, 40, &[x, last]);
+        let a = s.m.bin(b, Bin::Shl, cap, two);
+        let b0 = s.m.bin(b, Bin::And, x, last);
+        let flag = s.m.bool(true);
+        let safe = s.m.select(b, flag, a, b0);
+        assert!(s.m.fits_unsigned(safe, 0x7f_fffc, 6));
+        let neg = s.m.i32(u32::MAX);
+        let wrap = s.m.bin(b, Bin::Add, neg, cap);
+        let unknown = s.m.select(b, flag, a, wrap);
+        assert!(!s.m.fits_unsigned(unknown, 0x7fff_ffc0, 6));
+        let bad = s.m.i32(32);
+        let invalid = s.m.bin(b, Bin::LShr, x, bad);
+        assert!(!s.m.fits_unsigned(invalid, 0x7fff_ffc0, 6));
+        let signed = s.m.bin(b, Bin::AShr, x, shift);
+        assert!(!s.m.fits_unsigned(signed, 0x7fff_ffc0, 6));
+    }
+
+    #[test]
+    fn mesh_link_keeps_primitive_ids_and_renumbers_only_retained_vertices() {
+        let mut s = crate::emit::shader::Shader::new(false);
+        let b = s.entry;
+        let zero = s.m.i32(0);
+        let col = s.m.i8(1);
+        for (name, opcode, id) in [
+            ("storeVertexOutput.i32", 171, 0),
+            ("storeVertexOutput.i32", 171, 1),
+            ("storePrimitiveOutput.i32", 172, 1),
+            ("storeVertexOutput.i32", 171, 2),
+        ] {
+            let el = s.m.i32(id);
+            s.op(
+                b,
+                name,
+                Attr::NoUnwind,
+                s.t.void,
+                opcode,
+                &[el, zero, col, zero, zero],
+            );
+        }
+        assert!(s.m.link_signature(false, &[Some((0, 3)), None, Some((1, 3))]));
+        let kept: Vec<_> = s.m.blocks[b]
+            .body
+            .iter()
+            .map(|&i| {
+                let Op::Call(_, a) = &s.m.insts[i as usize].op else {
+                    panic!()
+                };
+                assert_eq!(&a[2..], &[zero, col, zero, zero]);
+                (s.m.int_value(a[0]).unwrap(), s.m.int_value(a[1]).unwrap())
+            })
+            .collect();
+        assert_eq!(kept, [(171, 0), (172, 1), (171, 1)]);
+    }
+
+    #[test]
+    fn mesh_link_drops_only_trailing_stores_and_refuses_live_pixel_columns() {
+        let mut ms = crate::emit::shader::Shader::new(false);
+        let z = ms.m.i32(0);
+        for col in 0..4 {
+            let ch = ms.m.i8(col);
+            ms.op(
+                ms.entry,
+                "storeVertexOutput.i32",
+                Attr::NoUnwind,
+                ms.t.void,
+                171,
+                &[z, z, ch, z, z],
+            );
+        }
+        let ids = [Some((0, 3))];
+        assert!(ms.m.link_signature(false, &ids));
+        let kept: Vec<_> = ms.m.blocks[ms.entry]
+            .body
+            .iter()
+            .map(|&i| {
+                let Op::Call(_, args) = &ms.m.insts[i as usize].op else {
+                    panic!()
+                };
+                ms.m.int_value(args[3]).unwrap()
+            })
+            .collect();
+        assert_eq!(kept, [0, 1]);
+
+        for (name, opcode) in [("loadInput.f32", 4), ("attributeAtVertex.f32", 137)] {
+            for col in [Some(1), Some(2), None] {
+                let mut ps = crate::emit::shader::Shader::new(true);
+                let z = ps.m.i32(0);
+                let ch = match col {
+                    Some(k) => ps.m.i8(k),
+                    None => ps.m.undef(ps.t.i32),
+                };
+                ps.op(
+                    ps.entry,
+                    name,
+                    Attr::ReadNone,
+                    ps.t.f32,
+                    opcode,
+                    &[z, z, ch, z],
+                );
+                assert_eq!(ps.m.link_signature(true, &ids), col == Some(1));
+            }
+        }
+    }
+
+    #[test]
+    fn mesh_link_packs_identical_columns_in_vertex_stores_and_pixel_reads() {
+        for mask in 1u8..16 {
+            for pixel in [false, true] {
+                let mut s = crate::emit::shader::Shader::new(pixel);
+                let zero = s.m.i32(0);
+                for col in 0..4 {
+                    let ch = s.m.i8(col);
+                    let value = s.m.i32(u32::from(col));
+                    if pixel {
+                        if mask & (1 << col) != 0 {
+                            s.op(
+                                s.entry,
+                                "loadInput.i32",
+                                Attr::ReadNone,
+                                s.t.i32,
+                                4,
+                                &[zero, zero, ch, value],
+                            );
+                        }
+                    } else {
+                        s.op(
+                            s.entry,
+                            "storeVertexOutput.i32",
+                            Attr::NoUnwind,
+                            s.t.void,
+                            171,
+                            &[zero, zero, ch, value, zero],
+                        );
+                    }
+                }
+                assert!(s.m.link_signature(pixel, &[Some((0, mask))]));
+                let body = &s.m.blocks[s.entry].body;
+                assert_eq!(body.len(), mask.count_ones() as usize);
+                for (new, &i) in body.iter().enumerate() {
+                    let Op::Call(_, args) = &s.m.insts[i as usize].op else {
+                        panic!()
+                    };
+                    let original = (0..4).filter(|k| mask & (1 << k) != 0).nth(new);
+                    assert_eq!(s.m.int_value(args[3]), Some(new as i64));
+                    assert_eq!(s.m.int_value(args[4]), original);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mesh_link_refuses_to_remove_a_pixel_read_before_editing_any_ids() {
+        for (name, opcode) in [("loadInput.f32", 4), ("attributeAtVertex.f32", 137)] {
+            let mut s = crate::emit::shader::Shader::new(true);
+            let z = s.m.i32(0);
+            let col = s.m.i8(0);
+            let id = s.m.i32(1);
+            let V::Inst(i) = s.op(
+                s.entry,
+                name,
+                Attr::ReadNone,
+                s.t.f32,
+                opcode,
+                &[id, z, col, z],
+            ) else {
+                panic!()
+            };
+            s.op(
+                s.entry,
+                name,
+                Attr::ReadNone,
+                s.t.f32,
+                opcode,
+                &[z, z, col, z],
+            );
+            assert!(!s.m.link_signature(true, &[None, Some((0, 1))]));
+            let Op::Call(_, a) = &s.m.insts[i as usize].op else {
+                panic!()
+            };
+            assert_eq!(a[1], id);
+        }
+    }
+
+    #[test]
+    fn dead_conversions_do_not_advertise_native_half_instructions() {
+        let mut m = Module::default();
+        let b = m.new_block();
+        let f = m.f32(1.25_f32.to_bits());
+        let half = m.half();
+        m.cast(b, Cast::FpTrunc, f, half);
+        m.terminate(b, Term::Ret);
+        assert!(m.usage().native16);
+        m.optimise(DEAD);
+        assert!(!m.usage().native16);
+    }
 
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     enum RefKey {
@@ -2325,8 +2900,8 @@ mod tests {
 
     /// Two equal indices, one for a handle marked non-uniform and one for a handle that is
     /// not (when `second_non_uniform` is false): the index arguments of the two handles after
-    /// [`REUSE`].
-    fn handle_indices(second_non_uniform: bool) -> (V, V) {
+    /// [`REUSE`] and optionally the cross-branch sharing pass.
+    fn handle_indices(second_non_uniform: bool, share: bool) -> (V, V) {
         let mut m = Module::default();
         let (i32t, void) = (m.int(32), m.void());
         let main_ty = m.func_ty(void, vec![]);
@@ -2364,6 +2939,9 @@ mod tests {
         m.call(b, sink, vec![k0, first, second]);
         m.terminate(b, Term::Ret);
         m.optimise(REUSE);
+        if share {
+            m.share_offsets();
+        }
         let index = |m: &Module, h: V| {
             let V::Inst(i) = h else { panic!() };
             let Op::Call(_, args) = &m.insts[i as usize].op else {
@@ -2377,11 +2955,13 @@ mod tests {
     #[test]
     fn the_index_of_a_non_uniform_heap_handle_is_kept_apart_from_an_equal_uniform_one() {
         // A size query's handle and the loads' handle of one buffer (amdxc64 crash).
-        let (a, b) = handle_indices(false);
-        assert_ne!(a, b);
-        // Of one kind: merged as before.
-        let (a, b) = handle_indices(true);
-        assert_eq!(a, b);
+        for share in [false, true] {
+            let (a, b) = handle_indices(false, share);
+            assert_ne!(a, b);
+            // Of one kind: merged as before.
+            let (a, b) = handle_indices(true, share);
+            assert_eq!(a, b);
+        }
     }
 }
 

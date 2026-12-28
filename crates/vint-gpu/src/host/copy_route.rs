@@ -33,6 +33,13 @@ pub(super) fn policy() -> &'static Policy {
     })
 }
 
+/// Isolate D3D12 write ownership of the large, shared geometry buffers.
+/// Standalone buffers keep using the ordinary byte limits.
+pub(super) fn shared_graphics() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VINT_PIECES_SHARED_GRAPHICS").is_some_and(|v| v == "1"))
+}
+
 impl Policy {
     fn configured(objects: Option<&str>, pieces: Option<&str>) -> Self {
         Self {
@@ -43,6 +50,21 @@ impl Policy {
 
     pub(super) fn enabled(&self) -> bool {
         self.objects != 0 || self.pieces != 0
+    }
+
+    /// Keep graphics writes to different pieces in a shared buffer on
+    /// one queue. Prior SDMA work still needs a signal and a graphics wait.
+    pub(super) fn graphics_mask(
+        &self,
+        shared_on_graphics: bool,
+        unsignalled: bool,
+        ranges: impl IntoIterator<Item = (CopyClass, u64)>,
+    ) -> Option<u64> {
+        if shared_on_graphics {
+            Some(1 << CopyClass::Pieces as usize)
+        } else {
+            self.route(unsignalled, ranges).map(|(mask, _)| mask)
+        }
     }
 
     /// Never split a batch or force out a new signal for pending copy work.
@@ -78,10 +100,50 @@ impl Policy {
     }
 }
 
+/// Consecutive runs are separated by a write overlapping an earlier one.
+/// Lists within a single ExecuteCommandLists call may overlap in time.
+/// Keep all disjoint writes on the list already built for each run.
+#[inline]
+pub(super) fn submit_runs<T>(lists: &[T], mut execute: impl FnMut(&[T])) {
+    for list in lists {
+        execute(std::slice::from_ref(list));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use CopyClass::{Heap, Object, Pieces, Taken};
+
+    #[test]
+    fn copy_route_submits_only_overlapping_runs_separately() {
+        let mut scratch = super::super::CopyRunsScratch::new();
+        let mut submitted = |copies: &[(usize, u64, u64)], same| {
+            super::super::copy_runs_into(copies, same, &mut scratch);
+            let mut calls = Vec::new();
+            submit_runs(&scratch.run_bounds, |lists| {
+                assert_eq!(lists.len(), 1, "overlapping runs shared one submission");
+                let (start, end) = lists[0];
+                calls.push(scratch.runs_data[start..end].to_vec());
+            });
+            calls
+        };
+        assert!(submitted(&[], false).is_empty());
+        assert!(submitted(&[(1, 0, 0)], true).is_empty());
+        // Adjacent ranges, distinct resources and a fully superseded write.
+        assert_eq!(
+            submitted(&[(1, 0, 8), (1, 8, 8), (2, 0, 8), (1, 0, 8)], false),
+            [vec![1, 2, 3]]
+        );
+        // Partial overwrites form two boundaries. Disjoint neighbours stay
+        // together, whether or not the caller supplied a common destination.
+        for same in [false, true] {
+            assert_eq!(
+                submitted(&[(1, 0, 8), (1, 4, 8), (1, 20, 4), (1, 8, 8)], same),
+                [vec![0], vec![1, 2], vec![3]]
+            );
+        }
+    }
 
     #[test]
     fn copy_route_default_objects_only_and_explicit_off() {
@@ -93,6 +155,19 @@ mod tests {
         assert_eq!(Policy::configured(Some("0"), None), Policy::default());
         assert_eq!(Policy::configured(Some("bad"), None), Policy::default());
         assert_eq!(Policy::configured(Some("1"), Some("2")).pieces, 2048);
+    }
+
+    #[test]
+    fn copy_route_shared_geometry_keeps_the_whole_batch_on_graphics() {
+        let p = Policy::configured(None, Some("1"));
+        let large = [(Pieces, 16), (Pieces, 2 << 20)];
+        for pending in [false, true] {
+            assert_eq!(p.graphics_mask(true, pending, large), Some(8));
+            assert_eq!(p.graphics_mask(false, pending, large), None);
+        }
+        assert_eq!(p.graphics_mask(false, true, [(Pieces, 4)]), None);
+        assert_eq!(p.graphics_mask(false, false, [(Pieces, 4)]), Some(8));
+        assert_eq!(p.graphics_mask(false, false, [(Taken, 4)]), Some(4));
     }
 
     #[test]
@@ -163,6 +238,9 @@ fn copy_route_device_replay() {
     assert!([0, 2 << 20, 16 << 20].contains(&policy.objects));
     assert!([0, 2 << 20].contains(&policy.pieces));
     let h = host().expect("D3D12 device");
+    if std::env::var_os("VINT_D3D12_DEBUG").is_some() {
+        assert!(h.messages.is_some(), "D3D12 debug queue unavailable");
+    }
     let mut lock = h.submitted.lock().unwrap();
     let source: Vec<_> = (0..2 * SIZE)
         .map(|i| ((i as u32).wrapping_mul(2654435761) >> 23) as u8)
@@ -201,8 +279,10 @@ fn copy_route_device_replay() {
     let device = h.uav_buffer(Pool::Diagnostics, SIZE as u64).unwrap();
     let mut oracle = vec![0u8; SIZE];
     let mut expected = Vec::new();
+    let spans = crate::shadow::span::enabled();
+    let extra = if spans { 4 } else { 0 };
     let back = h
-        .read_back_buffer(Pool::ReadBack, (2 * SIZE * ROUNDS) as u64)
+        .read_back_buffer(Pool::ReadBack, (SIZE * (2 * ROUNDS + extra)) as u64)
         .unwrap();
     // SAFETY: local device, private fence.
     let fence: ID3D12Fence = unsafe { h.device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }.unwrap();
@@ -237,6 +317,7 @@ fn copy_route_device_replay() {
                         offset: offset as u64,
                         at: at as u64,
                         len: len as u64,
+                        requested: len as u64,
                     }
                 })
                 .collect();
@@ -283,6 +364,94 @@ fn copy_route_device_replay() {
         h.sends_signal(&mut lock, true);
         snapshot(&oracle);
     }
+    // Compare the reduced transfers against a full CPU copy after each
+    // submission, including consecutive closes in one batch. Retain every
+    // source through the final readback. At 2 MiB even short transfers of
+    // this 4 MiB object must still take the original copy queue.
+    let mut staged = Vec::new();
+    if spans {
+        let mut watched = crate::watch::TestWatch::new(SIZE);
+        let rewrite = std::env::var("VINT_UPLOAD_MATCH").as_deref() == Ok("1");
+        let identity = std::sync::Arc::new(());
+        let mut samples = crate::shadow::span::Samples::new();
+        for batch in 0..extra {
+            let number = 1 + 4 * ROUNDS as u64 + batch as u64;
+            let mut copies = Vec::new();
+            let mut next_offset = None;
+            for close in 0..if batch == 2 { 3 } else { 1 } {
+                let title = watched.data();
+                match batch {
+                    0 => title.copy_from_slice(&source[..SIZE]),
+                    1 if rewrite => title.copy_from_slice(&source[..SIZE]),
+                    1 => {} // Unchanged
+                    2 => {
+                        title[MIB + 123] ^= 0xff;
+                        title[MIB + 8192 * close + 57] ^= 0x88;
+                    }
+                    _ => title[SIZE - 1] ^= 0x32,
+                }
+                oracle.copy_from_slice(title);
+                let piece = match staging.cut(SIZE as u64) {
+                    Ok(piece) => piece,
+                    Err(want) => staging
+                        .cut_with(SIZE as u64, want.make_owned().unwrap())
+                        .ok()
+                        .unwrap(),
+                };
+                if let Some((arena, offset)) = next_offset {
+                    assert_eq!((piece.arena, piece.offset), (arena, offset));
+                }
+                // SAFETY: disjoint from all retained upload prefixes.
+                let into = unsafe { std::slice::from_raw_parts_mut(piece.data, SIZE) };
+                let fine = crate::shadow::span::mode() == crate::shadow::span::Mode::KernelPages;
+                let proposed = watched.take_at(fine);
+                let read = |start: usize, bytes: &mut [u8]| {
+                    bytes.copy_from_slice(&watched.data()[start..start + bytes.len()]);
+                    true
+                };
+                let (at, ok) = if rewrite {
+                    if batch == 1 {
+                        assert_eq!(proposed, 0..SIZE);
+                    }
+                    samples.rewrite(&identity, into, proposed, true, read)
+                } else {
+                    crate::shadow::span::stage(into, proposed, read)
+                };
+                assert!(ok);
+                let retained = (at.len() as u64).next_multiple_of(16);
+                let returned = staging.reclaim_tail(&piece, SIZE as u64, at.len() as u64);
+                assert_eq!(returned, SIZE as u64 - retained);
+                // The three consecutive closes of batch 2 must share
+                // one arena without overwriting any in-flight bytes.
+                next_offset = Some((piece.arena, piece.offset + retained));
+                if batch > 0 {
+                    assert!(at.len() <= crate::watch::PAGE);
+                    if fine {
+                        let expected = if batch == 2 {
+                            4096 + 8192 * close
+                        } else {
+                            4096
+                        };
+                        assert_eq!(at.len(), expected);
+                    }
+                }
+                copies.push(CopyUp {
+                    class: Object,
+                    to: device.clone(),
+                    from: piece.buffer.clone(),
+                    offset: piece.offset,
+                    at: at.start as u64,
+                    len: at.len() as u64,
+                    requested: SIZE as u64,
+                });
+                staged.push(piece);
+            }
+            h.copy_send(number, &copies);
+            h.behind_copies(GRAPHICS);
+            h.sends_signal(&mut lock, true);
+            snapshot(&oracle);
+        }
+    }
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         // SAFETY: status query on a live, non-shared fence.
@@ -293,6 +462,9 @@ fn copy_route_device_replay() {
         }
         assert!(Instant::now() < deadline, "copy replay timed out");
         std::thread::sleep(Duration::from_millis(1));
+    }
+    if let Some(error) = h.log_messages() {
+        panic!("D3D12 copy replay failed: {error}");
     }
     let mut mapped = std::ptr::null_mut();
     // SAFETY: all writes landed before the final signal and resources are
@@ -306,7 +478,11 @@ fn copy_route_device_replay() {
     let signals = h.copy_sent.load(Ordering::Acquire) - start;
     let per_round = 2 + u64::from(policy.objects == 0) + u64::from(policy.pieces == 0);
     let first_direct = u64::from(policy.objects >= SIZE as u64) * (ROUNDS as u64 / 2);
-    assert_eq!(signals, ROUNDS as u64 * per_round - first_direct);
+    let span_signals = extra as u64 * u64::from(policy.objects < SIZE as u64);
+    assert_eq!(
+        signals,
+        ROUNDS as u64 * per_round - first_direct + span_signals
+    );
     let mismatch = actual.iter().zip(&expected).position(|(a, b)| a != b);
     assert_eq!(mismatch, None, "first mismatched byte");
     println!(

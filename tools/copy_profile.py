@@ -123,6 +123,61 @@ def upload_audit(writes, locks, lo, hi, frames, late=()):
                 union_ms=round(union_us(periods, lo, hi)/1000/frames, 6))
 
 
+def upload_changes(records, lo, hi, frames):
+    """Per present for sampled CPU objects. Misses cost a full transfer."""
+    totals = defaultdict(Counter)
+    for end, size, hit, dirty, span, runs in records:
+        if not lo < end <= hi:
+            continue
+        if (hit not in (0, 1) or size <= 0 or not 0 <= dirty <= span <= size
+                or runs < 0 or bool(dirty) != bool(runs) or bool(dirty) != bool(span)
+                or (not hit and (dirty, span, runs) != (size, size, 1))):
+            raise ValueError("invalid upload comparison")
+        for group in ("all", str(size)):
+            totals[group].update(writes=1, bytes=size, matched=hit, identical=int(not dirty),
+                                 dirty_bytes=dirty, span_bytes=span, regions=runs)
+    return {key: {unit: round(v / frames, 6) for unit, v in row.items()}
+            for key, row in sorted(totals.items(), key=lambda item: -item[1]["bytes"])}
+
+
+def table_audit(rows, lo, hi, frames):
+    """Per present. Failed groups must use the complete shader fallback."""
+    totals = Counter()
+    for end, words, shifts, active in rows:
+        if not lo < end <= hi:
+            continue
+        if not 0 <= shifts <= words <= 12 or words == 0 or active not in (0, 1):
+            raise ValueError("invalid promoted table observation")
+        totals.update(binds=1, direct=active, fallback=1-active,
+                      words=words, shifts=shifts, direct_shifts=active*shifts)
+    return {unit: round(v/frames, 6) for unit, v in totals.items()}
+
+
+def upload_watch(rows, comparisons, lo, hi, frames):
+    """Kernel proposals versus independent full reads. Count errors exactly."""
+    remaining = Counter((t, size) for t, size, *_ in comparisons if lo < t <= hi)
+    totals = Counter()
+    for end, size, proposed, staged, watched, seen, missed, ok in rows:
+        if not lo < end <= hi:
+            continue
+        remaining[end, size] -= 1
+        if (remaining[end, size] < 0
+                or any(v not in (0, 1) for v in (watched, seen, missed, ok))
+                or not 0 < proposed <= staged <= size or staged not in (proposed, size)
+                or (not (watched and seen) and proposed != size)
+                or (missed and (not ok or proposed == size))
+                or ((missed or not ok) and staged != size)):
+            raise ValueError("invalid write-watch observation")
+        totals.update(writes=1, unavailable=1-watched, fresh=watched*(1-seen),
+                      tracked=watched*seen, proposed_bytes=proposed,
+                      staged_bytes=staged, bytes=size, shortened=int(staged < size),
+                      misses=missed, read_failures=1-ok)
+    if any(remaining.values()):
+        raise ValueError("incomplete write-watch observations")
+    return dict(misses=totals.pop("misses", 0), read_failures=totals.pop("read_failures", 0),
+                per_present={k: round(v/frames, 6) for k, v in totals.items()})
+
+
 def unsent_windows(sends, samples, lists, lo, hi):
     """Pre-send portion only, using the normal graphics clock split."""
     wall, _, error = clock(samples[0])
@@ -242,6 +297,14 @@ def report(folder):
     result["graphics_routes"] = dict(routed)
     if "P" in records:
         result["pipeline"] = pipeline_audit(records["P"], lo, hi, len(frames))
+    if "B" in records:
+        if "O" not in records:
+            raise ValueError("missing owned upload observations")
+        result["changed_per_present"] = upload_changes(records["B"], lo, hi, len(frames))
+    if "J" in records:
+        result["tables_per_present"] = table_audit(records["J"], lo, hi, len(frames))
+    if "Q" in records:
+        result["watch"] = upload_watch(records["Q"], records.get("B", []), lo, hi, len(frames))
     if "O" in records or "W" in records:
         if not all(k in records for k in ("A", "O", "W")):
             raise ValueError("incomplete owned upload report")

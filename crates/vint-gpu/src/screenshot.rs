@@ -257,7 +257,9 @@ fn run_worker(shot: Screenshot, wait: Option<(ID3D12Fence, u64)>) {
             src,
             [width, height, pitch],
             texel,
-            crate::hdr::paper_white(),
+            // The scene is already mapped. A live UI white change must
+            // never rescale the scene in a pending clipboard readback.
+            203.0,
         );
         let written = D3D12_RANGE { Begin: 0, End: 0 };
         // SAFETY: matches `Map` above; the CPU wrote nothing to the readback buffer.

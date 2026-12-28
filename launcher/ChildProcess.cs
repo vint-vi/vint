@@ -54,7 +54,7 @@ namespace Vint.Launcher
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool GetExitCodeProcess(SafeWaitHandle process, out int code);
 
-        internal static string EnvironmentBlock(Values vars)
+        internal static string EnvironmentBlock(Values vars, bool training = false, bool restart = false)
         {
             var map = new SortedDictionary<string,string>(StringComparer.OrdinalIgnoreCase);
             foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
@@ -69,6 +69,17 @@ namespace Vint.Launcher
                     throw new InvalidDataException("Invalid runtime variable.");
                 map[pair.Key] = pair.Value;
             }
+            if (restart)
+            {
+                using var parent = System.Diagnostics.Process.GetCurrentProcess();
+                map["VINT_DESKTOP_RESTART"] = parent.Id.ToString();
+            }
+            if (training)
+            {
+                // Dedicated working directory. These are never Tools overrides.
+                map["LLVM_PROFILE_FILE"] = "personal.profraw";
+                map["VINT_PGO_CAPTURE"] = "1";
+            }
             // P/Invoke adds the final second NUL.
             return string.Join("\0", map.Select(x => x.Key + "=" + x.Value)) + "\0";
         }
@@ -76,7 +87,7 @@ namespace Vint.Launcher
         static FileStream Log(string path) => new FileStream(path, FileMode.CreateNew, FileAccess.Write,
             FileShare.Read | FileShare.Inheritable);
 
-        internal static Task<int> Start(string executable, string arguments, string root, Values vars, string log)
+        internal static Task<int> Start(string executable, string arguments, string root, Values vars, string log, bool highPriority = false, bool training = false, Benchmark benchmark = null)
         {
             Paths.CheckOutput(log);
             using var stdout = Log(log);
@@ -107,12 +118,23 @@ namespace Vint.Launcher
                 if (!UpdateProcThreadAttribute(si.Attributes, 0, new IntPtr(0x20002), handleList, new IntPtr(3 * IntPtr.Size), IntPtr.Zero, IntPtr.Zero))
                     throw new Win32Exception(Marshal.GetLastWin32Error());
                 const uint flags = 0x08000000 | 0x00080000 | 0x00000400; // no console, startupinfoex, Unicode
-                var command = new StringBuilder("\"" + executable + "\" " + arguments);
-                if (!CreateProcess(executable, command, IntPtr.Zero, IntPtr.Zero, true, flags,
-                    EnvironmentBlock(vars), root, ref si, out var child))
-                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                const uint highPriorityClass = 0x80;
+                var line = "\"" + executable + "\" " + arguments;
+                var environment = EnvironmentBlock(vars, training, !training && benchmark == null && arguments.StartsWith("run "));
+                if (!CreateProcess(executable, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, true,
+                    flags | (highPriority ? highPriorityClass : 0u), environment, root, ref si, out var child))
+                {
+                    int error = Marshal.GetLastWin32Error();
+                    // Retry only a refused creation. CreateProcess may modify its command buffer.
+                    if (!highPriority || (error != 5 && error != 1314)) throw new Win32Exception(error);
+                    if (!CreateProcess(executable, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, true,
+                        flags, environment, root, ref si, out child))
+                        throw new Win32Exception(Marshal.GetLastWin32Error());
+                }
                 CloseHandle(child.Thread);
-                return WaitForExit(child.Process);
+                var exit = WaitForExit(child.Process);
+                benchmark?.Watch(child.Id);
+                return exit;
             }
             finally
             {

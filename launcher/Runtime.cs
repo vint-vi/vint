@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 
 namespace Vint.Launcher
 {
-    internal enum ActionKind { Play, Precompile, Benchmark, Classic, ManagedPlay }
+    internal enum ActionKind { Play, Precompile, Benchmark }
 
     internal sealed class Runtime
     {
@@ -20,8 +20,10 @@ namespace Vint.Launcher
         internal readonly LaunchPlan Plan;
         internal readonly string Cache, Data;
         readonly GameSettings game;
+        readonly Benchmark benchmark;
+        internal const int RestartExit = 0x56494E54;
 
-        internal Runtime(Store store, Values copy, Hardware hw, bool sync, ISet<string> edited = null)
+        internal Runtime(Store store, Values copy, Hardware hw, bool sync, ISet<string> edited = null, Benchmark benchmark = null)
         {
             Store = store;
             Settings = copy;
@@ -31,7 +33,8 @@ namespace Vint.Launcher
             Plan = new LaunchPlan(store, copy, hw, !File.Exists(Path.Combine(store.Logs, "dred-once")));
             string RuntimePath(string key, string fallback) => Plan.Env[key].Length > 0
                 ? Path.GetFullPath(Path.Combine(store.Root, Plan.Env[key])) : fallback;
-            Data = RuntimePath("VINT_DATA_DIR", store.Data);
+            this.benchmark = benchmark;
+            Data = benchmark?.Data ?? RuntimePath("VINT_DATA_DIR", store.Data);
             Cache = RuntimePath("VINT_CACHE_DIR", store.Cache(copy));
             game = new GameSettings(Data, Title);
             if (sync && game.Sync(copy, Plan.Game, edited))
@@ -47,25 +50,29 @@ namespace Vint.Launcher
             if (existing.Length != 0) throw new InvalidOperationException("VINT is already running. Close the game or finish compilation first.");
         }
 
-        internal string NeedsClassic()
+        internal string SetupIssue()
         {
             bool Has(string path) => File.Exists(Path.Combine(Store.Root, path));
             bool Enabled(string setting) => Settings[setting] == "On";
-            if (!Has(@"bin\D3D12\D3D12Core.dll")) return "The DirectX runtime is missing.";
-            if (Plan.UseOpti || Has(@"bin\OptiScaler.vint") || Enabled("FixOwnOpti") && Has(@"bin\OptiScaler.ini"))
-                return "Your OptiScaler setup requires Classic tools.";
-            if (Plan.Env.ContainsKey("VINT_ULTRAWIDE_DLL") && !Has(@"ultrawide\ultrawide-mod.dll")) return "The ultrawide add-on is missing.";
-            if ((Plan.Env["VINT_UPSCALER"] == "xess" || Plan.Env.ContainsKey("VINT_XESS_FG"))
-                && new[] { "libxess.dll", "libxess_fg.dll", "libxell.dll" }.Any(x => !Has(@"bin\xess\" + x)))
-                return "Intel XeSS components are missing.";
-            if (Enabled("Kerosene") || Has(@"mods\Kerosene.asi")) return "Kerosene needs Classic tools to prepare the mod folder.";
-            if (Has(@"bin\menyooStuff\vint-copy.txt") && Has(@"bin\dxgi.dll")) return "An older mod needs to be restored by Classic tools.";
+            if (!Has(@"bin\D3D12\D3D12Core.dll")) return @"Missing bin\D3D12\D3D12Core.dll. Extract the full VINT package.";
+            if (Plan.Env.TryGetValue("VINT_ULTRAWIDE_DLL", out string wide) && !Has(wide))
+                return @"Install ultrawide\ultrawide-mod.dll or turn off Ultrawide in Display.";
+            bool xe = Plan.Env.ContainsKey("VINT_XESS_FG");
+            if (xe || Plan.Env["VINT_UPSCALER"] == "xess")
+            {
+                string folder = Plan.Env["VINT_XESS_PATH"];
+                if (folder.Length == 0) folder = @"bin\xess";
+                if (Plan.Env["VINT_UPSCALER"] == "xess" && !Has(Path.Combine(folder, "libxess.dll")))
+                    return @"Install libxess.dll in the XeSS folder or choose FSR upscaling in Display.";
+                if (xe && (!Has(Path.Combine(folder, "libxess_fg.dll")) || !Has(Path.Combine(folder, "libxell.dll"))))
+                    return @"Install libxess_fg.dll and libxell.dll in the XeSS folder or choose FSR frame generation in Display.";
+            }
             if (Vise.Bundled(Store.Root)) return null;
             bool vise = Has(@"bin\vise_core.dll");
             if (Enabled("ModMenu") != vise || vise && (!Has(@"bin\xinput1_4.dll") || !Has(@"bin\plugins\vise-menu.asi")
                 || !Has(@"bin\plugins\vise-luau.asi") || !Has(@"bin\plugins\vise-vfs.asi")
                 || Has(@"vise\ViceHook.dll") && !Has(@"bin\ViceHook.dll")))
-                return "Classic tools need to update the installed VISE menu to match your settings.";
+                return "Extract the full VINT package to restore the VISE bundle or match the installed menu setting.";
             return null;
         }
 
@@ -92,9 +99,11 @@ namespace Vint.Launcher
         internal Task<int> Begin(bool precompile)
         {
             CheckReady(Store);
+            if (!precompile && SetupIssue() is string issue) throw new IOException(issue);
             Paths.CheckOutput(Cache);
             Paths.CheckOutput(Data);
             Paths.CheckOutput(Store.Logs);
+            if (!precompile) OptiScaler.Configure(Store, Plan);
             string vise = Vise.Bundled(Store.Root)
                 ? Vise.Configure(Store.Root, !precompile && Settings["ModMenu"] == "On")
                 : "VISE legacy setup";
@@ -104,7 +113,7 @@ namespace Vint.Launcher
             var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff");
             if (!precompile)
             {
-                Backup(Path.Combine(Data, Title.Id));
+                if (benchmark == null) Backup(Path.Combine(Data, Title.Id));
                 ConfigureUltrawide();
                 game.Write(Plan.Game);
             }
@@ -114,8 +123,10 @@ namespace Vint.Launcher
             // diagnostic summaries limited to non-sensitive settings.
             Store.Write(Path.Combine(Store.Logs, "settings-" + stamp + ".txt"), summary);
             var log = Path.Combine(Store.Logs, (precompile ? "precompile-" : "run-") + stamp + ".log");
+            var env = EnvironmentForRun(!precompile && Hardware.DualSensePresent());
+            benchmark?.Configure(env);
             var completion = ChildProcess.Start(Store.Engine, Command(precompile), Store.Root,
-                EnvironmentForRun(!precompile && Hardware.DualSensePresent()), log);
+                env, log, highPriority: !precompile, benchmark: benchmark);
             if (Plan.FirstDred)
             {
                 try { Store.Write(Path.Combine(Store.Logs, "dred-once"), ""); }
@@ -156,7 +167,7 @@ namespace Vint.Launcher
                 File.Move(staging, file);
             }
             finally { if (File.Exists(staging)) File.Delete(staging); }
-            // Rotate only our own three archives, never Classic folders or user exports.
+            // Rotate only our own three archives, never other folders or user exports.
             foreach (var old in new DirectoryInfo(backups).EnumerateFiles("vint-*.zip")
                 .Where(f => Regex.IsMatch(f.Name, @"^vint-\d{8}-\d{6}-\d{3}\.zip$") && !f.Attributes.HasFlag(FileAttributes.ReparsePoint))
                 .OrderByDescending(f => f.LastWriteTimeUtc).Skip(3))
@@ -173,37 +184,6 @@ namespace Vint.Launcher
                     else archive.CreateEntryFromFile(entry.FullName, prefix + entry.Name, CompressionLevel.Fastest);
                 }
             }
-        }
-
-        internal static ProcessStartInfo ClassicInfo(Store store, ActionKind kind)
-        {
-            if (!File.Exists(store.Classic)) throw new FileNotFoundException("vint.ps1 is missing. Extract the full release to use Classic tools.");
-            Paths.CheckOutput(store.Root);
-            string args = kind switch
-            {
-                ActionKind.Classic => "",
-                ActionKind.Benchmark => " -NoGui -Benchmark",
-                ActionKind.ManagedPlay => " -NoGui",
-                _ => throw new ArgumentException("Unsupported Classic action.")
-            };
-            if (kind == ActionKind.Benchmark)
-            {
-                string seed = Path.Combine(store.Root, "bench", "save");
-                if (!File.Exists(Path.Combine(store.Root, "bench-watch.ps1")) || !Directory.Exists(seed) ||
-                    File.GetAttributes(seed).HasFlag(FileAttributes.ReparsePoint) || !Directory.EnumerateFileSystemEntries(seed).Any())
-                    throw new IOException(@"The benchmark needs bench-watch.ps1 and a prepared copy in bench\save.");
-                Paths.CheckOutput(Path.Combine(store.Root, "bench-data"));
-            }
-            var info = new ProcessStartInfo
-            {
-                FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
-                Arguments = "-NoLogo -NoProfile -ExecutionPolicy RemoteSigned -File \"" + store.Classic + "\"" + args,
-                WorkingDirectory = store.Root, UseShellExecute = false, CreateNoWindow = true
-            };
-            foreach (var name in info.EnvironmentVariables.Keys.Cast<string>().ToArray())
-                if (name.StartsWith("VINT_", StringComparison.OrdinalIgnoreCase))
-                    info.EnvironmentVariables.Remove(name);
-            return info;
         }
     }
 }

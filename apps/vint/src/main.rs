@@ -20,6 +20,7 @@ mod run;
 mod shader;
 mod subrender;
 mod translate;
+mod rain;
 mod weather;
 mod ziplogs;
 
@@ -50,6 +51,7 @@ static HEAP: vint_gpu::Counting<mimalloc::MiMalloc> = vint_gpu::Counting(mimallo
 #[command(
     name = "vint",
     version,
+    long_version = concat!(env!("CARGO_PKG_VERSION"), " (", env!("VINT_CPU_BUILD"), ")"),
     about = "Run an Xbox Series title natively on Windows"
 )]
 struct Cli {
@@ -159,7 +161,7 @@ struct RunArgs {
     /// Actually start the title. Without it, stop after binding.
     #[arg(long)]
     execute: bool,
-    /// The console model the title sees (device type, memory).
+    /// Console profile. PS5 Pro uses Series X hardware with LMB graphics defaults.
     #[arg(long, value_enum, default_value_t = Console::SeriesX)]
     console: Console,
     /// The title's budget for streamed memory (texture levels and
@@ -189,9 +191,20 @@ enum Unimplemented {
 enum Console {
     SeriesX,
     SeriesS,
+    Ps5Pro,
 }
 
 fn main() -> Result<()> {
+    // Only the instrumented image used by the builder accepts this command.
+    // Do not initialise the player, input, logging or any title files.
+    #[cfg(vint_pgo_train)]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--pgo-exercise")
+    {
+        vint_gpu::pgo::exercise();
+        return Ok(());
+    }
     vint_core::logging::init();
     // Before any library or thread of ours takes the low 4 GiB: the title's
     // 32-bit memory needs nearly all of it (`vint_hle::reserve_low_bank`).
@@ -240,6 +253,7 @@ fn main() -> Result<()> {
                     match args.console {
                         Console::SeriesX => "SERIES X",
                         Console::SeriesS => "SERIES S",
+                        Console::Ps5Pro => "PS5 PRO (SERIES X)",
                     },
                 )
             };

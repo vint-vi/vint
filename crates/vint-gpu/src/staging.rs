@@ -35,6 +35,22 @@ const ARENA: u64 = 16 << 20;
 /// An upload of more than this gets a buffer of its own.
 const ARENA_PIECE_MOST: u64 = 4 << 20;
 
+/// The staging cursor is aligned even for an unaligned last title page.
+fn cut_size(len: u64) -> u64 {
+    len.max(1).next_multiple_of(16)
+}
+
+fn unused_tail(used: u64, offset: u64, reserved: u64, staged: u64) -> u64 {
+    if staged == 0
+        || staged >= reserved
+        || reserved > ARENA_PIECE_MOST
+        || used.checked_sub(offset) != Some(cut_size(reserved))
+    {
+        return 0;
+    }
+    cut_size(reserved) - cut_size(staged)
+}
+
 /// Upload memory cut for one upload: the CPU writes the piece, and the
 /// copy of the submission that takes it reads it.
 pub(crate) struct Piece {
@@ -105,7 +121,7 @@ impl Staging {
         if len > ARENA_PIECE_MOST {
             return Err(want(true));
         }
-        let piece = len.max(1).next_multiple_of(16);
+        let piece = cut_size(len);
         if self
             .current
             .is_none_or(|i| self.arenas[i].used + piece > ARENA)
@@ -157,7 +173,7 @@ impl Staging {
             waiting: 0,
             sent_in: 0,
         });
-        let piece = len.max(1).next_multiple_of(16);
+        let piece = cut_size(len);
         if self
             .current
             .is_none_or(|i| self.arenas[i].used + piece > ARENA)
@@ -214,6 +230,23 @@ impl Staging {
         }
     }
 
+    /// Return the unused suffix of the most recent reservation under the
+    /// same lock as its cut. The caller has finished staging and will
+    /// reference only the prefix. Keep the original waiting piece and
+    /// submission fence. Nothing here permits reuse of the live prefix.
+    pub(crate) fn reclaim_tail(&mut self, piece: &Piece, reserved: u64, staged: u64) -> u64 {
+        let Some(i) = piece.arena.filter(|&i| self.current == Some(i)) else {
+            return 0;
+        };
+        let a = &mut self.arenas[i];
+        if a.waiting == 0 || a.buffer != piece.buffer {
+            return 0;
+        }
+        let bytes = unused_tail(a.used, piece.offset, reserved, staged);
+        a.used -= bytes;
+        bytes
+    }
+
     /// Extends the tail piece of `arena` in-place from `old_len` to `new_len` without
     /// creating a new upload allocation or copy entry, returning the pointer at `offset + old_len`.
     pub(crate) fn try_extend_tail(
@@ -227,8 +260,8 @@ impl Staging {
             return None;
         }
         let a = self.arenas.get_mut(arena)?;
-        let old_piece = old_len.max(1).next_multiple_of(16);
-        let new_piece = new_len.max(1).next_multiple_of(16);
+        let old_piece = cut_size(old_len);
+        let new_piece = cut_size(new_len);
         if offset + old_piece != a.used || offset + new_piece > ARENA {
             return None;
         }
@@ -296,4 +329,26 @@ pub(crate) struct Made {
     data: *mut u8,
     own: bool,
     len: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reclaim_only_the_last_aligned_upload_suffix() {
+        for size in [1, 15, 16, 17, 4095, 65536, 131073, ARENA_PIECE_MOST] {
+            let at = ARENA - cut_size(size);
+            for staged in [1, 15, 16, 17, 4095, 65536, size] {
+                let bytes = unused_tail(ARENA, at, size, staged);
+                assert_eq!(ARENA - bytes, at + cut_size(staged.min(size)));
+            }
+            // A failed partial read retries the full object. Later cuts or
+            // a stale offset must never give an earlier prefix away.
+            assert_eq!(unused_tail(ARENA, at, size, size), 0);
+            assert_eq!(unused_tail(ARENA, at, size, 0), 0);
+            assert_eq!(unused_tail(ARENA, at - 16, size, 1), 0);
+            assert_eq!(unused_tail(0, at, size, 1), 0);
+        }
+    }
 }

@@ -20,6 +20,7 @@
 
 mod file;
 mod menu;
+mod ps5_pro;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -29,8 +30,8 @@ use vint_game::hooks::SettingsManager;
 use vint_game::settings::{BLOCK_SIZE, Kind, SETTINGS, Setting, Target, When, size, size_of};
 
 pub use menu::{
-    BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, ask_quit,
-    input, input_with_keys, is_open, reset_frame, reset_test_thread,
+    BACK, CONFIRM, DOWN, FIRST_PERSON, HANDOFF, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP,
+    ask_quit, input, input_with_keys, is_open, reset_frame, reset_test_thread,
 };
 
 /// An option's value: one of its choices, or `None`, the title's own (the
@@ -124,10 +125,14 @@ impl Opt {
                     Target::Upscaler | Target::FrameGenerator => {
                         vint_core::i18n::text("menu.default.dlss_or_fsr").to_owned()
                     }
-                    Target::FrameGen
+                    Target::HdrMode | Target::HdrMapper | Target::HdrPeak | Target::HdrGame | Target::HdrUi
+                    | Target::FrameGen
+                    | Target::FramePacing
+                    | Target::FgReserve
                     | Target::Ultrawide
                     | Target::Borderless
                     | Target::AntiLag
+                    | Target::RainFix
                     | Target::RayRegeneration
                     | Target::DepthOfField
                     | Target::Vignette
@@ -181,10 +186,10 @@ static STATE: Mutex<Option<State>> = Mutex::new(None);
 /// A change waits for the manager's update: the one thing the update's
 /// hook reads while none does.
 static QUEUED: AtomicBool = AtomicBool::new(false);
-/// Whether the F10 settings menu overlay is currently open.
+/// Whether F10 owns game input. The pinned picture editor stays visible without capture.
 static MENU_OPEN: AtomicBool = AtomicBool::new(false);
 
-/// Whether the F10 settings menu overlay is open.
+/// Whether F10 owns game input.
 pub fn menu_open() -> bool {
     MENU_OPEN.load(Ordering::Relaxed)
 }
@@ -227,7 +232,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
     let text = std::env::var(var).ok()?;
     let value = match s.target {
         // Presets come only from the linked picture setting.
-        Target::UpscalePreset => None,
+        Target::UpscalePreset | Target::HdrMode | Target::HdrMapper | Target::HdrPeak | Target::HdrGame | Target::HdrUi => None,
         Target::Field { .. } => text
             .trim()
             .parse::<u32>()
@@ -288,8 +293,11 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         // One of the option's own values, by its text.
         Target::FsrVersion
         | Target::FrameGen
+        | Target::FramePacing
+        | Target::FgReserve
         | Target::Ultrawide
         | Target::AntiLag
+        | Target::RainFix
         | Target::RayRegeneration
         | Target::DepthOfField
         | Target::Vignette
@@ -374,6 +382,11 @@ fn ours(def: &Setting, value: Option<f64>) {
         Target::Upscaler => vint_gpu::dlss::ask_upscaler(value.map(|v| v as u32)),
         Target::UpscalePreset => vint_gpu::dlss::ask_preset(value),
         Target::Sharpening => vint_gpu::sharpen::ask(value.unwrap_or(0.0)),
+        Target::HdrMode => vint_gpu::hdr::ask_mode(value),
+        Target::HdrMapper => vint_gpu::hdr::ask_mapper(value),
+        Target::HdrPeak => vint_gpu::hdr::ask_peak(value),
+        Target::HdrGame => vint_gpu::hdr::ask_game_white(value),
+        Target::HdrUi => vint_gpu::hdr::ask_ui_white(value),
         Target::Exposure => vint_gpu::planes::ask_exposure(value.unwrap_or(0.0)),
         Target::Borderless => vint_gpu::ask_borderless(value.map(|v| v >= 0.5)),
         Target::FrameGenerator => vint_gpu::dlssfg::ask_generator(value.map(|v| v as u32)),
@@ -400,9 +413,19 @@ fn ours(def: &Setting, value: Option<f64>) {
         }
         // The default leaves frame generation as the launcher started it (its own switches).
         Target::FrameGen => vint_gpu::dlssfg::ask_line(value.map(|v| v.round() as u32)),
+        Target::FramePacing => vint_gpu::pacing::ask(value.map(|v| v >= 0.5)),
+        Target::FgReserve => vint_gpu::dlssfg::ask_reserve(value.map(|v| v >= 0.5)),
         // The launcher gives the mod its size at the next start (from the file).
         Target::Ultrawide => {}
         Target::AntiLag => vint_gpu::antilag::ask(value.map(|v| v >= 0.5)),
+        Target::RainFix => RAIN_OVERRIDE.store(
+            match value {
+                None => 0,
+                Some(v) if v >= 0.5 => 2,
+                _ => 1,
+            },
+            std::sync::atomic::Ordering::Release,
+        ),
         Target::RayRegeneration => vint_gpu::ray_regeneration::ask(value.map(|v| v >= 0.5)),
         Target::DepthOfField => vint_gpu::picture::ask(
             vint_gpu::picture::Effect::DepthOfField,
@@ -452,6 +475,14 @@ fn display_choice(target: Target, text: &str) -> String {
         ) => return vint_core::i18n::text("menu.choice.uncapped").to_owned(),
         (Target::FsrVersion, version @ ("3.1" | "4.1")) => return format!("FSR {version}"),
         (Target::FrameGen, "xess 2x") => return "XeSS 2x".to_owned(),
+        (Target::FramePacing, "immediate") => return "Immediate".to_owned(),
+        (Target::HdrMapper, "game") => return vint_core::i18n::text("menu.choice.hdr_game").to_owned(),
+        (Target::HdrMapper, "neutral") => return vint_core::i18n::text("menu.choice.hdr_neutral").to_owned(),
+        (Target::HdrMapper, "renodx") => return "RenoDX".to_owned(),
+        (Target::HdrMapper, "renodrt") => return "RenoDRT".to_owned(),
+        (Target::HdrMapper, "psychov") => return "PsychoV".to_owned(),
+        (Target::HdrMapper, "aces") => return "ACES".to_owned(),
+        (Target::FramePacing, "smooth") => return "Smooth".to_owned(),
         (Target::FrameGen, "fsr 3.1 2x") => return "FSR 3.1 2x".to_owned(),
         (Target::FrameGen, "fsr 4 2x") => return "FSR 4 2x".to_owned(),
         (Target::FrameGen, "fsr 2x") => return "FSR 2x (Auto)".to_owned(),
@@ -506,11 +537,27 @@ fn ours_status(target: Target) -> String {
         }
         Target::Sharpening => vint_gpu::sharpen::status(),
         Target::Exposure => vint_gpu::planes::exposure_status(),
+        Target::HdrMode | Target::HdrMapper | Target::HdrPeak | Target::HdrGame | Target::HdrUi => vint_gpu::hdr::status(),
         Target::Borderless => vint_gpu::borderless_status(),
         Target::FrameGenerator => vint_gpu::dlssfg::status(),
         Target::FsrVersion => vint_gpu::dlss::status(),
         Target::FrameGen => vint_gpu::dlssfg::line_status(),
+        Target::FramePacing => vint_gpu::pacing::status().to_owned(),
+        Target::FgReserve => match vint_gpu::dlssfg::reserve_status() {
+            Some(true) => vint_core::i18n::text("status.fg_reserve_active").to_owned(),
+            Some(false) => vint_core::i18n::text("status.fg_reserve_idle").to_owned(),
+            None => String::new(),
+        },
         Target::Ultrawide => String::new(),
+        Target::RainFix => match RAIN_START.get() {
+            None => vint_core::i18n::text("status.picture_no_hook").to_owned(),
+            Some(&startup) => vint_core::i18n::text(if rain_fix().unwrap_or(startup) {
+                "menu.choice.on"
+            } else {
+                "menu.choice.off"
+            })
+            .to_owned(),
+        },
         Target::RayRegeneration => vint_gpu::ray_regeneration::status(),
         Target::DepthOfField => vint_gpu::picture::status(vint_gpu::picture::Effect::DepthOfField),
         Target::Vignette => crate::screenfx::vignette_status(),
@@ -566,6 +613,11 @@ pub fn requested_resolution() -> Option<(u32, u32)> {
 /// Loads the title's settings and the F9/F10 preferences beside them
 /// before title input starts. A missing settings file gets the defaults.
 pub fn load(path: PathBuf) {
+    load_profile(path, false);
+}
+
+/// Apply profile defaults after reading explicit choices, before setting up the renderer.
+pub fn load_profile(path: PathBuf, use_ps5_pro: bool) {
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -629,6 +681,9 @@ pub fn load(path: PathBuf) {
                 file::values(o.def)
             ),
         }
+    }
+    if use_ps5_pro {
+        ps5_pro::apply(&mut opts);
     }
     for o in &mut opts {
         o.running = o.wanted;
@@ -857,13 +912,17 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::Upscaler
             | Target::Sharpening
             | Target::Exposure
+            | Target::HdrMode | Target::HdrMapper | Target::HdrPeak | Target::HdrGame | Target::HdrUi
             | Target::Borderless
             | Target::FrameGeneration
             | Target::FrameGenerator
             | Target::FsrVersion
             | Target::FrameGen
+            | Target::FramePacing
+            | Target::FgReserve
             | Target::Ultrawide
             | Target::AntiLag
+            | Target::RainFix
             | Target::RayRegeneration
             | Target::DepthOfField
             | Target::Vignette
@@ -908,13 +967,17 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::Upscaler
             | Target::Sharpening
             | Target::Exposure
+            | Target::HdrMode | Target::HdrMapper | Target::HdrPeak | Target::HdrGame | Target::HdrUi
             | Target::Borderless
             | Target::FrameGeneration
             | Target::FrameGenerator
             | Target::FsrVersion
             | Target::FrameGen
+            | Target::FramePacing
+            | Target::FgReserve
             | Target::Ultrawide
             | Target::AntiLag
+            | Target::RainFix
             | Target::RayRegeneration
             | Target::DepthOfField
             | Target::Vignette
@@ -1110,5 +1173,20 @@ mod language_tests {
         for choice in setting.choices {
             assert_eq!(request(choice.text), Some(choice.text));
         }
+    }
+}
+
+static RAIN_START: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+static RAIN_OVERRIDE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn set_rain_hook_available(startup: bool) {
+    let _ = RAIN_START.set(startup);
+}
+
+pub fn rain_fix() -> Option<bool> {
+    match RAIN_OVERRIDE.load(std::sync::atomic::Ordering::Acquire) {
+        1 => Some(false),
+        2 => Some(true),
+        _ => None,
     }
 }

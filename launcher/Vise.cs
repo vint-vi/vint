@@ -8,7 +8,7 @@ using System.Text;
 
 namespace Vint.Launcher
 {
-    // Both launchers use this offline installer. Never merge a Vint update
+    // Offline installer for the desktop launcher. Never merge a Vint update
     // cache with a runner bundle or use it as a source of executable files.
     public static class Vise
     {

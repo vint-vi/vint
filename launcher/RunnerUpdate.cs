@@ -53,7 +53,7 @@ namespace Vint.Launcher
                 e is UnauthorizedAccessException || e is System.ComponentModel.Win32Exception) { return null; }
         }
 
-        static void CheckLocation(Store files)
+        internal static void CheckLocation(Store files)
         {
             Paths.CheckOutput(files.Engine);
             for (string name = files.Engine; name != null; name = Path.GetDirectoryName(name))

@@ -7,12 +7,12 @@
 /// live F10 setting): scales resistance and vibration amplitude while keeping
 /// active zones non-zero on `Weak`/`Medium` and cleanly releasing on `Off`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
 pub(super) enum Intensity {
-    Strong = 0,
-    Medium = 1,
-    Weak = 2,
-    Off = 3,
+    Strong,
+    Medium,
+    Weak,
+    Off,
+    Percent(u8),
 }
 
 impl Intensity {
@@ -33,14 +33,31 @@ impl Intensity {
         if val.eq_ignore_ascii_case("medium") || val.eq_ignore_ascii_case("mid") {
             return Self::Medium;
         }
-        Self::Strong
+        match val.parse::<u8>() {
+            Ok(0) => Self::Off,
+            Ok(p @ 1..=99) => Self::Percent(p),
+            _ => Self::Strong,
+        }
+    }
+
+    // Reserve 0xff for the absence of a live override. Keep the exact thirds
+    // used by legacy named levels separate from LMB's percentage scale.
+    pub(super) fn raw(self) -> u8 {
+        match self {
+            Self::Off => 0,
+            Self::Percent(p) => p,
+            Self::Strong => 100,
+            Self::Medium => 101,
+            Self::Weak => 102,
+        }
     }
 
     pub(super) fn from_raw(raw: u8) -> Self {
         match raw {
-            1 => Self::Medium,
-            2 => Self::Weak,
-            3 => Self::Off,
+            0 => Self::Off,
+            1..=99 => Self::Percent(raw),
+            101 => Self::Medium,
+            102 => Self::Weak,
             _ => Self::Strong,
         }
     }
@@ -49,6 +66,7 @@ impl Intensity {
         let s = strength.clamp(1, 8);
         match self {
             Self::Strong => s,
+            Self::Percent(p) => ((u16::from(s) * u16::from(p) + 50) / 100).clamp(1, 8) as u8,
             Self::Medium => ((u16::from(s) * 2 + 1) / 3).clamp(1, 8) as u8,
             Self::Weak => ((u16::from(s) + 1) / 3).clamp(1, 8) as u8,
             Self::Off => 0,
@@ -378,6 +396,15 @@ mod tests {
             end: 6,
             strength: 8,
         });
+        for p in 0..=100 {
+            let level = Intensity::parse(Some(&p.to_string()));
+            assert_eq!(Intensity::from_raw(level.raw()), level);
+            assert_eq!(
+                level.scale_strength(8),
+                ((8 * p + 50) / 100).max(i32::from(p > 0)) as u8
+            );
+        }
+        assert_eq!(scale_encoded(weapon, Intensity::parse(Some("50")))[3], 3);
         assert_eq!(scale_encoded(weapon, Intensity::Strong), weapon);
         assert_eq!(scale_encoded(weapon, Intensity::Medium)[3], 4);
         assert_eq!(scale_encoded(weapon, Intensity::Weak)[3], 2);

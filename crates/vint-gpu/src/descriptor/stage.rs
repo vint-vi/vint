@@ -178,6 +178,8 @@ struct Heap {
     next: Apart<AtomicU32>,
     /// The heap's table of raw view shifts (`super::host::write_shift`).
     shifts: Option<Arc<super::host::Shifts>>,
+    // Optional immutable SRV properties, in the same lifetime as staged shifts.
+    properties: Option<Box<Properties>>,
     /// Slots given back.
     free: Apart<Mutex<Vec<u32>>>,
     /// Of each staging slot, the serial of the set of views of per-frame
@@ -218,6 +220,14 @@ pub(crate) fn use_region(
         step: step as usize,
         next: Apart(AtomicU32::new(0)),
         shifts,
+        properties: Properties::new(
+            slots,
+            crate::native_pass::audit()
+                || crate::native_pass::light_records::enabled()
+                || crate::native_pass::resolved::checker_rows(),
+            crate::native_pass::deferred::enabled(),
+            crate::native_pass::mesh_constants::enabled(),
+        ),
         free: Apart(Mutex::new(Vec::new())),
         base,
         slots,
@@ -254,6 +264,253 @@ pub(crate) fn numbered(index: u32) -> Option<usize> {
         .map(|n| n as usize)
 }
 
+/// With these experiments off, slot reuse still makes just one null check.
+/// Only successful view creation publishes a property. A generation that
+/// reuses a slot for a null or untracked view inherits neither marker.
+struct Properties {
+    raw_bytes: Option<Box<[AtomicU32]>>,
+    // Only exact raw SRVs, in the same region and lifetime as raw_bytes.
+    // No extra resource or descriptor references outlive the ordinary bind.
+    mesh_base: Option<Box<[AtomicU64]>>,
+    single_level: Option<Box<[AtomicBool]>>,
+}
+
+impl Properties {
+    fn new(slots: u32, raw: bool, deferred: bool, mesh: bool) -> Option<Box<Self>> {
+        (raw || deferred || mesh).then(|| {
+            Box::new(Self {
+                raw_bytes: (raw || mesh).then(|| (0..slots).map(|_| AtomicU32::new(0)).collect()),
+                mesh_base: mesh.then(|| (0..slots).map(|_| AtomicU64::new(0)).collect()),
+                single_level: deferred
+                    .then(|| (0..slots).map(|_| AtomicBool::new(false)).collect()),
+            })
+        })
+    }
+
+    fn clear(&self, slot: u32) {
+        if let Some(bases) = &self.mesh_base {
+            bases[slot as usize].store(0, Release);
+        }
+        if let Some(flags) = &self.single_level {
+            flags[slot as usize].store(false, Release);
+        }
+        if let Some(sizes) = &self.raw_bytes {
+            sizes[slot as usize].store(0, Release);
+        }
+    }
+
+    fn mesh_window(&self, n: usize) -> Option<(u64, u64)> {
+        let base = self.mesh_base.as_ref()?.get(n)?.load(Acquire);
+        let bytes = self.raw_bytes.as_ref()?.get(n)?.load(Acquire);
+        (base != 0 && bytes != 0).then_some((base, u64::from(bytes)))
+    }
+}
+
+impl Heap {
+    fn property_at<'a, T>(
+        &self,
+        values: &'a [T],
+        at: D3D12_CPU_DESCRIPTOR_HANDLE,
+    ) -> Option<&'a T> {
+        let offset = at.ptr.checked_sub(self.cpu)?;
+        if !offset.is_multiple_of(self.step) {
+            return None;
+        }
+        values.get(offset / self.step)
+    }
+}
+
+#[test]
+fn deferred_marker_is_opt_in_and_cleared_on_slot_reuse() {
+    assert!(Properties::new(2, false, false, false).is_none());
+    let lengths = Properties::new(2, true, false, false).unwrap();
+    assert!(lengths.single_level.is_none());
+    assert!(lengths.mesh_base.is_none());
+    let sampled = Properties::new(2, false, true, false).unwrap();
+    assert!(sampled.raw_bytes.is_none());
+    let both = Properties::new(2, true, true, false).unwrap();
+    let flags = both.single_level.as_ref().unwrap();
+    let sizes = both.raw_bytes.as_ref().unwrap();
+    flags[0].store(true, Release);
+    sizes[1].store(64, Release);
+    both.clear(0);
+    assert!(!flags[0].load(Acquire));
+    assert_eq!(sizes[1].load(Acquire), 64);
+    both.clear(1);
+    assert_eq!(sizes[1].load(Acquire), 0);
+}
+
+/// Called only at creation of actual texture SRVs, after format and view
+/// fixes. Use the final descriptor, never an earlier title texture record.
+pub(super) fn note_sampled(
+    at: D3D12_CPU_DESCRIPTOR_HANDLE,
+    texture: &ID3D12Resource,
+    desc: Option<&D3D12_SHADER_RESOURCE_VIEW_DESC>,
+) {
+    let Some(heap) = heap() else { return };
+    let Some(flags) = heap
+        .properties
+        .as_ref()
+        .and_then(|p| p.single_level.as_ref())
+    else {
+        return;
+    };
+    let Some(flag) = heap.property_at(flags, at) else {
+        return;
+    };
+    let proven = crate::native_pass::deferred::single_level(desc, || {
+        // SAFETY: the view has just been created from this live texture.
+        unsafe { texture.GetDesc() }
+    });
+    flag.store(proven, Release);
+}
+
+/// Only the ordinary bind of the original staging region guarantees this
+/// immutable slot remains live through command execution.
+pub(crate) fn single_level(index: u32) -> Option<bool> {
+    Some(
+        heap()?
+            .properties
+            .as_ref()?
+            .single_level
+            .as_ref()?
+            .get(numbered(index)?)?
+            .load(Acquire),
+    )
+}
+
+fn exact_raw_bytes(requested: u32, actual: u32, shift: u32) -> Option<u32> {
+    if requested != actual || !matches!(shift, 0 | 4 | 8 | 12) {
+        return None;
+    }
+    actual
+        .checked_mul(4)?
+        .checked_sub(shift)
+        .filter(|n| *n != 0)
+}
+
+/// A shared backing allocation may extend beyond the resource whose bytes
+/// are refreshed. Count only bytes after the raw descriptor's alignment bias.
+fn raw_in_resource(first: u64, requested: u32, shift: u32, offset: u64, len: u64) -> Option<()> {
+    let start = first.checked_mul(4)?;
+    let end = start.checked_add(u64::from(requested) * 4)?;
+    (start.checked_add(u64::from(shift))? >= offset && end <= offset.checked_add(len)?)
+        .then_some(())
+}
+
+/// Called after a successful, untyped SRV write. Non-staged destinations
+/// and descriptors not fully backed by the resource supply no length.
+pub(super) fn note_raw_written(
+    at: D3D12_CPU_DESCRIPTOR_HANDLE,
+    first: u64,
+    requested: u32,
+    actual: u32,
+    shift: u32,
+    offset_bytes: u64,
+    len: u64,
+    buffer: &ID3D12Resource,
+) {
+    let Some(heap) = heap() else { return };
+    let Some(properties) = heap.properties.as_ref() else { return };
+    let Some(sizes) = properties.raw_bytes.as_ref() else {
+        return;
+    };
+    if let Some(size) = heap.property_at(sizes, at) {
+        let bytes = raw_in_resource(first, requested, shift, offset_bytes, len)
+            .and_then(|()| exact_raw_bytes(requested, actual, shift));
+        size.store(bytes.unwrap_or(0), Release);
+        if let Some(bases) = &properties.mesh_base
+            && let Some(base) = heap.property_at(bases, at)
+        {
+            let address = bytes.and_then(|bytes| {
+                // SAFETY: srv() just wrote this raw view on this live buffer.
+                let gpu = unsafe { buffer.GetGPUVirtualAddress() };
+                mesh_base(gpu, first, bytes, shift)
+            });
+            base.store(address.unwrap_or(0), Release);
+        }
+    }
+}
+
+// The root is the descriptor start, never the containing buffer's start.
+// Leave shifted, truncated and unaligned views on the bounded path.
+fn mesh_base(gpu: u64, first: u64, bytes: u32, shift: u32) -> Option<u64> {
+    let base = gpu.checked_add(first.checked_mul(4)?)?;
+    base.checked_add(u64::from(bytes))?;
+    (gpu != 0 && shift == 0 && bytes != 0 && base.is_multiple_of(16)).then_some(base)
+}
+
+/// Requires a live staged slot in the bound heap and a matching t253 shift.
+pub(super) fn mesh_window(index: u32) -> Option<(u64, u64)> {
+    heap()?.properties.as_ref()?.mesh_window(numbered(index)?)
+}
+
+#[test]
+fn mesh_staged_base_requires_a_complete_aligned_view_and_clears_on_reuse() {
+    assert_eq!(mesh_base(0x1000, 8, 640, 0), Some(0x1020));
+    assert_eq!(mesh_base(0, 8, 640, 0), None);
+    assert_eq!(mesh_base(0x1000, 8, 0, 0), None);
+    assert_eq!(mesh_base(0x1000, 9, 640, 0), None);
+    assert_eq!(mesh_base(0x1000, 8, 640, 4), None);
+    assert_eq!(mesh_base(0x1000, u64::MAX, 640, 0), None);
+    assert_eq!(mesh_base(u64::MAX - 15, 0, 640, 0), None);
+    let props = Properties::new(2, false, false, true).unwrap();
+    let sizes = props.raw_bytes.as_ref().unwrap();
+    let bases = props.mesh_base.as_ref().unwrap();
+    sizes[1].store(640, Release);
+    assert_eq!(props.mesh_window(1), None);
+    bases[1].store(0x1020, Release);
+    assert_eq!(props.mesh_window(1), Some((0x1020, 640)));
+    assert_eq!(props.mesh_window(2), None);
+    props.clear(0);
+    assert_eq!(props.mesh_window(1), Some((0x1020, 640)));
+    props.clear(1);
+    assert_eq!(props.mesh_window(1), None);
+    sizes[1].store(1320, Release);
+    assert_eq!(props.mesh_window(1), None);
+}
+
+#[test]
+fn staged_size_is_limited_to_the_refreshed_resource() {
+    // The physical backing covers all of these windows.
+    assert_eq!(raw_in_resource(0, 128, 0, 0, 512), Some(()));
+    assert_eq!(raw_in_resource(128, 128, 0, 0, 512), None);
+    assert_eq!(raw_in_resource(4, 128, 0, 0, 512), None);
+    assert_eq!(raw_in_resource(4, 131, 12, 28, 512), Some(()));
+    assert_eq!(raw_in_resource(4, 131, 12, 28, 511), None);
+    assert_eq!(raw_in_resource(4, 131, 8, 28, 512), None);
+    assert_eq!(raw_in_resource(u64::MAX, 128, 0, 0, 512), None);
+    assert_eq!(raw_in_resource(u64::MAX / 4, 128, 0, 0, 512), None);
+    assert_eq!(raw_in_resource(0, 128, 0, 1, u64::MAX), None);
+}
+
+#[test]
+fn staged_size_requires_an_unclipped_raw_descriptor() {
+    for bias in [0, 4, 8, 12] {
+        let count = (196608 + bias) / 4;
+        assert_eq!(exact_raw_bytes(count, count, bias), Some(196608));
+        assert_eq!(exact_raw_bytes(count, count - 1, bias), None);
+        assert_eq!(exact_raw_bytes(count, count + 1, bias), None);
+    }
+    assert_eq!(exact_raw_bytes(0, 0, 0), None);
+    assert_eq!(exact_raw_bytes(2, 2, 12), None);
+    assert_eq!(exact_raw_bytes(128, 128, 3), None);
+    assert_eq!(exact_raw_bytes(u32::MAX, u32::MAX, 4), None);
+}
+
+/// Only valid while the ordinary bind holds this staged descriptor in the
+/// original region. Pair with HostHeap::staged_shift on that same heap.
+pub(crate) fn raw_bytes(index: u32) -> Option<u32> {
+    let size = heap()?
+        .properties
+        .as_ref()?
+        .raw_bytes
+        .as_ref()?
+        .get(numbered(index)?)?
+        .load(std::sync::atomic::Ordering::Acquire);
+    (size != 0).then_some(size)
+}
+
 /// Where staging slot `slot` is.
 fn cpu(heap: &Heap, slot: u32) -> D3D12_CPU_DESCRIPTOR_HANDLE {
     D3D12_CPU_DESCRIPTOR_HANDLE {
@@ -282,6 +539,8 @@ unsafe impl Sync for Staged {}
 impl Drop for Staged {
     fn drop(&mut self) {
         if let Some(heap) = heap() {
+            #[cfg(feature = "diagnostics")]
+            crate::shows::returning([cpu(heap, self.slot).ptr]);
             heap.free
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -492,6 +751,8 @@ impl Drop for Ended {
         if let Some(heap) = heap()
             && !slots.is_empty()
         {
+            #[cfg(feature = "diagnostics")]
+            crate::shows::returning(slots.iter().map(|&slot| cpu(heap, slot).ptr));
             for &slot in &slots {
                 heap.framed[slot as usize].store(std::ptr::null_mut(), Relaxed);
             }
@@ -1947,6 +2208,9 @@ fn make_kept(view: View, key: u64) -> Result<Arc<Kept>, Got> {
     }
     // With the bytes its raw view begins early by, for the slot's entry in
     // the heap's table of shifts.
+    if let Some(p) = &heap.properties {
+        p.clear(slot);
+    }
     let resource = match super::host::make(&view, at) {
         Some((resource, shift)) => {
             super::host::write_shift(heap.shifts.as_deref(), heap.base + slot, shift);
@@ -2230,6 +2494,9 @@ impl Mine {
             crate::nullviews::clear();
             crate::nullviews::path(crate::nullviews::PATH_LIST);
         }
+        if let Some(p) = &heap.properties {
+            p.clear(slot);
+        }
         let Some((resource, shift)) = super::host::make(&view, cpu(heap, slot)) else {
             self.slots.push(slot);
             count(N::Refused + refused_kind(&view));
@@ -2374,20 +2641,29 @@ pub(crate) fn sweep() {
     static SWEPT: AtomicU64 = AtomicU64::new(0);
     let frame = crate::frame::current();
     let last = SWEPT.load(Relaxed);
-    if frame < last + SWEEP_FRAMES
+    let incremental = crate::runtime_v6::reclaim() && !crate::cardmem::recovering();
+    let period = if incremental { 1 } else { SWEEP_FRAMES };
+    if frame < last + period
         || SWEPT
             .compare_exchange(last, frame, Relaxed, Relaxed)
             .is_err()
     {
         return;
     }
+    // Advance only when a sweep actually runs. Frames can be skipped
+    // while work is in flight, so frame modulo alone can starve a stripe.
+    static CURSOR: AtomicU64 = AtomicU64::new(0);
+    let (offset, stride) = if incremental {
+        ((CURSOR.fetch_add(1, Relaxed) % SWEEP_FRAMES) as usize, SWEEP_FRAMES as usize)
+    } else { (0, 1) };
     let now = frame + 1;
     for (table, ranged, let_go) in [
         (&TABLE, &RANGED, N::LetGo),
         (&PLACED_TABLE, &RANGED_ENTRIES, N::LetGoPlaced),
     ] {
-        for (p, page) in table.0.iter().enumerate() {
+        for (p, page) in table.0.iter().enumerate().skip(offset).step_by(stride) {
             let Some(page) = page.get() else { continue };
+            if incremental { crate::runtime_v6::SWEEP_PAGES.fetch_add(1, Relaxed); }
             for (n, e) in page.iter().enumerate() {
                 let used = e.used.load(Relaxed);
                 if used == 0 {
@@ -2425,7 +2701,7 @@ pub(crate) fn sweep() {
             }
         }
     }
-    for shared in &SHARED {
+    for shared in SHARED.iter().skip(offset).step_by(stride) {
         // (Retired and let go after the locks.)
         let mut gone: Vec<Arc<Kept>> = Vec::new();
         let mut unindexed: Vec<Arc<Kept>> = Vec::new();
@@ -2454,6 +2730,7 @@ pub(crate) fn sweep() {
         retire_all(gone.into_iter().map(Ended::Kept));
         drop(unindexed);
     }
+    if offset != 0 { return; }
     // Threads that make views of per-frame memory no more: their sets end.
     let mines: Vec<Arc<Mutex<Mine>>> = MINES.lock().unwrap_or_else(|e| e.into_inner()).clone();
     for mine in mines {

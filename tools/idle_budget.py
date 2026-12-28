@@ -5,12 +5,13 @@ graphics/compute clock. They do not measure a completely idle adapter.
 The smaller tables overlap that partition. No predicted FPS is reported.
 """
 import argparse
+from bisect import bisect_right
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
 
 from gpu_profile import metrics
-from producer_profile import distribution, timeline
+from producer_profile import distribution, graphics_trace, windows
 from record_budget import describe
 from task_profile import intersections, length, merged
 
@@ -194,18 +195,78 @@ def budget(data, groups, unsent, lo, hi, frames, *, pipelines=()):
                 recording=describe(data, exposure, empty, pending, lo, hi, frames))
 
 
-def report(folder, *, bound_unpaired=False):
+def clock_bounds(trace):
+    """Bound a constant excess of graphics-list timestamps over the CPU clock.
+
+    An observed idle stretch starts after the previous submission completed.
+    Its end is reported just after a new send. Require an unambiguous pair
+    of consecutive graphics sends surrounding the start. In the opposite
+    direction no list can begin before its sender's B record. These are
+    sensitivity bounds, not a measurement of the driver's clock offset.
+    """
+    lo, hi = trace.lo, trace.hi
+    records = trace.data.sends
+    if any(q for (q, _), (_, t, _) in records.items() if lo <= t <= hi):
+        raise ValueError("clock bounds require graphics-only submissions")
+    ordered = sorted((t, sid) for (q, sid), (_, t, _) in records.items() if not q)
+    times = [t for t, _ in ordered]
+    ends, leads = {}, {}
+    for start, end, sid, _ in trace.batch:
+        ends[sid] = max(ends.get(sid, end), end)
+        producer = records.get((0, sid))
+        if producer is None:
+            if lo <= trace.wall(start) <= hi:
+                raise ValueError("missing producer send")
+            continue
+        if lo <= producer[1] <= hi and sid not in leads:
+            send = trace.sends.get((0, sid))
+            if not send or not send[0] or send[1] != producer[2]:
+                raise ValueError("unmatched graphics send")
+            leads[sid] = trace.wall(start) - max(producer[1], trace.wall(send[0]))
+    lower = []
+    for a, b, _, queue in trace.data.tasks.idle:
+        if queue or not lo <= a < b <= hi:
+            continue
+        i = bisect_right(times, a)
+        if not i or bisect_right(times, b) != i+1 or times[i-1] >= a:
+            continue
+        previous, current = ordered[i-1][1], ordered[i][1]
+        if previous in leads and current in leads and previous < current:
+            lower.append(trace.wall(ends[previous])-a)
+    if not lower or not leads:
+        raise ValueError("no matched graphics idle intervals")
+    low, high = max(lower), min(leads.values())
+    if low > high:
+        raise ValueError("inconsistent graphics clock bounds")
+    return dict(lower_us=low, upper_us=high, matched_idle=len(lower), sends=len(leads))
+
+
+def report(folder, *, bound_unpaired=False, clock_sensitivity=False):
     extended = {}
-    data, groups, unsent, _, lo, hi, frames, error = timeline(
+    trace = graphics_trace(
         folder, bound_unpaired=bound_unpaired, extended=extended, members=True)
-    return dict(presents=frames, calibration_p99_us=error, records=data.counts,
-                pipeline_rows=len(extended.get("P", ())),
-                **budget(data, groups, unsent, lo, hi, frames, pipelines=extended.get("P", ())))
+    pipelines = extended.get("P", ())
+    data, groups, unsent, _, lo, hi, frames, error = windows(trace)
+    result = dict(presents=frames, calibration_p99_us=error, records=data.counts,
+                  pipeline_rows=len(pipelines),
+                  **budget(data, groups, unsent, lo, hi, frames, pipelines=pipelines))
+    if clock_sensitivity:
+        bounds = clock_bounds(trace)
+        for which in ("lower", "upper"):
+            gaps = Counter()
+            _, groups, unsent, *_ = windows(trace, bounds[which + "_us"], gaps)
+            checks = budget(data, groups, unsent, lo, hi, frames, pipelines=pipelines)
+            bounds[which] = dict(gaps_ms=metrics(gaps, frames), **checks)
+        result["clock_sensitivity"] = bounds
+    return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--bound-unpaired", action="store_true")
+    parser.add_argument("--clock-sensitivity", action="store_true",
+                        help="Also replay both bounds on graphics list timestamp bias.")
     args = parser.parse_args()
-    print(json.dumps(report(args.folder, bound_unpaired=args.bound_unpaired), indent=2))
+    print(json.dumps(report(args.folder, bound_unpaired=args.bound_unpaired,
+                            clock_sensitivity=args.clock_sensitivity), indent=2))

@@ -13,7 +13,7 @@ symbols: ["VINT_KEPT_MIPS_ADAPTIVE","VINT_KEPT_MIPS_MB","AdaptiveLimit","Store::
 
 Set `VINT_KEPT_MIPS_ADAPTIVE=1` on the child process and leave `VINT_KEPT_MIPS_MB` unset. Remove both variables and restart for the original target/24 limit (128–512 MiB). An explicit numeric MiB setting wins, including zero for unlimited size subject to the existing memory pressure checks. These switches govern the store of released mip textures available for reuse. They leave texture detail, live resources, submission order and descriptor visibility unchanged.
 
-The [policy](../../crates/vint-gpu/src/mips.rs#L3314) starts at the original limit and uses the same cached [local memory figures](../../crates/vint-gpu/src/cardmem.rs#L253) as [Store::trim](../../crates/vint-gpu/src/mips.rs#L1988). All sizes below are MiB. Use the effective process budget, which can change as other applications consume VRAM.
+The [policy](../../crates/vint-gpu/src/mips.rs#L4362) starts at the original limit and uses the same cached [local memory figures](../../crates/vint-gpu/src/cardmem.rs#L253) as [Store::trim](../../crates/vint-gpu/src/mips.rs#L2865). All sizes below are MiB. Use the effective process budget, which can change as other applications consume VRAM.
 
 - Subtract the [margin](../../crates/vint-gpu/src/cardmem.rs#L122) (greater of 256 or 1/16 of budget) from budget to get target. Subtract usage and [reserve](../../crates/vint-gpu/src/cardmem.rs#L131) (1/16 of budget clamped to 256–512) from target to get remaining room.
 - The upper bound is 1/6 of target rounded down in steps of 64, capped at 2,048 and floored at the original limit. Clamp to new bounds as the budget changes.
@@ -45,9 +45,9 @@ Full and filtered FPS are reciprocal mean present intervals for the indicated po
 
 ## Where submission time went
 
-On adaptive flights, [immediate mirrors](../../crates/vint-gpu/src/host.rs#L9200) took 2.72 and 3.03 ms per present, about 53–54% of the raw texture envelope. They processed 418 and 442 handles per present. Recording mip regions took 0.94 and 0.98 ms. Delayed flips took 0.15 ms each flight. Scanning lingering slots and unmaking expired ones together took 0.10–0.11 ms. Scratch clearing, unbind enqueue and event upload retirement together took under 0.004 ms. The first nonempty trim including its telemetry took about 0.012 ms per present. The outer stage residual was 0.14–0.15 ms including initial drains, uninstrumented work, rounding and tracing.
+On adaptive flights, [immediate mirrors](../../crates/vint-gpu/src/host.rs#L9711) took 2.72 and 3.03 ms per present, about 53–54% of the raw texture envelope. They processed 418 and 442 handles per present. Recording mip regions took 0.94 and 0.98 ms. Delayed flips took 0.15 ms each flight. Scanning lingering slots and unmaking expired ones together took 0.10–0.11 ms. Scratch clearing, unbind enqueue and event upload retirement together took under 0.004 ms. The first nonempty trim including its telemetry took about 0.012 ms per present. The outer stage residual was 0.14–0.15 ms including initial drains, uninstrumented work, rounding and tracing.
 
-Across all instrumented drain paths, [descriptor creation and updates](../../crates/vint-gpu/src/descriptor/host.rs#L1889) consumed 3.07 and 3.39 ms for 449 and 474 calls per present. These aggregates overlap the above stages. The biggest measured substage was [hold](../../crates/vint-gpu/src/texevents.rs#L2316) at 1.12 and 1.22 ms, followed by made-slot lock acquisition at 0.58 and 0.66 ms and event creation with bookkeeping at 0.56 and 0.60 ms. Record lookup and backing-resource updates were each about 0.11–0.13 ms. Lock acquisition includes uncontended calls and scheduling. Hold includes registry access and decisions.
+Across all instrumented drain paths, [descriptor creation and updates](../../crates/vint-gpu/src/descriptor/host.rs#L1931) consumed 3.07 and 3.39 ms for 449 and 474 calls per present. These aggregates overlap the above stages. The biggest measured substage was [hold](../../crates/vint-gpu/src/texevents.rs#L2372) at 1.12 and 1.22 ms, followed by made-slot lock acquisition at 0.58 and 0.66 ms and event creation with bookkeeping at 0.56 and 0.60 ms. Record lookup and backing-resource updates were each about 0.11–0.13 ms. Lock acquisition includes uncontended calls and scheduling. Hold includes registry access and decisions.
 
 Under 100 ms with ≥500 publications, adaptive flights had 123 and 140 intervals. Mirrors averaged 7.92 and 10.51 ms in these bursts, lock acquisition alone 2.64 and 3.62 ms across drain calls, and copy recording 5.39 and 5.56 ms. Per-present attribution uses completion timestamps. The intervals can include work for other frames.
 
@@ -55,7 +55,7 @@ Under 100 ms with ≥500 publications, adaptive flights had 123 and 140 interval
 
 See the follow-up [descriptor comparison](descriptors.md) for the implementation and measured effect.
 
-Split the registry lock wait from the body of `hold` and count repeated [queued mirrors](../../crates/vint-gpu/src/texevents.rs#L1732) per handle **and record generation**. Test reducing redundant registry work first. Key equality alone cannot establish that a slot still refers to the right resource across releases, remakes or deferred flips. Verify against existing descriptor and kept-texture diagnostics, draws and images. Maintain submission and lifetime ordering. No descriptor behaviour was changed here.
+Split the registry lock wait from the body of `hold` and count repeated [queued mirrors](../../crates/vint-gpu/src/texevents.rs#L1788) per handle **and record generation**. Test reducing redundant registry work first. Key equality alone cannot establish that a slot still refers to the right resource across releases, remakes or deferred flips. Verify against existing descriptor and kept-texture diagnostics, draws and images. Maintain submission and lifetime ordering. No descriptor behaviour was changed here.
 
 ## Validation limits
 

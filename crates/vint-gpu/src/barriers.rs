@@ -834,6 +834,62 @@ pub(crate) fn read(count: u32, groups: *const u8, read: &mut Read) {
     }
 }
 
+// Only adjacent transitions on disjoint, explicit rectangular ranges
+// may form a larger rectangle. Never consume an all-subresource token,
+// a flattened index, a split barrier or a discard. An exact duplicate
+// (including UAV -> UAV) deliberately remains two ordering operations.
+fn extend_transition(a: &mut Texture, b: Texture) -> bool {
+    if a.resource != b.resource || a.sync != b.sync || a.access != b.access
+        || a.layout != b.layout || a.flags != 0 || b.flags != 0
+        || a.sync.iter().any(|&s| s == SYNC_NONE || s & !SYNC_IMAGE != 0)
+        || a.layout.contains(&LAYOUT_UNDEFINED)
+    {
+        return false;
+    }
+    let mut axis = None;
+    for i in [0, 2, 4] {
+        let [x, n] = [a.sub[i], a.sub[i + 1]];
+        let [y, m] = [b.sub[i], b.sub[i + 1]];
+        if n == 0 || m == 0 || x.checked_add(n).is_none() || y.checked_add(m).is_none() {
+            return false;
+        }
+        if x != y || n != m {
+            if axis.is_some() || x + n != y {
+                return false;
+            }
+            axis = Some(i);
+        }
+    }
+    let Some(i) = axis else { return false };
+    a.sub[i + 1] += b.sub[i + 1];
+    true
+}
+
+// One side's execution scope is identical, and both access masks
+// match exactly. Unioning only the other side preserves every edge
+// without introducing a cross-product between unrelated producers and
+// consumers. Never span a second Barrier call or reorder its entries.
+fn extend_scope(a: &mut Global, b: Global) -> bool {
+    if a.access != b.access || a.access.contains(&ACCESS_NO_ACCESS)
+        || !a.known() || !b.known() || a.sync.contains(&SYNC_NONE) || b.sync.contains(&SYNC_NONE)
+    {
+        return false;
+    }
+    let i = if a.sync[0] == b.sync[0] { 1 } else if a.sync[1] == b.sync[1] { 0 } else { return false };
+    if a.sync[i] == SYNC_ALL || b.sync[i] == SYNC_ALL {
+        a.sync[i] = SYNC_ALL;
+    } else {
+        a.sync[i] |= b.sync[i];
+    }
+    true
+}
+
+fn pack_adjacent<T: Copy>(v: &mut Vec<T>, merge: fn(&mut T, T) -> bool) -> usize {
+    let original = v.len();
+    v.dedup_by(|next, prev| merge(prev, *next));
+    original - v.len()
+}
+
 impl Read {
     /// The kept entries that order execute-indirect after them also order
     /// the clamp's read of the record, a compute shader's (`crate::indirect`)
@@ -1279,6 +1335,19 @@ pub(crate) fn wait(list: &HostList, wait: Wait) {
     }
     #[cfg(feature = "diagnostics")]
     crate::passes::by(wait.site());
+    #[cfg(feature = "bench")]
+    let _light = crate::cardzones::lighting::barrier(
+        list,
+        if matches!(wait, Wait::ClampAfter) {
+            "clamp-wait"
+        } else {
+            "layer-wait"
+        },
+        1,
+        0,
+    );
+    #[cfg(feature = "bench")]
+    crate::host::overlap_audit::wait(list, || wait.global());
     record(&list.list7, &[wait.global()], &[]);
 }
 
@@ -1333,6 +1402,8 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
         read.widen();
         read.host_access();
         read.coalesce_globals();
+        #[cfg(feature = "bench")]
+        crate::host::overlap_audit::barrier(list, &read.kept, read.textures.len());
         #[cfg(feature = "diagnostics")]
         list.note_op(|| {
             let recorded = if read.kept.is_empty() && read.textures.is_empty() {
@@ -1368,9 +1439,20 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
                 both & (SYNC_ALL | SYNC_EXECUTE_INDIRECT | SYNC_COPY) != 0 || g.access[1] == ACCESS_COMMON
             });
         }
+        // Keep all logical subresource declarations and twin transfers
+        // above intact. Only compact the physical driver submission.
+        if crate::runtime_v9::barriers() && crate::perf_flags::barrier_dedup() {
+            let saved = pack_adjacent(&mut read.kept, extend_scope)
+                + pack_adjacent(&mut read.textures, extend_transition);
+            if saved != 0 && crate::play_profile::active() {
+                crate::runtime_v9::BARRIERS_SAVED.fetch_add(saved as u64, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
         if !(read.kept.is_empty() && read.textures.is_empty()) {
             #[cfg(feature = "diagnostics")]
             crate::passes::by(stats::SITE_TITLE);
+            #[cfg(feature = "bench")]
+            let _light = crate::cardzones::lighting::barrier(list, "enhanced", read.kept.len(), read.textures.len());
             record(&list.list7, &read.kept, &read.textures);
             #[cfg(feature = "diagnostics")]
             recorded(list, stats::SITE_TITLE);
@@ -1416,9 +1498,29 @@ pub(crate) fn title_transition(
     title_groups(list, 1, std::ptr::from_ref(&group).cast());
 }
 
+// A global barrier cannot transition COMMON to SHADER_RESOURCE. Keep
+// both sides layout-independent and limit only the consuming sync scope.
+const LIGHT_DECODE_WAIT: Global = Global {
+    sync: [SYNC_ALL, SYNC_COMPUTE_SHADING],
+    access: [ACCESS_COMMON, ACCESS_COMMON],
+};
+
+/// The title may have scoped the producer of A[27] only to pixel shading.
+/// The auxiliary light decode now also reads it from compute. Include this
+/// wait in the enclosing material command timestamp.
+pub(crate) fn before_light_decode(list: &HostList) {
+    let read = LIGHT_DECODE_WAIT;
+    debug_assert!(read.global_takes());
+    #[cfg(feature = "bench")]
+    crate::host::overlap_audit::wait(list, || read);
+    record(&list.list7, &[read], &[]);
+}
+
 /// The title's wait for earlier work (pipeline sync 0x420) on `list`: a
 /// global barrier ALL / COMMON to ALL / COMMON.
 pub(crate) fn sync_wait(list: &HostList) {
+    #[cfg(feature = "bench")]
+    crate::host::overlap_audit::wait(list, || FULL);
     #[cfg(feature = "diagnostics")]
     crate::passes::by(stats::SITE_SYNC);
     record(&list.list7, &[FULL], &[]);
@@ -2053,6 +2155,47 @@ mod tests {
     use super::*;
 
     #[test]
+    fn runtime_v9_transition_cover_is_exact_and_preserves_hazards() {
+        let base = Texture {
+            sync: [SYNC_COPY, SYNC_ALL_SHADING],
+            access: [ACCESS_COPY_DEST, ACCESS_SHADER_RESOURCE],
+            layout: [LAYOUT_COPY_DEST, LAYOUT_SHADER_RESOURCE],
+            resource: std::ptr::null_mut(),
+            sub: [0, 1, 0, 1, 0, 1],
+            flags: 0,
+        };
+        let second = Texture { sub: [1, 1, 0, 1, 0, 1], ..base };
+        let mut v = vec![base, second, Texture { sub: [2, 2, 0, 1, 0, 1], ..base }];
+        assert_eq!(pack_adjacent(&mut v, extend_transition), 2);
+        assert_eq!(v[0].sub, [0,4,0,1,0,1]);
+        for next in [
+            base, Texture { sub: WHOLE, ..base },
+            Texture { sub: [1,1,1,1,0,1], ..base },
+            Texture { sub: [1,0,0,0,0,0], ..base },
+            Texture { sub: [1,u32::MAX,0,1,0,1], ..base },
+            Texture { resource: std::ptr::dangling_mut::<u8>().cast(), ..second },
+            Texture { flags: 1, ..second },
+            Texture { access: [ACCESS_UNORDERED_ACCESS; 2], ..second },
+            Texture { layout: [LAYOUT_COMMON; 2], ..second },
+        ] {
+            let mut first = base;
+            assert!(!extend_transition(&mut first, next));
+            assert_eq!(first.sub, base.sub);
+        }
+    }
+
+    #[test]
+    fn runtime_v9_global_merges_only_one_side() {
+        let g = Global { sync: [SYNC_COMPUTE_SHADING, SYNC_COMPUTE_SHADING], access: [ACCESS_UNORDERED_ACCESS; 2] };
+        let mut a = g;
+        assert!(!extend_scope(&mut a, Global { sync: [0x10,0x10], ..g }));
+        assert!(!extend_scope(&mut a, Global { access: [ACCESS_SHADER_RESOURCE;2], ..g }));
+        assert!(extend_scope(&mut a, Global { sync: [0x10,SYNC_COMPUTE_SHADING], ..g }));
+        assert_eq!(a.sync, [0x10 | SYNC_COMPUTE_SHADING, SYNC_COMPUTE_SHADING]);
+        assert_eq!(a.access, g.access);
+    }
+
+    #[test]
     fn a_subresource_takes_the_last_barrier_that_covers_it() {
         // 4 mips x 3 slices x 1 plane.
         let shape = [4, 3, 1];
@@ -2072,6 +2215,18 @@ mod tests {
         assert_eq!(resolve_subresource_layout(shape, 0, entries, 11), Some(6));
         assert_eq!(resolve_subresource_layout(shape, 0, entries, 12), None);
         assert!(!holds(3, ACCESS_COPY_SOURCE) && holds(7, ACCESS_COPY_SOURCE));
+    }
+
+    #[test]
+    fn light_decoder_waits_for_producers_without_requesting_a_layout_change() {
+        assert!(LIGHT_DECODE_WAIT.global_takes());
+        assert!(LIGHT_DECODE_WAIT.known());
+        assert_eq!(LIGHT_DECODE_WAIT.sync, [SYNC_ALL, SYNC_COMPUTE_SHADING]);
+        assert!(!LIGHT_DECODE_WAIT.orders_indirect());
+        assert!(!Global {
+            access: [ACCESS_COMMON, ACCESS_SHADER_RESOURCE],
+            ..LIGHT_DECODE_WAIT
+        }.global_takes());
     }
 
     #[test]

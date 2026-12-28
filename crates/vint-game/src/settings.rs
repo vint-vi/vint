@@ -26,12 +26,19 @@ pub enum Kind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
     /// A field of the title's settings block, at this offset.
-    Field { at: usize, kind: Kind },
+    Field {
+        at: usize,
+        kind: Kind,
+    },
     /// Render size as a fraction of the output size (`vint_gpu::dlss::preset_size`).
     UpscalePreset,
     /// The driver's low latency mode (`vint_gpu::reflex`): 0 off, 1 on,
     /// 2 on with boost.
     Reflex,
+    /// Presentation deadlines for original frames and FSR 2x.
+    FramePacing,
+    /// Live, opt-in bounded delay for a capped AMD FSR 2x presentation.
+    FgReserve,
     /// What answers the title's upscaler (`vint_gpu::dlss`): 0 the
     /// title's own, 1 DLSS, 2 FSR, 3 XeSS.
     Upscaler,
@@ -40,6 +47,12 @@ pub enum Target {
     Sharpening,
     /// Live exposure brightness offset in EV (`vint_gpu::planes`): -2.0 to +2.0.
     Exposure,
+    /// Live display policy and scene / interface calibration.
+    HdrMode,
+    HdrMapper,
+    HdrPeak,
+    HdrGame,
+    HdrUi,
     /// The window as a borderless one over its monitor (`vint_gpu::host::ask_borderless`):
     /// 0 off, 1 on.
     Borderless,
@@ -60,6 +73,7 @@ pub enum Target {
     /// AMD Anti-Lag 2 (`vint_gpu::antilag::ask`): 0 off, 1 on. Taken at the next frame start.
     AntiLag,
     /// AMD FSR Ray Regeneration for eligible reflections. The launcher supplies the default.
+    RainFix,
     RayRegeneration,
     /// Select the title's focus radius or a checked, zero-radius shader.
     DepthOfField,
@@ -85,7 +99,10 @@ pub enum Target {
     /// A size, two u32 fields of the title's settings block: the width at
     /// `width_at`, the height at `height_at`. Its choices' values are
     /// [`size`]'s.
-    OutputSize { width_at: usize, height_at: usize },
+    OutputSize {
+        width_at: usize,
+        height_at: usize,
+    },
 }
 
 impl Target {
@@ -103,9 +120,17 @@ impl Target {
             Target::Exposure => Some("0.0 EV"),
             Target::Borderless => Some("as the window is (Alt+Enter switches)"),
             Target::Reflex | Target::DualSense => Some("on"),
-            Target::FrameGen
+            Target::HdrMode
+            | Target::HdrMapper
+            | Target::HdrPeak
+            | Target::HdrGame
+            | Target::HdrUi
+            | Target::FrameGen
+            | Target::FramePacing
+            | Target::FgReserve
             | Target::Ultrawide
             | Target::AntiLag
+            | Target::RainFix
             | Target::RayRegeneration
             | Target::DepthOfField
             | Target::Vignette
@@ -168,6 +193,8 @@ pub enum Page {
     Picture,
     /// Fields the title reads whose effect on this host is not known.
     Untested,
+    /// Optional experiments in the host renderer.
+    Experiments,
 }
 
 /// One value offered: its text in the file and the menu, and the number
@@ -200,6 +227,39 @@ const fn c(text: &'static str, value: f64) -> Choice {
     Choice { text, value }
 }
 
+// Keep the menu, file parser and launcher on the same integer range.
+// Static decimal labels avoid allocating strings during menu updates.
+const RATE_LABELS: [[u8; 4]; 1001] = {
+    let mut labels = [[b'0'; 4]; 1001];
+    let mut i = 0;
+    while i < labels.len() {
+        let mut n = i;
+        let mut digit = 4;
+        while n > 0 {
+            digit -= 1;
+            labels[i][digit] += (n % 10) as u8;
+            n /= 10;
+        }
+        i += 1;
+    }
+    labels
+};
+
+const RATES: [Choice; 1001] = {
+    let mut rates = [c("0", 0.0); 1001];
+    let mut i = 1;
+    while i < rates.len() {
+        let digits = i.ilog10() as usize + 1;
+        let label = RATE_LABELS[i].split_at(4 - digits).1;
+        let Ok(text) = std::str::from_utf8(label) else {
+            panic!("non-decimal rate");
+        };
+        rates[i] = c(text, i as f64);
+        i += 1;
+    }
+    rates
+};
+
 // Only for numbers spelled exactly as they appear in the settings file.
 // Signed exposure labels and named presets have their own spellings.
 macro_rules! numbers {
@@ -208,6 +268,7 @@ macro_rules! numbers {
     };
 }
 
+const HDR_WHITES: &[Choice] = numbers![80, 100, 120, 140, 150, 160, 180, 200, 203, 220, 240, 250, 260, 280, 300, 325, 350, 375, 400, 450, 500];
 const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
 const LOD_SCALE: &[Choice] = numbers![0.25, 0.5, 0.75, 1, 1.5, 2, 4];
 /// The title's quality levels (its enum table 0x146D70D18 also has
@@ -248,8 +309,8 @@ const fn untested(
 /// title's graphics, advanced graphics and video parts: what the layer's
 /// presentation decides on this host (adapter and output, the other
 /// resolutions, refresh rate, the window, triple buffering) and the HDR
-/// fields (the layer presents HDR10 from `VINT_HDR` and
-/// `VINT_HDR_PAPER_WHITE`, and places SDR content at that white).
+/// fields. HDR here controls the host display transform and SDR interface
+/// independently of the game's own rendering settings.
 pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "language",
@@ -320,7 +381,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_rate",
         page: Page::Picture,
         label: "Frame-rate cap",
-        about: "Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.",
+        about: "Displayed FPS including generated frames. 0 removes the cap.",
         // video.frameRateLimit: frame_settings_apply_display_q makes the
         // target interval and the game timer's least step from it at
         // every apply.
@@ -328,7 +389,7 @@ pub const SETTINGS: &[Setting] = &[
         // 0: no cap (the title then paces by its sync interval, at the display's refresh with 1). The layer's own
         // cap (`vint_gpu::frame::ask_cap`) follows the line, so the rates that are no whole fraction of the display
         // (40, 45, 70, 75) hold too.
-        choices: numbers![0, 30, 40, 45, 60, 70, 75, 90, 120, 240],
+        choices: &RATES,
         when: When::Now,
         env: Some("VINT_FRAME_RATE"),
     },
@@ -367,6 +428,16 @@ pub const SETTINGS: &[Setting] = &[
         // off: the title's own upscaler in place of FSR (`vint_gpu::dlss::ask_upscaler`), at the frame reset too.
         choices: &[c("off", 0.0), c("3.1", 31.0), c("4.1", 41.0)],
         when: When::Reset,
+        env: None,
+    },
+    Setting {
+        key: "rain_fix",
+        page: Page::Picture,
+        label: "Free-roam rain fix",
+        about: "Restore rain for wet weather in free roam. Default follows the launcher.",
+        target: Target::RainFix,
+        choices: SWITCH,
+        when: When::Now,
         env: None,
     },
     Setting {
@@ -499,6 +570,56 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("VINT_EXPOSURE"),
     },
     Setting {
+        key: "hdr_mode",
+        page: Page::Picture,
+        label: "HDR output",
+        about: "Auto follows Windows HDR for native HDR scenes. On also puts an SDR game on an HDR display at paper white. Restart for native HDR after an SDR start.",
+        target: Target::HdrMode,
+        choices: &[c("auto", 2.0), c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "hdr_tonemap",
+        page: Page::Picture,
+        label: "HDR tone mapper",
+        about: "Game keeps the original look. RenoDX maps each channel, RenoDRT maps luminance. PsychoV uses perception, ACES is filmic and Neutral softens highlights.",
+        target: Target::HdrMapper,
+        choices: &[c("game", 0.0), c("renodx", 1.0), c("renodrt", 2.0), c("psychov", 3.0), c("aces", 4.0), c("neutral", 5.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "hdr_peak",
+        page: Page::Picture,
+        label: "HDR peak (nits)",
+        about: "Auto reads the current display. Override only if Windows reports the wrong peak brightness.",
+        target: Target::HdrPeak,
+        choices: &[c("auto", 0.0), c("200", 200.0), c("250", 250.0), c("300", 300.0), c("350", 350.0), c("400", 400.0), c("450", 450.0), c("500", 500.0), c("550", 550.0), c("600", 600.0), c("650", 650.0), c("700", 700.0), c("750", 750.0), c("800", 800.0), c("850", 850.0), c("900", 900.0), c("950", 950.0), c("1000", 1000.0), c("1050", 1050.0), c("1100", 1100.0), c("1200", 1200.0), c("1300", 1300.0), c("1400", 1400.0), c("1500", 1500.0), c("1600", 1600.0), c("1800", 1800.0), c("2000", 2000.0), c("2500", 2500.0), c("3000", 3000.0), c("4000", 4000.0), c("6000", 6000.0), c("10000", 10000.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "hdr_game_white",
+        page: Page::Picture,
+        label: "Scene white (nits)",
+        about: "Adjust scene brightness independently of the interface. 203 nits is the reference.",
+        target: Target::HdrGame,
+        choices: HDR_WHITES,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "hdr_ui_white",
+        page: Page::Picture,
+        label: "UI white (nits)",
+        about: "Set the brightness of separate menus, HUD and overlays on HDR displays.",
+        target: Target::HdrUi,
+        choices: HDR_WHITES,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "borderless",
         page: Page::Picture,
         label: "Borderless fullscreen",
@@ -521,6 +642,16 @@ pub const SETTINGS: &[Setting] = &[
             c("borderless", 1.0),
             c("fullscreen", 2.0),
         ],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fg_reserve",
+        page: Page::Experiments,
+        label: "FSR pacing reserve",
+        about: "Capped Smooth FSR 2x on the AMD swap chain. Holds early frames for up to 4 ms to reduce jitter. Can add input delay.",
+        target: Target::FgReserve,
+        choices: SWITCH,
         when: When::Now,
         env: None,
     },
@@ -567,6 +698,16 @@ pub const SETTINGS: &[Setting] = &[
             c("fsr 4 2x", 3.0),
             c("fsr 3.1 2x", 2.0),
         ],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "frame_pacing",
+        page: Page::Picture,
+        label: "Frame pacing",
+        about: "Smooth delays presentation for steadier timing with frame generation off or FSR 2x. Immediate minimizes input delay.",
+        target: Target::FramePacing,
+        choices: &[c("immediate", 0.0), c("smooth", 1.0)],
         when: When::Now,
         env: None,
     },

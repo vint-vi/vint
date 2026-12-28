@@ -129,7 +129,17 @@ pub fn playstation_names() -> bool {
     match layout() {
         1 => false,
         2 => true,
-        _ => info().kind == Kind::PlayStation,
+        _ => {
+            static FORCED: std::sync::LazyLock<Option<bool>> = std::sync::LazyLock::new(|| {
+                std::env::var("VINT_PROMPTS")
+                    .ok()
+                    .as_deref()
+                    .and_then(vint_game::prompts::playstation_override)
+            });
+            FORCED
+                .or_else(super::prompt::sony_layout)
+                .unwrap_or_else(|| info().kind == Kind::PlayStation)
+        }
     }
 }
 

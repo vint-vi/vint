@@ -54,6 +54,9 @@ use super::Shader;
 use super::host::GraphicsState;
 use super::learned::History;
 
+#[cfg(all(test, windows))]
+pub(super) mod audit;
+
 const FILE: &str = "created-pipelines.bin";
 const TAG: &[u8; 8] = b"VICPSOS1";
 /// The containers of the listed creations' shaders, each behind its length.
@@ -192,6 +195,7 @@ struct Batch {
     drawn: Vec<String>,
     hots: Vec<String>,
     learned: History,
+    demand: Vec<super::predictive::Demand>,
 }
 
 impl Batch {
@@ -200,6 +204,7 @@ impl Batch {
             || !self.shaders.is_empty()
             || !self.quads.is_empty()
             || !self.used.is_empty()
+            || !self.demand.is_empty()
             || !self.drawn.is_empty()
             || !self.hots.is_empty()
             || self.learned.counts() != (0, 0)
@@ -210,6 +215,7 @@ impl Batch {
         self.shaders.append(&mut later.shaders);
         self.quads.append(&mut later.quads);
         self.used.append(&mut later.used);
+        self.demand.append(&mut later.demand);
         self.drawn.append(&mut later.drawn);
         self.hots.append(&mut later.hots);
         self.learned.extend(&later.learned);
@@ -244,7 +250,12 @@ pub(crate) fn note(key: &str, record: &Record, shaders: &[Arc<Shader>]) {
 
 /// Keep the first request and its related history in one writer snapshot.
 /// A quad has one logical key and exactly one parent.
-pub(super) fn note_used(key: &str, graphics: bool, parent: Option<&str>) {
+pub(super) fn note_used(
+    key: &str,
+    graphics: bool,
+    parent: Option<&str>,
+    demand: Option<super::predictive::Demand>,
+) {
     if super::blobs::dir().is_none() {
         return;
     }
@@ -252,6 +263,7 @@ pub(super) fn note_used(key: &str, graphics: bool, parent: Option<&str>) {
     let noted = noted.get_or_insert_with(Noted::default);
     if noted.used.insert(key.to_owned()) {
         noted.fresh.used.push(key.to_owned());
+        noted.fresh.demand.extend(demand);
         if graphics {
             noted.fresh.drawn.push(key.to_owned());
             noted.fresh.hots.push(key.to_owned());
@@ -460,7 +472,9 @@ pub(crate) fn save() -> Option<std::io::Result<(usize, usize)>> {
         std::mem::take(fresh)
     };
     let result = batch.save(dir, &mut disk);
-    if result.is_err() {
+    if result.is_ok() {
+        super::predictive::checkpoint(dir, &batch.demand);
+    } else {
         let mut noted = NOTED.lock().unwrap_or_else(|e| e.into_inner());
         batch.retry(&mut noted.get_or_insert_with(Noted::default).fresh);
     }

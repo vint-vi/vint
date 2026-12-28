@@ -403,6 +403,16 @@ pub fn handle_window_message(
         return false;
     }
 
+    if matches!(
+        message,
+        wm::WM_LBUTTONDOWN
+            | wm::WM_RBUTTONDOWN
+            | wm::WM_MBUTTONDOWN
+            | wm::WM_XBUTTONDOWN
+            | wm::WM_MOUSEWHEEL
+    ) {
+        super::prompt::keyboard();
+    }
     match message {
         wm::WM_KILLFOCUS | wm::WM_NCDESTROY => {
             set_capture(hwnd, false);
@@ -495,6 +505,9 @@ pub fn handle_window_message(
                 if raw.header.dwType == RIM_TYPEMOUSE {
                     let m = unsafe { raw.data.mouse };
                     if (m.usFlags & 1) == 0 {
+                        if m.lLastX != 0 || m.lLastY != 0 {
+                            super::prompt::keyboard();
+                        }
                         // Relative motion
                         RAW_DX.fetch_add(m.lLastX, Ordering::Relaxed);
                         RAW_DY.fetch_add(m.lLastY, Ordering::Relaxed);

@@ -2,7 +2,7 @@
 id: "effects"
 title: "Picture controls, temporal history and FSR Ray Regeneration"
 kind: "observation"
-revision: "3b97bc37fdca6be84b7e2a239c64eaed615ffdb5cedb55a688f199f4e58b2e28"
+revision: "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a"
 tags: ["image quality","depth of field","circle of confusion","autofocus","vignette","TAA","heat haze","motion blur","reflections","RT denoising","FSR Ray Regeneration","jitter","temporal history"]
 symbols: ["VINT_DOF","VINT_VIGNETTE","VINT_TEMPORAL_AA","VINT_HEAT_HAZE","temporal_aa","heat_haze","taa","motion_blur","motion_blur_scale","motion_blur_limit","screenfx::from_env","nodof::disabled_container","temporal_aa::disabled_container","heat_haze::disabled_container","picture_program::variant","reset_frame","DispatchUpscale","ffxDispatchDescDenoiserIndirectSpecular"]
 ---
@@ -26,11 +26,11 @@ All 17 valid launches through profile 4 had identical `settings.ini` contents, F
 
 ## How the evidence was obtained
 
-Read the title's named [SGD5 records](../../crates/vint-game/src/sgd5.rs#L74) in memory. Check the unpacked DXBC signature and declared length. Match [Vint's original container hash](../../crates/vint-gpu/src/pipeline.rs#L100) to the program IDs in the [GPU profile](../../tools/gpu_profile.py#L296). The scan found 26,503 named records with 25,889 distinct full BLAKE3 digests. No two different digests shared the first 16 hex digits in this scan. Six digests had multiple names. Keep aliases together and leave unknown IDs unresolved. Repeat the collision check on each title update.
+Read the title's named [SGD5 records](../../crates/vint-game/src/sgd5.rs#L74) in memory. Check the unpacked DXBC signature and declared length. Match [Vint's original container hash](../../crates/vint-gpu/src/pipeline.rs#L101) to the program IDs in the [GPU profile](../../tools/gpu_profile.py#L307). The scan found 26,503 named records with 25,889 distinct full BLAKE3 digests. No two different digests shared the first 16 hex digits in this scan. Six digests had multiple names. Keep aliases together and leave unknown IDs unresolved. Repeat the collision check on each title update.
 
-Profile 4 matched 2,059 of 2,062 distinct stage IDs. Use the pixel or compute program for the effect counts. A [GPU marker](../../crates/vint-gpu/src/cardzones.rs#L302) can group commands, and an indirect command can cover no pixels. A replacement retains the original ID, so check the loaded variant separately. Keep title-derived names, tables and captures [outside Git](../../crates/vint-core/src/policy.rs).
+Profile 4 matched 2,059 of 2,062 distinct stage IDs. Use the pixel or compute program for the effect counts. A [GPU marker](../../crates/vint-gpu/src/cardzones.rs#L412) can group commands, and an indirect command can cover no pixels. A replacement retains the original ID, so check the loaded variant separately. Keep title-derived names, tables and captures [outside Git](../../crates/vint-core/src/policy.rs).
 
-Of 522 presents, 521 [FSR markers](../../crates/vint-gpu/src/fsr.rs#L591) lay fully inside the GPU window. All 520 complete intervals between them had the same order of selected graphics-queue post-processing markers. Reading around the FSR boundary gives this sequence.
+Of 522 presents, 521 [FSR markers](../../crates/vint-gpu/src/fsr.rs#L675) lay fully inside the GPU window. All 520 complete intervals between them had the same order of selected graphics-queue post-processing markers. Reading around the FSR boundary gives this sequence.
 
 1. Surface reconstruction, disocclusion detection, autofocus depth reductions, lens parameters and a dual-output temporal resolve aware of DoF.
 2. Heat haze and dilation, DoF tile classification, diffusion downsampling and upsampling, then scattering with heat haze.
@@ -45,9 +45,26 @@ This is execution order. Proving a dependency requires the resource, view, subre
 
 ## Depth of field
 
-DoF starts enabled unless explicitly disabled. The [classic launcher](../../release/vint.ps1) now passes both `VINT_DOF=on` and `VINT_DOF=off` as appropriate. Earlier versions omitted Off and left the effect active on a clean launch. The [private variant](../../crates/vint-gpu/src/nodof.rs#L63) zeroes the recognised circle-of-confusion clamps on eligible programs. Classification, autofocus and blur can still run. Preparing the variant can log clamp counts while DoF is on. Check the selected pipeline separately and compare near/far focus, hair and silhouettes.
+DoF starts enabled unless explicitly disabled. The [launcher](../../launcher/LaunchPlan.cs) now passes both `VINT_DOF=on` and `VINT_DOF=off` as appropriate. Earlier versions omitted Off and left the effect active on a clean launch. The [private variant](../../crates/vint-gpu/src/nodof.rs) zeroes recognised circle-of-confusion (CoC) clamps and blocks the final blur contribution. Classification, autofocus, blur and history writes can still run. Check the selected pipeline separately from preparation logs.
 
-Four of the 23 DoF candidates also support the scene history control. For those, VINT prepares separate DoF, history and combined variants. The combined variant verifies and edits the original temporal program first, then applies the DoF clamps to that copy. A combined edit cannot overwrite the original program dump.
+The 27 December review scanned 19,175 cached containers for the 23-pixel limit and checked the decoded instructions. The old list missed a pixel tile reduction and both pixel composites, including the indirect blend recorded in the [house captures](picture-menu.md). The reduction computes four radii from depth per iteration. Off preserves its separate depth output. The pixel main blur also uses 23, but as a scale rather than a radius clamp. It needs no edit.
+
+All three final composites can branch past the first clamp. After a 0.5 threshold they double and saturate the weight, then test it before fetching blurred colour. The [Off edit](../../crates/vint-gpu/src/nodof.rs#L68) sets that weight to zero at the test. The recorded indirect draw uses source alpha and inverse source alpha with an RGB write mask. Its Off shader exports zero alpha, so the destination survives. The direct pixel and compute paths use zero weight for each RGB interpolation and keep their original stores. The Windows SDK validator accepted the original and Off translations for all 12 changed programs. Host disassembly confirmed the three weights. This establishes coverage for the inspected shaders. It does not establish which other views use them.
+
+Four of the 26 DoF candidates also support the scene history control. For those, VINT prepares separate DoF, history and combined variants. The combined variant verifies and edits the original temporal program first, then applies the DoF clamps to that copy. A combined edit cannot overwrite the original program dump.
+
+### Focus check on 27 December 2026
+
+Two isolated launches used the RX 9070 XT, 2560×1440 FSR 4.1.2 Native AA, sharpening 0.2, scene history on, heat haze off, motion blur off and frame generation off. The camera headings differed. Each comparison uses the same frame's full-resolution scene texture after scattering and after the indirect draw, matching both resource identities and the central 1280×720 box. The radius comes from the 640×360 crop of the half-resolution colour output.
+
+| Launch | Frames | Nonzero radii out of 2,073,600 | Changed RGB pixels out of 8,294,400 |
+| --- | --- | ---: | ---: |
+| Off | 9295–9303 | 0 | 0 |
+| On | 6510–6518 | 2,073,600 | 4,210,085 |
+
+The [pass recorder](../../crates/vint-gpu/src/passrec.rs) watched `731a39171b568298,f987c56098b9faff,456f02b52910aabc,8bdf68156179f2a0,fc1d3a0b71275bae` with `VINT_RECORD_CROP=0.25,0.25,0.5,0.5`, 96 copies and a 768 MiB ring. Only the indirect composite ran in these windows. Compare scattering UAV 1.12 to the blend target, ignoring row padding. These observations verify the final blend in this view. They do not measure an improvement over the [earlier Off result](picture-menu.md) or establish the cause of all distant softness.
+
+The Off launch reached the 120 s pipeline startup limit. Descriptor lifetime diagnostics logged 54 errors with Off and 61 with On, all before the sampled windows. All 115 reports identified staged slots the CPU had released. Neither log recorded a bind of those slots, and none of the reported object addresses matched the recorded host or title textures. Both launches exited normally and the seed and source saves were unchanged. These were picture checks only. The iterate diagnostic executable had SHA-256 `7634e12cbcfa4efb00b52b614723eb15f9cc6dc53e24f4cf590d383c962a5edb`.
 
 ## Vignette
 
@@ -108,7 +125,25 @@ The integrated test binary SHA-256 is `f4e17196893d76d8a973433315e57baa06453a540
 
 VINT now bundles AMD's **FSR Ray Regeneration 1.2.1** provider for selected indirect specular lighting. See [Ray Regeneration for reflected light](ray-regeneration.md) for the signed package, signal mapping, fallback and measured comparisons. The original three-library installation had no denoiser. The [upscaler](../../crates/vint-gpu/src/fsr.rs#L61) remains independent.
 
-During the original trace, two spatial filters and a bilateral tile clear preceded the [opaque temporal stage](../../crates/vint-gpu/src/indirect.rs#L516) in all 520 complete intervals. Bilateral blur and a history update followed. VINT preserves that history and supplies a separate texture to the matched lighting reads. Auto includes eligible glossy opaque and glass reflections. Water requires an explicit choice and showed a near-camera brightness regression. Transmission, shadows and probes retain their original processing.
+During the original trace, two spatial filters and a bilateral tile clear preceded the [opaque temporal stage](../../crates/vint-gpu/src/indirect.rs#L565) in all 520 complete intervals. Bilateral blur and a history update followed. VINT preserves that history and supplies a separate texture to the matched lighting reads. Auto includes eligible glossy opaque and glass reflections. Water requires an explicit choice and showed a near-camera brightness regression. Transmission, shadows and probes retain their original processing.
+
+## Front door floor reflection
+
+An isolated diagnostic walk on the working tree above the reviewed base used full Beer RR, Ray Regeneration and FSR 4.1.2 Quality (1712×960 to 2560×1440, sharpening 0.2, frame generation off). Temporary readbacks sampled the packed title history and resolved opaque colour before lighting, then input colour, motion and output at the [FSR dispatch](../../crates/vint-gpu/src/fsr.rs#L662). All nine sampled log records showed neither mask requested or bound. [AMD's FSR 4 guide](https://gpuopen.com/manuals/fsr_sdk/techniques/super-resolution-ml/) makes both optional. The walk flagged missing or refused pipeline blobs at startup. Use these observations for image analysis only.
+
+Frames 3395 and 4136 sampled 64×110 render pixels starting at (742,623) and (809,623) under the sunlit panes. Compare decoded RGB9E5 with the FP16 resolve. Exactly 89.0% and 85.3% of RGB triples were unchanged. Median roughness was 0.247 and 0.243. The [guided resolve](../../crates/vint-gpu/src/ray_regeneration/opaque.hlsl#L525) excludes roughness at or above 0.20, covering 80.7% and 76.6% of these samples.
+
+Bright clusters were present in the title reflection. Subtract a centred 9×9 mean from log2 Rec.709 luminance and omit the four-pixel border. Pearson correlation between title reflection and FSR input was 0.982 and 0.975. Local standard deviation fell from 0.415 to 0.279 and 0.352 to 0.230 stops across FSR using nearest output centres without jitter correction. These numbers include plank detail. Neither crop pair showed a consistent native reflection boundary spike across both axes at multiples of 2, 4, 8 or 16 render pixels.
+
+Both floor regions had median motion below 0.002 render pixels per frame. Capture consecutive stationary and panning samples before attributing trails to motion or masks. Compare the title reflection producer with its history to separate sparse highlights from persistent material texture. Test isolated highlight rejection before lighting with depth, normal and roughness guards. Check plank detail and reflection brightness. Evaluate optional masks separately on moving foliage and blended particles.
+
+## Generated FSR masks and broad reflections
+
+With `VINT_FSR_MASKS=reactive`, `composition` or `both` (numeric 1 also selects both), the [adapter](../../crates/vint-gpu/src/fsr/masks.rs#L218) supplies only missing FSR mask slots. The [compute pass](../../crates/vint-gpu/src/fsr/masks.hlsl) reprojects pre-upscale HDR with scaled velocity and jitter delta. It compares exposure-adjusted previous colour at matching depth, discounts local contrast, and requires motion divergence for the composition hint. These are estimates without direct opacity data. Reactive is bounded at 0.65 and composition at 0.45 before R8 quantization. Both are zero on reset, gaps or incompatible exposure. Unsupported inputs or setup errors disable generation for that runtime. Two FP16 RGBA snapshots and two R8 outputs occupy roughly 28.2 MiB at 1712×960 before alignment. The option defaults off.
+
+Diagnostic Full Beer walks used the same settings as the original floor investigation with [rough surfaces](ray-regeneration.md) enabled. A first attempt to enable masks fell back because the depth resource was R32G8X24 typeless. Reading the depth plane as R32_FLOAT_X8X24_TYPELESS allowed both masks to reach FSR 4.1.2. In four 1712×960 readbacks (3244–3245, 3836–3837), 2.10–3.00% of reactive pixels and 0.019–0.146% of composition pixels were nonzero. Maxima were 166 and 115 out of 255. The sampled floor had no composition response.
+
+Measure before and after Beer in the same frame, using the local statistic above. At (776,623) in frame 3245 and (756,623) in frame 3837, 64×110 samples changed from 0.379 to 0.326 and 0.356 to 0.295 stops. Mean linear luminance rose 2.8% and 1.5%. Using the first 52×101 pixels of each region, mean absolute log luminance change from the preceding frame fell from 0.175 to 0.120 and 0.161 to 0.143 stops. This includes jitter and texture detail. Two nearly stationary frame pairs cannot establish reduced ghosting under motion. These observations precede FSR and cannot measure the effect of masks. Compare mask modes with matched moving foliage, particles and pans before enabling by default.
 
 ## Visual acceptance
 

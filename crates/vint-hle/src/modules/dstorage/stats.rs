@@ -25,6 +25,28 @@ pub(super) enum Phase {
     Store,
 }
 
+// The write wrapper can include read, decode and store work. Only time
+// its leaf phases here. As with StorageJob, these times overlap across workers.
+fn profile_phase<T>(phase: Phase, f: impl FnOnce() -> T) -> T {
+    use vint_gpu::runtime_v2 as v2;
+    if !v2::profile() || !vint_gpu::play_profile::active() {
+        return f();
+    }
+    let counter = match phase {
+        Phase::Read => &v2::IO_READ_US,
+        Phase::Unpack | Phase::Inflate => &v2::IO_DECODE_US,
+        Phase::Store => &v2::IO_STORE_US,
+        Phase::Write => return f(),
+    };
+    let start = std::time::Instant::now();
+    let result = f();
+    counter.fetch_add(
+        start.elapsed().as_micros() as u64,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    result
+}
+
 #[cfg(feature = "bench")]
 fn trace_phase(phase: Phase) -> vint_gpu::streamtrace::Span {
     let name = match phase {
@@ -59,13 +81,18 @@ pub(super) use off::*;
 mod off {
     use super::{Phase, Served};
 
-    /// Timestamps are needed only by a streaming trace or a live profile.
+    /// Timestamp the queue head for reserve activation even outside a capture.
     #[derive(Clone, Copy)]
     pub(crate) struct Stamp(Option<std::time::Instant>);
 
     impl Stamp {
         pub(crate) fn now() -> Stamp {
-            let timed = vint_gpu::play_profile::active();
+            let timed = vint_gpu::play_profile::active()
+                || vint_gpu::runtime_v2::streaming()
+                || vint_gpu::runtime_v3::streaming()
+                || vint_gpu::runtime_v4::streaming()
+                || vint_gpu::runtime_v8::bursts() || vint_gpu::runtime_v8::profile()
+                || vint_gpu::runtime_v9::bursts() || vint_gpu::runtime_v9::landing();
             #[cfg(feature = "bench")]
             let timed = timed || vint_gpu::streamtrace::enabled();
             Stamp(timed.then(std::time::Instant::now))
@@ -79,7 +106,7 @@ mod off {
     pub(crate) fn timed<T>(_phase: Phase, f: impl FnOnce() -> T) -> T {
         #[cfg(feature = "bench")]
         let _span = super::trace_phase(_phase);
-        f()
+        super::profile_phase(_phase, f)
     }
     pub(crate) fn started(_: Stamp) {}
     pub(crate) fn finished(_: &super::super::Request, _: Served) {}
@@ -165,7 +192,7 @@ mod on {
         #[cfg(feature = "bench")]
         let _span = super::trace_phase(phase);
         let outer = boundary(Some(phase));
-        let result = f();
+        let result = super::profile_phase(phase, f);
         boundary(outer);
         result
     }

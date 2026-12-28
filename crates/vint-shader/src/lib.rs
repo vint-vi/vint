@@ -19,6 +19,7 @@ pub mod resource;
 pub mod spill;
 pub mod structure;
 
+pub use emit::runtime_v9_counts;
 pub use dxbc::{Container, FourCC, Part};
 pub use dxil::{DxilProgram, ShaderKind, XboxExtras};
 pub use native::{
@@ -64,10 +65,33 @@ const OWN_SOURCES: &[(&str, &str)] = &[
     ("emit/bitcode.rs", include_str!("emit/bitcode.rs")),
     ("emit/bitcode/opt.rs", include_str!("emit/bitcode/opt.rs")),
     (
+        "emit/bitcode/opt/exits.rs",
+        include_str!("emit/bitcode/opt/exits.rs"),
+    ),
+    (
+        "emit/bitcode/opt/mesh_guards.rs",
+        include_str!("emit/bitcode/opt/mesh_guards.rs"),
+    ),
+    (
+        "emit/bitcode/opt/offsets.rs",
+        include_str!("emit/bitcode/opt/offsets.rs"),
+    ),
+    (
         "emit/bitcode/pairs.rs",
         include_str!("emit/bitcode/pairs.rs"),
     ),
+    (
+        "emit/bitcode/uniform.rs",
+        include_str!("emit/bitcode/uniform.rs"),
+    ),
     ("emit/by_hash.rs", include_str!("emit/by_hash.rs")),
+    ("emit/compact.rs", include_str!("emit/compact.rs")),
+    (
+        "emit/descriptor_uses.rs",
+        include_str!("emit/descriptor_uses.rs"),
+    ),
+    ("emit/table_words.rs", include_str!("emit/table_words.rs")),
+    ("emit/tuning.rs", include_str!("emit/tuning.rs")),
     ("emit/container.rs", include_str!("emit/container.rs")),
     ("emit/counted.rs", include_str!("emit/counted.rs")),
     ("emit/halves.rs", include_str!("emit/halves.rs")),
@@ -75,6 +99,7 @@ const OWN_SOURCES: &[(&str, &str)] = &[
     ("emit/intersect.rs", include_str!("emit/intersect.rs")),
     ("emit/lower.rs", include_str!("emit/lower.rs")),
     ("emit/made.rs", include_str!("emit/made.rs")),
+    ("emit/mesh_link.rs", include_str!("emit/mesh_link.rs")),
     ("emit/mod.rs", include_str!("emit/mod.rs")),
     ("emit/own_bits.rs", include_str!("emit/own_bits.rs")),
     ("emit/rect.rs", include_str!("emit/rect.rs")),
@@ -100,6 +125,7 @@ const OWN_SOURCES: &[(&str, &str)] = &[
 
 /// The switches the translation of a shader reads (`VINT_...`): part of
 /// what a kept translation was made with.
+/// VINT_SHADER_TUNE is keyed by effective per-program bits in emit::rules_for.
 pub const SWITCHES: &[&str] = &[
     "VINT_BVH_FENCES",
     "VINT_HEAP_FIRST_LANE",

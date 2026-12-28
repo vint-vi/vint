@@ -2,7 +2,7 @@
 id: "releases"
 title: "Windows releases"
 kind: "runbook"
-revision: "3b97bc37fdca6be84b7e2a239c64eaed615ffdb5cedb55a688f199f4e58b2e28"
+revision: "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a"
 tags: ["GitHub Actions","Windows","releases","packaging","SHA-256","CI","automatic updates","launcher","rollback"]
 symbols: ["VINT_BUILD_VERSION","release_date","release_assets","version_resource","RUNTIME","VENDORED","RunnerAsset","RunnerUpdate","GitHubReleases","AutoUpdate","CheckRunnerAsync"]
 ---
@@ -34,10 +34,10 @@ To publish, check that main passed, then push a new lightweight tag of the form 
 
 ## Runner updates
 
-[Desktop startup](../../launcher/Shell.xaml.cs) loads settings first. [Tools](../../launcher/Updates.cs) offers an automatic toggle, status and **Check and update**. Set `AutoUpdate=Off` in `vint.ini` to opt out before opening the launcher. Profile imports cannot change that local preference. The direct runner and Classic do not initiate this check. Play cancels an ongoing download. Only the short local install blocks new sessions. A network outage, a quota error or a missing release leaves the installed runner playable.
+[Desktop startup](../../launcher/Shell.xaml.cs) loads settings first. [Tools](../../launcher/Updates.cs) offers an automatic toggle, status and **Check and update**. Set `AutoUpdate=Off` in `vint.ini` to opt out before opening the launcher. Profile imports cannot change that local preference. The direct runner does not initiate this check. Play cancels an ongoing download. Only the short local install blocks new sessions. A network outage, a quota error or a missing release leaves the installed runner playable.
 
 The [anonymous client](../../launcher/GitHubReleases.cs) reads [the latest stable release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) and compares calendar versions numerically. It requires one uploaded Windows x64 asset with the expected GitHub URL and a [SHA-256 asset digest](https://docs.github.com/en/rest/releases/assets#get-a-release-asset). Bounded HTTPS requests accept only GitHub release asset hosts for redirects. No credentials, game information or local paths are sent. The feed and asset digest depend on GitHub and the repository publisher. There is no independent code-signing key.
 
 The [installer](../../launcher/RunnerUpdate.cs) checks the original runner against its package checksum. For subsequent upgrades it checks the installed release tag's digest. After download it verifies length and SHA-256, stages a new file beside the runner, verifies the x64 PE header, compatibility ID and version, then checks again for concurrent changes and running processes. It uses `File.Replace` with a temporary backup, verifies the replacement and restores on a failed verification. Only `bin\vint.exe` changes persistently. No archive extraction, elevation or external installer is involved. Source trees, linked paths, modified runners, unstamped builds and the CI test stamp are excluded. A different compatibility ID requires a full package and a coordinated launcher change.
 
-The [store](../../launcher/Preferences.cs) and [Classic](../../release/vint.ps1) use the installed PE version for `VINT_RELEASE`. The package manifest and `version.txt` still describe the original extraction. Neither saves nor pipeline caches are updated. Real translation changes can still invalidate affected keys. See the [cache map](runtime.md). The [offline suite](../../launcher/tests/Updates.cs) uses fake HTTP and temporary folders to exercise opt-out, invalid metadata, redirect restrictions, digest errors, cancellation, concurrent file changes, rollback and successive upgrades.
+The [store](../../launcher/Preferences.cs) uses the installed PE version for `VINT_RELEASE`. The package manifest and `version.txt` still describe the original extraction. Neither saves nor pipeline caches are updated. Real translation changes can still invalidate affected keys. See the [cache map](runtime.md). The [offline suite](../../launcher/tests/Updates.cs) uses fake HTTP and temporary folders to exercise opt-out, invalid metadata, redirect restrictions, digest errors, cancellation, concurrent file changes, rollback and successive upgrades.

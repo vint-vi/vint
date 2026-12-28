@@ -19,7 +19,7 @@
 use windows::Win32::Graphics::Direct3D12::{D3D12_CPU_DESCRIPTOR_HANDLE, ID3D12Resource};
 
 #[cfg(feature = "diagnostics")]
-pub(crate) use on::{WHAT, gone, heap, line, listed, stale_any};
+pub(crate) use on::{WHAT, gone, heap, line, listed, returning, stale_any};
 
 /// The descriptor at `at` was written by `by`: a view of `object`, or one
 /// of no host object (a null view, a constant view, a structure's).
@@ -54,6 +54,7 @@ mod on {
         object: usize,
         by: &'static str,
         frame: u64,
+        returning: Option<u64>,
     }
 
     /// A descriptor that shows a destroyed object.
@@ -175,6 +176,7 @@ mod on {
                         object: raw,
                         by,
                         frame,
+                        returning: None,
                     },
                 )
             };
@@ -219,6 +221,49 @@ mod on {
         }
     }
 
+    impl Record {
+        fn returning(&mut self, slots: impl IntoIterator<Item = usize>, frame: u64) {
+            for at in slots {
+                if let Some(shown) = self.shown.get_mut(&at) {
+                    shown.returning = Some(frame);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn returning_staged_slots_preserves_object_tracking_until_rewrite() {
+        let mut r = Record::default();
+        let view = Shown {
+            object: 9,
+            by: "test",
+            frame: 2,
+            returning: None,
+        };
+        r.objects.insert(9, 3);
+        for slot in [10, 11, 12] {
+            r.shown.insert(slot, view);
+        }
+        r.returning([10, 12, 13], 4);
+        assert_eq!(r.objects[&9], 3);
+        assert_eq!(r.shown.len(), 3);
+        assert_eq!(r.shown[&10].returning, Some(4));
+        assert_eq!(r.shown[&12].returning, Some(4));
+        assert_eq!(r.shown[&11].returning, None);
+        assert_eq!(r.shown[&10].frame, 2);
+        r.shown.insert(10, view);
+        assert_eq!(r.shown[&10].returning, None);
+    }
+
+    /// Before publishing free slots. This is a CPU lifetime boundary only.
+    /// Do not change the descriptor, its object count or stale-bind checks.
+    pub(crate) fn returning(slots: impl IntoIterator<Item = usize>) {
+        let frame = crate::frame::current();
+        if let Some(r) = record().as_mut() {
+            r.returning(slots, frame);
+        }
+    }
+
     /// The host destroyed `object` (`shape`: what it was). Called from the
     /// host's destruction of the object, on whatever thread let go of its
     /// last reference: nothing of the layer's is locked here but the record.
@@ -246,10 +291,13 @@ mod on {
             for (at, s) in at {
                 r.shown.remove(&at);
                 said.push(format!(
-                    "{}, written {} in frame {}",
+                    "{}, written {} in frame {}{}",
                     place(&r.heaps, at),
                     s.by,
-                    s.frame
+                    s.frame,
+                    s.returning
+                        .map(|f| format!(", staged slot released by CPU in frame {f}"))
+                        .unwrap_or_default()
                 ));
                 r.stale.insert(
                     at,

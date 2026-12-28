@@ -865,6 +865,30 @@ mod tests {
         Movie::parse(movie).unwrap().shape_look(id)
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn live_movie_exports_all_layouts_and_preserves_the_titles_classes() {
+        use super::super::{hook, live::*};
+        let original = title_like();
+        let live = hook::live_movie(&original, &square).unwrap();
+        let movie = Movie::parse(&live).unwrap();
+        let classes = movie.classes().unwrap();
+        let n = known_icons()[0].0;
+        for platform in [
+            b"platform_xbsx".as_slice(),
+            b"platform_keys",
+            b"platform_ps5x",
+            b"platform_xbox",
+            b"platform_drive",
+        ] {
+            let name = icon_class(platform, n);
+            assert!(classes.iter().any(|(_, class)| *class == name));
+        }
+        for name in [LOOK_PROBE, LIVE_PLATFORM, b"enterFrame"] {
+            assert!(live.windows(name.len()).any(|w| w == name));
+        }
+    }
+
     #[test]
     fn every_redrawn_icon_changes_and_the_sticks_directions_keep_theirs() {
         let original = title_like();

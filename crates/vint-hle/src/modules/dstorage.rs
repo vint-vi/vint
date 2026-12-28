@@ -35,6 +35,9 @@ use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
 use vint_formats::bcpack::{self, Tables};
 use vint_gpu::mips::Destination;
 
+mod adaptive;
+mod burst;
+mod deadline;
 mod destinations;
 mod stats;
 mod store;
@@ -394,6 +397,9 @@ const COST: [u64; 3] = [100, 10, 1];
 const STAGING: u64 = 32 << 20;
 
 struct Lanes {
+    decoding: usize,
+    decode_retry_us: Option<u64>,
+    service_us: u64,
     lanes: HashMap<u64, Lane>,
     destinations: destinations::Destinations,
     next_id: u64,
@@ -402,7 +408,7 @@ struct Lanes {
     /// Bytes of staging held by running requests, and the limit.
     staged: u64,
     staging: u64,
-    /// A start waited for staging space since the last finish.
+    /// A start waited for staging space or a decoder since the last finish.
     starved: bool,
     /// Weighted round robin: each class's virtual time (bytes × cost), and
     /// the time of the last start; within a class, the lane clock of the
@@ -460,6 +466,9 @@ fn scheduler() -> Option<&'static Scheduler> {
         .get_or_init(|| {
             Some(Scheduler {
                 lanes: Mutex::new(Lanes {
+                    decoding: 0,
+                    decode_retry_us: None,
+                    service_us: 500,
                     lanes: HashMap::new(),
                     destinations: Default::default(),
                     next_id: 0,
@@ -477,16 +486,33 @@ fn scheduler() -> Option<&'static Scheduler> {
         })
         .as_ref()?;
     STARTED.call_once(|| {
+        if vint_gpu::runtime_v8::profile() {
+            vint_gpu::mips::register_oldest(move || {
+                scheduler.lanes.try_lock().ok().and_then(|lanes| {
+                    lanes.lanes.values().filter_map(|lane| Some(lane.reads.front()?.2.micros())).max()
+                }).unwrap_or(0)
+            });
+        }
         let workers = workers();
-        let started = (0..workers)
-            .filter(|i| {
+        let reserves = if vint_gpu::runtime_v2::streaming() || vint_gpu::runtime_v8::bursts() || vint_gpu::runtime_v9::bursts() {
+            reserve_count(
+                workers,
+                std::thread::available_parallelism().map_or(1, |n| n.get()),
+                total_ram_gib(),
+            )
+        } else {
+            0
+        };
+        let started = (0..workers + reserves)
+            .filter(|&i| {
+                let reserve = i.checked_sub(workers);
                 std::thread::Builder::new()
                     .name(format!("dstorage {i}"))
-                    .spawn(|| work(scheduler))
+                    .spawn(move || work(scheduler, reserve))
                     .is_ok()
             })
             .count();
-        tracing::info!(workers = started, "dstorage: workers");
+        tracing::info!(workers = started, reserves, "dstorage: workers");
         #[cfg(feature = "diagnostics")]
         vint_gpu::on_report(stats::report);
     });
@@ -652,7 +678,43 @@ fn workers_from(value: Option<&str>, all: usize, baseline: usize) -> usize {
     }
 }
 
-fn work(scheduler: &'static Scheduler) {
+const PRESSURE_US: u64 = 4_000;
+
+// Leave at least half the logical processors outside the adaptive pool. Never
+// reduce the configured base, even on machines with no spare worker budget.
+fn reserve_count(base: usize, processors: usize, ram: Option<u64>) -> usize {
+    (processors / 2)
+        .min(memory_cap(ram))
+        .saturating_sub(base)
+        .min(4)
+}
+
+// Reserve workers respond only to *currently queued* requests. Index 0 wakes
+// after 4 ms, index 1 after 8 ms etc. The next burst starts with no debt.
+fn reserve_delay(index: usize, heads: impl Iterator<Item = (usize, u64)>) -> Option<u64> {
+    let (depth, age) = heads.fold((0, 0u64), |(n, oldest), (len, us)| {
+        (n + len, oldest.max(us))
+    });
+    (depth > index).then(|| (PRESSURE_US * (1 + index as u64)).saturating_sub(age))
+}
+
+#[test]
+fn runtime_v2_reserves_follow_live_backlog_and_leave_cpu_headroom() {
+    assert_eq!(reserve_count(8, 32, Some(32)), 4);
+    assert_eq!(reserve_count(8, 16, Some(32)), 0);
+    assert_eq!(reserve_count(8, 32, Some(16)), 0);
+    assert_eq!(reserve_delay(0, [].into_iter()), None);
+    assert_eq!(reserve_delay(0, [(1, 0)].into_iter()), Some(4000));
+    assert_eq!(reserve_delay(1, [(1, 12000)].into_iter()), None);
+    assert_eq!(
+        reserve_delay(1, [(1, 100), (2, 7500)].into_iter()),
+        Some(500)
+    );
+    assert_eq!(reserve_delay(1, [(3, 9000)].into_iter()), Some(0));
+    assert_eq!(reserve_delay(1, [(3, 0)].into_iter()), Some(8000));
+}
+
+fn work(scheduler: &'static Scheduler, reserve: Option<usize>) {
     // The storage workers run below normal by default (or at the priority the switch asks for),
     // so a burst of decompression work never preempts the title's render thread.
     #[cfg(windows)]
@@ -664,54 +726,206 @@ fn work(scheduler: &'static Scheduler) {
     }
     let mut lanes = scheduler.lock();
     loop {
+        if let Some(index) = reserve {
+            let delay = if vint_gpu::runtime_v9::bursts() {
+                lanes.deadline_delay(index)
+            } else {
+                reserve_delay(
+                    index,
+                    lanes
+                        .lanes
+                        .values()
+                        .filter_map(|lane| Some((lane.reads.len(), lane.reads.front()?.2.micros()))),
+                )
+            };
+            match delay {
+                Some(0) => (),
+                Some(us) => {
+                    lanes = scheduler
+                        .work
+                        .wait_timeout(lanes, std::time::Duration::from_micros(us))
+                        .unwrap_or_else(|e| e.into_inner())
+                        .0;
+                    continue;
+                }
+                None => {
+                    lanes = scheduler
+                        .work
+                        .wait(lanes)
+                        .unwrap_or_else(|e| e.into_inner());
+                    continue;
+                }
+            }
+        }
         let Some(mut job) = lanes.start() else {
+            if let Some(us) = lanes.decode_retry_us {
+                lanes = scheduler
+                    .work
+                    .wait_timeout(lanes, std::time::Duration::from_micros(us))
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
+                continue;
+            }
             lanes = scheduler
                 .work
                 .wait(lanes)
                 .unwrap_or_else(|e| e.into_inner());
             continue;
         };
+        let service = ((vint_gpu::runtime_v4::streaming() || vint_gpu::runtime_v8::bursts() || vint_gpu::runtime_v9::bursts())
+            && job.request.options & (ZLIB | BCPACK) != 0)
+            .then(std::time::Instant::now);
+        let mut next = lanes.adjacent(&job);
+        // A helper is useful only when this worker can start another read.
+        let v9_land = vint_gpu::runtime_v9::landing();
+        let critical = v9_land && matches!(job.into, Some(Destination::Buffer(_)))
+            && lanes.lanes.get(&job.lane).is_some_and(|lane| {
+                deadline::critical(job.queued.micros(), lane.distance(job.seq), true,
+                    vint_gpu::runtime_v8::gpu_idle(), lanes.service_us)
+            });
+        let handoff = (v9_land || vint_gpu::runtime_v8::detile())
+            && next.is_none()
+            && matches!(job.into, Some(Destination::Buffer(_)))
+            && (if v9_land && critical { job.request.destination_size >= 8192 } else {
+                burst::worth_handoff(job.request.destination_size, lanes.lanes.values().any(|l| !l.reads.is_empty()))
+            });
         drop(lanes);
-        stats::started(job.queued);
-        let profile = vint_gpu::play_profile::StorageJob::begin(|| job.queued.micros());
-        #[cfg(feature = "bench")]
-        let _job =
-            vint_gpu::streamtrace::span("io", job.seq, job.request.destination_size as u64, 0);
-        #[cfg(feature = "bench")]
-        vint_gpu::streamtrace::event("source", job.seq, job.request.source_size as u64, 0);
-        let result = execute(&job.request, job.into.as_ref());
-        // A read into a mip handle's transient buffer: its bytes are in
-        // (or failed), and the buffer it completes is detiled and its copy
-        // queued here, before the status entry after it is written
-        // (`Lanes::finish`): a view the title writes after the status never
-        // names a level whose copy is not queued. Its hold on the buffer's
-        // memory goes with it.
-        if let Some(into) = job.into.take() {
+        // A paired request leaves the queue before the shared I/O starts.
+        adaptive::record_age(job.queued);
+        if let Some(other) = &next {
+            adaptive::record_age(other.queued);
+        }
+        let mut merged = None;
+        let split = job.request.source_size as usize;
+        loop {
+            let detailed = vint_gpu::runtime_v2::profile() && vint_gpu::play_profile::active();
+            if detailed {
+                if reserve.is_some() {
+                    vint_gpu::runtime_v2::STREAM_STARTS.fetch_add(1, Ordering::Relaxed);
+                }
+                if job.queued.micros() >= PRESSURE_US {
+                    vint_gpu::runtime_v2::QUEUE_OLD.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            stats::started(job.queued);
+            let mut profile = vint_gpu::play_profile::StorageJob::begin(|| job.queued.micros());
             #[cfg(feature = "bench")]
-            let _land = vint_gpu::streamtrace::span("io_land", job.seq, 0, 0);
-            vint_gpu::mips::landed(into, result.is_ok());
+            let _job =
+                vint_gpu::streamtrace::span("io", job.seq, job.request.destination_size as u64, 0);
+            #[cfg(feature = "bench")]
+            vint_gpu::streamtrace::event("source", job.seq, job.request.source_size as u64, 0);
+            if let Some(other) = &next {
+                merged = adaptive::read_pair(&job.request, &other.request);
+            }
+            let result = if let Some(data) = &merged {
+                let part = if next.is_some() {
+                    &data[..split]
+                } else {
+                    &data[split..]
+                };
+                adaptive::deliver(&job, part)
+            } else {
+                execute(&job.request, job.into.as_ref())
+            };
+            // Diagnostics retain thread-local decode phases, even when
+            // another worker will land this buffer and finish the request.
+            stats::finished(&job.request, *result.as_ref().unwrap_or(&Served::Failed));
+            if handoff && let Ok(served) = result {
+                match burst::steal(scheduler, job, served, profile, service, detailed, critical) {
+                    Ok(()) => {
+                        lanes = scheduler.lock();
+                        break;
+                    }
+                    Err((returned, timer)) => {
+                        job = returned;
+                        profile = timer;
+                    }
+                }
+            }
+            // A read into a mip handle's transient buffer: its bytes are in
+            // (or failed), and the buffer it completes is detiled and its copy
+            // queued here, before the status entry after it is written
+            // (`Lanes::finish`): a view the title writes after the status never
+            // names a level whose copy is not queued. Its hold on the buffer's
+            // memory goes with it.
+            if let Some(into) = job.into.take() {
+                #[cfg(feature = "bench")]
+                let _land = vint_gpu::streamtrace::span("io_land", job.seq, 0, 0);
+                let timer = (detailed && matches!(&into, Destination::Buffer(_)))
+                    .then(std::time::Instant::now);
+                vint_gpu::mips::landed(into, result.is_ok());
+                if let Some(start) = timer {
+                    vint_gpu::runtime_v2::IO_LAND_US
+                        .fetch_add(start.elapsed().as_micros() as u64, Ordering::Relaxed);
+                }
+            }
+            if detailed && matches!(result, Ok(Served::Stored)) {
+                vint_gpu::runtime_v2::IO_STORED.fetch_add(1, Ordering::Relaxed);
+            }
+            if let Some(profile) = profile {
+                profile.finish(job.request.destination_size as u64, result.is_ok());
+            }
+            #[cfg(feature = "bench")]
+            vint_gpu::streamtrace::event(
+                "served",
+                job.seq,
+                *result.as_ref().unwrap_or(&Served::Failed) as u64,
+                0,
+            );
+            // Release the file handle before taking the scheduler lock and before
+            // `Lanes::finish` publishes status completion.
+            job.request.release_file();
+            lanes = finish_io(scheduler, &job, result.map(drop), service);
+            let Some(other) = next.take() else {
+                break;
+            };
+            drop(lanes);
+            job = other;
         }
-        stats::finished(&job.request, *result.as_ref().unwrap_or(&Served::Failed));
-        if let Some(profile) = profile {
-            profile.finish(job.request.destination_size as u64, result.is_ok());
-        }
-        #[cfg(feature = "bench")]
-        vint_gpu::streamtrace::event(
-            "served",
-            job.seq,
-            *result.as_ref().unwrap_or(&Served::Failed) as u64,
-            0,
-        );
-        // Release the file handle before taking the scheduler lock and before
-        // `Lanes::finish` publishes status completion.
-        job.request.release_file();
-        lanes = scheduler.lock();
-        lanes.finish(&job, result.map(drop));
-        if std::mem::take(&mut lanes.starved) {
-            scheduler.work.notify_all();
-        }
-        scheduler.finished.notify_all();
     }
+}
+
+fn finish_io(
+    scheduler: &'static Scheduler,
+    job: &Job,
+    result: Result<(), HRESULT>,
+    service: Option<std::time::Instant>,
+) -> MutexGuard<'static, Lanes> {
+    let mut lanes = scheduler.lock();
+    if let Some(start) = service {
+        let elapsed = start.elapsed().as_micros().clamp(1, 16_000) as u64;
+        lanes.service_us = (15 * lanes.service_us + elapsed + 8) / 16;
+    }
+    lanes.finish(job, result);
+    if std::mem::take(&mut lanes.starved) {
+        scheduler.work.notify_all();
+    }
+    scheduler.finished.notify_all();
+    lanes
+}
+
+// Bypass only across queues, never within a lane. A zero-cost request cannot
+// delay the stalled request by consuming its staging space.
+fn alternate_lane(
+    heads: impl Iterator<Item = (usize, u64, u64, u64, u64)>,
+    class: usize,
+) -> Option<u64> {
+    heads
+        .filter(|&(c, _, _, _, bytes)| c == class && bytes == 0)
+        .min()
+        .map(|(_, _, _, id, _)| id)
+}
+
+#[test]
+fn runtime_v1_respects_priority_and_staging() {
+    let heads = [
+        (0, 0, 0, 1, 0),
+        (1, 0, 1, 2, 8),
+        (1, 2, 2, 3, 0),
+        (1, 1, 3, 4, 0),
+    ];
+    assert_eq!(alternate_lane(heads.into_iter(), 1), Some(4));
+    assert_eq!(alternate_lane(heads.into_iter(), 2), None);
 }
 
 impl Lanes {
@@ -719,26 +933,77 @@ impl Lanes {
     /// its lane that has started the fewest bytes, if the staging buffer
     /// has room for it (or nothing else holds any).
     fn start(&mut self) -> Option<Job> {
-        let busy = || self.lanes.iter().filter(|(_, l)| !l.reads.is_empty());
+        let deadlines = vint_gpu::runtime_v9::bursts();
+        let bursts = deadlines || vint_gpu::runtime_v8::bursts();
+        let idle = bursts && vint_gpu::runtime_v8::gpu_idle();
+        let limited = self.limit_decodes();
+        let expiry = self.decode_expiry();
+        let busy = || {
+            self.lanes.iter().filter(|(_, l)| {
+                l.reads.front().is_some_and(|(_, r, queued, _)| {
+                    !limited || r.options & (ZLIB | BCPACK) == 0 || queued.micros() >= expiry
+                        || (if deadlines { l.critical(idle, self.service_us) } else { bursts && l.urgent(idle) })
+                })
+            })
+        };
         let (_, class) = busy().map(|(_, l)| (self.clock[l.class], l.class)).min()?;
         let (_, _, id) = busy()
             .filter(|(_, l)| l.class == class)
-            .filter_map(|(&id, l)| Some((l.clock, l.reads.front()?.0, id)))
+            .filter_map(|(&id, l)| {
+                let (seq, _, stamp, _) = l.reads.front()?;
+                let priority = vint_gpu::runtime_v4::streaming()
+                    && l.statuses.front().is_some_and(|(until, _)| seq < until)
+                    && stamp.micros() >= 4_000;
+                let credit = if deadlines {
+                    if l.critical(idle, self.service_us) { 256 * 1024 } else { 0 }
+                } else if bursts && l.urgent(idle) { 128 * 1024 } else { 0 };
+                Some((adaptive::rank(l.clock, priority).saturating_sub(credit), *seq, id))
+            })
             .min()?;
-        let lane = self.lanes.get_mut(&id)?;
-        let staging = staging_bytes(&lane.reads.front()?.1);
-        if self.staged > 0 && self.staged + staging > self.staging {
+        let staging = staging_bytes(&self.lanes.get(&id)?.reads.front()?.1);
+        let (id, staging) = if self.staged > 0 && self.staged + staging > self.staging {
             self.starved = true;
             stats::refused();
             vint_gpu::play_profile::storage_refused();
             #[cfg(feature = "bench")]
             vint_gpu::streamtrace::event("staging_full", id, self.staged, 0);
-            return None;
+            if !vint_gpu::runtime_v1::enabled() {
+                return None;
+            }
+            let alternate = alternate_lane(
+                busy().filter_map(|(&key, lane)| {
+                    let (seq, request, _, _) = lane.reads.front()?;
+                    Some((lane.class, lane.clock, *seq, key, staging_bytes(request)))
+                }),
+                class,
+            )?;
+            vint_gpu::runtime_v1::BYPASS.fetch_add(1, Ordering::Relaxed);
+            (alternate, 0)
+        } else {
+            (id, staging)
+        };
+        let lane = self.lanes.get_mut(&id)?;
+        if deadlines && lane.critical(idle, self.service_us) {
+            vint_gpu::runtime_v9::URGENT.fetch_add(1, Ordering::Relaxed);
+        }
+        if vint_gpu::runtime_v8::bursts() && lane.urgent(idle) {
+            vint_gpu::runtime_v8::BURST_URGENT.fetch_add(1, Ordering::Relaxed);
         }
         let (seq, request, queued, into) = lane.reads.pop_front()?;
+        if (bursts || vint_gpu::runtime_v8::profile()) && vint_gpu::play_profile::active() {
+            vint_gpu::runtime_v8::AGE_US.fetch_add(queued.micros(), Ordering::Relaxed);
+            vint_gpu::runtime_v8::AGE_SAMPLES.fetch_add(1, Ordering::Relaxed);
+        }
         #[cfg(feature = "bench")]
         vint_gpu::streamtrace::event("queue", seq, id, queued.micros());
         lane.running.insert(seq, request.address_destination());
+        if vint_gpu::runtime_v4::streaming()
+            && queued.micros() >= 4_000
+            && lane.statuses.front().is_some_and(|(until, _)| seq < *until)
+        {
+            vint_gpu::runtime_v4::STREAM_URGENT.fetch_add(1, Ordering::Relaxed);
+        }
+        self.decoding += usize::from(request.options & (ZLIB | BCPACK) != 0);
         self.staged += staging;
         let size = u64::from(request.destination_size.max(request.source_size)).max(1);
         self.now = self.clock[class];
@@ -756,6 +1021,7 @@ impl Lanes {
     }
 
     fn finish(&mut self, job: &Job, result: Result<(), HRESULT>) {
+        self.decoding -= usize::from(job.request.options & (ZLIB | BCPACK) != 0);
         self.staged -= job.staging;
         if let Some(lane) = self.lanes.get_mut(&job.lane) {
             if let Some(dest) = lane.running.remove(&job.seq) {
@@ -847,6 +1113,7 @@ impl Lane {
             status
                 .entry()
                 .store(first.unwrap_or(S_OK), Ordering::Release);
+            adaptive::record_status(status.submitted);
             stats::status_written(status.submitted);
             #[cfg(feature = "bench")]
             vint_gpu::streamtrace::event("status", 0, 0, status.submitted.micros());
@@ -1217,11 +1484,20 @@ fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRES
         // at the failed request (runs amd-C and amd-C2, seconds after the
         // world's first frame). It is read beside and copied in: our copy
         // faults into the guard like the title's own writes.
-        let bounce = options & MEMORY_SOURCE == 0;
+        // Only the private boxed mip allocation is never page guarded.
+        let direct = options & MEMORY_SOURCE == 0
+            && matches!(into, Some(Destination::Buffer(_)))
+            && vint_gpu::runtime_v1::enabled();
+        let bounce = options & MEMORY_SOURCE == 0 && !direct;
         return stats::timed(Phase::Write, || {
             into_destination(request, into, size, |out| {
                 if !bounce {
-                    return read_into(request, out).map(|()| size);
+                    read_into(request, out)?;
+                    if direct {
+                        vint_gpu::runtime_v1::DIRECT_BYTES
+                            .fetch_add(size as u64, Ordering::Relaxed);
+                    }
+                    return Ok(size);
                 }
                 let mut data = ScratchBuf::take(&SCRATCH_A, size);
                 read_into(request, &mut data)?;
@@ -1242,7 +1518,7 @@ fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRES
     let wanted = store::wanted(request, file_id(request));
     let stored = wanted
         .as_ref()
-        .and_then(|w| stats::timed(Phase::Store, || w.get()));
+        .and_then(|w| stats::timed(Phase::Store, || adaptive::lookup(|| w.get())));
     if let (Some(wanted), Some(stored)) = (&wanted, stored) {
         let bytes = stored.bytes();
         if store::check() {
@@ -1487,7 +1763,7 @@ fn read_source(request: &Request) -> Result<SourceBuf, HRESULT> {
 /// Fills `out` (the source size) from the request's file or memory.
 fn read_into(request: &Request, out: &mut [u8]) -> Result<(), HRESULT> {
     let _zone = vint_tracy::zone!("dstorage: read");
-    stats::timed(Phase::Read, || read_from(request, out))
+    stats::timed(Phase::Read, || adaptive::read(request, out))
 }
 
 fn read_from(request: &Request, out: &mut [u8]) -> Result<(), HRESULT> {

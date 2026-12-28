@@ -28,7 +28,9 @@ use windows_sys::Win32::System::Threading::GetCurrentProcess;
 use crate::thunks::Allocation;
 
 /// Stack layout at the callback, lowest address first. Keep this in sync
-/// with the thunk's push order. A callback can replace `ret` for [`after_stub`].
+/// with the thunk's push order. Only at a call or function entry is `ret`
+/// the return address, replaceable for [`after_stub`]. Inside a frame it
+/// belongs to the original stack and must be left alone.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct Regs {
@@ -70,18 +72,23 @@ fn before_thunk(before: usize, replaced: &[u8], resume: usize) -> Vec<u8> {
     let mut c = vec![
         0x9C, 0x50, 0x51, 0x52, 0x41, 0x50, 0x41, 0x51, 0x41, 0x52, 0x41, 0x53,
     ];
-    c.extend([0x48, 0x81, 0xEC, 0x88, 0, 0, 0]); // sub rsp, 0x88
+    // At function entry RSP is 8 mod 16. A callback inside a function
+    // (e.g. the end of a task join) can already have an aligned RSP.
+    // Keep the exact Regs pointer above the home space and xmm0-5.
+    c.extend([0x48, 0x89, 0xE1]); // mov rcx, rsp
+    c.extend([0x48, 0x83, 0xE4, 0xF0]); // and rsp, -16
+    c.extend([0x48, 0x81, 0xEC, 0x90, 0, 0, 0]); // sub rsp, 0x90
+    c.extend([0x48, 0x89, 0x8C, 0x24, 0x80, 0, 0, 0]); // mov [rsp+0x80], rcx
     for x in 0..6u8 {
         c.extend([0xF3, 0x0F, 0x7F, 0x44 | x << 3, 0x24, 0x20 + 0x10 * x]); // movdqu [rsp+..], xmmN
     }
-    c.extend([0x48, 0x8D, 0x8C, 0x24, 0x88, 0, 0, 0]); // lea rcx, [rsp+0x88]: the saved registers
     c.extend([0x48, 0xB8]);
     c.extend((before as u64).to_le_bytes()); // mov rax, before
     c.extend([0xFF, 0xD0]); // call rax
     for x in 0..6u8 {
         c.extend([0xF3, 0x0F, 0x6F, 0x44 | x << 3, 0x24, 0x20 + 0x10 * x]); // movdqu xmmN, [rsp+..]
     }
-    c.extend([0x48, 0x81, 0xC4, 0x88, 0, 0, 0]); // add rsp, 0x88
+    c.extend([0x48, 0x8B, 0xA4, 0x24, 0x80, 0, 0, 0]); // mov rsp, [rsp+0x80]
     c.extend([
         0x41, 0x5B, 0x41, 0x5A, 0x41, 0x59, 0x41, 0x58, 0x5A, 0x59, 0x58, 0x9D,
     ]);
@@ -275,6 +282,39 @@ mod tests {
         RETURNED.lock().unwrap().push((rax, ret));
         // SAFETY: the stub's slot.
         unsafe { *slot = ret };
+    }
+
+    #[test]
+    fn callbacks_align_the_stack_at_entry_and_inside_a_frame() {
+        // Record the actual callback entry alignment before any compiler
+        // prologue. Return it through the saved RAX of our synthetic caller.
+        #[unsafe(naked)]
+        unsafe extern "C" fn alignment(_: *mut Regs) {
+            core::arch::naked_asm!(
+                "mov rax, rsp",
+                "and eax, 15",
+                "mov [rcx + {saved}], rax",
+                "ret",
+                saved = const std::mem::offset_of!(Regs, rax),
+            )
+        }
+
+        let callback = alignment as Before as *const () as usize;
+        for framed in [false, true] {
+            let mut code = Vec::new();
+            let mut finish = Vec::new();
+            if framed {
+                code.extend([0x48, 0x83, 0xEC, 0x28]); // sub rsp, 40
+                finish.extend([0x48, 0x83, 0xC4, 0x28]); // add rsp, 40
+            }
+            finish.push(0xC3); // return, without reaching the resume jump
+            code.extend(before_thunk(callback, &finish, 0));
+            let page = place(callback, &code).unwrap();
+            // SAFETY: this function takes no arguments, restores its stack
+            // and returns the saved RAX. The sealed page lives past the call.
+            let check: extern "C" fn() -> u64 = unsafe { std::mem::transmute(page.base()) };
+            assert_eq!(check(), 8, "inside a frame = {framed}");
+        }
     }
 
     #[test]

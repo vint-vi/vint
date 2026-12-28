@@ -840,6 +840,7 @@ fn update_ui_cursor(x: i32, y: i32, client_size: Option<(i32, i32)>, mark_moved:
     if mark_moved {
         let mut last = lock(&LAST_CLIENT_XY);
         if *last != Some((x, y)) {
+            super::prompt::keyboard();
             *last = Some((x, y));
             MENU_HOVER_SEQ.fetch_add(1, Ordering::Release);
             MAP_CURSOR_SEQ.fetch_add(1, Ordering::Release);
@@ -1195,6 +1196,7 @@ fn queue_wheel_scroll(ws: &mut WheelState, delta: i16, invert: bool) {
 }
 
 pub fn on_mouse_wheel(delta: i16) {
+    super::prompt::keyboard();
     let radial = crate::mousehook::is_radial_wheel_active();
     if !mouse_captured() || !radial {
         return;
@@ -1408,6 +1410,7 @@ fn ui_step_ctx() -> WheelStepCtx {
 }
 
 pub fn on_ui_mouse_wheel(delta: i16) {
+    super::prompt::keyboard();
     let mode = current_ui_mode();
     if mode == UiMode::None || delta == 0 {
         return;
@@ -1634,6 +1637,7 @@ pub fn toggle_user_mouse_capture(hwnd: windows_sys::Win32::Foundation::HWND) {
 }
 
 pub fn on_window_unfocused(destroyed_hwnd: windows_sys::Win32::Foundation::HWND) {
+    crate::mapmouse::clear();
     if !destroyed_hwnd.is_null() {
         let _ = GAME_HWND.compare_exchange(
             destroyed_hwnd as usize,
@@ -1709,6 +1713,9 @@ pub fn on_raw_input(hwnd: windows_sys::Win32::Foundation::HWND, lparam: isize) {
     // SAFETY: `dwType == RIM_TYPEMOUSE`.
     let mouse = unsafe { &raw.data.mouse };
     if (mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0 {
+        if mouse.lLastX != 0 || mouse.lLastY != 0 {
+            super::prompt::keyboard();
+        }
         RAW_DX.fetch_add(mouse.lLastX, Ordering::Relaxed);
         RAW_DY.fetch_add(mouse.lLastY, Ordering::Relaxed);
     } else if !hwnd.is_null() {
@@ -2035,6 +2042,9 @@ pub(super) fn sample_overlay(pads: &[Option<PadState>; PADS], keys: &[KeyState])
         )
     };
 
+    if focused.is_some() && (phys_lmb || phys_rmb || phys_mmb || phys_xb1 || phys_xb2) {
+        super::prompt::keyboard();
+    }
     let ui_mode = if focused.is_some() {
         resolve_ui_mode(menu_open, menu_mouse_enabled(), map_active, in_menu)
     } else {

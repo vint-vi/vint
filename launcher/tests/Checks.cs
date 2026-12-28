@@ -20,8 +20,71 @@ namespace Vint.Launcher.Tests
             throw new InvalidOperationException("Expected failure: " + label);
         }
 
+        static void VerifyPlayStation(Store store)
+        {
+            var defaults = store.Load();
+            var hw = new Hardware { Gpu = "AMD Radeon RX 6600", Vram = 8, Ram = 16, Height = 1440 };
+            var pro = new Values(defaults) {
+                ["Console"] = "PS5 Pro", ["Prompts"] = "PlayStation", ["UpscaleQuality"] = "Profile",
+                ["DsStrength"] = "Weak", ["DsTouchpad"] = "Split", ["DsHaptics"] = "Off"
+            };
+            var ps = new LaunchPlan(store, pro, hw);
+            Assert(ps.Arguments.StartsWith("--console ps5-pro") && ps.Game["upscaler_mode"] == "balanced"
+                && ps.Game["directional_shadow_quality"] == "default", "Let the runner apply PS5 Pro defaults.");
+            Assert(ps.Env["VINT_PROMPTS"] == "playstation" && ps.Env["VINT_DS_TRIGGER_STRENGTH"] == "weak"
+                && ps.Env["VINT_DS_TOUCHPAD"] == "split" && ps.Env["VINT_DS_HAPTICS"] == "0", "DualSense controls.");
+            pro["D_directional_shadow_quality"] = "medium";
+            pro["UpscaleQuality"] = "Native";
+            pro["Prompts"] = "Xbox";
+            ps = new LaunchPlan(store, pro, hw);
+            Assert(ps.Game["directional_shadow_quality"] == "medium" && ps.Game["upscaler_mode"] == "native"
+                && ps.Env["VINT_PROMPTS"] == "xbox", "Graphics and prompts override independently.");
+            pro["Prompts"] = "Auto";
+            pro["Controls"] = "Controller only";
+            pro["DsTouchpad"] = "Map";
+            ps = new LaunchPlan(store, pro, hw);
+            Assert(!ps.Env.ContainsKey("VINT_PROMPTS") && ps.Env["VINT_DS_TOUCHPAD"] == "map"
+                && ps.Env["VINT_MNK"] == "0", "Live prompts and controller-only map navigation.");
+            Assert(!ps.Env.ContainsKey("VINT_RAY_RAW") && !ps.Env.ContainsKey("VINT_RAIN_FIX")
+                && !ps.Env.ContainsKey("VINT_WEATHER"), "Keep seasonal weather and native reflection defaults.");
+            Assert(ps.Env["VINT_OVERLAY_OPACITY"] == "80" && !ps.Env.ContainsKey("VINT_OVERLAY_BLUR"), "Translucent overlay defaults.");
+            pro["OverlayOpacity"] = "60%";
+            pro["OverlayBlur"] = "On";
+            pro["RayRaw"] = pro["RainFix"] = "On";
+            Assert(!ps.Env.ContainsKey("VINT_RAY_ROUGH") && !ps.Env.ContainsKey("VINT_FSR_MASKS"), "Temporal experiments default off.");
+            pro["RayRough"] = "On";
+            pro["FsrMasks"] = "Both";
+            pro["RayResolution"] = "Full";
+            pro["Weather"] = "Varied";
+            pro["WeatherVariance"] = "Medium";
+            ps = new LaunchPlan(store, pro, hw);
+            Assert(ps.Env["VINT_OVERLAY_OPACITY"] == "60" && ps.Env["VINT_OVERLAY_BLUR"] == "1"
+                && !ps.Env.ContainsKey("VINT_PERF_OVERLAY"), "Panel style is independent of F9 visibility.");
+            Assert(ps.Env["VINT_RAY_ROUGH"] == "1" && ps.Env["VINT_FSR_MASKS"] == "both", "Temporal experiments selected.");
+            Assert(ps.Env["VINT_RAY_RAW"] == "1" && ps.Env["VINT_RAY_FULL"] == "1" && !ps.Env.ContainsKey("VINT_RAY_REGENERATION")
+                && ps.Env["VINT_RAIN_FIX"] == "1" && ps.Env["VINT_WEATHER"] == "varied"
+                && ps.Env["VINT_WEATHER_VARIANCE"] == "medium", "Independent weather and reflection options.");
+            pro["Extra"] = "VINT_DS_TRIGGER_STRENGTH=45";
+            Assert(new LaunchPlan(store, pro, hw).Env["VINT_DS_TRIGGER_STRENGTH"] == "45", "Numeric trigger override.");
+        }
+
         static async Task VerifyCore()
         {
+            var training = ChildProcess.EnvironmentBlock(new Values(), training: true).Split('\0');
+            Assert(training.Contains("LLVM_PROFILE_FILE=personal.profraw") && training.Contains("VINT_PGO_CAPTURE=1")
+                && !LaunchPlan.Allowed("VINT_PGO_CAPTURE"), "Only the launcher training session enables LLVM recording.");
+            var tune = new Store(Path.Combine(scratch, "personal fixture"));
+            Directory.CreateDirectory(tune.Bin);
+            File.WriteAllText(tune.Engine, "original");
+            var candidate = Path.Combine(tune.Root, "new.exe");
+            File.WriteAllText(candidate, "optimized");
+            Fails<IOException>(() => PersonalBuild.Replace(tune, candidate, "stale"), "concurrent update");
+            PersonalBuild.Replace(tune, candidate, PersonalBuild.Hash(tune.Engine));
+            Assert(File.ReadAllText(tune.Engine) == "optimized" && File.ReadAllText(PersonalBuild.Backup(tune)) == "original",
+                "Install only the new runner and retain the original.");
+            PersonalBuild.Replace(tune, PersonalBuild.Backup(tune), PersonalBuild.Hash(tune.Engine));
+            Assert(File.ReadAllText(tune.Engine) == "original" && File.ReadAllText(PersonalBuild.Backup(tune)) == "optimized",
+                "Restore is reversible.");
             string root = Path.Combine(scratch, "test package");
             Directory.CreateDirectory(root);
             File.WriteAllText(Path.Combine(root, "version.txt"), "test-1");
@@ -41,7 +104,7 @@ namespace Vint.Launcher.Tests
                 }
             }
 
-            var old = new Store(Path.Combine(scratch, "classic"));
+            var old = new Store(Path.Combine(scratch, "legacy"));
             Directory.CreateDirectory(old.Root);
             var oldName = Path.Combine(old.Root, "vint.ini");
             File.WriteAllText(oldName, "Language=Deutsch (German)\nUnknown=survives\nD_texture_detail=★ full\nD_particle_quality=ultra\n" +
@@ -101,19 +164,67 @@ namespace Vint.Launcher.Tests
                 "Automatic scope leaves the runtime's opaque-and-glass policy intact.");
             Assert(new LaunchPlan(store, new Values(defaults) { ["RayScope"] = "All" }, hw).Env["VINT_RAY_SCOPE"] == "all",
                 "Only explicit All includes experimental water with other surfaces.");
+            VerifyPlayStation(store);
             var runtime = new Runtime(store, new Values(s), hw, true);
             var env = runtime.EnvironmentForRun(false);
             var tuned = new LaunchPlan(store, defaults, hw).Env;
+            var output = new Values(defaults) { ["Extra"] = "VINT_SWAPCHAIN_OUTPUT=0;VINT_REFRESH_STATS=1;VINT_FSR_SWAPCHAIN=0" };
+            var displayTrial = new LaunchPlan(store, output, hw).Env;
+            Assert(!tuned.ContainsKey("VINT_SWAPCHAIN_OUTPUT") && !tuned.ContainsKey("VINT_REFRESH_STATS")
+                && !tuned.ContainsKey("VINT_FSR_SWAPCHAIN") && displayTrial["VINT_FSR_SWAPCHAIN"] == "0"
+                && displayTrial["VINT_SWAPCHAIN_OUTPUT"] == "0" && displayTrial["VINT_REFRESH_STATS"] == "1",
+                "Keep the runner display defaults and allow the output and FSR rollbacks and DXGI counters.");
             Assert(tuned["VINT_GRAPHICS_UPLOAD_KIB"] == "16384" && tuned["VINT_LOCAL_UPLOAD_MIB"] == "128"
                 && tuned["VINT_SPLIT_RECORDERS"] == "1" && tuned["VINT_PRIMARY_RECORDERS"] == "1"
-                && tuned["VINT_COPY_ON_GRAPHICS"] == "0", "Use all four promoted indoor policies by default.");
+                && tuned["VINT_COPY_ON_GRAPHICS"] == "0" && tuned["VINT_UPLOAD_SPANS"] == "1",
+                "Use local staging, partial uploads and the indoor recorder defaults.");
             Assert(tuned["VINT_DESCRIPTOR_FAST"] == "1" && tuned["VINT_KEPT_MIPS_ADAPTIVE"] == "1",
                 "Include the warm-walk texture and descriptor settings.");
-            var revert = new Values(defaults) { ["Extra"] = "VINT_SPLIT_RECORDERS=0;VINT_PRIMARY_RECORDERS=0;VINT_GRAPHICS_UPLOAD_KIB=0;VINT_LOCAL_UPLOAD_MIB=0" };
+            var unpacked = new Values(defaults) { ["Extra"] = "VINT_VRAM_PACK=0" };
+            Assert(tuned["VINT_VRAM_PACK"] == "1" && new LaunchPlan(store, unpacked, hw).Env["VINT_VRAM_PACK"] == "0",
+                "Heap packing defaults on with a Tools rollback.");
+            bool removeTrial;
+            string trial, restoredExtra;
+            Assert(Preferences.TryLightingTrial("VINT_LOG=info", out removeTrial, out trial) && !removeTrial,
+                "Lighting and recording can be selected alongside other switches.");
+            var lighting = new LaunchPlan(store, new Values(defaults) { ["Extra"] = trial }, hw).Env;
+            Assert(lighting["VINT_SHADER_TUNE"] == Preferences.LightingSelection &&
+                lighting["VINT_RT_RECORD_BATCH"] == "1" && lighting["VINT_RECORDER_SIBLINGS"] == "2" && lighting["VINT_TABLE_RECORDS"] == "1" &&
+                lighting["VINT_ROOT_SPANS"] == "1" && lighting["VINT_LOG"] == "info" &&
+                !tuned.ContainsKey("VINT_RECORDER_SIBLINGS"), "Forward the trial only on request.");
+            Assert(Preferences.TryLightingTrial(trial, out removeTrial, out restoredExtra) && removeTrial && restoredExtra == "VINT_LOG=info",
+                "Removing the trial preserves unrelated switches.");
+            var card16 = hw;
+            Assert(new LaunchPlan(store, defaults, card16).Env["VINT_ALIAS_SHARE"] == "1"
+                && new LaunchPlan(store, defaults, new Hardware { Vram = 20 }).Env["VINT_ALIAS_SHARE"] == "0"
+                && !new LaunchPlan(store, defaults, new Hardware { Vram = 12 }).Env.ContainsKey("VINT_ALIAS_SHARE"),
+                "16 GB cards share, larger cards stay separate, smaller cards retain budget detection.");
+            var labOnly = new Values(defaults) { ["Extra"] = "VINT_ALIAS_PACK=1;VINT_MESH_TRIM=1;VINT_MESH_PACK=1" };
+            var normal = new LaunchPlan(store, labOnly, card16).Env;
+            Assert(!normal.ContainsKey("VINT_ALIAS_PACK") && !normal.ContainsKey("VINT_MESH_PACK")
+                && !normal.ContainsKey("VINT_MESH_TRIM") && normal["VINT_ALIAS_SHARE"] == "1",
+                "Developer packing trials stay out of desktop settings.");
+            string separate;
+            Assert(Preferences.TrySeparateMemory(trial, out removeTrial, out separate) && !removeTrial &&
+                new LaunchPlan(store, new Values(defaults) { ["Extra"] = separate }, card16).Env["VINT_ALIAS_SHARE"] == "0",
+                "Memory sharing can be disabled alongside lighting.");
+            Assert(Preferences.TrySeparateMemory(separate, out removeTrial, out restoredExtra) && removeTrial && restoredExtra == trial,
+                "Restoring sharing preserves lighting and custom switches.");
+            foreach (var custom in new[] { "VINT_ALIAS_SHARE=1", "vint_alias_share = 1", "VINT_ALIAS_PACK=1", separate + ";VINT_ALIAS_SHARE=0" })
+                Assert(!Preferences.TrySeparateMemory(custom, out removeTrial, out restoredExtra) && restoredExtra == custom,
+                    "Preserve custom and conflicting alias switches.");
+            var earlier = trial.Replace("VINT_RT_RECORD_BATCH=1;", "").Replace("SIBLINGS=2", "SIBLINGS=1")
+                .Replace("39f0e9aeb156a61c=295698432", "39f0e9aeb156a61c=27262976");
+            Assert(Preferences.TryLightingTrial(earlier, out removeTrial, out restoredExtra) && removeTrial && restoredExtra == "VINT_LOG=info",
+                "An earlier exact lighting trial is still removable.");
+            foreach (var custom in new[] { "VINT_RT_RECORD_BATCH=0", "vint_shader_tune=1234", "VINT_ROOT_SPANS=0", trial + ";VINT_TABLE_RECORDS=0" })
+                Assert(!Preferences.TryLightingTrial(custom, out removeTrial, out restoredExtra) && restoredExtra == custom,
+                    "Keep existing custom shader and recording switches.");
+            var revert = new Values(defaults) { ["Extra"] = "VINT_SPLIT_RECORDERS=0;VINT_PRIMARY_RECORDERS=0;VINT_GRAPHICS_UPLOAD_KIB=0;VINT_LOCAL_UPLOAD_MIB=0;VINT_UPLOAD_SPANS=0" };
             var untuned = new LaunchPlan(store, revert, hw).Env;
-            Assert(new[] { "VINT_GRAPHICS_UPLOAD_KIB", "VINT_LOCAL_UPLOAD_MIB", "VINT_SPLIT_RECORDERS", "VINT_PRIMARY_RECORDERS" }
+            Assert(new[] { "VINT_GRAPHICS_UPLOAD_KIB", "VINT_LOCAL_UPLOAD_MIB", "VINT_SPLIT_RECORDERS", "VINT_PRIMARY_RECORDERS", "VINT_UPLOAD_SPANS" }
                 .All(key => untuned[key] == "0"), "Explicit performance overrides win.");
-            Assert(env["VINT_THEME_ACCENT"] == "#CBA6F7" && env["VINT_THEME_BG"] == "#151515", "Mocha accents over the VINT overlay background.");
+            Assert(env["VINT_THEME_ACCENT"] == "#FFD3FF" && env["VINT_THEME_BG"] == "#26263D", "Dusk accents over the VINT overlay background.");
             var red = new LaunchPlan(store, new Values(s) { ["Theme"] = "Red" }, hw);
             Assert(red.Env["VINT_THEME_ACCENT"] == "#ED1C24" && red.Env["VINT_THEME_BG"] == "#161619", "Respect an explicit overlay palette.");
             Assert(env["VINT_RAY_REGENERATION"] == "1" && env["VINT_RAY_SCOPE"] == "water", "Ray scope and switch.");
@@ -128,16 +239,16 @@ namespace Vint.Launcher.Tests
             Assert(runtime.EnvironmentForRun(true)["VINT_SDL_PATH"] == Path.Combine(store.Bin,"no-sdl"), "DualSense HID routing.");
             Assert(runtime.Command(false) == "run \"" + title.Executable + "\" --execute --console series-x --card-budget 2048 -- -skipToIIS", "Play command.");
             Assert(runtime.Command(true) == "precompile", "Shader command.");
-            Assert(runtime.NeedsClassic() != null, "Missing D3D12 offers explicit Classic fallback.");
+            Assert(runtime.SetupIssue() != null, "Missing D3D12 explained before launch.");
             Directory.CreateDirectory(Path.Combine(store.Bin,"D3D12"));
             File.WriteAllText(Path.Combine(store.Bin,@"D3D12\D3D12Core.dll"),"inert placeholder");
-            Assert(runtime.NeedsClassic() == null, "Native play without fallback.");
+            Assert(runtime.SetupIssue() == null, "Native play without fallback.");
             var failover = new Values(s) { ["ModMenu"]="On" };
-            Assert(new Runtime(store, failover, hw, false).NeedsClassic().Contains("VISE"), "Existing menu setting preserved.");
+            Assert(new Runtime(store, failover, hw, false).SetupIssue().Contains("VISE"), "Existing menu setting preserved.");
             Directory.CreateDirectory(Path.Combine(store.Root, "addons"));
             var bundle = Path.Combine(store.Root, @"addons\VISE-0.5.0.zip");
             File.WriteAllText(bundle, "bad zip");
-            Assert(new Runtime(store, failover, hw, false).NeedsClassic() == null, "Bundled VISE uses desktop setup.");
+            Assert(new Runtime(store, failover, hw, false).SetupIssue() == null, "Bundled VISE uses desktop setup.");
             Fails<InvalidDataException>(() => Vise.Configure(store.Root, true), "invalid VISE digest");
             Assert(!File.Exists(Path.Combine(store.Bin, "xinput1_4.dll")), "No activation on verification failure.");
             File.Delete(bundle);
@@ -147,6 +258,153 @@ namespace Vint.Launcher.Tests
             Assert(indoor.Resolution == "1440p" && indoor.Generation == "Off" && indoor.Preset == "Quality"
                 && indoor.Game["motion_blur"] == "off" && indoor.Game["upscaler_sharpening"] == "0.2"
                 && indoor.Env["VINT_LOCAL_UPLOAD_MIB"] == "0" && quality["ModMenu"] == "On", "Quality preset preserves add-ons and overrides.");
+            quality["D_reflection_quality"] = "low";
+            Preferences.IndoorNative(quality);
+            var nativeWalk = new LaunchPlan(store, quality, hw);
+            Assert(nativeWalk.Arguments.StartsWith("--console ps5-pro") && nativeWalk.Game["reflection_quality"] == "default"
+                && nativeWalk.Resolution == "4K" && nativeWalk.Generation == "Off" && nativeWalk.Preset == "Native"
+                && nativeWalk.Game["upscaler_mode"] == "native" && nativeWalk.Game["frame_pacing"] == "smooth"
+                && nativeWalk.Env["VINT_FG_SCHEDULER"] == "smooth" && nativeWalk.Env["VINT_PERF_OVERLAY"] == "2"
+                && nativeWalk.Env["VINT_LOCAL_UPLOAD_MIB"] == "0", "Native AA uses Smooth pacing and expanded F9.");
+            void VerifyNativeOption(string key, string variable, string value = "On", string code = "1")
+            {
+                var option = Option.ByKey[key];
+                Assert(option.Page == Section.Experiments && option.Group == (key.StartsWith("Hustler", StringComparison.Ordinal) ? "Hustler-AMD" : "Hybrid native renderer")
+                    && defaults[key] == "Off" && !nativeWalk.Env.ContainsKey(variable), key + " stays off with Native AA.");
+                var enabled = new Values(quality) { [key] = value };
+                var restored = new Values(quality);
+                Slot.From(enabled, true).Apply(restored, true);
+                var plan = new LaunchPlan(store, restored, hw);
+                var expected = new Values(nativeWalk.Env) { [variable] = code };
+                Assert(ChildProcess.EnvironmentBlock(plan.Env) == ChildProcess.EnvironmentBlock(expected)
+                    && plan.Game.Serialize() == nativeWalk.Game.Serialize() && plan.Arguments == nativeWalk.Arguments,
+                    key + " changes only its own runner switch after profile reload.");
+            }
+            var wider = new Values(quality) { ["NativeWide"] = "On" };
+            var widerRestored = new Values(quality);
+            Slot.From(wider, true).Apply(widerRestored, true);
+            var widePlan = new LaunchPlan(store, widerRestored, hw);
+            var wideEnv = new Values(nativeWalk.Env) {
+                ["VINT_RT_RECORD_BATCH"] = "1", ["VINT_RECORDER_SIBLINGS"] = "2",
+                ["VINT_TABLE_RECORDS"] = "1", ["VINT_ROOT_SPANS"] = "1",
+                ["VINT_SHADER_TUNE"] = Preferences.WideLightingSelection
+            };
+            var core = new Values(quality) { ["NativeOwner"] = "On", ["NativeMarch"] = "Scalar loads" };
+            foreach (var p in Preferences.HybridCore()) core[p.Key] = p.Value;
+            var corePlan = new LaunchPlan(store, core, hw);
+            var coreEnv = new Values(wideEnv) {
+                ["VINT_NATIVE_GATHER"] = "5", ["VINT_NATIVE_BLUR"] = "3",
+                ["VINT_NATIVE_MARCH"] = "6", ["VINT_NATIVE_MESH_ALLOCATION"] = "4",
+                ["VINT_NATIVE_LIGHT_ROWS"] = "1", ["VINT_PIECES_SHARED_GRAPHICS"] = "1"
+            };
+            foreach (var key in new[] { "PLACEMENT", "CONSTANTS", "TEMPORAL", "MASKS", "LUMINANCE",
+                                        "TILED", "DISOCCLUSION", "RADIANCE", "COMPACT", "RECONSTRUCTION", "RESOLVED" })
+                coreEnv["VINT_NATIVE_" + key] = "1";
+            Assert(ChildProcess.EnvironmentBlock(coreEnv) == ChildProcess.EnvironmentBlock(corePlan.Env)
+                && corePlan.Game.Serialize() == nativeWalk.Game.Serialize() && corePlan.Arguments == nativeWalk.Arguments,
+                "4K core replaces only the visible hybrid settings with the measured selection.");
+            core["Extra"] += ";VINT_NATIVE_TEMPORAL=0";
+            Assert(new LaunchPlan(store, core, hw).Env["VINT_NATIVE_TEMPORAL"] == "0", "Core permits advanced overrides.");
+            var selections = Preferences.WideLightingSelection.Split(',');
+            Assert(defaults["NativeWide"] == "Off" && !nativeWalk.Env.ContainsKey("VINT_SHADER_TUNE")
+                && selections.Length == 16 && selections.Select(t => t.Split('=')[0]).Distinct().Count() == 16
+                && selections.Contains("39f0e9aeb156a61c=2443182080") && selections.Contains("34fb51b8a0312e82=1117782016")
+                && selections.Contains("f0c91b4d2578f5bf=1117782016")
+                && ChildProcess.EnvironmentBlock(widePlan.Env) == ChildProcess.EnvironmentBlock(wideEnv)
+                && widePlan.Game.Serialize() == nativeWalk.Game.Serialize() && widePlan.Arguments == nativeWalk.Arguments,
+                "The extended lighting experiment changes just the five measured switches after reload.");
+            wider["Extra"] += ";VINT_SHADER_TUNE=39f0e9aeb156a61c=1048576;VINT_TABLE_RECORDS=0";
+            var customWide = new LaunchPlan(store, wider, hw);
+            Assert(customWide.Env["VINT_SHADER_TUNE"] == "39f0e9aeb156a61c=1048576" && customWide.Env["VINT_TABLE_RECORDS"] == "0"
+                && customWide.Env["VINT_RECORDER_SIBLINGS"] == "2", "Explicit shader and recording switches take precedence.");
+            VerifyNativeOption("NativeBind", "VINT_NATIVE_BIND");
+            VerifyNativeOption("NativeDepthTiles", "VINT_NATIVE_DEPTH_TILES");
+            VerifyNativeOption("NativeLighting", "VINT_NATIVE_LIGHTING");
+            VerifyNativeOption("NativeGather", "VINT_NATIVE_GATHER");
+            VerifyNativeOption("NativeGather", "VINT_NATIVE_GATHER", "Shader only", "2");
+            VerifyNativeOption("NativeGather", "VINT_NATIVE_GATHER", "Batch only", "3");
+            VerifyNativeOption("NativeGather", "VINT_NATIVE_GATHER", "Handwritten", "5");
+            VerifyNativeOption("NativeGather", "VINT_NATIVE_GATHER", "Prefetch", "6");
+            VerifyNativeOption("NativeTemporal", "VINT_NATIVE_TEMPORAL");
+            VerifyNativeOption("NativeMasks", "VINT_NATIVE_MASKS");
+            VerifyNativeOption("NativeMarch", "VINT_NATIVE_MARCH");
+            VerifyNativeOption("NativeMarch", "VINT_NATIVE_MARCH", "Scalar loads", "2");
+            VerifyNativeOption("NativeMarch", "VINT_NATIVE_MARCH", "Guarded rows", "3");
+            VerifyNativeOption("NativeMarch", "VINT_NATIVE_MARCH", "Grouped constants", "4");
+            VerifyNativeOption("NativeMarch", "VINT_NATIVE_MARCH", "Shared depth", "5");
+            VerifyNativeOption("NativeMarch", "VINT_NATIVE_MARCH", "Shared depth + slices", "6");
+            VerifyNativeOption("NativeDisocclusion", "VINT_NATIVE_DISOCCLUSION");
+            VerifyNativeOption("NativeBentAO", "VINT_NATIVE_BENT_AO");
+            VerifyNativeOption("NativeMeshRows", "VINT_NATIVE_MESH_ROWS");
+            VerifyNativeOption("NativeMeshAllocation", "VINT_NATIVE_MESH_ALLOCATION");
+            VerifyNativeOption("NativeMeshAllocation", "VINT_NATIVE_MESH_ALLOCATION", "Early exports", "2");
+            VerifyNativeOption("NativeMeshAllocation", "VINT_NATIVE_MESH_ALLOCATION", "More shaders", "3");
+            VerifyNativeOption("NativeMeshAllocation", "VINT_NATIVE_MESH_ALLOCATION", "Merged indices", "4");
+            VerifyNativeOption("NativeMeshAllocation", "VINT_NATIVE_MESH_ALLOCATION", "Grouped counts", "5");
+            VerifyNativeOption("NativeLuminance", "VINT_NATIVE_LUMINANCE");
+            VerifyNativeOption("NativeBlur", "VINT_NATIVE_BLUR");
+            VerifyNativeOption("NativeBlur", "VINT_NATIVE_BLUR", "Wave rounding", "3");
+            VerifyNativeOption("NativeRadiance", "VINT_NATIVE_RADIANCE");
+            VerifyNativeOption("NativeReconstruction", "VINT_NATIVE_RECONSTRUCTION");
+            VerifyNativeOption("NativeShadows", "VINT_NATIVE_SHADOWS");
+            VerifyNativeOption("NativeTiled", "VINT_NATIVE_TILED");
+            VerifyNativeOption("NativePlacement", "VINT_NATIVE_PLACEMENT");
+            VerifyNativeOption("NativeLightRecords", "VINT_NATIVE_LIGHT_RECORDS");
+            VerifyNativeOption("NativeLightRecords", "VINT_NATIVE_LIGHT_ROWS", "Grouped reads", "1");
+            VerifyNativeOption("NativeLightRecords", "VINT_NATIVE_LIGHT_ROWS", "Include planes", "3");
+            VerifyNativeOption("NativeResolved", "VINT_NATIVE_RESOLVED");
+            VerifyNativeOption("NativeResolved", "VINT_NATIVE_RESOLVED", "Constant offsets", "3");
+            VerifyNativeOption("NativeResolved", "VINT_NATIVE_RESOLVED", "Constant buffer", "5");
+            VerifyNativeOption("NativeResolved", "VINT_NATIVE_RESOLVED", "Direct reads", "7");
+            VerifyNativeOption("NativeCompact", "VINT_NATIVE_COMPACT");
+            VerifyNativeOption("NativeConstants", "VINT_NATIVE_CONSTANTS");
+            VerifyNativeOption("NativeDeferred", "VINT_NATIVE_DEFERRED");
+            VerifyNativeOption("NativeMeshConstants", "VINT_NATIVE_MESH_CONSTANTS");
+            VerifyNativeOption("NativeMeshConstants", "VINT_NATIVE_MESH_CONSTANTS", "Retain pipeline", "2");
+            VerifyNativeOption("NativePanelSource", "VINT_NATIVE_PANEL_SOURCE");
+            VerifyNativeOption("NativeZeroTests", "VINT_NATIVE_ZERO_TESTS");
+            VerifyNativeOption("NativeZeroTests", "VINT_NATIVE_ZERO_TESTS", "Chains", "2");
+            VerifyNativeOption("NativePlanePair", "VINT_NATIVE_PLANE_PAIR");
+            VerifyNativeOption("NativeTileOrder", "VINT_NATIVE_TILE_ORDER");
+            VerifyNativeOption("NativeRayClasses", "VINT_NATIVE_RAY_CLASSES");
+            VerifyNativeOption("NativePanelUpload", "VINT_NATIVE_PANEL_UPLOAD");
+            VerifyNativeOption("NativeRayRoutes", "VINT_NATIVE_RAY_ROUTES");
+            VerifyNativeOption("HustlerProfiles", "VINT_HUSTLER_PROFILES");
+            VerifyNativeOption("HustlerProbe", "VINT_HUSTLER_PROBE");
+            VerifyNativeOption("HustlerConstants", "VINT_HUSTLER_CONSTANTS");
+            VerifyNativeOption("HustlerCounters", "VINT_HUSTLER_COUNTERS");
+            VerifyNativeOption("HustlerGI", "VINT_HUSTLER_GI");
+            VerifyNativeOption("HustlerReflections", "VINT_HUSTLER_REFLECTIONS");
+            VerifyNativeOption("NativeProducts", "VINT_NATIVE_PRODUCTS");
+            VerifyNativeOption("NativeSharedGeometry", "VINT_PIECES_SHARED_GRAPHICS");
+            VerifyNativeOption("NativeOwner", "VINT_NATIVE_OWNER");
+            VerifyNativeOption("NativeAudit", "VINT_NATIVE_AUDIT");
+            var combined = new Values(defaults)
+            {
+                ["NativeBind"] = "On", ["NativeDepthTiles"] = "On", ["NativeLighting"] = "On",
+                ["NativeTemporal"] = "On", ["NativeMasks"] = "On",
+                ["NativeCompact"] = "On", ["NativeBlur"] = "On", ["NativeRadiance"] = "On",
+                ["NativeLightRecords"] = "On", ["NativeResolved"] = "On",
+                ["NativeReconstruction"] = "On", ["NativeBentAO"] = "On", ["NativeDisocclusion"] = "On", ["NativeMeshRows"] = "On", ["NativeMeshAllocation"] = "On",
+                ["NativeMarch"] = "On", ["NativeLuminance"] = "On", ["NativeShadows"] = "On", ["NativeTiled"] = "On",
+                ["NativeGather"] = "On", ["NativeAudit"] = "On", ["Extra"] = trial
+            };
+            var combinedEnv = new Values(lighting)
+            {
+                ["VINT_NATIVE_BIND"] = "1", ["VINT_NATIVE_DEPTH_TILES"] = "1", ["VINT_NATIVE_LIGHTING"] = "1",
+                ["VINT_NATIVE_TEMPORAL"] = "1", ["VINT_NATIVE_MASKS"] = "1",
+                ["VINT_NATIVE_COMPACT"] = "1", ["VINT_NATIVE_BLUR"] = "1", ["VINT_NATIVE_RADIANCE"] = "1",
+                ["VINT_NATIVE_LIGHT_RECORDS"] = "1", ["VINT_NATIVE_RESOLVED"] = "1",
+                ["VINT_NATIVE_RECONSTRUCTION"] = "1", ["VINT_NATIVE_BENT_AO"] = "1", ["VINT_NATIVE_DISOCCLUSION"] = "1", ["VINT_NATIVE_MESH_ROWS"] = "1", ["VINT_NATIVE_MESH_ALLOCATION"] = "1",
+                ["VINT_NATIVE_MARCH"] = "1", ["VINT_NATIVE_LUMINANCE"] = "1", ["VINT_NATIVE_SHADOWS"] = "1", ["VINT_NATIVE_TILED"] = "1",
+                ["VINT_NATIVE_GATHER"] = "1", ["VINT_NATIVE_AUDIT"] = "1"
+            };
+            Assert(ChildProcess.EnvironmentBlock(new LaunchPlan(store, combined, hw).Env) == ChildProcess.EnvironmentBlock(combinedEnv),
+                "Native passes can run together and preserve explicit shader tuning.");
+            combined["Extra"] += ";VINT_NATIVE_LIGHTING=0;VINT_NATIVE_GATHER=0";
+            combinedEnv["VINT_NATIVE_LIGHTING"] = combinedEnv["VINT_NATIVE_GATHER"] = "0";
+            Assert(ChildProcess.EnvironmentBlock(new LaunchPlan(store, combined, hw).Env) == ChildProcess.EnvironmentBlock(combinedEnv),
+                "Advanced switches can turn off both specialisations independently of binding and diagnostics.");
             var preset = Option.ByKey["UpscaleQuality"];
             var smooth = new LaunchPlan(store, defaults, hw);
             Assert(defaults["Compile"] == "Smooth" && smooth.Env["VINT_PIPELINE_SMOOTH"] == "1"
@@ -182,6 +440,9 @@ namespace Vint.Launcher.Tests
             {
                 var selected = new Values(defaults) { ["FsrVersion"] = superResolution, ["FrameGen"] = generation };
                 var plan = new LaunchPlan(store, selected, Radeon());
+                Assert(!plan.Env.ContainsKey("VINT_FG_SCHEDULER"), "Immediate scheduler by default.");
+                selected["FgScheduler"] = "Smooth";
+                Assert(new LaunchPlan(store, selected, Radeon()).Env["VINT_FG_SCHEDULER"] == "smooth", "Smooth FSR scheduler.");
                 Assert(plan.Game["frame_gen"] == generation.ToLowerInvariant() && plan.Env["VINT_FSR_FG_VERSION"] == "" &&
                     plan.Env["VINT_FRAME_GENERATOR"] == "fsr" && plan.Env["VINT_FRAME_GENERATION"] == "2x" &&
                     plan.Game["fsr_version"] == (superResolution.StartsWith("3.") ? "3.1" : "4.1") &&
@@ -189,15 +450,128 @@ namespace Vint.Launcher.Tests
                     "Independent generation and upscaling choices " + generation + " " + superResolution);
             }
             var auto = new Values(defaults) { ["FrameGen"] = "FSR 2x", ["FsrVersion"] = "4.1 (FSR 4)" };
+            Assert(defaults["FgReserve"] == "Off" && Option.ByKey["FgReserve"].Page == Section.Experiments,
+                "The FSR pacing experiment starts off in Experiments.");
+            var control = new LaunchPlan(store, auto, Radeon());
+            foreach (var opt in Option.All.Where(o => o.Group == "Runtime V5" && o.Key != "V5Mode"))
+            {
+                var selectedV5 = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
+                string key = "VINT_V5_" + opt.Key.Substring(2).ToUpperInvariant();
+                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selectedV5.Env[key] == "1"
+                    && selectedV5.Env.Keys.Count(k => k.StartsWith("VINT_V5_", StringComparison.Ordinal)) == 1,
+                    opt.Key + " is independent.");
+            }
+            foreach (var opt in Option.All.Where(o => o.Group == "Runtime V2"))
+            {
+                var selectedV2 = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
+                string key = "VINT_V2_" + opt.Key.Substring(2).ToUpperInvariant();
+                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selectedV2.Env[key] == "1"
+                    && selectedV2.Env.Keys.Count(k => k.StartsWith("VINT_V2_", StringComparison.Ordinal)) == 1,
+                    opt.Key + " is independent.");
+            }
+            foreach (var mode in new[] { "Detailed", "Hitch capture" })
+            {
+                var capture = new LaunchPlan(store, new Values(auto) { ["V5Profile"] = "On", ["V5Mode"] = mode }, Radeon());
+                Assert(capture.Env["VINT_V5_MODE"] == (mode == "Detailed" ? "detailed" : "hitch"), "V5 capture mode");
+            }
+            foreach (var opt in Option.All.Where(o => o.Group == "Runtime V7"))
+            {
+                var selectedV7 = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
+                string key = "VINT_V7_" + opt.Key.Substring(2).ToUpperInvariant();
+                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selectedV7.Env[key] == "1"
+                    && selectedV7.Env.Keys.Count(k => k.StartsWith("VINT_V7_", StringComparison.Ordinal)) == 1,
+                    opt.Key + " is independent.");
+            }
+            foreach (var opt in Option.All.Where(o => o.Group == "Runtime V2"))
+            {
+                var selectedV2 = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
+                string key = "VINT_V2_" + opt.Key.Substring(2).ToUpperInvariant();
+                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selectedV2.Env[key] == "1"
+                    && selectedV2.Env.Keys.Count(k => k.StartsWith("VINT_V2_", StringComparison.Ordinal)) == 1,
+                    opt.Key + " is independent.");
+            }
+            foreach (var opt in Option.All.Where(o => o.Group == "Runtime V6"))
+            {
+                var selectedV6 = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
+                string key = "VINT_V6_" + opt.Key.Substring(2).ToUpperInvariant();
+                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selectedV6.Env[key] == "1"
+                    && selectedV6.Env.Keys.Count(k => k.StartsWith("VINT_V6_", StringComparison.Ordinal)) == 1,
+                    opt.Key + " is independent.");
+            }
+            foreach (var opt in Option.All.Where(o => o.Group == "Runtime V2"))
+            {
+                var selectedV2 = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
+                string key = "VINT_V2_" + opt.Key.Substring(2).ToUpperInvariant();
+                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selectedV2.Env[key] == "1"
+                    && selectedV2.Env.Keys.Count(k => k.StartsWith("VINT_V2_", StringComparison.Ordinal)) == 1,
+                    opt.Key + " is independent.");
+            }
+            foreach (var opt in Option.All.Where(o => o.Group == "Runtime V4"))
+            {
+                var selectedV4 = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
+                string key = "VINT_V4_" + opt.Key.Substring(2).ToUpperInvariant();
+                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selectedV4.Env[key] == "1"
+                    && selectedV4.Env.Keys.Count(k => k.StartsWith("VINT_V4_", StringComparison.Ordinal)) == 1,
+                    opt.Key + " is independent.");
+            }
+            foreach (var opt in Option.All.Where(o => o.Group == "Runtime V2"))
+            {
+                var selectedV2 = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
+                string key = "VINT_V2_" + opt.Key.Substring(2).ToUpperInvariant();
+                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selectedV2.Env[key] == "1"
+                    && selectedV2.Env.Keys.Count(k => k.StartsWith("VINT_V2_", StringComparison.Ordinal)) == 1,
+                    opt.Key + " is independent.");
+            }
+            foreach (var opt in Option.All.Where(o => o.Group == "Runtime V3"))
+            {
+                var selectedV3 = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
+                string key = "VINT_V3_" + opt.Key.Substring(2).ToUpperInvariant();
+                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selectedV3.Env[key] == "1"
+                    && selectedV3.Env.Keys.Count(k => k.StartsWith("VINT_V3_", StringComparison.Ordinal)) == 1,
+                    opt.Key + " is independent.");
+            }
+            foreach (var opt in Option.All.Where(o => o.Group == "Runtime V2"))
+            {
+                var selectedV2 = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
+                string key = "VINT_V2_" + opt.Key.Substring(2).ToUpperInvariant();
+                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selectedV2.Env[key] == "1"
+                    && selectedV2.Env.Keys.Count(k => k.StartsWith("VINT_V2_", StringComparison.Ordinal)) == 1,
+                    opt.Key + " is independent.");
+            }
+            var compute = new LaunchPlan(store, new Values(auto) { ["V3Compute"] = "On" }, Radeon());
+            Assert(compute.Env["VINT_ASYNC_COMPUTE"] == "1" && compute.Env["VINT_ONE_QUEUE"] == "0"
+                && compute.Env["VINT_SUBRENDER_WORKERS"] == "5", "V3 compute overrides the Radeon preset.");
+            Assert(defaults["RuntimeV1"] == "Off" && !control.Env.ContainsKey("VINT_RUNTIME_V1")
+                && new LaunchPlan(store, new Values(auto) { ["RuntimeV1"] = "On" }, Radeon()).Env["VINT_RUNTIME_V1"] == "1",
+                "Runtime V1 requires explicit opt-in.");
+            Assert(!control.Env.ContainsKey("VINT_FG_RESERVE") && control.Game["fg_reserve"] == "off",
+                "Existing configurations never opt in.");
+            var reserve = new LaunchPlan(store, new Values(auto) { ["FgReserve"] = "On", ["FgScheduler"] = "Smooth" }, Radeon());
+            Assert(reserve.Env["VINT_FG_RESERVE"] == "1" && reserve.Game["fg_reserve"] == "on"
+                && reserve.Game["frame_pacing"] == "smooth", "Share the pacing experiment with F10.");
             Assert(new LaunchPlan(store, auto, new Hardware { Gpu = "AMD Radeon RX 7900 XTX" }).Env["VINT_FSR_FG_VERSION"] == "3.1",
                 "FSR Auto retains the compatibility provider on older cards.");
             var pinned = new LaunchPlan(store, new Values(auto) { ["FrameGen"] = "FSR 4 2x", ["Extra"] = "VINT_FSR_FG_VERSION=3.1.6" }, hw);
             Assert(pinned.Game["frame_gen"] == "fsr 2x" && pinned.Env["VINT_FSR_FG_VERSION"] == "3.1.6", "Advanced provider pin survives F10 startup.");
-            foreach (var key in new[] { "ray_regeneration", "dof", "vignette", "taa" })
+            foreach (var key in new[] { "ray_regeneration", "rain_fix", "dof", "vignette", "taa" })
                 Assert(planOff.Game[key] == "default", "Reset session-only F10 setting " + key);
             foreach (var key in new[] { "temporal_aa", "heat_haze" })
                 Assert(!planOff.Game.ContainsKey(key), "Leave F10 setting untouched " + key);
 
+            var displayModes = new byte[128];
+            displayModes[0] = displayModes[64] = 1;
+            displayModes[28] = 1;
+            Assert(Hardware.PrimarySource(displayModes, 2, 1) && !Hardware.PrimarySource(displayModes, 2, 0)
+                && !Hardware.PrimarySource(displayModes, 2, uint.MaxValue), "Use the primary source for the display summary.");
+            foreach (var mapper in Option.ByKey["HdrMapper"].Values)
+            {
+                var hdr = new LaunchPlan(store, new Values(defaults) { ["HdrMapper"] = mapper, ["HdrPeak"] = "600" }, hw);
+                Assert(hdr.Env["VINT_HDR"] == "auto" && hdr.Game["hdr_tonemap"] == mapper.ToLowerInvariant()
+                    && hdr.Env["VINT_HDR_MAX_NITS"] == "600" && hdr.Game["hdr_game_white"] == "203"
+                    && hdr.Game["hdr_ui_white"] == "200", "HDR values " + mapper);
+            }
+            var calibration = new LaunchPlan(store, new Values(defaults) { ["Extra"] = "VINT_HDR_MAX_NITS=742" }, hw);
+            Assert(calibration.Env["VINT_HDR_MAX_NITS"] == "742" && calibration.Game["hdr_peak"] == "default", "Custom HDR peak.");
             var dir = Path.Combine(store.Data, title.Id);
             Directory.CreateDirectory(dir);
             var settingsFile = Path.Combine(dir,"settings.ini");
@@ -208,11 +582,23 @@ namespace Vint.Launcher.Tests
             Assert(contents.Contains("unknown = keep") && contents.Contains("heat_haze = off") && contents.Contains("temporal_aa = on")
                 && contents.Contains("ray_regeneration = default"), "Preserve unrelated settings.");
             File.WriteAllText(settingsFile, contents.Replace("resolution = 2560x1440","resolution = 1920x1080")
+                .Replace("frame_rate = 60", "frame_rate = 117")
                 .Replace("frame_gen = off", "frame_gen = fsr 4 2x")
+                .Replace("hdr_tonemap = game", "hdr_tonemap = psychov")
+                .Replace("hdr_peak = auto", "hdr_peak = 800")
+                .Replace("frame_pacing = immediate", "frame_pacing = smooth")
+                .Replace("fg_reserve = off", "fg_reserve = on")
                 .Replace("motion_blur = default", "motion_blur = off").Replace("upscaler_mode = native","upscaler_mode = quality"));
             game = new GameSettings(store.Data, title);
             var imported = new Values(s) { ["Resolution"]="720p" };
             Assert(game.Sync(imported, new LaunchPlan(store, imported, hw).Game), "Import F10 changes.");
+            Assert(imported["FrameRate"] == "117" && new LaunchPlan(store, imported, hw).Game["frame_rate"] == "117",
+                "Preserve a custom output cap with a simultaneous generation change.");
+            Assert(imported["HdrMapper"] == "PsychoV" && imported["HdrPeak"] == "800", "Import live HDR preferences.");
+            Assert(imported["FgScheduler"] == "Smooth", "Import live frame pacing.");
+            Assert(imported["FgReserve"] == "On", "Import an F10 pacing experiment change.");
+            var originals = new LaunchPlan(store, new Values(imported) { ["FrameGen"] = "Off" }, hw);
+            Assert(originals.Game["frame_pacing"] == "smooth" && originals.Env["VINT_FG_SCHEDULER"] == "smooth", "Smooth without generation.");
             Assert(imported["FrameGen"] == "FSR 4 2x" && new LaunchPlan(store, imported, hw).Game["frame_gen"] == "fsr 4 2x", "F10 FSR 4 choice reaches the next launch.");
             Assert(imported["Resolution"] == "720p" && imported["UpscaleQuality"] == "Quality" && imported["D_motion_blur"] == "off", "Per-setting launcher precedence.");
             var reverted = new Values(s);
@@ -243,14 +629,27 @@ namespace Vint.Launcher.Tests
             using (var zip = ZipFile.OpenRead(archive))
                 Assert(zip.Entries.Single().FullName == "nested/test.dat" && File.ReadAllText(original) == "synthetic", "Separate intact save backup.");
 
-            File.WriteAllText(store.Classic, "# Inert test script");
-            Fails<IOException>(() => Runtime.ClassicInfo(store,ActionKind.Benchmark), "missing benchmark seed");
+            Fails<IOException>(() => Benchmark.Prepare(store, s, hw), "missing benchmark seed");
             Directory.CreateDirectory(Path.Combine(root,@"bench\save"));
             File.WriteAllText(Path.Combine(root,"bench-watch.ps1"), "# Inert test script");
-            File.WriteAllText(Path.Combine(root,@"bench\save\dummy"), "seed");
-            var start = Runtime.ClassicInfo(store, ActionKind.Benchmark);
-            Assert(start.Arguments.EndsWith(" -NoGui -Benchmark") && !start.UseShellExecute && !start.Arguments.Contains("Bypass"), "Guarded isolated benchmark command.");
-            Assert(!Directory.Exists(Path.Combine(root, "bench-data")), "Command preview starts no benchmark.");
+            Fails<IOException>(() => Benchmark.Prepare(store, s, hw), "empty benchmark seed");
+            var seed = Path.Combine(root,@"bench\save\dummy");
+            File.WriteAllText(seed, "seed");
+            var before = s.Serialize();
+            var bench = Benchmark.Prepare(store, s, hw);
+            File.WriteAllText(Path.Combine(bench.Data, title.Id, "saves", "dummy"), "changed");
+            var again = Benchmark.Prepare(store, s, hw);
+            Assert(bench.Data != again.Data && bench.Data != store.Data && File.ReadAllText(seed) == "seed"
+                && File.ReadAllText(Path.Combine(again.Data, title.Id, "saves", "dummy")) == "seed"
+                && File.ReadAllText(Path.Combine(again.Data, title.Id, "settings.ini")) == File.ReadAllText(settingsFile)
+                && s.Serialize() == before && again.EnvironmentForRun(false)["VINT_DATA_DIR"] == again.Data,
+                "Independent benchmark copies leave player settings and seed alone.");
+            Assert(bench.Plan.Game["frame_rate"] == "60" && bench.Plan.Game["frame_gen"] == "off"
+                && bench.Plan.Resolution == "1440p" && bench.Plan.Preset == "Native" && bench.Plan.Env["VINT_NO_MODS"] == "1",
+                "Isolated fixed benchmark preset.");
+            Assert(!LaunchPlan.Allowed("VINT_DESKTOP_RESTART") &&
+                !ChildProcess.EnvironmentBlock(new Values(), training:true).Contains("VINT_DESKTOP_RESTART="),
+                "Restart handshake is private to desktop Play.");
 
             Assert(store.ReadSlots().Count == 0, "Empty slots.");
             for (int i = 1; i <= 5; i++) store.SaveSlot(i,s);
@@ -276,7 +675,17 @@ namespace Vint.Launcher.Tests
             Assert(code == 7 && File.ReadAllText(stdout).Trim() == "fsr" && File.ReadAllText(stdout + ".err").Trim() == "glass",
                 "Native child exit status, environment and direct log handles.");
 
-            WriteParityCases(store);
+            var restartLog = Path.Combine(scratch, "restart.log");
+            code = await ChildProcess.Start(Assembly.GetExecutingAssembly().Location, "run --restart-probe", root,
+                new Values(), restartLog);
+            using var parent = Process.GetCurrentProcess();
+            Assert(code == 0x56494E54 && File.ReadAllText(restartLog).Trim() == parent.Id.ToString(),
+                "Desktop Play carries the restart process ID and preserves the runner restart code.");
+            var priorityLog = Path.Combine(scratch, "priority.log");
+            code = await ChildProcess.Start(Assembly.GetExecutingAssembly().Location, "--priority", root,
+                new Values(), priorityLog, highPriority: true);
+            Assert(code == 0 && File.ReadAllText(priorityLog).Trim() == "High", "Game child has High priority.");
+            VerifyPlans(store);
             var timer = Stopwatch.StartNew();
             var local = await Task.Run(Hardware.Detect);
             Assert(!string.IsNullOrEmpty(local.Cpu) && local.Width > 0 && local.Height > 0, "Hardware probe.");
@@ -284,17 +693,13 @@ namespace Vint.Launcher.Tests
                 ", memory returned: " + (local.Ram > 0) + ", screen dimensions returned: " + (local.Height > 1));
         }
 
-        static void WriteParityCases(Store store)
+        static void VerifyPlans(Store store)
         {
-            var cases = new List<object>();
             void Add(string name, Values s, Hardware hw)
             {
                 var plan = new LaunchPlan(store, s, hw);
-                cases.Add(new
-                {
-                    name, settings = s, hw = new { hw.Gpu, Gen = hw.Generation, IsAMD = hw.Amd, VramGB = hw.Vram,
-                        RamGB = hw.Ram, hw.Threads, hw.Width, hw.Height }, env = plan.Env, game = plan.Game, args = plan.Arguments
-                });
+                Assert(plan.Env.Keys.All(LaunchPlan.Allowed) && plan.Game["frame_rate"] != "default"
+                    && plan.Arguments.StartsWith("--console "), "Valid desktop plan " + name);
             }
             var machines = new[] { Radeon(),
                 new Hardware { Gpu="AMD Radeon RX 6700 XT", Vram=12, Ram=16, Threads=12, Width=3840, Height=2160 },
@@ -304,6 +709,7 @@ namespace Vint.Launcher.Tests
             };
             int sequence = 0;
             foreach (var hw in machines) Add(hw.Generation, Preferences.Defaults(), hw);
+            Add("16 GB separate", new Values(Preferences.Defaults()) { ["Extra"] = "VINT_ALIAS_SHARE=0" }, machines[0]);
             foreach (var opt in Option.All)
                 foreach (var value in opt.Values)
                 {
@@ -322,9 +728,50 @@ namespace Vint.Launcher.Tests
                     Add(kind + " " + hw.Generation, new Values(custom) { ["FrameGen"] = kind, ["FsrVersion"] = "4.1 (FSR 4)" }, hw);
                 Add("Forced FG 3.1.6 " + hw.Generation, new Values(custom) { ["FrameGen"] = "FSR 4 2x", ["Extra"] = "VINT_FSR_FG_VERSION=3.1.6" }, hw);
             }
-            var serializer = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
-            File.WriteAllText(Path.Combine(scratch, "plans.json"), serializer.Serialize(new
-                { root = store.Root, defaults = Preferences.Defaults(), cases }), new UTF8Encoding(true));
+            foreach (var mode in Option.ByKey["FrameGen"].Values)
+            {
+                var cfg = Preferences.Load("FrameRate=75\nFrameGen=" + mode);
+                var plan = new LaunchPlan(store, cfg, machines[0]);
+                Assert(plan.Game["frame_rate"] == "75" && plan.Timing().StartsWith("75 FPS"), mode + " uses displayed FPS.");
+                Assert(Preferences.Import(Preferences.Export(cfg).Serialize())["FrameRate"] == "75", "Portable cap.");
+                if (mode.Contains("3x")) Assert(plan.Timing().Contains("25 rendered + 50 generated"), "3x split.");
+            }
+            Assert(Preferences.Load("FrameRate=30 game, 60 shown")["FrameRate"] == "60", "Migrate old display preset.");
+            var forced = new LaunchPlan(store, Preferences.Load("FrameRate=90\nFrameGen=FSR 2x\nExtra=VINT_FRAME_RATE=60"), machines[0]);
+            Assert(forced.Timing().Contains("60 FPS · 30 rendered + 30 generated")
+                && forced.Timing().Contains((1000.0 / 60).ToString("0.00") + " ms")
+                && forced.Game["frame_rate"] == "90", "Preview effective cap without replacing the preference.");
+            var free = new LaunchPlan(store, Preferences.Load("FrameRate=0\nFrameGen=XeSS 4x"), machines[0]);
+            Assert(free.Game["frame_rate"] == "0" && free.Timing() == "Uncapped", "Uncapped with generation.");
+            var customRate = Preferences.Load("FrameRate=143\nFrameGen=XeSS 4x");
+            var slot = Slot.From(customRate, true);
+            var restored = Preferences.Defaults();
+            slot.Apply(restored, true);
+            Assert(restored["FrameRate"] == "143" && new LaunchPlan(store, restored, machines[0]).Timing()
+                .Contains((143 / 4.0).ToString("0.##") + " rendered"), "Fractional 4x survives slot load.");
+            var advanced = new LaunchPlan(store, Preferences.Load("Extra=VINT_PICK_DELTAS=1;VINT_WAIT_SPIN_STARTUP_ONLY=1;VINT_UPLOAD_SPANS=1"), machines[0]);
+            Assert(advanced.Env["VINT_PICK_DELTAS"] == "1" && advanced.Env["VINT_WAIT_SPIN_STARTUP_ONLY"] == "1"
+                && advanced.Env["VINT_UPLOAD_SPANS"] == "1", "Recording and upload switches reach Play.");
+            var managed = new LaunchPlan(store, Preferences.Load("FrameGen=ANR 3x (OptiScaler)"), machines[0]);
+            var source = Directory.CreateDirectory(Path.Combine(store.Root, "optiscaler")).FullName;
+            File.WriteAllText(Path.Combine(source, "OptiScaler.dll"), "inert");
+            File.WriteAllText(Path.Combine(source, "OptiScaler.ini"), "[FrameGen]\nEnabled=false\nFGInput=auto\n[XeFG]\nInterpolationCount=auto\n");
+            OptiScaler.Configure(store, managed);
+            var ini = Path.Combine(store.Bin, "OptiScaler.ini");
+            Assert(File.ReadAllText(ini).Contains("FGInput=nvngxfg"), "Managed ANR input.");
+            Directory.CreateDirectory(Path.Combine(source, "plugins"));
+            File.WriteAllText(Path.Combine(source, @"plugins\MFGUnlocker.asi"), "inert");
+            Directory.CreateDirectory(Path.Combine(store.Bin, "xess"));
+            foreach (string lib in new[] { "libxess_fg.dll", "libxell.dll" })
+                File.WriteAllText(Path.Combine(store.Bin, "xess", lib), "inert");
+            OptiScaler.Configure(store, new LaunchPlan(store, Preferences.Load("FrameGen=XeSS 4x (OptiScaler)"), machines[0]));
+            Assert(File.ReadAllText(ini).Contains("InterpolationCount=3") && File.ReadAllText(ini).Contains("FGInput=xefg"),
+                "Switch to XeSS 4x, three generated frames per original.");
+            OptiScaler.Configure(store, null);
+            Assert(!File.Exists(ini) && !File.Exists(Path.Combine(store.Bin, "winmm.dll")), "Managed files deactivated.");
+            File.WriteAllText(ini, "user");
+            Fails<IOException>(() => OptiScaler.Configure(store, managed), "OptiScaler collision");
+            Assert(File.ReadAllText(ini) == "user", "Player configuration preserved.");
         }
     }
 }

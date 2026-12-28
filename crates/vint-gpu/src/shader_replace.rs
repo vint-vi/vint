@@ -39,6 +39,12 @@
 //! interface is made from the console's layout and that file
 //! ([`without_translation`]).
 
+mod quiet;
+mod ray_classes;
+pub(crate) use ray_classes::ray_fallback;
+#[cfg(all(test, windows))]
+mod ray_routes;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -799,7 +805,10 @@ fn apply_file(
         return None;
     }
     *host = with;
-    host.dxil = file.bytes.clone();
+    host.dxil = quiet::select(hash, stage, file)
+        .or_else(|| ray_classes::code(hash, stage, file))
+        .unwrap_or(&file.bytes)
+        .to_vec();
     // The replacement's own code says how it reads its views: no place is
     // shown an unsigned twin for it (`crate::halves`).
     host.half_views.clear();
@@ -828,9 +837,9 @@ fn apply_file(
         hash,
         stage,
         file = %file.path.display(),
-        size = file.bytes.len(),
-        blake3 = %&blake3::hash(&file.bytes).to_hex()[..16],
-        vkd3d_hash = format_args!("{:016x}", fnv1(&file.bytes)),
+        size = host.dxil.len(),
+        blake3 = %&blake3::hash(&host.dxil).to_hex()[..16],
+        vkd3d_hash = format_args!("{:016x}", fnv1(&host.dxil)),
         digest = if file.digest_set { "set (the file's did not match)" } else { "kept" },
         structure_views = %views_text(&file.views),
         heap_structures = file.heap,

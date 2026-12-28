@@ -26,6 +26,8 @@ pub const KNOWN_BUILDS: &[KnownBuild] = &[KnownBuild {
     blake3: "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93",
     key_prompts: prompts::HookOffsets {
         movie_address_builder: prompts::PointerOffset(0x62f_3388),
+        class_lookup: prompts::CodeOffset(0x58f_2b90),
+        class_lookup_entry: &[0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x60],
         string_assign: prompts::CodeOffset(0xeb_ba60),
     },
 }];

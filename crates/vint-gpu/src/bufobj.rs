@@ -22,10 +22,11 @@
 //! copy is made at its first use (a bind, view or copy that finds it by
 //! address), in the card's memory, shaped as the copy of memory the GPU
 //! owns, and title memory's bytes go up to it ahead of the next
-//! submission; the whole object goes up again at each close of a write
-//! lock on it (`tex_unlock` at entry, mode other than read), seen opened or
-//! not. Nothing asks the write watch, refreshes, snapshots, compares or
-//! writes back for it. Its range is not the GPU's: title memory stays the
+//! submission. Each close uploads the whole object or, with
+//! VINT_UPLOAD_SPANS, its exact changed span. The close of a write
+//! lock (`tex_unlock` at entry, mode other than read) counts even if its
+//! opening was unseen. Nothing asks the write watch, refreshes or writes
+//! back for it. Its range is not the GPU's: title memory stays the
 //! truth, for the title and for the layer's own readers of it. A list
 //! that reads it while a write lock on it is open is noted
 //! (`crate::host::HostList::note_open_use`), and the object's bytes as
@@ -68,6 +69,7 @@ pub(crate) mod rings;
 /// Every creation seen in the two heaps and the misses named by them.
 #[cfg(feature = "diagnostics")]
 pub(crate) mod seen;
+pub(crate) mod native_owner;
 
 /// The heap an object of the class lies in.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -148,6 +150,9 @@ pub(crate) struct Object {
     heap: Heap,
     /// 0 while in the class, else the [`Leave`] it left by.
     left: AtomicU8,
+    /// Once reachable by a store through the address directory, upload
+    /// the entire object even if no explicit GPU write was recorded.
+    addressable: AtomicBool,
     /// Write locks open on it now.
     open: AtomicU32,
     /// Lock openings, closes and uploads so far (the check's generation).
@@ -191,6 +196,7 @@ impl Object {
             mem_flags,
             heap,
             left: AtomicU8::new(0),
+            addressable: AtomicBool::new(false),
             open: AtomicU32::new(0),
             events: AtomicU64::new(0),
             by_api,
@@ -206,6 +212,15 @@ impl Object {
     /// Whether it is in the class still.
     pub(crate) fn in_class(&self) -> bool {
         self.left.load(Relaxed) == 0
+    }
+
+    pub(crate) fn addressable(&self) {
+        self.addressable
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    pub(crate) fn can_trim_upload(&self) -> bool {
+        self.in_class() && !self.addressable.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// Whether a write lock on it is open now.
@@ -989,16 +1004,22 @@ pub(crate) enum Sent {
 /// `object`'s bytes, `bytes` (read from title memory now), go up to its
 /// copy for `why` (counted; the check takes their hash).
 pub(crate) fn sent(object: &Object, why: Sent, bytes: &[u8]) {
+    count_sent(why, bytes.len());
+    #[cfg(feature = "diagnostics")]
+    check::sent(object, bytes);
+    #[cfg(not(feature = "diagnostics"))]
+    let _ = object;
+}
+
+/// Count logical bytes on a close, even when only a dirty interval was
+/// staged. The copy counters separately record physical traffic.
+pub(crate) fn count_sent(why: Sent, len: usize) {
     let (n, b) = match why {
         Sent::First => (FIRST_USES, FIRST_BYTES),
         Sent::Close => (CLOSES, CLOSE_BYTES),
     };
     add(n, 1);
-    add(b, bytes.len() as u64);
-    #[cfg(feature = "diagnostics")]
-    check::sent(object, bytes);
-    #[cfg(not(feature = "diagnostics"))]
-    let _ = object;
+    add(b, len as u64);
 }
 
 /// A list of a program that stores by address declared every copy in the
@@ -1564,6 +1585,19 @@ mod tests {
 
     fn make_obj(start: usize, len: usize, heap: Heap, borrowed: bool) -> Arc<Object> {
         Object::new(start, len, 0, 0, heap, false, borrowed)
+    }
+
+    #[test]
+    fn partial_uploads_require_an_object_with_no_gpu_write_path() {
+        let obj = make_obj(0x100000, 1 << 20, Heap::WcHeap, false);
+        assert!(obj.can_trim_upload());
+        obj.addressable();
+        assert!(obj.in_class());
+        assert!(!obj.can_trim_upload());
+        let new = make_obj(obj.start, obj.len, Heap::Coherent, false);
+        assert!(new.can_trim_upload());
+        new.leave(Leave::CopyDest);
+        assert!(!new.can_trim_upload());
     }
 
     #[test]

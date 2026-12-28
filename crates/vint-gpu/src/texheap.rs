@@ -10,7 +10,7 @@
 //!
 //! The heaps and their pieces are D3D12 Memory Allocator's (`d3d12ma/`,
 //! built by `build.rs`), behind the functions here: heaps of [`BLOCK`]
-//! bytes in two pools of the layer's, by what they may hold
+//! bytes (one quarter for small placements with VINT_VRAM_PACK=1) in three pools of the layer's, by what they may hold
 //! (`d3d12ma/shim.cpp` has why the pools are the layer's and their heaps of
 //! one size), and a piece taken back when the host destroys the texture
 //! placed in it (the piece is the texture's private data).
@@ -60,6 +60,7 @@ unsafe extern "C" {
         adapter: *mut c_void,
         block: u64,
         target_priority: i32,
+        pack: i32,
         heaps: *mut *mut c_void,
     ) -> HRESULT;
     fn vint_d3d12ma_texture(
@@ -72,14 +73,211 @@ unsafe extern "C" {
         bytes: *mut u64,
         how: *mut u32,
         saved: *mut u64,
+        heap_id: *mut usize,
     ) -> HRESULT;
     fn vint_d3d12ma_bytes(heaps: *mut c_void, all: *mut u64, taken: *mut u64);
     fn vint_d3d12ma_blocks(heaps: *mut c_void, count: *mut u64, bytes: *mut u64);
 }
 
-/// The size of a heap of the pools': textures of up to this are cut from
+/// The maximum size of a heap of the pools': textures of up to this are cut from
 /// such heaps (the allocator's own default size for its heaps).
 pub(crate) const BLOCK: u64 = 64 << 20;
+
+pub(crate) fn packing() -> bool {
+    static PACK: OnceLock<bool> = OnceLock::new();
+    *PACK.get_or_init(|| !std::env::var_os("VINT_VRAM_PACK").is_some_and(|v| v == "0"))
+}
+
+// Count all Hosted owners, including non-mip textures. Outstanding lists can
+// hold COM references longer. This is a selection hint, never a release fence.
+static LIVE: std::sync::Mutex<std::collections::BTreeMap<usize, usize>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+pub(crate) struct Placement(usize);
+
+impl Placement {
+    pub(crate) fn new(heap: usize) -> Self {
+        if heap != 0 {
+            *LIVE.lock().unwrap().entry(heap).or_default() += 1;
+        }
+        Self(heap)
+    }
+
+    pub(crate) fn id(&self) -> Option<usize> {
+        (self.0 != 0).then_some(self.0)
+    }
+}
+
+impl Drop for Placement {
+    fn drop(&mut self) {
+        if self.0 != 0 {
+            let mut live = LIVE.lock().unwrap();
+            let n = live.get_mut(&self.0).unwrap();
+            *n -= 1;
+            if *n == 0 {
+                live.remove(&self.0);
+            }
+        }
+    }
+}
+
+/// Prefer the least costly whole group of cold textures. Never hold LIVE
+/// during retirement. Partial groups (including a truncated scan) lose.
+pub(crate) fn cold_heap(
+    cold: &std::collections::BTreeMap<usize, (usize, u64, u64)>,
+) -> Option<usize> {
+    let live = LIVE.lock().unwrap();
+    cold.iter()
+        .filter(|(id, (count, bytes, _))| {
+            *count <= 64 && *bytes <= 8 << 20 && live.get(id) == Some(count)
+        })
+        .min_by_key(|(_, (_, bytes, newest))| (*bytes, *newest))
+        .map(|(&id, _)| id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires a D3D12 adapter supporting small texture alignment"]
+    fn small_heap_residency_on_device() {
+        use windows::Win32::Graphics::{
+            Direct3D::D3D_FEATURE_LEVEL_12_0,
+            Direct3D12::*,
+            Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC},
+        };
+        let mut device: Option<ID3D12Device> = None;
+        // SAFETY: the device, adapter and out parameters live throughout.
+        unsafe { D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device) }.unwrap();
+        let device = device.unwrap();
+        let adapter: IDXGIAdapter = unsafe {
+            CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0))
+                .unwrap()
+                .EnumAdapterByLuid(device.GetAdapterLuid())
+                .unwrap()
+        };
+        let desc = D3D12_RESOURCE_DESC {
+            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+            Width: 128,
+            Height: 64,
+            DepthOrArraySize: 1,
+            MipLevels: 1,
+            Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            ..Default::default()
+        };
+        for pack in [false, true] {
+            let mut heaps = std::ptr::null_mut();
+            // SAFETY: same process-lifetime allocator and piece ownership as production.
+            unsafe {
+                vint_d3d12ma_create(
+                    device.as_raw(),
+                    adapter.as_raw(),
+                    BLOCK,
+                    0,
+                    pack.into(),
+                    &mut heaps,
+                )
+                .ok()
+                .unwrap();
+            }
+            let stats = || {
+                let (mut all, mut taken) = (0, 0);
+                // SAFETY: initialized allocator and writable outputs.
+                unsafe { vint_d3d12ma_bytes(heaps, &mut all, &mut taken) };
+                (all, taken)
+            };
+            let mut textures = Vec::new();
+            for _ in 0..1100 {
+                let mut raw = std::ptr::null_mut();
+                let (mut size, mut how, mut saved, mut heap) = (0, 0, 0, 0);
+                // SAFETY: valid inputs and outputs. Exercise the required-growth retry.
+                let texture = unsafe {
+                    vint_d3d12ma_texture(
+                        heaps,
+                        device.as_raw(),
+                        &desc,
+                        D3D12_RESOURCE_STATE_COPY_DEST.0,
+                        0,
+                        &mut raw,
+                        &mut size,
+                        &mut how,
+                        &mut saved,
+                        &mut heap,
+                    )
+                    .ok()
+                    .unwrap();
+                    ID3D12Resource::from_raw(raw)
+                };
+                assert_eq!(how & 4, 4);
+                assert_eq!(heap != 0, pack);
+                let placed = unsafe { texture.GetDesc() };
+                assert_eq!(
+                    (placed.Width, placed.Height, placed.Format, placed.MipLevels),
+                    (desc.Width, desc.Height, desc.Format, desc.MipLevels)
+                );
+                textures.push((texture, Placement::new(heap)));
+            }
+            let mut cold = std::collections::BTreeMap::new();
+            if let Some(id) = textures[0].1.id() {
+                cold.insert(id, (1, 32768, 1));
+                assert_eq!(cold_heap(&cold), None);
+            }
+            let full = stats();
+            textures.truncate(1);
+            if pack {
+                assert_eq!(cold_heap(&cold), textures[0].1.id());
+            }
+            let tail = stats();
+            // A pending GPU reference can outlive the cache owner. Retiring
+            // that owner must not allow its placement to be reused early.
+            let held = textures[0].0.clone();
+            drop(textures);
+            assert_eq!(cold_heap(&cold), None);
+            assert_eq!(stats(), tail);
+            drop(held);
+            let empty = stats();
+            eprintln!("pack={pack} full={full:?} tail={tail:?} empty={empty:?}");
+            assert_eq!(empty.1, 0);
+            assert_eq!(tail.1 * 1100, full.1);
+            assert!(tail.1 > 0);
+            if pack {
+                assert!(tail.0 <= BLOCK / 2);
+                assert!(empty.0 <= BLOCK / 4);
+            } else {
+                assert_eq!(tail.0, BLOCK);
+            }
+        }
+    }
+
+    #[test]
+    fn cold_heap_requires_every_owner_and_bounds_the_cost() {
+        let a = Placement::new(11);
+        let extra = Placement::new(11);
+        let b = Placement::new(12);
+        let mut cold = std::collections::BTreeMap::from([(11, (1, 1024, 1)), (12, (1, 2048, 2))]);
+        assert_eq!(Placement::new(0).id(), None);
+        assert_eq!(cold_heap(&cold), Some(12));
+        cold.insert(11, (2, 1024, 1));
+        assert_eq!(cold_heap(&cold), Some(11));
+        cold.insert(11, (1, 1024, 1));
+        drop(extra);
+        assert_eq!(cold_heap(&cold), Some(11));
+        cold.insert(11, (1, 2048, 3));
+        assert_eq!(cold_heap(&cold), Some(12));
+        drop(b);
+        cold.insert(11, (1, (8 << 20) + 1, 3));
+        assert_eq!(cold_heap(&cold), None);
+        drop(a);
+        let owners: Vec<_> = (0..65).map(|_| Placement::new(11)).collect();
+        cold.insert(11, (owners.len(), 4096, 4));
+        assert_eq!(cold_heap(&cold), None);
+    }
+}
 
 /// The allocator and its pools (the shim's `Heaps`), kept for the run.
 struct Allocator(*mut c_void);
@@ -102,7 +300,7 @@ fn allocator(host: &crate::host::Host) -> Option<&'static Allocator> {
                         .EnumAdapterByLuid(host.device.GetAdapterLuid())?;
                     let mut allocator = std::ptr::null_mut();
                     let target_priority = crate::residency::raw_for_heaps(crate::residency::Priority::Critical);
-                    vint_d3d12ma_create(host.device.as_raw(), adapter.as_raw(), BLOCK, target_priority, &mut allocator)
+                    vint_d3d12ma_create(host.device.as_raw(), adapter.as_raw(), BLOCK, target_priority, packing().into(), &mut allocator)
                         .ok()?;
                     Ok(Allocator(allocator))
                 })()
@@ -110,7 +308,7 @@ fn allocator(host: &crate::host::Host) -> Option<&'static Allocator> {
             match made {
                 Ok(allocator) => {
                     tracing::info!(
-                        "placed textures: host textures cut from D3D12 Memory Allocator's heaps of {} MB in the \
+                        "placed textures: host textures cut from D3D12 Memory Allocator's heaps of up to {} MB in the \
                          layer's pools, a heap made while the card's budget allows",
                         BLOCK >> 20
                     );
@@ -134,6 +332,7 @@ pub(crate) fn texture(
     host: &crate::host::Host,
     desc: *const D3D12_RESOURCE_DESC,
     state: D3D12_RESOURCE_STATES,
+    heap_id: &mut usize,
 ) -> Option<ID3D12Resource> {
     let allocator = allocator(host)?;
     let mut texture = std::ptr::null_mut();
@@ -152,6 +351,7 @@ pub(crate) fn texture(
             &mut bytes,
             &mut how,
             &mut saved,
+            heap_id,
         )
     };
     if made.is_err() || texture.is_null() {

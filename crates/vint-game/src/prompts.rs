@@ -6,7 +6,7 @@
 //! shows the key bound to each control. [`Style::PlayStation`] redraws the
 //! buttons as a PlayStation pad's symbols. The Windows hook hands the redrawn
 //! movie to the title. The movie is recognised by its structure, and nothing
-//! of it is kept here. Prompts do not follow rebinding or a device change,
+//! of it is kept here. Auto follows the last active device. Labels use startup bindings,
 //! and the title's animated prompts keep their own pictures.
 
 use std::collections::{HashMap, HashSet};
@@ -24,6 +24,7 @@ use vint_formats::gfx::{
 mod font;
 #[cfg(windows)]
 pub mod hook;
+mod live;
 mod playstation;
 
 /// What the icon movie's button pictures become.
@@ -31,8 +32,29 @@ mod playstation;
 pub enum Style {
     /// Key caps of the keys the keyboard's stand-in gamepad binds.
     KeyCaps,
+    /// Driving bindings for the same icon number in a live movie.
+    DrivingKeys,
     /// A PlayStation pad's symbols, in the title's own button frames.
     PlayStation,
+}
+
+/// A forced controller layout for both the title and F10. Other modes follow the pad.
+pub fn playstation_override(value: &str) -> Option<bool> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "playstation" | "ps" | "ps4" | "ps5" | "dualsense" => Some(true),
+        "xbox" => Some(false),
+        _ => None,
+    }
+}
+
+#[test]
+fn controller_prompt_overrides() {
+    for alias in [" PS5 ", "ps", "ps4", "PlayStation", "DualSense"] {
+        assert_eq!(playstation_override(alias), Some(true));
+    }
+    assert_eq!(playstation_override("Xbox"), Some(false));
+    assert_eq!(playstation_override("auto"), None);
+    assert_eq!(playstation_override("keys"), None);
 }
 
 impl Style {
@@ -48,6 +70,14 @@ impl Style {
     ) -> Result<Vec<u8>, Refusal> {
         match self {
             Self::KeyCaps => key_caps(movie, glyph),
+            Self::DrivingKeys => draw_keys(
+                movie,
+                glyph,
+                DRIVING_KEYS
+                    .get()
+                    .or_else(|| BOUND_KEYS.get())
+                    .map(Vec::as_slice),
+            ),
             Self::PlayStation => playstation::playstation(movie, glyph),
         }
     }
@@ -67,6 +97,9 @@ pub struct HookOffsets {
     /// The pointer through which the UI runtime calls the function that
     /// builds a movie's address from a request.
     pub movie_address_builder: PointerOffset,
+    /// UI class resolution entry and its verified whole instructions.
+    pub class_lookup: CodeOffset,
+    pub class_lookup_entry: &'static [u8],
     /// The function that assigns C text to a UI runtime string.
     pub string_assign: CodeOffset,
 }
@@ -504,10 +537,15 @@ pub(crate) fn key_caps(
     movie: &[u8],
     glyph: &dyn Fn(char) -> Option<Glyph>,
 ) -> Result<Vec<u8>, Refusal> {
+    draw_keys(movie, glyph, BOUND_KEYS.get().map(Vec::as_slice))
+}
+
+fn draw_keys(
+    movie: &[u8],
+    glyph: &dyn Fn(char) -> Option<Glyph>,
+    bound: Option<&[(PadControl, Vec<u8>)]>,
+) -> Result<Vec<u8>, Refusal> {
     let Icons { movie, icons } = read_icons(movie)?;
-    // Driving swaps icon numbers in the title. The movie itself always
-    // carries the on-foot labels.
-    let bound = BOUND_KEYS.get().map(Vec::as_slice);
     let mut glyphs = HashMap::new();
     let mut bodies: Vec<ShapeBody> = Vec::new();
     for (number, shapes) in &icons {
@@ -674,7 +712,12 @@ pub(crate) mod fixtures {
         let classes = icons
             .iter()
             .enumerate()
-            .map(|(index, (number, _))| (sprite(index), format!("icon_{number}")))
+            .map(|(index, (number, _))| {
+                (
+                    sprite(index),
+                    format!("platform_xbsx.input_icons.Main_Button_{number}"),
+                )
+            })
             .collect();
         Parts {
             shapes,

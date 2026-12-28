@@ -123,8 +123,20 @@ fn fit(parent: HWND, x: i32, y: i32, width: i32, height: i32) -> (i32, i32, i32,
     // SAFETY: `area` receives the primary monitor's work area.
     let known =
         unsafe { wm::SystemParametersInfoW(wm::SPI_GETWORKAREA, 0, (&raw mut area).cast(), 0) };
+    if !parent.is_null() || known == 0 || width <= 0 || height <= 0 {
+        return (x, y, width, height);
+    }
+    // Use the same logical coordinate system as SPI_GETWORKAREA.
+    // SAFETY: plain queries of the primary screen dimensions.
+    let screen = unsafe {
+        (
+            wm::GetSystemMetrics(wm::SM_CXSCREEN),
+            wm::GetSystemMetrics(wm::SM_CYSCREEN),
+        )
+    };
+    let area = startup_area(area, screen, vint_gpu::borderless_launch_mode().is_some());
     let fitted = fit_into(&area, width, height);
-    if !parent.is_null() || known == 0 || fitted == (width, height) {
+    if fitted == (width, height) {
         return (x, y, width, height);
     }
     tracing::debug!(width, height, to = ?fitted, "title window: fitted to the screen");
@@ -132,6 +144,27 @@ fn fit(parent: HWND, x: i32, y: i32, width: i32, height: i32) -> (i32, i32, i32,
     let left = area.left + (area.right - area.left - w) / 2;
     let top = area.top + (area.bottom - area.top - h) / 2;
     (left, top, w, h)
+}
+
+/// On a screen with a full-size work area, the framed title window can
+/// already cover the monitor before DXGI attaches. On Radeon that kept
+/// FreeSync at maximum refresh even after we removed the frame. Start
+/// slightly inside the monitor so the subsequent borderless transition
+/// actually expands the window. Its final client area is still full-size.
+fn startup_area(mut work: RECT, screen: (i32, i32), borderless: bool) -> RECT {
+    if borderless
+        && work.left == 0
+        && work.top == 0
+        && (work.right, work.bottom) == screen
+        && screen.0 > 4
+        && screen.1 > 4
+    {
+        work.left += 2;
+        work.top += 2;
+        work.right -= 2;
+        work.bottom -= 2;
+    }
+    work
 }
 
 /// `width` x `height` scaled down to fit `area`, or unchanged if it fits
@@ -509,6 +542,40 @@ fn suspend_registered(ids: Vec<usize>) {
 /// Suspends the title as the console does when it ends it, runs `then`
 /// once, then ends the process. Returns at once and ignores later calls.
 pub(crate) fn end_title(why: &'static str, then: impl FnOnce() + Send + 'static) {
+    finish_title(why, then, 0);
+}
+
+/// The desktop parent waits for this exit code before syncing F10 and replaying Play.
+pub(crate) fn restart_desktop() -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    };
+
+    let Some(pid) = std::env::var("VINT_DESKTOP_RESTART")
+        .ok()
+        .and_then(|s| s.parse().ok())
+    else {
+        return false;
+    };
+    // The launcher may have closed during play. Don't quit if nobody can
+    // handle the restart. SAFETY: a wait-only process handle, closed once.
+    unsafe {
+        let parent = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if parent.is_null() {
+            return false;
+        }
+        let alive = WaitForSingleObject(parent, 0) == WAIT_TIMEOUT;
+        CloseHandle(parent);
+        if !alive {
+            return false;
+        }
+    }
+    finish_title("restart from the menu", || {}, 0x56494E54);
+    true
+}
+
+fn finish_title(why: &'static str, then: impl FnOnce() + Send + 'static, exit_code: u32) {
     static ENDING: AtomicBool = AtomicBool::new(false);
     if ENDING.swap(true, Ordering::SeqCst) {
         return;
@@ -518,7 +585,7 @@ pub(crate) fn end_title(why: &'static str, then: impl FnOnce() + Send + 'static)
     let finish = finish_once(move |how| {
         tracing::info!("title: ending ({how})");
         then();
-        end();
+        end(exit_code);
     });
     let late = finish.clone();
     // Not on the calling thread: titles hand the suspend to their window
@@ -599,13 +666,13 @@ pub fn wait_for_previous() {
     }
 }
 
-fn end() {
+fn end(exit_code: u32) {
     super::gameinput::shutdown();
     super::xgamesave::written();
     // Compiled host pipelines kept for the next run.
     vint_gpu::pipeline::save_pipeline_cache();
     // SAFETY: ends this process, as the console ends a suspended title.
-    unsafe { TerminateProcess(GetCurrentProcess(), 0) };
+    unsafe { TerminateProcess(GetCurrentProcess(), exit_code) };
 }
 
 pub(crate) fn module() -> HleModule {
@@ -627,6 +694,35 @@ pub(crate) fn module() -> HleModule {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn borderless_start_has_a_real_window_to_expand() {
+        let full = RECT {
+            left: 0,
+            top: 0,
+            right: 2048,
+            bottom: 1152,
+        };
+        let first = startup_area(full, (2048, 1152), true);
+        let (w, h) = fit_into(&first, 3840, 2160);
+        assert!(w < 2048 && h < 1152);
+        assert!((w * 9 - h * 16).abs() < 16);
+        assert_eq!(fit_into(&first, 1280, 720), (1280, 720));
+        assert_eq!(
+            fit_into(&first, wm::CW_USEDEFAULT, 0),
+            (wm::CW_USEDEFAULT, 0)
+        );
+        let ordinary = startup_area(full, (2048, 1152), false);
+        assert_eq!(fit_into(&ordinary, 3840, 2160), (2048, 1152));
+        let work = RECT {
+            bottom: 1104,
+            ..full
+        };
+        assert_eq!(
+            fit_into(&startup_area(work, (2048, 1152), true), 3840, 2160),
+            fit_into(&work, 3840, 2160)
+        );
+    }
 
     #[test]
     fn suspend_and_deadline_share_one_cleanup() {

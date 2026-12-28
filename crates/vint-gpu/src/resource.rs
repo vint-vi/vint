@@ -11,6 +11,9 @@ use std::ptr::NonNull;
 
 use vint_formats::texture;
 
+#[cfg(test)]
+mod plane_pair_replay;
+
 use crate::object::{
     self, E_INVALIDARG, E_OUTOFMEMORY, HEAP, HRESULT, Iid, Object, RESOURCE, S_OK, Table, This,
     guid,
@@ -388,6 +391,11 @@ pub(crate) struct Twin {
     /// the bits of a 24-bit depth plane, so the two are not copied: a pass
     /// draws the twin into the plane.
     pub(crate) plane: Option<std::sync::Arc<HostTexture>>,
+    /// A paired depth and stencil draw uses two immutable shader views.
+    /// Keep them with the twin through every recorded list's completion.
+    pub(crate) pair_views: std::sync::OnceLock<
+        Option<windows::Win32::Graphics::Direct3D12::ID3D12DescriptorHeap>,
+    >,
     /// Diagnostics: `colour` and `plane` were handed out for an unordered
     /// access view or an unordered access barrier ([`twin_resource`],
     /// [`twin_plane_resource`]) since they were made: what shaders write a
@@ -595,6 +603,7 @@ fn twin_texture(
         through,
         through_rows,
         plane,
+        pair_views: Default::default(),
         #[cfg(feature = "diagnostics")]
         asked: Default::default(),
     }))
@@ -1592,7 +1601,7 @@ fn hosted(this: This, make: bool) -> Option<Made> {
             Backing::Address(at) if !r.host.placed.load(Relaxed) => at as usize,
             _ => 0,
         };
-        let Some((texture, casts)) = host_texture(&r.desc, layout, clear, Some(&r.host.casts), at)
+        let Some((texture, casts)) = host_texture(&r.desc, layout, clear, Some(&r.host.casts), at, None)
         else {
             r.host.refused.store(true, Relaxed);
             return None;
@@ -2333,6 +2342,7 @@ fn host_texture(
     clear: *const c_void,
     title: Option<&[u32]>,
     at: usize,
+    placement: Option<&mut usize>,
 ) -> Option<(
     windows::Win32::Graphics::Direct3D12::ID3D12Resource,
     Box<[u32]>,
@@ -2393,7 +2403,7 @@ fn host_texture(
             d.flags,
             crate::host::texture_state(state),
         ) as i32);
-        let texture = crate::texheap::texture(host, (&raw const d).cast(), state)?;
+        let texture = crate::texheap::texture(host, (&raw const d).cast(), state, placement?)?;
         name(&texture, false);
         crate::host::note_texture(what, &texture);
         return Some((texture, Box::default()));
@@ -3268,11 +3278,12 @@ pub(crate) fn placed_host_desc(
 /// resource description `desc` (words), made in the copy destination state.
 pub(crate) fn placed_host_texture(
     desc: &[u32; 14],
+    heap: &mut usize,
 ) -> Option<windows::Win32::Graphics::Direct3D12::ID3D12Resource> {
     const COPY_DEST: u32 = 0x400;
     // SAFETY: 56 bytes in the description's layout.
     let d = unsafe { desc.as_ptr().cast::<ResourceDesc>().read_unaligned() };
-    host_texture(&d, COPY_DEST, std::ptr::null(), None, 0).map(|(t, _)| t)
+    host_texture(&d, COPY_DEST, std::ptr::null(), None, 0, Some(heap)).map(|(t, _)| t)
 }
 
 /// Textures the title placed in its own memory and views without a

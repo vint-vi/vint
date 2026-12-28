@@ -23,19 +23,19 @@ After the `vint-producer-v1` header, each row contains an end or point time in U
 
 | Kind | Key | Value | Detail |
 |---|---|---|---|
-| R, C | Title list tag after [reset](../../crates/vint-gpu/src/list.rs#L1281) or [close](../../crates/vint-gpu/src/list.rs#L1248) | Current thread cycles, zero if unavailable | Logical processor within the group plus one, zero in earlier captures |
+| R, C | Title list tag after [reset](../../crates/vint-gpu/src/list.rs#L1293) or [close](../../crates/vint-gpu/src/list.rs#L1248) | Current thread cycles, zero if unavailable | Logical processor within the group plus one, zero in earlier captures |
 | D | Same list tag and timestamp as the following R or C on this thread | Time stamp counter | Cumulative ticks spent in [list state callbacks](../../crates/vint-gpu/src/list.rs#L165) including lock acquisition |
-| Q, X | Serial for entry to or return from [execute](../../crates/vint-gpu/src/queue.rs#L675) | List count on Q | Current thread cycles, zero on failure |
+| Q, X | Serial for entry to or return from [execute](../../crates/vint-gpu/src/queue.rs#L692) | List count on Q | Current thread cycles, zero on failure |
 | M | Serial | Title list tag | Index within the call |
 | B | Current execute serial or zero | GPU send ID | Host queue |
-| L | Current serial or zero on [release of held work](../../crates/vint-gpu/src/queue.rs#L408) | Order length | Twice releaser ID plus forced bit |
+| L | Current serial or zero on [release of held work](../../crates/vint-gpu/src/queue.rs#L425) | Order length | Twice releaser ID plus forced bit |
 | S, F | Title fence tag on [signal](../../crates/vint-gpu/src/framewaits.rs#L182) or [value reached](../../crates/vint-gpu/src/framewaits.rs#L197) | Fence value | Current serial or zero |
-| W | [Single-object wait](../../crates/vint-hle/src/modules/waits.rs#L165) handle tag | Requested timeout in ms | Duration in µs |
+| W | [Single-object wait](../../crates/vint-hle/src/modules/waits.rs#L194) handle tag | Requested timeout in ms | Duration in µs |
 | P | 0 | [Sleep](../../crates/vint-gpu/src/framewaits.rs#L284) request in ms | Duration in µs |
 | H | Cumulative drops | 0 | 0 |
 | J | Per-process hash of the [main-thread join site](../../crates/vint-hle/src/joinwake.rs#L228) | [Worker pools and world flag](../../crates/vint-gpu/src/producer.rs#L187) | Unfinished work and node count |
 | j | Join site | [Cycles](../../crates/vint-gpu/src/producer.rs#L214) during the join, zero if unavailable | 0 |
-| I | [Queue ending the idle period](../../crates/vint-gpu/src/host.rs#L9370) | Submission work in µs | [Elapsed idle time](../../crates/vint-gpu/src/producer.rs#L229) in µs |
+| I | [Queue ending the idle period](../../crates/vint-gpu/src/host.rs#L9881) | Submission work in µs | [Elapsed idle time](../../crates/vint-gpu/src/producer.rs#L229) in µs |
 
 Single-object waits are visible only with the existing nonzero spin option that installs the imports. W excludes polls with zero timeout. W and P include only calls lasting at least 20 µs on a thread that has recorded or submitted work. W also covers the main thread inside a tracked join. Other system calls, worker code, thread preemption and time outside these APIs are unobserved. The wait window includes existing spin and wake-up delay. Cycles per wall microsecond provide a relative activity check over the enclosing CPU intervals. Avoid interpreting them as a clock speed or exact running duration.
 

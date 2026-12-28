@@ -32,6 +32,8 @@
 
 use crate::dxbc::{Container, FourCC};
 use crate::ir::Reg;
+mod hustler;
+mod hustler_probe;
 
 /// A stretch of one program's code replaced by other code.
 pub(crate) struct Code {
@@ -65,13 +67,16 @@ fn code_rules(code: &[u8]) -> impl Iterator<Item = &'static Code> {
     CODE.iter()
         .filter(|r| r.every_host || super::host_uses_wave32())
         .filter(move |r| r.len == len && r.fnv == fnv)
+        .chain(hustler::rules(len, fnv))
 }
 
 /// `code` (a program's GFX10 code as stored) with what [`CODE`] replaces in that program on
 /// this host.
-pub(crate) fn replace_code(code: &mut [u8]) {
+pub(crate) fn replace_code(code: &mut Vec<u8>) {
+    hustler_probe::split(code);
     let rules: Vec<&Code> = code_rules(code).collect();
     for rule in rules {
+        if hustler_probe::expand(code, rule) { continue; }
         let words = rule.words.iter().copied().chain(std::iter::repeat(S_NOP));
         for (at, word) in (rule.from..rule.to).step_by(4).zip(words) {
             code[at..at + 4].copy_from_slice(&word.to_le_bytes());
@@ -477,6 +482,7 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
     // [`CODE`], by the code of the program `translate` builds from
     // (`NativeProgram::patched_code`), on this host
     let program = super::translated_program(&c).ok();
+    any |= program.as_ref().is_some_and(|p| hustler_probe::feed(&p.code, &mut f));
     for rule in program.iter().flat_map(|p| code_rules(&p.code)) {
         let Code {
             len,
@@ -574,6 +580,28 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
     }
     // (tag 7)
     any |= super::sites::feed(h, &mut f);
+    let extra = super::tuning::extra(h);
+    if extra != 0 {
+        f.u64(10);
+        f.u32(extra);
+        any = true;
+    }
+    any |= super::bitcode::opt::tiled::feed(h, &mut f);
+    any |= super::bitcode::opt::shadows::feed(h, &mut f);
+    any |= super::bitcode::opt::shadow_faces::feed(h, &mut f);
+    any |= super::bitcode::opt::march::feed(h, &mut f);
+    any |= super::bitcode::opt::march_constants::feed(h, &mut f);
+    any |= super::bitcode::opt::march_depth::feed(h, &mut f);
+    any |= super::bitcode::opt::march_rows::feed(h, &mut f);
+    any |= super::bitcode::opt::march_slices::feed(h, &mut f);
+    any |= super::bitcode::opt::mesh_rows::feed(h, &mut f);
+    any |= super::bitcode::opt::mesh_allocation::feed(h, &mut f);
+    any |= super::bitcode::opt::v9::feed(h, &mut f);
+    any |= super::bitcode::opt::v8::feed(h, &mut f);
+    any |= super::bitcode::opt::lane_demand::feed(h, &mut f);
+    any |= super::bitcode::opt::products::feed(h, &mut f);
+    any |= super::bitcode::opt::zero_tests::feed(h, &mut f);
+    any |= super::bitcode::opt::hustler::feed(h, &mut f);
     if any {
         *f.0.finalize().as_bytes()
     } else {

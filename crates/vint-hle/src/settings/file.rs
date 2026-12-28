@@ -4,6 +4,7 @@
 
 use vint_game::settings::{Page, SETTINGS, Setting, When};
 
+#[derive(Clone)]
 pub(super) struct File {
     lines: Vec<String>,
 }
@@ -32,6 +33,7 @@ pub(super) fn section(page: Page) -> &'static str {
     match page {
         Page::Picture => "picture",
         Page::Untested => "untested",
+        Page::Experiments => "experiments",
     }
 }
 
@@ -195,9 +197,10 @@ pub(super) fn default_text() -> String {
 ; reported in the log and ignored.
 ",
     );
-    for page in [Page::Picture, Page::Untested] {
+    for page in [Page::Picture, Page::Untested, Page::Experiments] {
         out.push('\n');
         match page {
+            Page::Experiments => out.push_str("; Optional experiments. Off unless enabled.\n"),
             Page::Picture => out.push_str("; Settings whose effect was read in the title's code.\n"),
             Page::Untested => out.push_str(
                 "; Untested: settings the title reads whose effect on this host is not known. Quality levels:\n\

@@ -19,8 +19,9 @@ namespace Vint.Launcher
         }
 
         [STAThread]
-        public static void Main()
+        public static void Main(string[] args)
         {
+            if (PadReader.RunChild(args)) return;
             try
             {
                 var app = new App();

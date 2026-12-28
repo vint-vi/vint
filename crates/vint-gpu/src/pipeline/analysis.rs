@@ -1,5 +1,5 @@
-//! Bench-only input pairs for local, offline analysis of selected compute
-//! shaders. Capture the final host code including any runtime replacement.
+//! Bench-only inputs for offline analysis of selected compute and vertex/pixel
+//! pipelines. Capture the final host code including any runtime replacement.
 //! Each process writes into a fresh folder outside the source tree.
 use std::collections::HashSet;
 use std::io::Write;
@@ -28,19 +28,20 @@ fn selection(text: &str) -> Option<HashSet<String>> {
     Some(set)
 }
 
-fn configure() -> anyhow::Result<Option<Capture>> {
-    let Ok(list) = std::env::var("VINT_ANALYSE_COMPUTE") else {
+fn configure(key: &str, kind: &str) -> anyhow::Result<Option<Capture>> {
+    let Ok(list) = std::env::var(key) else {
         return Ok(None);
     };
     let programs = selection(&list).ok_or_else(|| {
         anyhow::anyhow!("expected 1 to 32 different 16-digit lowercase program hashes")
     })?;
-    let folder = std::env::current_dir()?.join(format!("compute-{}", std::process::id()));
+    let folder = std::env::current_dir()?.join(format!("{kind}-{}", std::process::id()));
     vint_core::ensure_outside_repo(&folder)?;
     std::fs::create_dir(&folder)?;
     tracing::info!(
         selected = programs.len(),
-        "Vint private compute analysis enabled"
+        kind,
+        "Vint private pipeline analysis enabled"
     );
     Ok(Some(Capture {
         folder,
@@ -57,16 +58,36 @@ fn write(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
 
 pub(super) fn record(program: &str, name: &str, root: &[u8], dxil: &[u8]) {
     static DEST: OnceLock<Option<Capture>> = OnceLock::new();
-    let Some(capture) = DEST.get_or_init(|| {
-        configure().unwrap_or_else(|error| {
-            tracing::warn!(%error, "Vint compute analysis disabled");
-            None
-        })
-    }) else {
+    let Some(base) = output(&DEST, "VINT_ANALYSE_COMPUTE", "compute", program, name) else {
         return;
     };
+    let pair = format!("{program}-{name}");
+    if let Err(error) = write(&base.with_extension("rootsig"), root)
+        .and_then(|_| write(&base.with_extension("dxil"), dxil))
+    {
+        tracing::warn!(%error, %pair, "Vint incomplete compute analysis pair");
+    } else {
+        tracing::info!(%pair, "Vint compute analysis pair saved");
+    }
+}
+
+fn output(
+    dest: &OnceLock<Option<Capture>>,
+    key: &str,
+    kind: &str,
+    program: &str,
+    name: &str,
+) -> Option<PathBuf> {
+    let capture = dest
+        .get_or_init(|| {
+            configure(key, kind).unwrap_or_else(|error| {
+                tracing::warn!(%error, kind, "Vint pipeline analysis disabled");
+                None
+            })
+        })
+        .as_ref()?;
     if !capture.programs.contains(program) || !hex(name, 32) {
-        return;
+        return None;
     }
     let pair = format!("{program}-{name}");
     if !capture
@@ -75,15 +96,34 @@ pub(super) fn record(program: &str, name: &str, root: &[u8], dxil: &[u8]) {
         .unwrap_or_else(|e| e.into_inner())
         .insert(pair.clone())
     {
-        return;
+        return None;
     }
-    let base = capture.folder.join(&pair);
+    Some(capture.folder.join(&pair))
+}
+
+pub(super) fn pixel(
+    program: &str,
+    name: &str,
+    root: &[u8],
+    stages: impl FnOnce() -> (Vec<u8>, Vec<u8>, Option<Vec<u8>>, String),
+) {
+    static DEST: OnceLock<Option<Capture>> = OnceLock::new();
+    let Some(base) = output(&DEST, "VINT_ANALYSE_PIXEL", "pixel", program, name) else {
+        return;
+    };
+    let (vertex, pixel, geometry, state) = stages();
     if let Err(error) = write(&base.with_extension("rootsig"), root)
-        .and_then(|_| write(&base.with_extension("dxil"), dxil))
+        .and_then(|_| write(&base.with_extension("vs.dxil"), &vertex))
+        .and_then(|_| write(&base.with_extension("ps.dxil"), &pixel))
+        .and_then(|_| match geometry {
+            Some(gs) => write(&base.with_extension("gs.dxil"), &gs),
+            None => Ok(()),
+        })
+        .and_then(|_| write(&base.with_extension("state"), state.as_bytes()))
     {
-        tracing::warn!(%error, %pair, "Vint incomplete compute analysis pair");
+        tracing::warn!(%error, program, name, "Vint incomplete graphics analysis inputs");
     } else {
-        tracing::info!(%pair, "Vint compute analysis pair saved");
+        tracing::info!(program, name, "Vint graphics analysis inputs saved");
     }
 }
 

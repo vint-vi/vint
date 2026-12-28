@@ -117,6 +117,40 @@ pub(crate) fn unfilled(table: u64) -> Described {
         .map_or(Described::None, Described::Persistent)
 }
 
+/// Check a transient fill against the *current* layout in one walk.
+/// Keep the ordinary decoder for any mismatch, including omitted words.
+pub(crate) fn matches_fill(layout: u64, count: u32, entries: &[u32]) -> bool {
+    if layout == 0 {
+        return false;
+    }
+    // SAFETY: the fill's live layout, as in entries. Read only the header
+    // and exactly the declared words, without assuming their alignment.
+    let header = unsafe { ((layout + 8) as *const [u8; 8]).read() };
+    let [srv, uav, cbv] = [header[3], header[5], header[7]].map(usize::from);
+    if u32::from(u16::from_le_bytes([header[0], header[1]])) != count
+        || srv + uav + cbv != entries.len()
+    {
+        return false;
+    }
+    let mut at = layout + 24;
+    for (class, run) in [
+        (SRV, &entries[..srv]),
+        (UAV, &entries[srv..srv + uav]),
+        (CBV, &entries[srv + uav..]),
+    ] {
+        for &old in run {
+            // SAFETY: bounded by the checked per-class counts above.
+            let word = unsafe { (at as *const u32).read_unaligned() };
+            at += 4;
+            let k = (word >> 16) & 0x3ff;
+            if k >= count || old & (INDEX | 3 << CLASS_SHIFT) != k | class << CLASS_SHIFT {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// The size in slots of the table `described` describes, with its entries
 /// put into `out` (each its index in the table, its class at
 /// [`CLASS_SHIFT`]), read from its layout now. None for no description or
@@ -171,6 +205,37 @@ pub(crate) fn entries(described: Described, out: &mut Vec<u32>) -> Option<u32> {
         }
     }
     Some(count)
+}
+
+#[cfg(test)]
+#[test]
+fn matches_fill_checks_current_shape_and_ignores_walk_flags() {
+    let mut bytes = [0u8; 24 + 4 * 5];
+    bytes[8] = 80;
+    bytes[11] = 2;
+    bytes[13] = 1;
+    bytes[15] = 2;
+    for (word, slot) in bytes[24..].chunks_exact_mut(4).zip([0u32, 1, 79, 63, 64]) {
+        word.copy_from_slice(&(slot << 16).to_le_bytes());
+    }
+    let at = bytes.as_ptr() as u64;
+    let mut prior = Vec::new();
+    let n = entries(Described::Transient(at), &mut prior).unwrap();
+    for entry in &mut prior {
+        *entry |= 0xf8000000;
+    }
+    assert!(matches_fill(at, n, &prior));
+    assert!(!matches_fill(at, n + 1, &prior));
+    assert!(!matches_fill(at, n, &prior[..4]));
+    bytes[11] = 1;
+    bytes[13] = 2;
+    assert!(!matches_fill(at, n, &prior));
+    bytes[11] = 2;
+    bytes[13] = 1;
+    bytes[26] = 1;
+    assert!(!matches_fill(at, n, &prior));
+    bytes[26] = 80;
+    assert!(!matches_fill(bytes.as_ptr() as u64, n, &prior));
 }
 
 /// The front end's place of the title's array of persistent table objects
@@ -415,20 +480,29 @@ thread_local! {
 /// A thread's counts go to the total after this many additions.
 const TOGETHER: u32 = 256;
 
+#[inline(always)]
+pub(crate) fn counting() -> bool {
+    cfg!(feature = "diagnostics") || crate::cardzones::times()
+}
+
 /// Counts `by` of `n`. The recording threads count at every bind of every
 /// table, so each counts for itself and adds to the total [`TOGETHER`] at a
 /// time (a report is short of what its threads still hold: under that many
 /// additions each); and only where a report is printed (a diagnostics
 /// build, or with the card's time). What is rare and says a premise is
 /// wrong is counted at once, always.
+#[inline(always)]
 pub(crate) fn add(n: N, by: u64) {
     if matches!(n, N::Dropped | N::OddLayouts) {
         TOTAL[n as usize].fetch_add(by, Relaxed);
-        return;
+    } else if counting() {
+        count_local(n, by);
     }
-    if !(cfg!(feature = "diagnostics") || crate::cardzones::times()) {
-        return;
-    }
+}
+
+// Keep the counter flush out of the hot bind path when tracing is off.
+#[inline(never)]
+fn count_local(n: N, by: u64) {
     LOCAL.with(|l| {
         let c = &l.counts[n as usize];
         c.set(c.get() + by);

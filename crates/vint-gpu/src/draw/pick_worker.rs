@@ -1,4 +1,4 @@
-//! Bench trial for the CPU indexes of the indexed buffer pass.
+//! Runtime V2 helper for the CPU indexes of the indexed buffer pass.
 //!
 //! The recorder still resolves every descriptor, in the original order.
 //! Only already-resolved values move to a helper. The helper owns the
@@ -35,10 +35,7 @@ impl Job {
             for (index, record) in chunk {
                 // Keep the old slot alive until after its replacement. It
                 // may go later than in the serial loop, never earlier.
-                let _old = self.state.take(index);
-                if let Some(record) = record {
-                    self.state.put(index, record);
-                }
+                self.state.replace(index, record);
             }
         }
         self.state.publish();
@@ -86,13 +83,17 @@ impl Pipe {
     ) -> Option<Self> {
         static ENABLED: OnceLock<bool> = OnceLock::new();
         if !eligible(slots, full, detailed)
-            || !*ENABLED.get_or_init(|| {
-                let enabled = selected(std::env::var("VINT_PIPELINED_PICKS").ok().as_deref());
-                if enabled {
-                    tracing::info!("VINT_PIPELINED_PICKS=1 requested for incremental buffer views");
-                }
-                enabled
-            })
+            || !(picks.keep_watch
+                || *ENABLED.get_or_init(|| {
+                    let enabled = cfg!(feature = "bench")
+                        && selected(std::env::var("VINT_PIPELINED_PICKS").ok().as_deref());
+                    if enabled {
+                        tracing::info!(
+                            "VINT_PIPELINED_PICKS=1 requested for incremental buffer views"
+                        );
+                    }
+                    enabled
+                }))
         {
             return None;
         }
@@ -116,13 +117,15 @@ impl Pipe {
         Some(Self {
             updates,
             returned,
-            chunk: Vec::with_capacity(BATCH),
+            // Kick off the first index updates while the recorder is
+            // resolving the next views. Subsequent packets amortise sends.
+            chunk: Vec::with_capacity(if crate::runtime_v7::indexed() && !crate::runtime_v8::consolidate() { 8 } else { BATCH }),
         })
     }
 
     pub(super) fn push(&mut self, index: u32, record: Option<Picked>) {
         self.chunk.push((index, record));
-        if self.chunk.len() == BATCH {
+        if self.chunk.len() == self.chunk.capacity() {
             let ready = std::mem::replace(&mut self.chunk, Vec::with_capacity(BATCH));
             self.updates
                 .send(ready)
@@ -145,7 +148,7 @@ impl Pipe {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "bench"))]
 mod tests {
     use super::*;
     use std::sync::Arc;
@@ -166,6 +169,11 @@ mod tests {
         assert_eq!(a.big_watch, b.big_watch);
         assert_eq!(a.slots.len(), b.slots.len());
         assert_eq!(a.spans.len(), b.spans.len());
+        assert_eq!(a.views, b.views);
+        assert_eq!(
+            a.views as usize,
+            a.slots.values().filter(|p| p.copy.is_some()).count()
+        );
         for (slot, record) in &a.slots {
             assert!(record.same(&b.slots[slot]));
         }
@@ -206,6 +214,8 @@ mod tests {
     #[test]
     fn several_passes_match_serial_for_retired_changed_and_empty_slots() {
         let mut actual = Picks {
+            deltas: true,
+            keep_watch: true,
             passes: 18,
             seq: 17,
             ended: 16,
@@ -280,7 +290,46 @@ mod tests {
             .unwrap();
         let make = |owned| Arc::new(Shadow::test_pick_copy(resource.clone(), owned));
         let mut serial = Picks::default();
-        let mut stream = Picks::default();
+        let mut stream = Picks {
+            deltas: true,
+            keep_watch: true,
+            ..Default::default()
+        };
+        // Exercise sparse lifetime updates separately from the mixed pass
+        // below. The first unowned copy must resume ordered refreshes.
+        let mut reference = Picks::default();
+        let mut sparse = Picks {
+            deltas: true,
+            ..Default::default()
+        };
+        for i in 0..512 {
+            let s = make(true);
+            for state in [&mut reference, &mut sparse] {
+                let mut v = item(i, i);
+                v.copy = Some((s.clone(), 0, 256));
+                state.put(i, v);
+            }
+        }
+        assert_equivalent(&mut reference, &mut sparse);
+        let original = sparse.publish();
+        for (index, owned) in [(0, true), (511, true), (1, false), (1, true)] {
+            let s = make(owned);
+            for state in [&mut reference, &mut sparse] {
+                let mut v = item(index, 1);
+                v.copy = Some((s.clone(), 128, 640));
+                state.replace(index, Some(v));
+            }
+            assert_eq!(sparse.update_holds().is_some(), owned && index != 1);
+            assert_equivalent(&mut reference, &mut sparse);
+            assert_eq!(original.owned.len(), 512);
+        }
+        for state in [&mut reference, &mut sparse] {
+            for i in 0..65 {
+                state.take(i);
+            }
+        }
+        assert!(sparse.update_holds().is_none());
+        assert_equivalent(&mut reference, &mut sparse);
         let copies: Vec<_> = (0..6200).map(|i| make(i % 101 != 0)).collect();
         let view = |slot: u32, seed: usize| {
             let id = (slot as usize + seed) % copies.len();
@@ -302,9 +351,20 @@ mod tests {
         probe.copy = Some((witness, 0, 65536));
         stream.put(81000, probe);
         let old = stream.publish();
+        // Moving a view to another slot can temporarily remove the last
+        // reference. Its final identity and bounds still match the snapshot.
+        let moved = stream.take(81000).unwrap();
+        stream.put(81001, moved);
+        assert!(!stream.needs_publication());
+        let same = stream.publish();
+        assert!(Arc::ptr_eq(&old.owned, &same.owned));
+        assert!(Arc::ptr_eq(&old.unowned, &same.unowned));
+        drop(same);
         let mut first = Pipe::send_to(worker().unwrap(), &mut stream).unwrap();
-        first.push(81000, None);
+        first.push(81001, None);
         first.finish(&mut stream);
+        // The worker publishes before returning the indexes to the caller.
+        assert!(!Arc::ptr_eq(&old.owned, &stream.publish().owned));
         assert_equivalent(&mut serial, &mut stream);
         assert!(weak.upgrade().is_some());
         drop(old);

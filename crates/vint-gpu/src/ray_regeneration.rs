@@ -59,6 +59,7 @@ static CONTROL: LazyLock<Control> = LazyLock::new(|| {
 });
 static LAST_BOUND: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 static NO_PROVIDER: AtomicBool = AtomicBool::new(false);
+static PRESSURE_PAUSED: AtomicBool = AtomicBool::new(false);
 static UNSUPPORTED_VIEW: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn enabled() -> bool {
@@ -71,22 +72,29 @@ pub fn ask(value: Option<bool>) {
 }
 
 pub(crate) fn frame_boundary(frame: u64) {
-    if !CONTROL.latch() {
+    let changed = CONTROL.latch();
+    let release = crate::cardmem::recovering();
+    let pause_changed = PRESSURE_PAUSED.swap(release, Ordering::AcqRel) != release;
+    if !changed && !pause_changed {
         return;
     }
     UNSUPPORTED_VIEW.store(0, Ordering::Relaxed);
-    // Publication and history never cross a toggle. Allocations are kept
-    // warm, and submitted lists retain all the resources they reference.
+    // Recovery releases private targets and the denoiser at a frame boundary.
+    // Recorded lists hold their Work until retirement. Resume from native.
     for i in 0..3 {
         LAST_BOUND[i].store(0, Ordering::Relaxed);
         if let Some(state) = STATE[i].get() {
             let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
             guard.open = None;
             guard.last = None;
+            if release {
+                guard.bindings.clear();
+                guard.work = None;
+            }
         }
         OUTPUT[i].lock().unwrap_or_else(|e| e.into_inner()).take();
     }
-    tracing::info!(frame, enabled = enabled(), "Ray Regeneration live change");
+    tracing::info!(frame, enabled = enabled(), pressure_paused = release, "Ray Regeneration live change");
 }
 
 fn fallback_label(frame: u64, missing: bool, unsupported: u64) -> &'static str {
@@ -441,7 +449,48 @@ pub(crate) enum Surface {
     Glass,
 }
 
+// Keep the previous guided resolve available at both grid sizes, with the
+// same rough-surface setting. Views 2 through 9 are bench inspections.
+const BEER_BASELINE: u32 = 10;
+
+fn beer_view() -> u32 {
+    static VIEW: LazyLock<u32> = LazyLock::new(|| {
+        parse_beer_view(std::env::var("VINT_RAY_VIEW").ok().as_deref(), cfg!(feature = "bench"))
+    });
+    *VIEW
+}
+
+fn parse_beer_view(value: Option<&str>, bench: bool) -> u32 {
+    match value {
+        Some("legacy") => 1,
+        Some("native") if bench => 2,
+        Some("raw") if bench => 3,
+        Some("filtered") if bench => 4,
+        Some("roughness") if bench => 5,
+        Some("confidence") if bench => 6,
+        Some("owner") if bench => 7,
+        Some("distance") if bench => 8,
+        Some("normal") if bench => 9,
+        Some("baseline") => BEER_BASELINE,
+        _ => 0,
+    }
+}
+
+fn beer_enabled() -> bool {
+    static RAW: LazyLock<bool> =
+        LazyLock::new(|| requested(std::env::var("VINT_RAY_RAW").ok().as_deref()));
+    *RAW
+}
+
+fn beer_detail() -> bool {
+    beer_enabled() && !matches!(beer_view(), 1 | BEER_BASELINE)
+}
+
 impl Surface {
+    fn raw(self) -> bool {
+        self == Self::Opaque && beer_enabled()
+    }
+
     fn active(self) -> bool {
         static SCOPE: OnceLock<Option<String>> = OnceLock::new();
         let scope = SCOPE.get_or_init(|| std::env::var("VINT_RAY_SCOPE").ok());
@@ -476,6 +525,19 @@ impl Surface {
     }
 
     fn extent(self, full: [u32; 2]) -> [u32; 2] {
+        self.grid(full, self.full_rate())
+    }
+
+    fn full_rate(self) -> bool {
+        static FULL: LazyLock<bool> =
+            LazyLock::new(|| requested(std::env::var("VINT_RAY_FULL").ok().as_deref()));
+        self.raw() && *FULL && beer_view() != 1
+    }
+
+    fn grid(self, full: [u32; 2], expand: bool) -> [u32; 2] {
+        if expand && self == Self::Opaque {
+            return full;
+        }
         let scale = if self == Self::Glass { 4 } else { 2 };
         full.map(|n| n / scale)
     }
@@ -603,7 +665,7 @@ struct Open {
 // The cap limits idle allocations, never the number of lists in flight.
 const CACHED_BINDINGS: usize = 8;
 
-fn acquire_bindings<T, E>(
+pub(crate) fn acquire_bindings<T, E>(
     pool: &mut Vec<Arc<T>>,
     create: impl FnOnce() -> Result<T, E>,
 ) -> Result<Arc<T>, E> {
@@ -675,6 +737,9 @@ pub fn compare_native(native: bool) {
 }
 
 fn native() -> bool {
+    if PRESSURE_PAUSED.load(Ordering::Acquire) {
+        return true;
+    }
     #[cfg(feature = "bench")]
     return NATIVE.load(Ordering::Acquire);
     #[cfg(not(feature = "bench"))]
@@ -788,7 +853,9 @@ impl Tables {
 
 impl State {
     fn start(&mut self, list: &HostList, channel: Surface, t: Tables, frame: u64) -> bool {
-        self.open = None;
+        if self.open.take().is_some() {
+            self.last = None;
+        }
         if self.unavailable || native() {
             self.last = None;
             return false;
@@ -814,6 +881,9 @@ impl State {
         if self.work.as_ref().is_none_or(|w| w.full != full) {
             match Work::new(full, channel) {
                 Ok(w) => {
+                    // Cached private views belong to exactly one set of images.
+                    // In-flight lists keep the old heaps and images alive together.
+                    self.bindings.clear();
                     self.work = Some(Arc::new(w));
                     self.last = None;
                 }
@@ -830,9 +900,9 @@ impl State {
         let Some(host) = crate::host::host() else {
             return false;
         };
-        let Ok(bindings) =
-            acquire_bindings(&mut self.bindings, || gpu::Bindings::new(&host.device))
-        else {
+        let Ok(bindings) = acquire_bindings(&mut self.bindings, || {
+            gpu::Bindings::new(&host.device, &work.images)
+        }) else {
             fail(channel, "adapter heap");
             return false;
         };
@@ -840,6 +910,9 @@ impl State {
         let (frames, blend) = history_blend(self.history_frames, reset);
         let mut constants = packet.constants(&old, full);
         constants[22] = blend.to_bits();
+        if channel.raw() {
+            constants[23] = beer_view();
+        }
         let source = src.iter().map(|s| &s.texture.texture).collect::<Vec<_>>();
         bindings.prepare(list, &work.kernels, &work.images, &constants, &source);
         list.hold(Box::new((work.clone(), bindings.clone(), src)));
@@ -861,6 +934,11 @@ impl State {
                     frame,
                     reset,
                     ?full,
+                    beer_raw = channel.raw(),
+                    beer_detail = beer_detail(),
+                    beer_full = channel.full_rate(),
+                    beer_rough = channel.raw() && rough_enabled(),
+                    beer_view = constants[23],
                     "Ray Regeneration recorded indirect specular"
                 );
             }
@@ -900,11 +978,13 @@ impl State {
         }
         let open = self.open.take().unwrap();
         let Some(output) = t.image(1, 5, true, DXGI_FORMAT_R32_UINT) else {
+            self.last = None;
             fail(Surface::Opaque, "history view");
             return false;
         };
         let work = self.work.as_ref().unwrap();
         if open.expected != Some(output.id) || output.extent != work.full {
+            self.last = None;
             fail(Surface::Opaque, "unrelated history or view");
             return false;
         }
@@ -1088,7 +1168,13 @@ pub(crate) fn mark_consumer(channel: Surface) {
     }
 }
 
-mod gpu;
+pub(crate) mod gpu;
+
+fn rough_enabled() -> bool {
+    static ROUGH: LazyLock<bool> =
+        LazyLock::new(|| requested(std::env::var("VINT_RAY_ROUGH").ok().as_deref()));
+    *ROUGH && matches!(beer_view(), 0 | BEER_BASELINE)
+}
 impl Camera {
     fn continuous(&self, frame: u64, last: Option<(u64, Camera)>) -> bool {
         let Some((previous, old)) = last else {
@@ -1142,6 +1228,8 @@ impl Camera {
         }
         v[20] = old.projection[0][0].to_bits();
         v[21] = old.projection[1][1].to_bits();
+        v[27] = old.jitter[0].to_bits();
+        v[31] = old.jitter[1].to_bits();
         v
     }
 }
@@ -1388,10 +1476,54 @@ mod tests {
     }
 
     #[test]
+    fn beer_inspection_requires_bench_but_legacy_control_is_always_available() {
+        for bench in [true, false] {
+            assert_eq!(parse_beer_view(None, bench), 0);
+            assert_eq!(parse_beer_view(Some("legacy"), bench), 1);
+            assert_eq!(parse_beer_view(Some("baseline"), bench), 10);
+            assert_eq!(parse_beer_view(Some("typo"), bench), 0);
+            for (i, name) in [
+                "native", "raw", "filtered", "roughness", "confidence", "owner", "distance", "normal",
+            ].iter().enumerate() {
+                assert_eq!(parse_beer_view(Some(name), bench), if bench { i as u32 + 2 } else { 0 });
+            }
+        }
+    }
+
+    #[test]
+    fn full_reconstruction_changes_only_opaque_and_passes_previous_jitter() {
+        let size = [1712, 960];
+        assert_eq!(Surface::Opaque.grid(size, false), [856, 480]);
+        assert_eq!(Surface::Opaque.grid(size, true), size);
+        assert_eq!(Surface::Water.grid(size, true), [856, 480]);
+        assert_eq!(Surface::Glass.grid(size, true), [428, 240]);
+        let old = Camera { view: [[0.; 4]; 4], projection: [[0.; 4]; 4],
+            position: [0.; 3], jitter: [0.375, -0.125] };
+        let current = Camera { jitter: [-0.25, 0.5], ..old };
+        let c = current.constants(&old, size).map(f32::from_bits);
+        assert_eq!([c[27], c[31]], old.jitter);
+        assert_eq!([c[2], c[3]], current.jitter);
+    }
+
+    #[test]
     fn both_adapter_shaders_compile_with_the_runtime_compiler() {
         for resolve in [false, true] {
+            for full in [false, true] {
+                for rough in [false, true] {
+                    for detail in [false, true] {
+                        let beer = gpu::Beer { raw: true, full, rough, detail };
+                        gpu::variant_shader(resolve, Surface::Opaque, beer)
+                            .expect("Beer shader");
+                    }
+                }
+            }
+            for channel in [Surface::Water, Surface::Glass] {
+                let beer = gpu::Beer { detail: true, ..Default::default() };
+                gpu::variant_shader(resolve, channel, beer)
+                    .expect("Beer transparent shader");
+            }
             for channel in [Surface::Opaque, Surface::Water, Surface::Glass] {
-                if let Err(e) = gpu::compile(resolve, channel) {
+                if let Err(e) = gpu::variant_shader(resolve, channel, gpu::Beer::default()) {
                     panic!("{channel:?}, resolve={resolve}: {e}");
                 }
             }

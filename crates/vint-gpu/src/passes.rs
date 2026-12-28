@@ -245,10 +245,14 @@ static SIGNATURES: RwLock<Vec<(usize, i32)>> = RwLock::new(Vec::new());
 /// `signature` executes arguments of kind `kind`
 /// (`D3D12_INDIRECT_ARGUMENT_TYPE`).
 pub(crate) fn signature(signature: &ID3D12CommandSignature, kind: u32) {
-    SIGNATURES
-        .write()
-        .unwrap_or_else(|e| e.into_inner())
-        .push((signature.as_raw() as usize, kind as i32));
+    // PSO-local gather signatures can release an address for reuse.
+    let mut known = SIGNATURES.write().unwrap_or_else(|e| e.into_inner());
+    let address = signature.as_raw() as usize;
+    if let Some((_, old)) = known.iter_mut().find(|(s, _)| *s == address) {
+        *old = kind as i32;
+    } else {
+        known.push((address, kind as i32));
+    }
 }
 
 /// The host's method table as it was, and where it is.

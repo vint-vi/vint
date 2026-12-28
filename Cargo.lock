@@ -596,6 +596,7 @@ dependencies = [
  "vint-pe",
  "vint-shader",
  "vint-tracy",
+ "vint-weather",
  "walkdir",
  "windows-sys",
 ]
@@ -725,6 +726,16 @@ version = "0.1.0"
 dependencies = [
  "tracy-client",
  "tracy-client-sys",
+ "windows-sys",
+]
+
+[[package]]
+name = "vint-weather"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "tracing",
+ "vint-loader",
  "windows-sys",
 ]
 

@@ -20,6 +20,7 @@ vint-osd = { path = "crates/vint-osd" }
 vint-shader = { path = "crates/vint-shader" }
 vint-formats = { path = "crates/vint-formats" }
 vint-pipeline = { path = "crates/vint-pipeline" }
+vint-weather = { path = "crates/vint-weather" }
 vint-game = { path = "crates/vint-game" }
 vint-tracy = { path = "crates/vint-tracy" }
 
@@ -52,6 +53,7 @@ mimalloc = { version = "0.1.52", default-features = false }
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 unused_must_use = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(vint_pgo_train)'] }
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
@@ -76,6 +78,16 @@ debug = "line-tables-only"
 # `vint-gpu`, and without this nothing is inlined over that line.
 lto = "fat"
 codegen-units = 1
+
+# Quick local builds for renderer integration and repros. Keep release
+# semantics while avoiding a whole-program link after every small edit.
+# Use release for timings.
+[profile.iterate]
+inherits = "release"
+lto = "off"
+opt-level = 2
+codegen-units = 16
+incremental = true
 
 # The development build: release code generation plus the `diagnostics`
 # feature (`cargo build --profile diag -p vint --features diagnostics`),

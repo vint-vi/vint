@@ -361,6 +361,9 @@ impl Memory {
                     return Err("no number left for another copy");
                 };
                 self.handed += 1;
+                // Before publishing a directory entry, exclude its buffer
+                // from partial uploads for the remainder of its lifetime.
+                shadow.note_addressable();
                 self.by_shadow.insert(
                     key,
                     CopyNumber::try_from(n).expect("copy index is bounded by COPIES"),

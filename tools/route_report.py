@@ -10,6 +10,7 @@ import math
 from pathlib import Path
 import re
 import statistics as stats
+from typing import NamedTuple
 
 from house_walk import FRONT, TOLERANCE, parse_pose, route_metrics
 
@@ -49,6 +50,9 @@ def presentation(lo, hi, records):
     return dict(presents=len(times), seconds=(hi-lo)/1e6, frame_ms=stats.mean(times),
                 fps=1000/stats.mean(times), low_1_fps=1000/stats.mean(slowest), median_ms=stats.median(times),
                 p95_ms=q(.95), p99_ms=q(.99), worst_ms=max(times),
+                # Timestamps resolve whole microseconds. A perfect 60 Hz
+                # sequence alternates 16666 and 16667 us intervals.
+                over_60hz_pct=100*sum(t > 16.667 for t in times)/len(times),
                 over_33_pct=100*sum(t>100/3 for t in times)/len(times),
                 ge100ms=sum(t>=100 for t in times))
 
@@ -87,8 +91,27 @@ def read_csv(path):
         return list(csv.DictReader(f))
 
 
-def settings(folder):
+class IndoorPreset(NamedTuple):
+    resolution: str
+    mode: str
+    pacing: str
+    console: str
+
+
+INDOOR_FPS_CAP = 60
+
+# The original unlabelled indoor manifests used 1440p Quality.
+INDOOR_PRESETS = {
+    "1440p-quality": IndoorPreset("2560x1440", "quality", "immediate", "series-x"),
+    "4k-native": IndoorPreset("3840x2160", "native", "smooth", "series-x"),
+    "4k-native-pro": IndoorPreset("3840x2160", "native", "smooth", "ps5-pro"),
+}
+
+
+def settings(folder, *, check_runtime=False, expected_mode="score"):
     data = json.loads((folder / "manifest.json").read_text())
+    if data.get("mode", "score") != expected_mode or (folder/"walk.profraw").exists():
+        raise ValueError("expected a scoring run without compiler training")
     env = data["env"].copy()
     for key, name in (("VINT_DATA_DIR", "data"), ("VINT_INPUT_LIVE", "pad.txt"),
                       ("VINT_DRIVE_DIR", ""), ("VINT_DRIVE_DONE", "done.txt")):
@@ -103,12 +126,37 @@ def settings(folder):
     # The preset lives in the game's settings. A scale in the launch
     # environment says nothing about what the current runner renders.
     if env.get("VINT_HOUSE_WALK") == "1":
-        if data.get("game", {}).get("upscaler_mode") != "quality":
-            raise ValueError("expected the recorded Quality preset")
+        game = data.get("game", {})
+        preset = game.get("preset", "1440p-quality")
+        if preset not in INDOOR_PRESETS:
+            raise ValueError("unknown indoor preset")
+        picture = INDOOR_PRESETS[preset]
+        # Unlabelled historical Quality runs predate the explicit cap field.
+        if "fps_cap" in data or "VINT_FRAME_RATE" in env or picture.mode == "native":
+            if (data.get("fps_cap", INDOOR_FPS_CAP) != INDOOR_FPS_CAP
+                    or env.get("VINT_FRAME_RATE") != str(INDOOR_FPS_CAP)
+                    or env.get("VINT_TITLE_FPS", str(INDOOR_FPS_CAP)) != str(INDOOR_FPS_CAP)):
+                raise ValueError("expected the 60 FPS indoor cap")
+            if check_runtime and "fps_cap" in data and picture.mode != "native":
+                verify_indoor_cap(folder)
+        if game.get("upscaler_mode") != picture.mode or "VINT_UPSCALER_SCALE" in env:
+            raise ValueError("expected the recorded indoor upscaler mode")
+        fixed.update(VINT_RESOLUTION=picture.resolution)
+        if picture.mode == "native":
+            args = data.get("args", [])
+            consoles = [value for key, value in zip(args, args[1:]) if key == "--console"]
+            if consoles != [picture.console]:
+                raise ValueError("wrong indoor console profile")
+            if game.get("frame_pacing") != picture.pacing:
+                raise ValueError("expected Smooth in the recorded game settings")
+            fixed.update(VINT_FG_SCHEDULER=picture.pacing, VINT_PERF_OVERLAY="2")
+            if check_runtime:
+                verify_native(folder, picture.console)
     elif env.get("VINT_UPSCALER_SCALE") != "0.6667":
         # The archived flight recordings predate named presets.
         raise ValueError("unexpected historical flight scale")
-    if any(env.get(k) != v for k, v in fixed.items()) or "VINT_CAPTURE" in env:
+    if (any(env.get(k) != v for k, v in fixed.items()) or "VINT_CAPTURE" in env
+            or any(env.get(k, "0") != "0" for k in ("VINT_CPU_PROFILE", "VINT_UPLOAD_PROFILE"))):
         raise ValueError("expected the timing-off preset")
     if not re.fullmatch(r"[a-f0-9]{64}", data["sha256"]):
         raise ValueError("missing executable identity")
@@ -118,8 +166,39 @@ def settings(folder):
     return data["sha256"], env, mode == "1"
 
 
+def verify_indoor_cap(folder):
+    """Require the loaded title options, independently of measured frame times."""
+    with (folder/"out.log").open(encoding="utf-8", errors="replace") as log:
+        fields = next((line.partition("options set: ")[2].partition(";")[0].strip().split(", ")
+                       for line in log if "options set: " in line), [])
+    if ([f for f in fields if f.startswith("frame_rate=")] != [f"frame_rate={INDOOR_FPS_CAP}"]
+            or [f for f in fields if f.startswith("frame_gen=")] != ["frame_gen=off"]
+            or any(f.startswith("frame_generation=") and f != "frame_generation=off" for f in fields)):
+        raise ValueError("runtime settings require a 60 FPS cap with frame generation off")
+    return set(fields)
+
+
+def verify_native(folder, console):
+    """Check the loaded settings too. An older executable may ignore expanded F9."""
+    required = {"resolution=3840x2160", "fsr_version=4.1", "upscaler_mode=native", "frame_pacing=smooth"}
+    if console == "ps5-pro":
+        # Distinctive Pro defaults overridden by the original Series X seed.
+        required.update({"vrs_enabled=off", "timecycle_quality=medium",
+                         "volumetrics_lighting_quality=medium", "bvh_quality=ultra"})
+    if not required <= verify_indoor_cap(folder):
+        raise ValueError("runtime settings disagree with the 4K Native AA preset")
+    expanded = False
+    with (folder/"err.log").open(encoding="utf-8", errors="replace") as log:
+        for line in log:
+            expanded |= "F9 performance panel initial state 2 (expanded)" in line
+            if "cannot start Smooth" in line or "reverting to Immediate" in line:
+                raise ValueError("Smooth pacer fell back to Immediate")
+    if not expanded:
+        raise ValueError("missing expanded F9 startup confirmation")
+
+
 def score(folder):
-    digest, env, worker = settings(folder)
+    digest, env, worker = settings(folder, check_runtime=True)
     route = None
     if env.get("VINT_HOUSE_WALK") == "1":
         workload = "house"
@@ -142,6 +221,13 @@ def score(folder):
         if not focus:
             raise ValueError("missing streaming focus")
         route = dict(focus_mean_m=float(focus[1]), focus_max_m=float(focus[2]))
+    result = score_window(folder, workload, digest, worker, route, lo, hi, frames)
+    if workload == "house" and "VINT_FRAME_RATE" in env:
+        result.update(fps_cap=INDOOR_FPS_CAP, near_cap=result["fps"] >= INDOOR_FPS_CAP - 1)
+    return result
+
+
+def score_window(folder, workload, digest, worker, route, lo, hi, frames):
     path, = (folder / "logs").glob("perf-*.csv")
     rows = read_csv(path)
     d = dict(workload=workload, digest=digest, route=route, **presentation(lo, hi, frames),

@@ -34,7 +34,7 @@
 //! **The layout** of a reservation is made at the first host copy asked
 //! for in it ([`texture`], [`buffer`]): each member's size and alignment
 //! from the device, the physical pages under it from `vint_hle`
-//! (`crate::regions::pool_pages`), the members packed largest first at the
+//! (`crate::regions::pool_pages`), the members packed largest first (with optional alternative orders) at the
 //! lowest offset where everything they would overlap shares a page with
 //! them, and a heap of what that comes to. A host whose heaps hold one kind
 //! of resource gets a heap for targets, one for other textures and one for
@@ -73,6 +73,8 @@ use windows::Win32::Graphics::Direct3D12::{
     D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_HEAP_TIER_2, ID3D12Heap,
     ID3D12Resource,
 };
+
+mod packing;
 
 const PAGE: usize = 64 << 10;
 
@@ -458,35 +460,17 @@ fn lay_out(
             }
         }
     }
-    // Largest first, each at the lowest offset (0, or the end of one
-    // placed) where everything placed that it would overlap shares a page
-    // with it.
-    let mut order: Vec<usize> = (0..ones.len()).collect();
-    order.sort_by_key(|&i| (std::cmp::Reverse(ones[i].size), ones[i].address));
     let heaps_n = if one_heap { 1 } else { 3 };
-    let mut placed: Vec<Vec<(u64, u64, usize)>> = vec![Vec::new(); heaps_n];
-    let mut ends: Vec<Vec<u64>> = vec![vec![0]; heaps_n];
+    let requests: Vec<_> = ones
+        .iter()
+        .map(|one| packing::Request {
+            size: one.size,
+            alignment: one.alignment,
+            heap: one.heap,
+        })
+        .collect();
+    let compact = std::env::var("VINT_ALIAS_PACK").as_deref() == Ok("1");
     let mut offsets = vec![0u64; ones.len()];
-    for &i in &order {
-        let one = &ones[i];
-        let there = &mut placed[one.heap];
-        let at = ends[one.heap]
-            .iter()
-            .map(|&end| end.next_multiple_of(one.alignment))
-            .find(|&at| {
-                there
-                    .iter()
-                    .all(|&(from, to, j)| to <= at || from >= at + one.size || shares[i][j])
-            })
-            .unwrap_or(0);
-        offsets[i] = at;
-        there.push((at, at + one.size, i));
-        let end = at + one.size;
-        let ends = &mut ends[one.heap];
-        if let Err(spot) = ends.binary_search(&end) {
-            ends.insert(spot, end);
-        }
-    }
     let flags: [D3D12_HEAP_FLAGS; 3] = if one_heap {
         [D3D12_HEAP_FLAG_NONE; 3]
     } else {
@@ -498,21 +482,16 @@ fn lay_out(
     };
     let mut heaps: Vec<ID3D12Heap> = Vec::new();
     let mut held = 0u64;
-    for (n, there) in placed.iter().enumerate() {
-        let top = there
-            .iter()
-            .map(|p| p.1)
-            .max()
-            .unwrap_or(0)
-            .max(PAGE as u64)
-            .next_multiple_of(PAGE as u64);
-        let alignment = there
-            .iter()
-            .map(|p| ones[p.2].alignment)
-            .max()
-            .unwrap_or(PAGE as u64);
+    for n in 0..heaps_n {
+        let plan = packing::plan(n, &requests, &shares, compact).ok_or(Why::NoHeap)?;
+        for (i, one) in ones.iter().enumerate() {
+            if one.heap == n {
+                offsets[i] = plan.offsets[i];
+            }
+        }
+        let alignment = plan.alignment;
         let desc = D3D12_HEAP_DESC {
-            SizeInBytes: top.next_multiple_of(alignment),
+            SizeInBytes: plan.bytes,
             Properties: D3D12_HEAP_PROPERTIES {
                 Type: D3D12_HEAP_TYPE_DEFAULT,
                 ..Default::default()

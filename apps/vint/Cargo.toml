@@ -14,6 +14,7 @@ vint-loader.workspace = true
 vint-hle.workspace = true
 vint-gpu.workspace = true
 vint-shader = { workspace = true, features = ["host"] }
+vint-weather.workspace = true
 vint-game.workspace = true
 anyhow.workspace = true
 blake3.workspace = true
@@ -30,6 +31,7 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_
 # the host debug layer, scripted keys). Off in a plain release build.
 diagnostics = [
     "vint-core/diagnostics",
+    "vint-weather/diagnostics",
     "vint-hle/diagnostics",
     "vint-loader/diagnostics",
     "vint-shader/diagnostics",

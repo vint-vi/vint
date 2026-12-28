@@ -8,6 +8,34 @@ On the RX 9070 XT, the tested settings were **2560 × 1440**, **FSR 4.1 Quality*
 
 **Overview → Quick settings**, **Display** and search all edit the same choices. Auto follows the active profile. The summary explains when frame generation requires FSR. Custom window controls use the native Windows frame, corners and shadow.
 
+**FPS cap** counts all displayed frames. Drag the slider or type a whole number from 1 to 1000. Enter 0 for Uncapped or Auto for the default 60. At 60 FPS with 2× generation, VINT targets 30 rendered frames and 30 generated frames per second, one picture every 16.67 ms. At 3× the same cap targets 20 rendered frames and 40 generated frames. Actual rates depend on the hardware and scene.
+
+In **Borderless** mode, VINT fits larger same-aspect interface layers to the selected output. At 1440p the scene and interface are presented at 2560 × 1440 even when the game draws its interface at 4K. On supported AMD systems, select **Borderless**, **Smooth** and **FSR 4 2×** before starting the game to use AMD's frame pacing. If you enable **AMD Anti-Lag 2**, the FSR swap chain tells the driver which pictures are generated. The desktop can stay at 240 Hz. Check the monitor's live refresh counter during play. Slow frames can cause repeated refreshes.
+
+**Experiments → FSR pacing reserve** is off by default. It also appears in **F10 → Experiments** and can be switched during play. With an FPS cap, Smooth pacing and the AMD FSR 2× swap chain, VINT can hold early frames for up to 4 ms to reduce uneven spacing. This may add input delay. Late frames go straight through. F10 shows whether the experiment is active. It cannot compensate for sustained slow rendering or guarantee a particular monitor refresh rate.
+
+For troubleshooting, set `VINT_REFRESH_STATS=1` in advanced launch settings and look for `DXGI refresh counters` in the run log. To compare the previous behaviour, `VINT_FSR_SWAPCHAIN=0` restores manual frame generation scheduling and `VINT_SWAPCHAIN_OUTPUT=0` restores the largest layer's buffer size. Restart after changing either switch.
+
+**System → Console profile → PS5 Pro** applies LMB graphics settings on the Series X device model. Set the upscaling preset to Auto for Balanced. Explicit detail choices take priority. In **Controls**, choose PlayStation button icons independently and adjust DualSense triggers, USB haptics and touchpad swipes. Auto switches hints after 400 ms of input from another device. With native DualSense input, choose Map for one-finger panning and two-finger pinch zoom. On adds swipes and Split also distinguishes clicks.
+
+**Display → HDR** follows Windows HDR on the game display. Start with Auto peak, 203 nits for the scene and 200 nits for the interface. In **F10 → Picture**, preview Game, RenoDX, RenoDRT, PsychoV, ACES or Neutral with Left/Right. Press Enter to save or Esc to cancel. If the game started in SDR, enable Windows HDR and restart for native HDR detail.
+
+**World → Dynamic weather** defaults to Seasonal. Choose Varied for Beer weather spells, or Off for the story schedule. Rain fix restores missing rain during wet free-roam weather. You can also toggle it in F10 → Picture.
+
+Before Play, confirm the menu shortcuts with A or Cross. Cancel returns to the launcher. If you choose **Don’t show this again**, restore the reminder under **Controls → Show menu shortcuts before play**.
+
+| Action | Xbox | DualSense | Keyboard |
+| --- | --- | --- | --- |
+| Settings | View + Menu | Create + Options | F10 |
+| Cycle the performance display | View + Y | Create + Triangle | F9 |
+| Switch between picture adjustment and play | Right stick click | R3 | F6 |
+
+In Picture, select a setting to see the game behind it. Exposure, sharpening and HDR controls preview immediately. Confirm to save. Back cancels a preview and returns to the list when there are no pending changes. Switch settings with LB/RB or L1/R1.
+
+**Controls → Background opacity** changes F9, the picture editor and status panels. The default is 80%. Choose a value below 100% to see through them and turn on Background blur to soften the scene behind the text. Normal and expanded F9 show frame-time variance in ms² under FPS. Lower values mean more consistent frame spacing.
+
+**Picture → Beer raw reflections** is experimental. Enable FSR Ray Regeneration with Auto, Opaque or All to use it. It leaves glass and water unchanged.
+
 **Pipeline compilation** defaults to Smooth. Both modes remember previously used pipelines and prepare them at startup. Smooth can defer some draws to reduce hitches. Complete waits for missing pipelines, which can pause the game. New areas, driver changes and damaged cache entries can still require work. Keep the same cache folder between releases.
 
 The runner defaults to bounded graphics uploads, local upload staging on supported GPUs and separate job and recording workers on compatible CPUs. Existing advanced switches take precedence. Choose **Profiles → 1440p Quality** to apply the indoor test's picture settings. This leaves mods, folders and advanced switches alone.
@@ -17,6 +45,16 @@ The runner defaults to bounded graphics uploads, local upload staging on support
 The desktop launcher checks [public GitHub releases](https://github.com/vint-vi/vint/releases/latest) in the background on startup. No sign-in is needed. **Tools → Runner updates** shows the result, turns automatic updates off and offers **Check and update**. To opt out before first launch, set `AutoUpdate=Off` in `vint.ini`. Play works offline. Starting a session during a download cancels the update.
 
 Only `bin\vint.exe` is replaced after verification. Your saves, settings, add-ons and pipeline cache stay in place. The launcher shows the current runner version. The original `version.txt` and `SHA256SUMS.txt` still describe the extracted package. Download the complete ZIP for launcher, shader or runtime changes. Keep your existing cache folder selected.
+
+## Train VINT for your gameplay
+
+In the desktop launcher open **Tools → Train VINT**. This is optional. The package includes the source for the CPU build. Use Python 3.11 or newer on PATH, Rust via rustup with the pinned LLVM tools, Visual Studio C++ Build Tools and the Windows SDK. Allow several GB of disk space and time for two builds. The first build may download dependencies.
+
+1. Choose **Build and play**. The trainer uses a separate copy of your saves with mods off. Changes in that session do not carry over.
+2. Reach the area you want to optimize. Press **Shift+F9**, play a typical route for a few minutes, press **Shift+F9** again and wait for the save message. Exit normally. Only the first recording is used.
+3. After compilation choose **Install** to replace the runner. Use **Tools → Restore** to switch back. Restore the stock runner before applying a runner-only update.
+
+Earlier performance reports lack compiler counts. A personal build trains CPU code and cannot increase the GPU memory budget. Results vary. Profiles stay local. The trainer, private save copy, recordings and build cache are under `%LOCALAPPDATA%\vint\tune`. You can remove this folder after closing VINT and the launcher. The previous runner is stored separately in `bin`.
 
 ## Record a performance profile
 
@@ -45,10 +83,13 @@ Keep older VISE installers separate. If a manual installer reports a missing che
 Press **F10** in game and choose **Picture**. Press Enter to edit, use the arrow keys to choose a value, then Enter to apply or Esc to cancel. Default follows the startup choice.
 
 - **FSR preset** controls the input resolution. Choose Native AA, Quality, Balanced, Performance or Ultra Performance. Auto uses Native AA at 1080p, Quality at 1440p and Performance at 4K. At 1440p, Quality uses 1712 × 960 and Native AA uses 2560 × 1440. The same presets apply to XeSS.
+- **Frame-rate cap** uses the same displayed FPS as the launcher. While editing, use Left and Right for presets or Up and Down for one FPS at a time.
 - **Frame generation** is separate from FSR upscaling. FSR 2x (Auto) uses AMD's selection on supported RX 9000 cards. Choose FSR 4 2x or FSR 3.1 2x to request a specific family. An unavailable choice falls back to AMD's selection. Check the status in F10 for the active version. Extra displayed frames are counted separately in recordings.
 - Ray Regeneration is experimental and starts off. The launcher’s Auto scope covers eligible opaque and glass reflections. The first live enable can pause briefly. The menu shows the bound surfaces or the game denoiser.
 - Choosing Water or All opts into experimental water reflections that can look softer or darker. Shadows and transmission keep the original rendering.
 - Scene TAA controls the game's half-resolution scene history. FSR still smooths edges, including in Native AA. Depth of field can only change a scene where the camera is applying blur. Motion blur, fog and low input resolution can also soften distant detail. Heat haze covers the above-water effect.
+
+On 16 GB graphics cards, VINT shares render memory by default to reduce VRAM use. If grass or water edges show a coloured tint at night, open **Tools → Advanced switches → Render memory sharing → Review** and disable sharing. The change takes effect on the next launch. Use Review again to restore sharing.
 
 ## Files
 

@@ -2,6 +2,7 @@
 //! Producers only try to enqueue plain data. The writer owns filesystem work,
 //! periodic samples and stall detection, including while presents are stuck.
 
+pub(crate) mod foliage;
 mod record;
 mod timing;
 
@@ -96,14 +97,15 @@ impl Stream {
     }
 }
 
-#[derive(Clone, Copy)]
 enum Event {
+    Foliage(Box<foliage::Sample>),
     Frame(Instant, Frame),
     Swap {
         at: Instant,
         seq: u64,
         cost_us: u64,
         generated: bool,
+        proxy_generated: bool,
         result: i32,
         flags: u32,
     },
@@ -113,6 +115,9 @@ enum Event {
         kind: &'static str,
         key: u128,
     },
+    Group(Instant,u64,usize,Box<crate::runtime_v9::Group>),
+    GpuGap(Instant,u64,u64,u64,u64,u64),
+    Rejected(Instant, u64, u64, u128, u64, &'static str),
     Mark(Instant, u64),
     Menu(Instant, bool),
     Device(Instant),
@@ -150,13 +155,34 @@ fn send(id: u64, event: Event) -> bool {
         .unwrap_or(false)
 }
 
+pub(crate) fn group(number:u64, queue:usize, group:Option<Box<crate::runtime_v9::Group>>) {
+    if let Some(mut g) = group {
+        g.times[7] = crate::runtime_v6::now();
+        send(g.session,Event::Group(Instant::now(),number,queue,g));
+    }
+}
+
+pub(crate) fn gpu_gap(idle:u64, busy:u64, ready:u64, waiting:u64) {
+    let id = session();
+    if id != 0 {
+        send(id, Event::GpuGap(Instant::now(),crate::frame::current(),idle,busy,ready,waiting));
+    }
+}
+
+pub(crate) fn rejected(kind: u64, key:u128, state:u64, why:&'static str) {
+    let id = session();
+    if id != 0 {
+        send(id,Event::Rejected(Instant::now(),crate::frame::current(),kind,key,state,why));
+    }
+}
+
 pub(crate) fn frame(id: u64, at: Instant, data: Frame) {
     send(id, Event::Frame(at, data));
 }
 
 static SWAP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-pub(crate) fn swap(timer: Option<Timer>, result: i32, generated: bool) {
+pub(crate) fn swap(timer: Option<Timer>, result: i32, generated: bool, proxy_generated: bool) {
     if let Some(timer) = timer {
         let at = Instant::now();
         send(
@@ -166,6 +192,7 @@ pub(crate) fn swap(timer: Option<Timer>, result: i32, generated: bool) {
                 seq: SWAP_SEQUENCE.fetch_add(1, Relaxed),
                 cost_us: timer.elapsed(at),
                 generated,
+                proxy_generated,
                 result,
                 flags: flags(),
             },
@@ -202,6 +229,7 @@ pub fn mark() -> bool {
         return false;
     }
     let n = MARKS.fetch_add(1, Relaxed) + 1;
+    crate::runtime_v5::trigger();
     let queued = send(id, Event::Mark(Instant::now(), n));
     if queued {
         notice(vint_core::i18n::format("profile.marked", &[&n]));

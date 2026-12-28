@@ -38,6 +38,7 @@ enum Record {
     Fence(usize, u64, u64, u64, u64),
     Reverse(usize, u64, u64),
     Extended(&'static str, [u64; 8], usize),
+    DrawWork([u64; 11]),
 }
 
 fn now() -> u64 {
@@ -76,6 +77,13 @@ fn write_records(file: std::fs::File, rx: mpsc::Receiver<Record>) -> std::io::Re
                 writeln!(out, "F\t{q}\t{v}\t{asked}\t{lo}\t{hi}")?
             }
             Ok(Record::Reverse(q, v, at)) => writeln!(out, "R\t{q}\t{v}\t{at}")?,
+            Ok(Record::DrawWork(values)) => {
+                write!(out, "Z\tG")?;
+                for v in values {
+                    write!(out, "\t{v}")?;
+                }
+                writeln!(out)?;
+            }
             Ok(Record::Extended(kind, values, count)) => {
                 write!(out, "Z\t{kind}")?;
                 for v in &values[..count] {
@@ -286,6 +294,12 @@ pub(crate) fn audit() -> bool {
         crate::cardzones::profiling()
             && std::env::var_os("VINT_RENDER_AUDIT").is_some_and(|s| s == "1")
     })
+}
+
+pub(crate) fn draw_work(fields: [u64; 11]) {
+    if let Some(c) = capture() {
+        c.emit(Record::DrawWork(fields));
+    }
 }
 
 pub(crate) fn extended(kind: &'static str, values: &[u64]) {

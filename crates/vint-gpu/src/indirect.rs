@@ -41,6 +41,9 @@ use windows::core::s;
 
 use crate::host::{HostList, host};
 
+mod gather;
+pub(crate) use gather::GatherBatch;
+
 // Written for both compilers `D3DCompile` may be: Microsoft's and, under
 // Wine, vkd3d-shader's, which lacks `ByteAddressBuffer`/`RWByteAddressBuffer`
 // methods, `[allow_uav_condition]`, and embedded `[RootSignature(...)]`.
@@ -53,7 +56,7 @@ cbuffer Record : register(b0) {
     uint args_offset;
     // Bit 0: a count buffer bounds the records. Bit 2: one dispatch,
     // written as SPLIT records of at most 65,535 groups in x each. Bit 3:
-    // the check below.
+    // the check below. Bit 4: prefix each split record with its group base.
     uint has_count;
     // (In the check: the program's tag.)
     uint count_offset;
@@ -292,12 +295,18 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
             groups = uint3(0, 0, 0);
         }
         if (split) {
+            bool with_base = (has_count & 16u) != 0;
             for (uint part = 0; part < SPLIT; part++) {
                 uint before = part * 65535u;
                 uint x = groups.x > before ? min(groups.x - before, 65535u) : 0u;
-                dst_args[dst_at + part * 3u] = x;
-                dst_args[dst_at + part * 3u + 1u] = groups.y;
-                dst_args[dst_at + part * 3u + 2u] = groups.z;
+                uint at = dst_at + part * (with_base ? 4u : 3u);
+                if (with_base) {
+                    dst_args[at] = before;
+                    at++;
+                }
+                dst_args[at] = x;
+                dst_args[at + 1u] = groups.y;
+                dst_args[at + 2u] = groups.z;
             }
             return;
         }
@@ -348,6 +357,31 @@ fn make() -> windows::core::Result<Clamp> {
 
 fn make_for(device: &ID3D12Device) -> windows::core::Result<Clamp> {
     make_from(device, SOURCE)
+}
+
+/// Reuse the clamp's six-word root block and first UAV for a synthetic
+/// consumer of both the command signature and the post-dispatch state.
+#[cfg(test)]
+pub(crate) fn gather_probe(device: &ID3D12Device) -> (ID3D12RootSignature, ID3D12PipelineState) {
+    let probe = make_from(
+        device,
+        r#"
+        cbuffer Test : register(b0) {
+            uint start, limit, guard0, base, post, guard1;
+        };
+        RWStructuredBuffer<uint> hits : register(u0);
+        [numthreads(1, 1, 1)]
+        void main(uint3 group : SV_GroupID) {
+            uint i = group.x + base;
+            bool valid = guard0 == 123u && guard1 == 456u &&
+                         (post == 0u ? i < limit : i == 0u);
+            uint index = post == 0u ? start + i : start + limit;
+            InterlockedAdd(hits[valid ? index : 0u], 1u);
+        }
+    "#,
+    )
+    .expect("compile gather consumer");
+    (probe.root, probe.pso)
 }
 
 /// The clamp compiled from `source`.
@@ -466,16 +500,31 @@ pub(crate) fn bound_split(
     list: &HostList,
     src: (&ID3D12Resource, u64),
 ) -> Option<(ID3D12Resource, u64)> {
+    split_into(list, src, false)
+}
+
+/// Both layouts charge one source dispatch. Only the output stride and
+/// the optional leading constant differ.
+fn split_into(
+    list: &HostList,
+    src: (&ID3D12Resource, u64),
+    with_base: bool,
+) -> Option<(ID3D12Resource, u64)> {
     let spec = (2, 12, 1);
     validate_layout(spec, src.1, None)?;
     let (c, budget) = (clamp()?, list.budget()?);
-    let bytes = u64::from(SPLIT) * PART_BYTES;
-    let (dst, at) = list.indirect_slot(bytes)?;
-    clamp_into_at(list, c, (&dst, at), budget, src, None, spec, IN_PARTS).then_some((dst, at))
+    let (stride, how) = if with_base {
+        (u64::from(gather::STRIDE), IN_PARTS | WITH_BASE)
+    } else {
+        (PART_BYTES, IN_PARTS)
+    };
+    let (dst, at) = list.indirect_slot(u64::from(SPLIT) * stride)?;
+    clamp_into_at(list, c, (&dst, at), budget, src, None, spec, how).then_some((dst, at))
 }
 
 /// Bits of the clamp's `has_count`.
 const IN_PARTS: u32 = 4;
+const WITH_BASE: u32 = 16;
 /// The check of a record executed as made ([`record_check`]).
 #[cfg(feature = "diagnostics")]
 const CHECK: u32 = 8;
@@ -726,7 +775,11 @@ fn clamp_into_at(
     spec: (u32, u32, u32),
     how: u32,
 ) -> bool {
-    let recorded = record_clamp_at(c, &list.list, (dst, at), budget, src, count, spec, how);
+    let recorded = {
+        #[cfg(feature = "bench")]
+        let _light = crate::cardzones::lighting::clamp(list, spec);
+        record_clamp_at(c, &list.list, (dst, at), budget, src, count, spec, how)
+    };
     if recorded {
         crate::barriers::wait(list, crate::barriers::Wait::ClampAfter);
     }
@@ -859,7 +912,7 @@ mod clamp_shader_tests {
     use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
     use windows::core::{Interface, PCSTR, s};
 
-    use super::{IN_PARTS, SOURCE, make_for, record_clamp_at};
+    use super::{IN_PARTS, SOURCE, WITH_BASE, make_for, record_clamp_at};
 
     #[test]
     fn clamp_shader_compiles_and_uses_group_aggregated_atomics() {
@@ -992,11 +1045,19 @@ mod clamp_shader_tests {
         let (split_src, split_src_p) = make_shared(256);
         let (split_dst, split_dst_p) = make_shared(256);
         let (split_budget, split_budget_p) = make_shared(256);
-        // SAFETY: writing 3 dwords into 256-byte buffer.
+        let (batch_dst, batch_dst_p) = make_shared(256);
+        let (batch_budget, batch_budget_p) = make_shared(256);
+        let (over_dst, over_dst_p) = make_shared(256);
+        let (over_budget, over_budget_p) = make_shared(256);
+        // SAFETY: three source dwords, the budget word and 32 output words
+        // each fit their respective 256-byte buffers.
         unsafe {
             *split_src_p.add(0) = 115_200;
             *split_src_p.add(1) = 1;
             *split_src_p.add(2) = 1;
+            *batch_budget_p = (1 << 29) - 115_200 * 64;
+            *over_budget_p = *batch_budget_p + 1;
+            over_dst_p.write_bytes(0xff, 32);
         }
 
         // 3. Test mesh indirect (rkind = 10) with 3 records: 2 valid (10, 50) + 1 invalid (0xFFFF_FFFF).
@@ -1079,6 +1140,18 @@ mod clamp_shader_tests {
                 (2, 12, 1),
                 IN_PARTS,
             ));
+            for (dst, budget) in [(&batch_dst, &batch_budget), (&over_dst, &over_budget)] {
+                assert!(record_clamp_at(
+                    &clamp,
+                    &list,
+                    (dst, 0),
+                    budget.GetGPUVirtualAddress(),
+                    (&split_src, 0),
+                    None,
+                    (2, 12, 1),
+                    IN_PARTS | WITH_BASE,
+                ));
+            }
             assert!(record_clamp_at(
                 &clamp,
                 &list,
@@ -1167,6 +1240,28 @@ mod clamp_shader_tests {
             assert_eq!(*split_budget_p.add(0), 115_200 * 64);
             assert_eq!(*split_budget_p.add(5), 0);
             assert_eq!(*split_budget_p.add(6), 1);
+            // Exactly fitting and just exceeding the remaining budget
+            // charge one dispatch each. Even rejected records clear tails.
+            for (words, budget, over) in [
+                (batch_dst_p, batch_budget_p, false),
+                (over_dst_p, over_budget_p, true),
+            ] {
+                assert_eq!(*budget, 1 << 29);
+                assert_eq!(*budget.add(5), u32::from(over));
+                assert_eq!(*budget.add(6), 1);
+                for part in 0..8 {
+                    let rec = words.add(part * 4);
+                    assert_eq!(*rec, part as u32 * 65_535);
+                    for word in 0..3 {
+                        let want = if over {
+                            0
+                        } else {
+                            *split_dst_p.add(part * 3 + word)
+                        };
+                        assert_eq!(*rec.add(word + 1), want);
+                    }
+                }
+            }
 
             // Verify Case 3 (mesh: 10 + 50 valid, u32::MAX clamped to 0).
             assert_eq!(

@@ -17,11 +17,11 @@ Copy-Item -LiteralPath (Join-Path $release 'addons\VISE-0.5.0.zip') -Destination
 Copy-Item -LiteralPath (Join-Path $release 'vise-scripts\nofilter.luau') -Destination $seed
 Copy-Item -LiteralPath $desktop -Destination (Join-Path $Root 'vint-launcher.exe')
 [IO.File]::WriteAllText((Join-Path $Root 'vise\plugins\hello.asi'), 'inert extra / earlier Vint release')
-$errors = $tokens = $null
-$ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $release 'vint.ps1'),[ref]$tokens,[ref]$errors)
-if ($errors) { throw $errors[0] }
-$fn = $ast.Find({param($item) $item -is [Management.Automation.Language.FunctionDefinitionAst] -and $item.Name -eq 'Set-Vise'},$true)
-. ([scriptblock]::Create($fn.Extent.Text))
+[void][Reflection.Assembly]::LoadFrom((Join-Path $Root 'vint-launcher.exe'))
+function Set-Vise([bool]$Enabled) {
+    [void][Vint.Launcher.Vise]::Configure($Root,$Enabled)
+    return $true
+}
 function Assert-Vise([bool]$Ok, [string]$Label) {
     if (-not $Ok) { throw "Failed VISE check $Label" }
 }
@@ -34,9 +34,9 @@ function Assert-ViseRefusal([string]$message) {
     throw "Expected setup to fail for $message"
 }
 
-Assert-Vise (Set-Vise $false) 'Classic off'
+Assert-Vise (Set-Vise $false) 'desktop off'
 Assert-Vise (-not (Test-Path -LiteralPath "$Bin\xinput1_4.dll")) 'fresh install has no active loader'
-Assert-Vise (Set-Vise $true) 'Classic on'
+Assert-Vise (Set-Vise $true) 'desktop on'
 foreach ($item in 'ViceHook.dll','vise_core.dll','xinput1_4.dll','vise-bundle.json','vise.ini','plugins\vise-menu.asi',
     'plugins\vise-luau.asi','plugins\vise-vfs.asi','scripts\lib\vise_helpers.luau','profiles\1.0.2.1.json',
     'profiles\natives.1.0.2.1.json','licenses\VISE.txt','licenses\Luau.txt','mods\stream\README.txt') {
@@ -74,4 +74,4 @@ Copy-Item -LiteralPath (Join-Path $release 'vise-scripts\nofilter.luau') -Destin
 [IO.File]::AppendAllText($zip,'changed')
 Assert-ViseRefusal 'SHA-256 mismatch'
 Assert-Vise (-not (Test-Path -LiteralPath "$Bin\xinput1_4.dll")) 'no partial activation'
-Write-Output 'PASS. VISE desktop and Classic setup, package digests, upgrade, disable, user file preservation and collision checks.'
+Write-Output 'PASS. VISE desktop setup, package digests, upgrade, disable, user file preservation and collision checks.'

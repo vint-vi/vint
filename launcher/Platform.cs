@@ -66,6 +66,18 @@ namespace Vint.Launcher
         [DllImport("user32.dll")] static extern int QueryDisplayConfig(uint flags, ref uint p, [Out] byte[] paths, ref uint m, [Out] byte[] modes, IntPtr topology);
         [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo([In, Out] byte[] packet);
 
+        // QDC_ONLY_ACTIVE_PATHS without virtual mode indices. A source
+        // mode starts at byte 16 of DISPLAYCONFIG_MODE_INFO, with its
+        // desktop position at +12. The primary source is always at (0,0).
+        internal static bool PrimarySource(byte[] modes, uint count, uint index)
+        {
+            if (index >= count || index >= modes.Length / 64) return false;
+            int start = (int)index * 64;
+            return BitConverter.ToUInt32(modes, start) == 1
+                && BitConverter.ToInt32(modes, start + 28) == 0
+                && BitConverter.ToInt32(modes, start + 32) == 0;
+        }
+
         internal void ReadDisplay()
         {
             Width = Math.Max(GetSystemMetrics(0), 1);
@@ -78,6 +90,17 @@ namespace Vint.Launcher
             if (QueryDisplayConfig(activePaths, ref nPaths, paths, ref nModes, modes, IntPtr.Zero) != 0) return;
             for (int i = 0; i < nPaths; i++)
             {
+                if (!PrimarySource(modes, nModes, BitConverter.ToUInt32(paths, i * 72 + 12))) continue;
+                // Windows 11 24H2 distinguishes WCG-only from HDR.
+                var detail = new byte[36];
+                detail[0] = 15; // DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO_2
+                detail[4] = 36;
+                Array.Copy(paths, i * 72 + 20, detail, 8, 12);
+                if (DisplayConfigGetDeviceInfo(detail) == 0)
+                {
+                    Hdr = BitConverter.ToUInt32(detail, 32) == 2; // activeColorMode HDR
+                    return;
+                }
                 var query = new byte[32];
                 query[0] = 9; // DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO
                 query[4] = 32;

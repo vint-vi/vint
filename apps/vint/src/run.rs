@@ -102,7 +102,7 @@ pub fn run(args: &RunArgs) -> Result<()> {
     vint_hle::modules::files::mount_at('T', &temp);
     vint_hle::runtime::set_title(vint_hle::runtime::Title { storage, ..title });
     vint_hle::console::set(match console {
-        Console::SeriesX => vint_hle::console::Console::SeriesX,
+        Console::SeriesX | Console::Ps5Pro => vint_hle::console::Console::SeriesX,
         Console::SeriesS => vint_hle::console::Console::SeriesS,
     });
     println!("console        {}", vint_hle::console::current().name());
@@ -142,58 +142,47 @@ pub fn run(args: &RunArgs) -> Result<()> {
         println!("not executing (pass --execute to start the title)");
         return Ok(());
     }
-    // Native PlayStation button prompts (Cross / Circle / Square / Triangle / L1-R2 / Touchpad)
-    // and PC Keyboard key-cap prompts:
-    //   VINT_PROMPTS=auto (default): PlayStation prompts if a DualSense/DS4 pad is connected
-    //   VINT_PROMPTS=playstation|ps|dualsense: force PlayStation prompts
-    //   VINT_PROMPTS=keys|keycaps|keyboard|kb: force PC keyboard key-cap prompts
-    //   VINT_PROMPTS=xbox: keep stock Xbox prompts
     {
-        let prompts_env = std::env::var("VINT_PROMPTS").ok();
-        let env_lc = prompts_env
-            .as_deref()
-            .map(|s| s.trim().to_ascii_lowercase());
-        let style = match env_lc.as_deref() {
-            Some("xbox") => None,
-            Some("playstation" | "ps" | "dualsense") => {
-                Some(vint_game::prompts::Style::PlayStation)
-            }
-            Some("keys" | "keycaps" | "keyboard" | "kb") => {
-                Some(vint_game::prompts::Style::KeyCaps)
-            }
-            _ if vint_hle::modules::gameinput::playstation_pad_present() => {
-                Some(vint_game::prompts::Style::PlayStation)
-            }
-            _ => None,
+        use vint_game::prompts::{self, Style};
+        use vint_hle::modules::gameinput;
+        let raw = std::env::var("VINT_PROMPTS")
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
+        let (style, auto) = match raw.as_str() {
+            "keys" | "keycaps" | "keyboard" | "kb" | "kbm" | "mnk" => (Some(Style::KeyCaps), false),
+            _ => match prompts::playstation_override(&raw) {
+                Some(sony) => (sony.then_some(Style::PlayStation), false),
+                None => (
+                    gameinput::playstation_pad_present().then_some(Style::PlayStation),
+                    true,
+                ),
+            },
         };
-        // Key caps name the keys `bindings.ini` binds (first choice of each control) as the
-        // player's layout prints them, not the stand-in pad's fixed keys.
-        if style == Some(vint_game::prompts::Style::KeyCaps) {
-            vint_game::prompts::use_bound_keys(vint_hle::modules::gameinput::prompt_keys());
-            // The driver seat's keys, where several act otherwise: icons are swapped to them live while driving
-            // (`vint_hle::iconswap`).
-            vint_game::prompts::use_driving_keys(
-                vint_hle::modules::gameinput::prompt_keys_driving(),
-            );
-            vint_game::prompts::use_printed_letters(vint_hle::modules::gameinput::printed_letters());
+        if auto || style == Some(Style::KeyCaps) {
+            prompts::use_bound_keys(gameinput::prompt_keys());
+            prompts::use_driving_keys(gameinput::prompt_keys_driving());
+            prompts::use_printed_letters(gameinput::printed_letters());
         }
-        if let Some(style) = style {
-            let label = match style {
-                vint_game::prompts::Style::PlayStation => "PlayStation symbols",
-                vint_game::prompts::Style::KeyCaps => "Keyboard key caps",
-            };
-            if let Some(b) = build {
-                match unsafe { vint_game::prompts::hook::install(&image, b.key_prompts, style) } {
-                    Ok(()) => {
-                        println!("prompts        {label}: hook placed");
-                        // Key caps: the driver seat's keys shown live by swapping icon numbers.
-                        if style == vint_game::prompts::Style::KeyCaps {
-                            // SAFETY: the mapped, bound image; no title thread runs yet.
-                            unsafe { vint_hle::iconswap::install(image.base()) };
-                        }
+        if let Some(b) = build
+            && (auto || style.is_some())
+        {
+            let live = auto.then(|| {
+                gameinput::prompt::start(style);
+                gameinput::prompt::current as fn() -> Option<Style>
+            });
+            // SAFETY: only a recognized, mapped build before title threads start.
+            match unsafe { prompts::hook::install(&image, b.key_prompts, style, live) } {
+                Ok(()) => {
+                    println!("prompts        hook placed (auto={auto}, initial={style:?})");
+                    // Only fixed keyboard movies need number swaps. Live movies
+                    // retain the original number and switch the drawing in place.
+                    if !auto && style == Some(Style::KeyCaps) {
+                        // SAFETY: same stopped image as above.
+                        unsafe { vint_hle::iconswap::install(image.base()) };
                     }
-                    Err(refused) => println!("prompts        {label}: {refused}"),
                 }
+                Err(refused) => println!("prompts        {refused}"),
             }
         }
         vint_hle::modules::gameinput::install_dualsense_triggers();
@@ -214,7 +203,10 @@ pub fn run(args: &RunArgs) -> Result<()> {
     // SAFETY: the mapped, bound image; no title thread runs yet.
     unsafe { vint_hle::screenfx::install(&hash, image.base()) };
     // The settings file before the hooks that read it.
-    vint_hle::settings::load(vint_hle::runtime::title().settings_file());
+    vint_hle::settings::load_profile(
+        vint_hle::runtime::title().settings_file(),
+        matches!(console, Console::Ps5Pro),
+    );
     if let Some(res) = vint_hle::settings::requested_resolution() {
         crate::hooks::ui_pool_for_resolution(
             &hash,
@@ -259,8 +251,14 @@ pub fn run(args: &RunArgs) -> Result<()> {
     crate::hooks::first_person(&hash, image.base());
     crate::hooks::camera_turn_limit(&hash, image.base());
     crate::hooks::rain_height_range(&hash, image.base());
-    // Weather and season cycle fixes (VINT_WEATHER_FIX=0 turns them off).
+    // Share the seasonal update detour when available.
     crate::weather::install(&hash, image.base());
+    crate::rain::install(
+        &hash,
+        image.base(),
+        image.info().size_of_image as usize,
+        crate::weather::installed(),
+    );
     crate::copyback::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
     #[cfg(feature = "diagnostics")]
     crate::hooks::mip_counts(&hash, image.base());

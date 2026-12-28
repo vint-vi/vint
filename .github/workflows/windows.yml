@@ -53,7 +53,7 @@ jobs:
       - name: Select the MSVC toolchain and Windows SDK
         run: |
           $version = (Select-String -Path rust-toolchain.toml -Pattern '^channel = "([0-9.]+)"$').Matches.Groups[1].Value
-          rustup toolchain install "$version-x86_64-pc-windows-msvc" --profile minimal --component rustfmt,clippy
+          rustup toolchain install "$version-x86_64-pc-windows-msvc" --profile minimal --component rustfmt,clippy,llvm-tools-preview
           if ($LASTEXITCODE) { throw 'Rust toolchain install failed' }
           rustc -Vv
           $sdk = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\dxc.exe' |
@@ -71,7 +71,7 @@ jobs:
         shell: powershell
         run: |
           ./tools/test-launcher.ps1
-          ./tools/build-launcher.ps1
+          ./tools/build-launcher.ps1 -LauncherOnly
           ./tools/test-vint-launcher.ps1
           ./tools/test-vise.ps1
           ./tools/test-inspect-fsr-package.ps1
@@ -91,14 +91,20 @@ jobs:
             Where-Object { $_.reason -eq 'compiler-artifact' -and $_.executable -and $_.profile.test })
           if ($tests.Count -ne 2) { throw 'Missing isolated test binaries' }
           Set-Location (New-Item -ItemType Directory "$env:RUNNER_TEMP\profile-checks")
+          $gpu = @($tests | Where-Object { $_.target.name -eq 'vint_gpu' })
+          if ($gpu.Count -ne 1) { throw 'Missing workload test binary' }
+          $env:VINT_WORKLOAD_SAMPLES = '1'
+          $result = & $gpu[0].executable --ignored --exact workload::cpu --test-threads=1
+          $result
+          if ($LASTEXITCODE -or !($result -match 'test result: ok\. 1 passed;')) { throw 'CPU workload failed or skipped' }
           foreach ($test in $tests) {
             & $test.executable --ignored --test-threads=1 pipeline_panel_languages play_profile picture_menu_languages_fit_the_overlay
             if ($LASTEXITCODE) { throw 'Isolated profile or menu checks failed' }
           }
-      - name: Build the versioned runner
+      - name: Build and verify the versioned PGO runner
         run: |
           $env:VINT_BUILD_VERSION = $env:BUILD_VERSION
-          cargo build --locked --release -p vint
+          python -B tools/build_vint.py --cache "$env:RUNNER_TEMP\vint-build"
           if ($LASTEXITCODE) { throw 'Runner build failed' }
           $stamp = (Get-Item target/release/vint.exe).VersionInfo
           if ($stamp.ProductName -cne 'VINT' -or $stamp.InternalName -cne 'vint.windows-x64.1' -or

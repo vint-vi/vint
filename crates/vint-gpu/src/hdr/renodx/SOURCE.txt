@@ -1,0 +1,3 @@
+RenoDX (MIT, see LICENSE.txt), https://github.com/clshortfuse/renodx/tree/bfdb52d/src/shaders
+Subset of the shader library from the local lmb.zip distribution at this revision.
+Only ACES, RenoDRT, PsychoV-22 and their include dependencies. Line endings normalized.

@@ -85,6 +85,10 @@
 //! timestamp between, and the report scales what the first took.
 
 use crate::host::HostList;
+#[cfg(feature = "bench")]
+mod draw_work;
+#[cfg(feature = "bench")]
+pub(crate) mod lighting;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
@@ -104,6 +108,7 @@ pub(crate) const START: &str = "list start, before a draw or dispatch";
 
 /// Whether the card's time is summed by what ran (`VINT_CARD_TIMES`
 /// set and not 0).
+#[inline]
 pub(crate) fn times() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
@@ -121,10 +126,104 @@ pub fn profiling() -> bool {
     })
 }
 
+pub fn phase_profile() -> bool {
+    crate::runtime_v3::profile() || crate::runtime_v4::profile() || crate::runtime_v5::detail() || (crate::runtime_v7::attribution() || (crate::runtime_v8::profile() || crate::runtime_v9::profile()))
+}
+
+// Sample every 16th frame, retaining the ordinary phase marks on other
+// frames. Pipeline names are interned on the PSO, never built per draw.
+pub(crate) fn sample_pipeline() -> bool {
+    !times()
+        && !vint_tracy::ON
+        && crate::play_profile::active()
+        && ((crate::runtime_v4::profile() && crate::frame::current() % 16 == 0)
+            || crate::runtime_v5::sampling()
+            || ((crate::runtime_v7::attribution() || (crate::runtime_v8::profile() || crate::runtime_v9::profile())) && rotating_sample(crate::frame::current())))
+}
+
+// One in 64, rotating across even/odd and periodic pass schedules.
+fn rotating_sample(token: u64) -> bool {
+    token % 64 == 16 + ((token / 64) * 13) % 32
+}
+
+#[test]
+fn runtime_v7_rotation_is_sparse_and_covers_all_phases() {
+    let frames: Vec<_> = (0..2048).filter(|&i| rotating_sample(i)).collect();
+    assert_eq!(frames.len(), 32);
+    assert!(frames.windows(2).all(|w| w[1] - w[0] > 32));
+    for phase in 0..32 { assert!(frames.iter().any(|i| i % 32 == phase)); }
+}
+
+pub(crate) fn sampled(list: &HostList, p: &crate::pipeline::host::HostPipeline) {
+    let scope = SCOPE.get();
+    let key =
+        (p.pso.as_raw() as u64 ^ scope.map_or(0, |s| (s.as_ptr() as u64).rotate_left(32))) | 1;
+    if list.zones.key.load(Ordering::Relaxed) != key {
+        marked(&list.list, &list.zones, key, scope, pipeline(p));
+    }
+}
+
+// Keep adjacent draws in one stretch. Avoid constructing target/pipeline
+// strings and recording one timestamp per pipeline in the play build.
+fn phase_mark(list: &HostList, name: &'static str) {
+    if !crate::play_profile::active() {
+        return;
+    }
+    let scope = SCOPE.get();
+    let key = (name.as_ptr() as u64 ^ scope.map_or(0, |s| (s.as_ptr() as u64).rotate_left(32))) | 1;
+    if list.zones.key.load(Ordering::Relaxed) != key {
+        marked(&list.list, &list.zones, key, scope, Cow::Borrowed(name));
+    }
+}
+
+fn pass_counter(name: &str, scope: &str) -> &'static AtomicU64 {
+    use crate::runtime_v3::*;
+    if name == TITLE_BARRIERS {
+        &GPU_BARRIER_US
+    } else if name == "layer: FSR runtime" || name.contains("NIS sharpening") {
+        &GPU_SCALE_US
+    } else if name.starts_with("layer:") {
+        &GPU_LAYER_US
+    } else if scope.contains("shadow") {
+        &GPU_SHADOW_US
+    } else if scope.contains("reflection") {
+        &GPU_REFLECT_US
+    } else if scope.contains("indirect lighting") {
+        &GPU_GI_US
+    } else if scope.contains("lighting") {
+        &GPU_LIGHT_US
+    } else if scope.contains("g-buffer") || scope.contains("meshlet") {
+        &GPU_GEOMETRY_US
+    } else if scope.contains("volumetric") || scope.contains("atmosphere") {
+        &GPU_VOLUME_US
+    } else if scope.contains("post effects") || scope.contains("lens distortion") {
+        &GPU_POST_US
+    } else {
+        &GPU_OTHER_US
+    }
+}
+
+#[test]
+fn runtime_v3_pass_attribution() {
+    use crate::runtime_v3::*;
+    assert!(std::ptr::eq(
+        pass_counter("draw", "phase 19: indirect lighting"),
+        &GPU_GI_US
+    ));
+    assert!(std::ptr::eq(
+        pass_counter(TITLE_BARRIERS, "phase 1: lighting"),
+        &GPU_BARRIER_US
+    ));
+    assert!(std::ptr::eq(
+        pass_counter("draw", "phase 71"),
+        &GPU_OTHER_US
+    ));
+}
+
 /// Whether lists take timestamps at all in this run.
 #[inline(always)]
 fn on() -> bool {
-    vint_tracy::ON || times()
+    vint_tracy::ON || times() || (crate::runtime_v2::profile() || phase_profile())
 }
 
 /// Whether a draw is marked by its pipeline and not by its targets.
@@ -136,7 +235,7 @@ pub(crate) fn draws_by_pipeline() -> bool {
 /// Marks a list keeps: one timestamp each and one at the close. By
 /// pipeline a list marks far more often than for the profiler's zones.
 fn limit() -> usize {
-    if times() { 4095 } else { 255 }
+    if times() { 4095 } else if crate::runtime_v9::profile() { 1023 } else { 255 }
 }
 
 /// Marks not taken since the last report because their list was full.
@@ -195,6 +294,10 @@ struct Mark {
 
 #[derive(Default)]
 struct Marks {
+    #[cfg(feature = "bench")]
+    lighting_program: Option<Cow<'static, str>>,
+    #[cfg(feature = "bench")]
+    work: Option<Box<draw_work::Probe>>,
     stamps: Option<Stamps>,
     /// Mark `i` is at timestamp `i`.
     marks: Vec<Mark>,
@@ -233,6 +336,13 @@ impl OnList {
         self.key.store(0, Ordering::Relaxed);
         let mut m = self.marks();
         m.marks.clear();
+        #[cfg(feature = "bench")]
+        {
+            m.lighting_program = None;
+            if let Some(work) = &mut m.work {
+                work.reset();
+            }
+        }
         (m.on, m.closed, m.probed) = (false, 0, false);
     }
 }
@@ -303,6 +413,17 @@ pub(crate) fn mark(list: &HostList, what: u64, name: impl FnOnce() -> Cow<'stati
     if !on() {
         return;
     }
+    if phase_profile() && !vint_tracy::ON && !times() {
+        return phase_mark(list, "draw");
+    }
+    // V2 captures use only the first mark and close of each list.
+    // Keep on() stable so reset/close still work across capture boundaries.
+    if !vint_tracy::ON && !times() {
+        if crate::play_profile::active() && list.zones.key.load(Ordering::Relaxed) == 0 {
+            marked(&list.list, &list.zones, 1, None, Cow::Borrowed("V2 list"));
+        }
+        return;
+    }
     let scope = SCOPE.get();
     let key = (what ^ scope.map_or(0, |s| (s.as_ptr() as u64).rotate_left(32))) | 1;
     if list.zones.key.load(Ordering::Relaxed) != key {
@@ -321,11 +442,10 @@ pub(crate) static TITLE_COPIES: &str = "title: copies";
 pub(crate) static TITLE_RESOLVES: &str = "title: resolves";
 pub(crate) static TITLE_CLEARS: &str = "title: clears";
 
-/// [`own`] for one of the title marks above: only in a build with the `bench`
-/// feature (the play build has none of them).
+/// Title operations for bench and V3 capture.
 #[inline(always)]
 pub(crate) fn title(list: &HostList, name: &'static str) {
-    if cfg!(feature = "bench") {
+    if cfg!(feature = "bench") || phase_profile() {
         if std::ptr::eq(name, TITLE_BARRIERS) && on() {
             let scope = SCOPE.get();
             let key = ((name.as_ptr() as u64)
@@ -343,6 +463,9 @@ pub(crate) fn title(list: &HostList, name: &'static str) {
 /// [`mark`] for work of the layer's own, by its name.
 #[inline(always)]
 pub(crate) fn own(list: &HostList, name: &'static str) {
+    if phase_profile() && !vint_tracy::ON && !times() {
+        return phase_mark(list, name);
+    }
     mark(list, name.as_ptr() as u64, || Cow::Borrowed(name));
 }
 
@@ -357,17 +480,31 @@ fn marked(
     zones.key.store(key, Ordering::Relaxed);
     let mut m = zones.marks();
     if m.marks.is_empty() {
-        m.on = times() || vint_tracy::connected();
+        m.on = times()
+            || vint_tracy::connected()
+            || ((crate::runtime_v2::profile() || phase_profile()) && crate::play_profile::active());
         if m.on && m.stamps.is_none() {
             m.stamps = stamps(limit() as u32 + 2);
             m.on = m.stamps.is_some();
+            #[cfg(feature = "bench")]
+            if !m.on && (lighting::enabled() || draw_work::enabled()) {
+                crate::gpu_profile::lost();
+            }
         }
     }
     if !m.on {
         return;
     }
+    #[cfg(feature = "bench")]
+    if let Some(work) = &mut m.work {
+        work.end(list);
+    }
     if m.marks.len() == limit() {
         FULL.fetch_add(1, Ordering::Relaxed);
+        #[cfg(feature = "bench")]
+        if lighting::enabled() || draw_work::enabled() {
+            crate::gpu_profile::lost();
+        }
         return;
     }
     let at = m.marks.len() as u32;
@@ -375,6 +512,8 @@ fn marked(
         // SAFETY: an open list and its own heap.
         unsafe { list.EndQuery(&stamps.heap, D3D12_QUERY_TYPE_TIMESTAMP, at) };
     }
+    #[cfg(feature = "bench")]
+    draw_work::Probe::begin(&mut m.work, list, scope, &name, at);
     m.marks.push(Mark { scope, name });
 }
 
@@ -401,6 +540,10 @@ fn close_on(list: &ID3D12GraphicsCommandList, zones: &OnList) {
     let count = m.marks.len() as u32;
     if !m.on || count == 0 {
         return;
+    }
+    #[cfg(feature = "bench")]
+    if let Some(work) = &mut m.work {
+        work.end(list);
     }
     let Some(stamps) = &m.stamps else {
         return;
@@ -435,6 +578,10 @@ fn close_on(list: &ID3D12GraphicsCommandList, zones: &OnList) {
             &stamps.back,
             0,
         );
+    }
+    #[cfg(feature = "bench")]
+    if let Some(work) = &m.work {
+        work.resolve(list);
     }
     (m.closed, m.probed) = (count as usize + 1, probed);
 }
@@ -493,7 +640,11 @@ static SPARE: Mutex<Vec<Layer>> = Mutex::new(Vec::new());
 /// goes to the graphics queue at once, ahead of the submission's lists;
 /// else it runs among them. [`layer_close`] takes its last.
 pub(crate) fn layer(list: &ID3D12GraphicsCommandList, ahead: bool, name: &'static str) {
-    if !on() || !(times() || vint_tracy::connected()) {
+    if !on()
+        || !(times()
+            || vint_tracy::connected()
+            || ((crate::runtime_v2::profile() || phase_profile()) && crate::play_profile::active()))
+    {
         return;
     }
     let spare = SPARE.lock().unwrap_or_else(|e| e.into_inner()).pop();
@@ -776,6 +927,59 @@ fn landed_on(queue: usize, zones: &OnList, sent: Sending) {
     // SAFETY: the mapped buffer the list's run copied `closed` timestamps
     // into; the run is over.
     let t = unsafe { std::slice::from_raw_parts(stamps.at, m.closed + usize::from(m.probed)) };
+    if (crate::runtime_v2::profile() || phase_profile())
+        && crate::play_profile::active()
+        && m.closed >= 2
+    {
+        static RATE: [OnceLock<u64>; 2] = [const { OnceLock::new() }; 2];
+        let hz = *RATE[queue].get_or_init(|| {
+            crate::host::host()
+                .and_then(|h| h.queue_clock(queue))
+                .map_or(0, |(_, hz)| hz)
+        });
+        if hz > 0 {
+            let ticks = t[m.closed - 1].saturating_sub(t[0]);
+            let us = ((u128::from(ticks) * 1_000_000 + u128::from(hz / 2)) / u128::from(hz)) as u64;
+            if phase_profile() {
+                let detail = crate::runtime_v4::profile() || crate::runtime_v5::detail() || (crate::runtime_v7::attribution() || (crate::runtime_v8::profile() || crate::runtime_v9::profile()));
+                let mut hot = None;
+                // Round cumulative boundaries so the buckets sum to list time.
+                let mut previous = 0;
+                for (i, (mark, end)) in m.marks.iter().zip(&t[1..]).enumerate() {
+                    let elapsed = end.saturating_sub(t[0]).min(ticks);
+                    let until = ((u128::from(elapsed) * 1_000_000 + u128::from(hz / 2))
+                        / u128::from(hz)) as u64;
+                    let bucket = if i + 1 == limit() {
+                        crate::runtime_v3::GPU_OVERFLOW.fetch_add(1, Ordering::Relaxed);
+                        &crate::runtime_v3::GPU_OTHER_US
+                    } else {
+                        pass_counter(&mark.name, mark.scope.unwrap_or(""))
+                    };
+                    let duration = until.saturating_sub(previous);
+                    if detail && i + 1 == limit() {
+                        crate::runtime_v4::GPU_TRUNCATED.fetch_add(1, Ordering::Relaxed);
+                    } else if detail
+                        && let Cow::Borrowed(label) = &mark.name
+                        && *label != "draw"
+                        && *label != START
+                        && !label.starts_with("title:")
+                    {
+                        hot.get_or_insert_with(crate::runtime_v4::histogram)
+                            .record(label, duration);
+                    }
+                    bucket.fetch_add(duration, Ordering::Relaxed);
+                    previous = previous.max(until);
+                }
+            }
+            let counter = if queue == crate::queues::GRAPHICS {
+                &crate::runtime_v2::GPU_GRAPHICS_US
+            } else {
+                &crate::runtime_v2::GPU_COMPUTE_US
+            };
+            counter.fetch_add(us, Ordering::Relaxed);
+            crate::runtime_v2::GPU_LISTS.fetch_add(1, Ordering::Relaxed);
+        }
+    }
     if times() {
         sum(queue, &m.marks, t);
         // The list's end: its close, or behind the read-back a close that
@@ -802,6 +1006,12 @@ fn landed_on(queue: usize, zones: &OnList, sent: Sending) {
                 )
             }),
         );
+        #[cfg(feature = "bench")]
+        if queue == crate::queues::GRAPHICS
+            && let Some(work) = &m.work
+        {
+            work.landed(sent.submission, t[0]);
+        }
         SPANS[queue]
             .lock()
             .unwrap_or_else(|e| e.into_inner())

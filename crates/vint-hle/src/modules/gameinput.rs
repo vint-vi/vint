@@ -30,7 +30,10 @@ pub mod mouse;
 mod native_mouse;
 pub mod padcfg;
 mod playstation;
+pub mod prompt;
 mod ps5_trigger;
+mod refresh;
+pub use refresh::before_tick;
 mod script;
 mod sdl;
 mod stats;
@@ -42,9 +45,7 @@ pub fn playstation_pad_present() -> bool {
     playstation::present()
 }
 
-/// Whether PlayStation capacitive touchpad world-map navigation is on
-/// (ported from upstream; Vint has no touchpad map camera, see `crate::mapmouse`).
-#[allow(dead_code)]
+/// Whether PlayStation capacitive touchpad world-map navigation is on.
 pub(crate) fn playstation_touchpad_map_enabled() -> bool {
     playstation::touchpad_map_enabled()
 }
@@ -208,6 +209,10 @@ pub use native_mouse::{
     take_menu_hover_cursor_if_moved, take_mouse_delta_for_block, toggle_user_mouse_capture,
     ui_cursor_norm,
 };
+
+pub(crate) fn input_focused() -> bool {
+    host::focused()
+}
 
 pub fn monotonic_us() -> u64 {
     now()
@@ -456,7 +461,7 @@ fn with_keys(pad: PadState, keys: &PadState) -> PadState {
 }
 
 /// F9 cycles the performance panel. Shift+F9 starts/stops gameplay profiling.
-/// Ctrl+F9 marks a capture and preserves the original bench shortcut. Shift+2
+/// Ctrl+F9 marks a capture. Ctrl+Shift+F9 queues VRAM recovery. Shift+2
 /// copies the visible frame and panels to the clipboard (`vint_gpu::screenshot`).
 /// F3 and F4 stay available to the title and mods.
 fn perf_key(mut keys: Vec<KeyState>) -> Vec<KeyState> {
@@ -475,11 +480,15 @@ fn perf_key(mut keys: Vec<KeyState>) -> Vec<KeyState> {
             .iter()
             .any(|k| matches!(k.virtual_key, 0x11 | 0xA2 | 0xA3))
         {
-            if !vint_gpu::play_profile::active() || cfg!(feature = "bench") {
-                vint_gpu::perflog::mark();
-            }
-            if vint_gpu::play_profile::active() && !vint_gpu::play_profile::mark() {
-                tracing::warn!("VINT profile marker missed");
+            if shift {
+                vint_gpu::cardmem::request_purge();
+            } else {
+                if !vint_gpu::play_profile::active() || cfg!(feature = "bench") {
+                    vint_gpu::perflog::mark();
+                }
+                if vint_gpu::play_profile::active() && !vint_gpu::play_profile::mark() {
+                    tracing::warn!("VINT profile marker missed");
+                }
             }
         } else if shift {
             vint_gpu::play_profile::toggle();
@@ -532,6 +541,23 @@ fn record_keys(mut keys: Vec<KeyState>) -> Vec<KeyState> {
     keys
 }
 
+fn hud_chord(pads: &mut [Option<PadState>; PADS], masks: &mut [u32; PADS]) -> bool {
+    let mut toggle = false;
+    for (pad, mask) in pads.iter_mut().zip(masks) {
+        let Some(pad) = pad else {
+            *mask = 0;
+            continue;
+        };
+        *mask &= pad.buttons;
+        if pad.buttons & (VIEW | Y | MENU) == VIEW | Y && *mask != VIEW | Y {
+            *mask = VIEW | Y;
+            toggle = true;
+        }
+        pad.buttons &= !*mask;
+    }
+    toggle
+}
+
 /// The settings menu's share of a poll (`crate::settings`): the actions
 /// held on the host's pads and keyboard. While the menu takes the input
 /// the title gets pads at rest and no keys.
@@ -542,7 +568,8 @@ fn menu_input(
     use crate::settings as menu;
     // Virtual keys: F10, the arrows, Enter, Escape, Tab, Page Up, Page Down. (F7 no longer switches first person: V
     // reaches it, and a mod menu's F7 (favorite) would switch it too.)
-    const KEYS: [(u8, u32); 10] = [
+    const KEYS: [(u8, u32); 11] = [
+        (0x75, menu::HANDOFF),
         (0x79, menu::TOGGLE),
         (0x26, menu::UP),
         (0x28, menu::DOWN),
@@ -554,7 +581,8 @@ fn menu_input(
         (0x21, menu::PREV_PAGE),
         (0x22, menu::NEXT_PAGE),
     ];
-    const BUTTONS: [(u32, u32); 8] = [
+    const BUTTONS: [(u32, u32); 9] = [
+        (RIGHT_STICK, menu::HANDOFF),
         (UP, menu::UP),
         (DOWN, menu::DOWN),
         (LEFT, menu::LEFT),
@@ -564,6 +592,15 @@ fn menu_input(
         (LEFT_SHOULDER, menu::PREV_PAGE),
         (RIGHT_SHOULDER, menu::NEXT_PAGE),
     ];
+    let mut pads = pads;
+    // Evaluate chords per device before user remapping. Keep both buttons
+    // out of the game until each is released, including when F10 is pinned.
+    static HUD: Mutex<[u32; PADS]> = Mutex::new([0; PADS]);
+    let mut masks = HUD.lock().unwrap_or_else(|e| e.into_inner());
+    if hud_chord(&mut pads, &mut masks) {
+        vint_gpu::overlay::perf::toggle();
+    }
+    drop(masks);
     let mut held = KEYS
         .iter()
         .filter(|(vk, _)| keys.iter().any(|k| k.virtual_key == *vk))
@@ -603,7 +640,7 @@ fn menu_input(
     // chord, confirm, back) wait for their release; sticks and triggers pass (a drifting stick no longer kept
     // the pad from the title after F10 closed).
     let mut held_at_close = HELD_AT_CLOSE.lock().unwrap_or_else(|e| e.into_inner());
-    if was_open && !menu::menu_open() {
+    if (was_open || taken) && !menu::menu_open() {
         held_at_close.0 = pads.map(|p| p.map_or(0, |p| p.buttons));
         held_at_close.1.clone_from(&raw_vks);
     }
@@ -645,6 +682,28 @@ static HELD_AT_CLOSE: std::sync::Mutex<([u32; PADS], Vec<u8>)> =
 #[cfg(test)]
 mod held_at_close_tests {
     use super::*;
+
+    #[test]
+    fn create_triangle_consumes_only_the_chord_until_release() {
+        let mut masks = [0; PADS];
+        let mut pads = [None; PADS];
+        for (buttons, toggle, passed) in [
+            (VIEW | Y | A, true, A),
+            (VIEW | Y, false, 0),
+            (Y, false, 0),
+            (0, false, 0),
+            (Y, false, Y),
+            (VIEW | MENU, false, VIEW | MENU),
+            (VIEW | Y, true, 0),
+        ] {
+            pads[0] = Some(PadState {
+                buttons,
+                ..Default::default()
+            });
+            assert_eq!(hud_chord(&mut pads, &mut masks), toggle);
+            assert_eq!(pads[0].unwrap().buttons, passed);
+        }
+    }
 
     #[test]
     fn only_what_was_held_at_the_close_waits_for_its_release() {
@@ -896,6 +955,8 @@ struct Slot {
 }
 
 struct State {
+    #[cfg(feature = "bench")]
+    sampled: Option<Instant>,
     slots: [Slot; DEVICES],
     callbacks: Vec<Registration>,
     /// Asynchronous enumerations, delivered by the next poll.
@@ -950,6 +1011,8 @@ impl Hub {
             rumble: [const { AtomicU64::new(0) }; PADS],
             source: Mutex::new(source),
             state: Mutex::new(State {
+                #[cfg(feature = "bench")]
+                sampled: None,
                 slots: Default::default(),
                 callbacks: Vec::new(),
                 pending: Vec::new(),
@@ -972,13 +1035,22 @@ impl Hub {
         let hub = Hub::new(source);
         vint_gpu::on_every_report(stats::report);
         vint_gpu::queue::on_present(stats::presented);
-        hub.poll();
+        hub.poll(None);
+        let late = refresh::start();
+        let period = refresh::period();
+        tracing::info!(?period, late = late.is_some(), "GameInput sampling");
         std::thread::spawn(move || {
             vint_tracy::thread_name("gameinput: poll");
             super::placement::title_thread();
             loop {
-                std::thread::sleep(POLL);
-                hub.poll();
+                let ticket = match &late {
+                    Some(rx) => rx.recv_timeout(period).ok(),
+                    None => {
+                        std::thread::sleep(period);
+                        None
+                    }
+                };
+                hub.poll(ticket);
             }
         });
         std::thread::spawn(move || {
@@ -1007,12 +1079,18 @@ impl Hub {
     }
 
     /// Reads the host once; device callbacks run on the calling thread.
-    fn poll(&self) {
+    fn poll(&self, ticket: Option<u64>) {
         stats::poll_begins();
+        #[cfg(feature = "bench")]
+        let sampled;
         let (pads, keys) = {
             let asked = Instant::now();
             let mut source = lock(&self.source);
             let wait = asked.elapsed();
+            #[cfg(feature = "bench")]
+            {
+                sampled = Instant::now();
+            }
             let mut pads: [_; PADS] = std::array::from_fn(|slot| source.pad(slot));
             // `VINT_TRAINER=1`: publish host pad buttons to a mod menu's shared page and hold menu buttons while open.
             let all_buttons = pads.iter().flatten().fold(0u32, |b, p| b | p.buttons);
@@ -1045,13 +1123,21 @@ impl Hub {
         // a wheel or a remapper's virtual pad no longer leaves the real one unseen).
         let pads = joined(pads);
         let mut overlay = native_mouse::sample_overlay(&pads, &keys);
+        prompt::driving(overlay.seat == crate::mousehook::VehicleSeat::Driver);
         if vint_gpu::pipeline::holding_input() {
             overlay.pad = PadState::default();
             overlay.lt_override = None;
             overlay.rt_override = None;
         }
-        let events = self.state().poll(&self.devices, pads, keys, overlay);
+        let mut state = self.state();
+        let events = state.poll(&self.devices, pads, keys, overlay);
+        #[cfg(feature = "bench")]
+        {
+            state.sampled = Some(sampled);
+        }
+        drop(state);
         stats::polled();
+        refresh::published(ticket);
         self.deliver(events);
     }
 
@@ -1231,13 +1317,17 @@ impl State {
     }
 }
 
-/// The host's input: pads from SDL when it starts, else from XInput; the
-/// keyboard either way.
+/// SDL owns its pads exclusively. Opting into touch navigation requires the
+/// native HID reader, including for controllers connected after startup.
 fn host() -> Box<dyn Source> {
+    if playstation_touchpad_map_enabled() && std::env::var_os("VINT_SDL_PATH").is_none() {
+        tracing::info!("host pads: XInput and PlayStation HID for touch navigation");
+        return Box::new(host::Host::default());
+    }
     match sdl::start() {
         Ok(sdl) => sdl,
         Err(why) => {
-            tracing::warn!("host pads: from XInput, which sees no DualShock 4 or DualSense: {why}");
+            tracing::warn!("host pads: XInput and PlayStation HID (SDL unavailable: {why})");
             Box::new(host::Host::default())
         }
     }
@@ -1334,7 +1424,16 @@ extern "system" fn current_reading(
         "input: current reading"
     );
     counted(&state, hub.index(device), found, true);
-    hand(out, found)
+    let result = hand(out, found);
+    #[cfg(feature = "bench")]
+    if matches!(found, Some(r) if matches!(r.value, Value::Pad(_))) {
+        let age = state.sampled.map(|s| s.elapsed());
+        drop(state);
+        if let Some(age) = age {
+            refresh::record_age(age);
+        }
+    }
+    result
 }
 
 /// Counts what a reading call on `device` answers (`stats`).
@@ -1541,7 +1640,7 @@ fn forget(this: This, token: u64) {
 extern "system" fn stop_callback(this: This, token: u64) {
     forget(this, token);
 }
-/// Stops the callback, then waits up to `timeout` µs for a call of it that
+/// Stops the callback, then waits up to `timeout` Ã‚Âµs for a call of it that
 /// is running; false on time-out, or from inside that callback (it cannot
 /// wait for itself), as documented. Either way it is never called again.
 extern "system" fn unregister_callback(this: This, token: u64, timeout: u64) -> bool {
@@ -1969,6 +2068,9 @@ mod host {
                         | (u32::from(state.Gamepad.bLeftTrigger >= TRIGGER_DOWN) << 16)
                         | (u32::from(state.Gamepad.bRightTrigger >= TRIGGER_DOWN) << 17);
                     let pad = convert(&state.Gamepad);
+                    if pad.pressed() {
+                        super::prompt::pad(false);
+                    }
                     self.packets.read(slot, state.dwPacketNumber, down, &pad);
                     return Some(pad);
                 }
@@ -1981,6 +2083,9 @@ mod host {
                 .count();
             if let Some(&(ps_id, ps_pad)) = self.ps_cache.get(empty_before) {
                 PS_SLOT_IDS[slot].store(ps_id, Ordering::Relaxed);
+                if ps_pad.pressed() {
+                    super::prompt::pad(true);
+                }
                 return Some(ps_pad);
             }
             PS_SLOT_IDS[slot].store(u64::MAX, Ordering::Relaxed);
@@ -2036,6 +2141,16 @@ mod host {
                 // SAFETY: plain queries.
                 .filter(|&vk| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0)
                 .collect();
+            // New presses only: a held voice-chat key must not steal controller hints.
+            static PREVIOUS: std::sync::Mutex<[bool; 256]> = std::sync::Mutex::new([false; 256]);
+            let mut previous = super::lock(&PREVIOUS);
+            if held.iter().any(|&key| !previous[key as usize]) {
+                super::prompt::keyboard();
+            }
+            previous.fill(false);
+            for &key in &held {
+                previous[key as usize] = true;
+            }
             down.extend(held);
         }
         down.into_iter()
@@ -2051,7 +2166,7 @@ mod host {
     }
 
     /// The foreground window is one of ours (the title's or our fallback).
-    fn focused() -> bool {
+    pub(super) fn focused() -> bool {
         let mut process = 0;
         // SAFETY: plain queries; a null window gives process 0.
         unsafe {

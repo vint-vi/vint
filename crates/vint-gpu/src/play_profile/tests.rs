@@ -15,6 +15,33 @@ fn slow_storage_cannot_block_the_game_or_mix_recordings() {
 }
 
 #[test]
+fn runtime_v9_group_uses_capture_clock() {
+    let at = Instant::now();
+    let mut out = record::Log::new(Vec::new(), at);
+    let g = crate::runtime_v9::Group { session:1, token:2, lists:3, times:[0,0,13,14,15,16,17,18] };
+    out.event(Event::Group(at+Duration::from_micros(10),7,0,Box::new(g))).unwrap();
+    assert!(String::from_utf8(out.out).unwrap().contains("[0, 0, 5, 6, 7, 8, 9, 10]"));
+}
+
+#[test]
+fn runtime_v8_gap_records_idle_start_state() {
+    let at = Instant::now();
+    let mut out = record::Log::new(Vec::new(), at);
+    out.event(Event::GpuGap(at, 7, 3200, 450, 4, 1)).unwrap();
+    assert_eq!(String::from_utf8(out.out).unwrap().trim(), r#"{"type":"gpu_gap","t_us":0,"token":7,"idle_us":3200,"busy_us":450,"ready":4,"waiting":1}"#);
+}
+
+#[test]
+fn runtime_v5_rejected_command_preserves_key_and_kind() {
+    let at = Instant::now();
+    let mut out = record::Log::new(Vec::new(), at);
+    out.event(Event::Rejected(at, 77, 26, 0xabcd, 1, "argument_buffer"))
+        .unwrap();
+    let line = String::from_utf8(out.out).unwrap();
+    assert_eq!(line.trim(), r#"{"type":"rejected","t_us":0,"token":77,"kind":26,"key":"0000000000000000000000000000abcd","state":1,"reason":"argument_buffer"}"#);
+}
+
+#[test]
 fn a_stall_is_observed_without_a_future_frame() {
     let start = Instant::now();
     let mut out = record::Log::new(Vec::new(), start);
@@ -97,4 +124,32 @@ fn play_profile_limit_and_failed_open() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), body);
     std::fs::remove_file(path).unwrap();
     let _ = std::fs::remove_dir(folder);
+}
+
+#[test]
+#[ignore = "isolated D3D12 device and profile state, VINT_V2_PROFILE=1"]
+fn runtime_v2_timestamps_survive_reset_and_stop() {
+    use crate::{cardzones, runtime_v2};
+    assert!(runtime_v2::profile());
+    let host = crate::host::host().expect("adapter");
+    let list = host.new_list().unwrap();
+    let before = runtime_v2::GPU_LISTS.load(Relaxed);
+    for (i, active) in [1, 0, 2].into_iter().enumerate() {
+        if i != 0 {
+            list.reset();
+        }
+        ACTIVE.store(active, Release);
+        cardzones::own(&list, cardzones::START);
+        cardzones::own(&list, "second");
+        list.close();
+        host.execute(&[&list]);
+        cardzones::landed(crate::queues::GRAPHICS, &list, Default::default());
+    }
+    if crate::runtime_v4::profile() {
+        let spans = crate::runtime_v4::snapshot();
+        assert!(spans.contains("\"second\""), "{spans}");
+        assert!(!crate::runtime_v4::snapshot().contains("second"));
+    }
+    ACTIVE.store(0, Release);
+    assert_eq!(runtime_v2::GPU_LISTS.load(Relaxed) - before, 2);
 }

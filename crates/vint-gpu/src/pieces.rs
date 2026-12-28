@@ -177,6 +177,19 @@ pub fn holds(at: u64, len: u64) -> bool {
     at.wrapping_sub(base) < size
 }
 
+/// Only placed streamed data is final when made. A refill, a GPU write,
+/// a cross-piece read or replacement at the same address invalidates reuse.
+pub(crate) fn placed_generation(at: u64, len: u64) -> Option<u64> {
+    if !holds(at, len) || len == 0 {
+        return None;
+    }
+    let g = state();
+    let (&base, p) = g.as_ref()?.at(at)?;
+    (p.kind == Kind::Placed && !p.written && !p.refilled
+        && (at - base).checked_add(len)? <= p.used as u64)
+        .then_some(p.id)
+}
+
 /// The classes of buffer objects a piece is counted by: the vtables of a
 /// buffer placed in a streamed resource (`gbuf_place_from_resource`) and of
 /// a vertex buffer (`gbuf_vertex_buffer_create`; in the arena, a vertex
@@ -229,6 +242,7 @@ struct Piece {
     kind: Kind,
     /// A program was declared to write it.
     written: bool,
+    refilled: bool,
     /// The chunks of its buffer it lies on, where the buffer is a reserved
     /// one: they keep their memory while this is held.
     span: Option<crate::sparse::Span>,
@@ -270,6 +284,14 @@ struct Upload {
     used: u64,
 }
 
+/// Preserve the destination class at enqueue time. Pieces can be released
+/// before the submission takes the batch, and the buffer can outlive them.
+#[derive(Default)]
+pub(crate) struct UploadBatch {
+    pub(crate) copies: Vec<crate::host::CopyUp>,
+    pub(crate) shared: bool,
+}
+
 #[derive(Default)]
 struct State {
     /// By first slot.
@@ -285,7 +307,7 @@ struct State {
     by_object: HashMap<usize, u64>,
     resting: VecDeque<(u64, Rest)>,
     /// Copies waiting for the next submission, and their bytes.
-    copies: Vec<crate::host::CopyUp>,
+    pending: UploadBatch,
     bytes: u64,
     upload: Option<Upload>,
     next_id: u64,
@@ -775,6 +797,7 @@ pub fn make(object: usize, vtable: usize, system: usize, len: usize, bind: u16) 
                 bind,
                 kind,
                 written: false,
+                refilled: false,
                 span,
                 #[cfg(feature = "diagnostics")]
                 bound: false,
@@ -850,23 +873,23 @@ fn go_up(address: u64, id: u64, system: usize, len: usize, at: u64) {
     }
     let mut g = state();
     let s = g.get_or_insert_with(State::default);
-    let Some(to) = s
-        .pieces
-        .get(&address)
-        .filter(|p| p.id == id)
-        .and_then(|p| Some((s.buffers.get(&p.slot)?.resource.clone(), p.offset)))
-    else {
+    let Some(to) = s.pieces.get(&address).filter(|p| p.id == id).and_then(|p| {
+        let b = s.buffers.get(&p.slot)?;
+        Some((b.resource.clone(), p.offset, b.free.is_some()))
+    }) else {
         s.bytes = s.bytes.saturating_sub(len as u64);
         return;
     };
-    let (to, offset_in) = to;
-    s.copies.push(crate::host::CopyUp {
+    let (to, offset_in, shared) = to;
+    s.pending.shared |= shared;
+    s.pending.copies.push(crate::host::CopyUp {
         class: crate::host::CopyClass::Pieces,
         to,
         from: buffer,
         offset,
         at: offset_in + at,
         len: len as u64,
+        requested: len as u64,
     });
 }
 
@@ -904,20 +927,20 @@ fn release_room(len: u64) {
 
 /// The copies waiting for the submission about to start (`Host::pieces_send`,
 /// ahead of its lists).
-pub(crate) fn take() -> Vec<crate::host::CopyUp> {
+pub(crate) fn take() -> UploadBatch {
     let mut g = state();
     let Some(s) = g.as_mut() else {
-        return Vec::new();
+        return UploadBatch::default();
     };
     s.settle();
-    let copies = std::mem::take(&mut s.copies);
+    let batch = std::mem::take(&mut s.pending);
     let had = s.bytes;
     s.bytes = 0;
     drop(g);
     if had != 0 {
         DRAINED.notify_all();
     }
-    copies
+    batch
 }
 
 /// The title finished writing a vertex copy whose vertex buffer uses `len`
@@ -936,6 +959,7 @@ pub(crate) fn filled(system: usize, len: usize) {
             .into_iter()
             .filter_map(|address| {
                 let p = s.pieces.get_mut(&address)?;
+                p.refilled = true;
                 #[cfg(feature = "diagnostics")]
                 if p.bound {
                     add(FILLED_BOUND, 1);

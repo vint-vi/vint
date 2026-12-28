@@ -1,5 +1,6 @@
 """Offline checks for the Vint release layout. No device, network or DLL execution."""
 import hashlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -57,8 +58,16 @@ class Release(unittest.TestCase):
             write(self.src / 'release' / name, name.encode())
         write(self.src / 'release/README.md', b'Player guide')
         write(self.src / 'tools/play_profile.py', b'Profile reader')
+        for name in ('Cargo.toml', 'Cargo.lock', '.vint-root', '.cargo/config.toml', 'rust-toolchain.toml',
+                     'tools/build_vint.py', 'crates/vint-formats/src/bcpack-tables.bin',
+                     'assets/fonts/kumbh-sans/KumbhSans-Bold.ttf','assets/fonts/kumbh-sans/KumbhSans-Medium.ttf'):
+            write(self.src / name, b'build fixture')
         for name in ['LICENSE', 'README.md', 'target/release/vint.exe', 'target/release/vint-launcher.exe']:
             write(self.src / name, name.encode())
+        for asset in ('assets/fonts/vint-figures/VINTFigures-Regular.ttf',
+                      'assets/fonts/vint-figures/VINTFigures-Bold.ttf', 'assets/fonts/vint-figures/OFL.txt',
+                      'crates/vint-gpu/src/hdr/renodx/LICENSE.txt', 'assets/dusk.png', 'assets/fonts/bebas-neue/BebasNeue.ttf', 'assets/fonts/bebas-neue/OFL.txt'):
+            write(self.src / asset, (pack.ROOT / asset).read_bytes())
         write(self.src / OFL, (pack.ROOT / OFL).read_bytes())
         for name, payload in [('0000000000000001.compute.hlsl', b'shader'),
                               ('vignette/0000000000000002.pixel.hlsl', b'vignette'),
@@ -79,6 +88,7 @@ class Release(unittest.TestCase):
         for name in ['vint.exe', 'cache/pipelines.txt', 'bindings.ini', 'mods/x.dll',
                      'fsr/unknown.dll', 'data/saves/example', 'temp.log']:
             write(self.runtime / name, b'private')
+        write(self.src / 'release/vint.ps1', b'obsolete')
         write(self.src / 'release/vint.ini', b'private')
         write(self.src / 'release/logs/profiles/play-1.jsonl', b'private')
         write(self.src / 'release/vise/plugins/hello.asi', b'private')
@@ -88,8 +98,9 @@ class Release(unittest.TestCase):
         self.assertEqual(result.name, 'vint-v2026.12.14.1.zip')
         with ZipFile(result) as z:
             names = z.namelist()
+            self.assertNotIn("vint.ps1", names)
             self.assertEqual(len(set(n.lower() for n in names)), len(names))
-            for name in ['bin/vint.exe', 'vint.ps1', 'Vint Launcher.cmd', 'vint-wordmark.svg', DENOISER, NOTICE,
+            for name in ['bin/vint.exe', 'vint-launcher.exe', 'Vint Launcher.cmd', 'vint-wordmark.svg', DENOISER, NOTICE,
                          'bin/fsr/amd_fidelityfx_loader_dx12.dll', 'bin/fsr/amd_fidelityfx_upscaler_dx12.dll',
                          'bin/fsr/amd_fidelityfx_framegeneration_dx12.dll', 'bin/SDL3.dll', 'bin/D3D12/D3D12Core.dll',
                          'bin/shader-replace/vignette/0000000000000002.pixel.dxil', 'LICENSE']:
@@ -100,6 +111,8 @@ class Release(unittest.TestCase):
             self.assertEqual(z.read('README.md'), b'Player guide')
             self.assertEqual(z.read('tools/play_profile.py'), b'Profile reader')
             self.assertEqual(z.read('vint-launcher.exe'), b'target/release/vint-launcher.exe')
+            self.assertEqual(z.read('bin/licenses/VINT-Figures-OFL.txt'),
+                             (self.src / 'assets/fonts/vint-figures/OFL.txt').read_bytes())
             self.assertEqual(z.read('bin/licenses/Kumbh-Sans-OFL.txt'), (self.src / OFL).read_bytes())
             self.assertIn('bin/licenses/VINT-OSD.txt', names)
             self.assertIn('addons/VISE-0.5.0.zip', names)
@@ -114,6 +127,17 @@ class Release(unittest.TestCase):
             self.build()
         self.out = self.out.parent / 'second'
         self.assertEqual(result.read_bytes(), self.build().read_bytes())
+
+    def test_personal_source_is_reproducible_and_excludes_local_outputs(self):
+        write(self.src/"crates/vint-gpu/src/pgo.rs", b"training")
+        write(self.src/"crates/vint-gpu/target/private.rs", b"private")
+        write(self.src/"crates/vint-gpu/private.profraw", b"private")
+        data = pack.training_source(self.src)
+        self.assertEqual(data, pack.training_source(self.src))
+        with ZipFile(io.BytesIO(data)) as z:
+            self.assertIn("crates/vint-gpu/src/pgo.rs", z.namelist())
+            self.assertIn("tools/build_vint.py", z.namelist())
+            self.assertFalse(any("private" in n for n in z.namelist()))
 
     def test_corrupt_or_absent_dependency_never_publishes(self):
         for path in [self.src / 'release' / DENOISER, self.src / 'release' / NOTICE, self.src / OFL,

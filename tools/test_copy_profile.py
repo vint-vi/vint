@@ -5,10 +5,45 @@ from pathlib import Path
 
 from copy_profile import packets, partition, pipeline_audit, render_audit, report, union_us
 from gpu_profile import analyze
-from copy_profile import upload_audit
+from copy_profile import table_audit, upload_audit, upload_changes, upload_watch
 
 
 class CopyTests(unittest.TestCase):
+    def test_table_biases_require_a_complete_group(self):
+        rows = [(5, 1, 0, 0), (6, 5, 2, 0), (7, 8, 3, 1), (8, 4, 0, 1)]
+        result = table_audit(rows, 5, 7, 2)
+        self.assertEqual(result, dict(binds=1, direct=.5, fallback=.5, words=6.5,
+                                     shifts=2.5, direct_shifts=1.5))
+        for invalid in [(7, 0, 0, 1), (7, 13, 0, 1), (7, 2, 3, 1), (7, 4, 1, 2)]:
+            with self.assertRaises(ValueError):
+                table_audit([invalid], 5, 8, 1)
+
+    def test_upload_watch_requires_exact_pairing_and_full_fallback(self):
+        comparison = [(7, 65536, 1, 8192, 8192, 1)]
+        short = (7, 65536, 4096, 4096, 1, 1, 0, 1)
+        missed = (7, 65536, 4096, 65536, 1, 1, 1, 1)
+        failed = (7, 65536, 65536, 65536, 0, 1, 0, 0)
+        result = upload_watch([missed, failed], comparison*2, 5, 9, 2)
+        self.assertEqual(result["misses"], 1)
+        self.assertEqual(result["read_failures"], 1)
+        self.assertEqual(result["per_present"]["unavailable"], .5)
+        for rows in ([], [short, short], [short[:4]+(0, 1, 0, 1)],
+                     [short[:6]+(1, 1)], [short[:7]+(0,)], [(8, *short[1:])]):
+            with self.assertRaises(ValueError):
+                upload_watch(rows, comparison, 5, 9, 2)
+
+    def test_upload_changes_include_misses_and_ignore_outside_frames(self):
+        rows = [(5, 12, 1, 0, 0, 0), (6, 12, 1, 0, 0, 0), (7, 12, 0, 12, 12, 1),
+                (8, 20, 1, 8, 16, 2), (9, 99, 0, 99, 99, 1)]
+        result = upload_changes(rows, 5, 8, 2)
+        self.assertEqual(result["all"], dict(writes=1.5, bytes=22, matched=1, identical=.5,
+                                             dirty_bytes=10, span_bytes=14, regions=1.5))
+        self.assertEqual(result["12"]["writes"], 1)
+        self.assertNotIn("99", result)
+        for invalid in [(7, 5, 1, 6, 6, 1), (7, 5, 0, 0, 0, 0), (7, 5, 1, 4, 2, 0)]:
+            with self.assertRaises(ValueError):
+                upload_changes([invalid], 5, 8, 2)
+
     def test_ready_profiles_include_overflow_beyond_top_twenty_only_in_lap(self):
         events = [(60_000, 100, 50_000, 2, 1, 1, 0, k) for k in range(1, 23)]
         events.extend([
@@ -113,6 +148,11 @@ Z\tU\t1058100\t72\t6\t5\t512
 Z\tU\t1110000\t73\t2\t4\t300
 Z\tA\t1050000\t73\t2\t512\t4000\t1\t128\t800
 Z\tA\t1120000\t74\t1\t32\t8\t0\t0\t0
+Z\tB\t1040200\t131072\t1\t4096\t4096\t1
+Z\tQ\t1040200\t131072\t4096\t4096\t1\t1\t0\t1
+Z\tJ\t1040101\t5\t2\t1
+Z\tO\t1040200\t7\t1000\t4096\t1\t1\t1\t1
+Z\tW\t1040200\t1\t0\t0\t1\t1000\t0\t0
 """)
             self.assertEqual(analyze(f)["queues"], old["queues"])
             r = report(f)
@@ -120,6 +160,10 @@ Z\tA\t1120000\t74\t1\t32\t8\t0\t0\t0
                              dict(before=3, prior=0, marked=2, between=0, after=5))
             self.assertEqual(r["copy"]["by_group_ms"]["reverse"]["0"]["marked"], 2)
             self.assertEqual(r["render"]["evaluations"], 1)
+            self.assertEqual(r["changed_per_present"]["all"]["bytes"], 65536)
+            self.assertEqual(r["watch"]["per_present"]["staged_bytes"], 2048)
+            self.assertEqual(r["tables_per_present"]["direct_shifts"], 1)
+            self.assertEqual(r["changed_per_present"]["all"]["span_bytes"], 2048)
             self.assertEqual(r["staging_per_present"]["local"]["bytes"], 256)
             self.assertEqual(r["staging_per_present"]["system"]["cpu_ns"], 400)
             self.assertEqual(r["graphics_routes"], {"object+taken": dict(batches=1, regions=5, bytes=512)})

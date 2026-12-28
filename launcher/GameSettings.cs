@@ -26,16 +26,27 @@ namespace Vint.Launcher
             new GameLink("UpscaleQuality", "upscaler_mode", "Profile=default|Native|Quality|Balanced|Performance|Ultra Performance"),
             new GameLink("FsrVersion", "fsr_version", "4.1 (FSR 4)=4.1|3.1 (FSR 3)=3.1"),
             new GameLink("FrameGen", "frame_gen", "Off|XeSS 2x|FSR 2x|FSR 4 2x|FSR 3.1 2x"),
+            new GameLink("FgScheduler", "frame_pacing", "Immediate|Smooth"),
+            new GameLink("FgReserve", "fg_reserve", "Off|On"),
             new GameLink("Resolution", "resolution", "4K=3840x2160|1440p=2560x1440|1080p=1920x1080|936p=1664x936|720p=1280x720|Game=default"),
             new GameLink("Ultrawide", "ultrawide", "Off|Auto (this monitor)=auto|2560x1080 (21:9)=2560x1080|3440x1440 (21:9)=3440x1440|3840x1600 (21:9)=3840x1600|5120x2160 (21:9)=5120x2160|3840x1080 (32:9)=3840x1080|5120x1440 (32:9)=5120x1440"),
             new GameLink("Window", "display_mode", "Windowed|Borderless|Fullscreen"),
-            new GameLink("FrameRate", "frame_rate", "Uncapped=0|30|40|45|60|70|75|90|120|240"),
+            new GameLink("FrameRate", "frame_rate", "Uncapped=0"),
+            new GameLink("Hdr", "hdr_mode", "Auto|Off|On"),
+            new GameLink("HdrMapper", "hdr_tonemap", Option.HdrMappers),
+            new GameLink("HdrPeak", "hdr_peak", Option.HdrPeaks),
+            new GameLink("HdrGame", "hdr_game_white", Option.HdrWhites),
+            new GameLink("HdrUi", "hdr_ui_white", Option.HdrWhites),
             new GameLink("AntiLag", "anti_lag", "Off|On")
         };
 
         internal static GameLink For(string key) => All.First(x => x.Key == key);
         internal static string ToGame(string key, string value, string fallback = "default")
-            => For(key).Map.TryGetValue(value, out var result) ? result : fallback;
+        {
+            if (key == "FrameRate" && Option.ByKey[key].Read(value) is string rate)
+                return rate == "Uncapped" ? "0" : rate == "Profile" ? "60" : rate;
+            return For(key).Map.TryGetValue(value, out var result) ? result : fallback;
+        }
     }
 
     internal sealed class GameSettings
@@ -76,14 +87,15 @@ namespace Vint.Launcher
                     if (value == "default") { Set("FsrVersion", "Auto"); continue; }
                     if (link.Map.ContainsValue(value)) Set("Upscaler", "FSR");
                 }
-                Set(link.Key, link.Map.FirstOrDefault(x => x.Value == value).Key);
+                Set(link.Key, link.Key == "FrameRate" ? Option.ByKey[link.Key].Read(value)
+                    : link.Map.FirstOrDefault(x => x.Value == value).Key);
             }
             foreach (var opt in Option.All.Where(o => o.Key.StartsWith("D_")))
             {
                 var field = opt.Key.Substring(2);
                 if (FromGame(field)) Set(opt.Key, opt.Read(current[field]));
             }
-            // ray_regeneration, dof and vignette are live, per-session F10
+            // ray_regeneration, rain_fix, dof and vignette are live, per-session F10
             // overrides. The startup preferences intentionally win next run.
             return changed;
         }
@@ -91,7 +103,7 @@ namespace Vint.Launcher
         internal void Write(Values game)
         {
             if (Store.ReadOptional(file) != original) throw new IOException("The game settings changed. Try Play again.");
-            // Classic omits exposure for Auto. Clear only a value that VINT itself
+            // Auto omits exposure. Clear only a value that VINT itself
             // wrote, so an unrelated in-game adjustment remains untouched.
             if (!game.ContainsKey("exposure") && previous.ContainsKey("exposure") && current["exposure"] == previous["exposure"])
                 game["exposure"] = "default";

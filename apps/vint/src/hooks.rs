@@ -1144,7 +1144,7 @@ extern "system" fn phase_invoke(phase: usize) -> u64 {
 /// so the zones of the card's time are grouped by the phase whose work
 /// they are. Call before the title runs.
 pub fn render_phases(blake3_hex: &str, base: usize) {
-    if !vint_tracy::ON && !vint_hle::cardzones::profiling() {
+    if !vint_tracy::ON && !vint_hle::cardzones::profiling() && !vint_hle::cardzones::phase_profile() {
         return;
     }
     const WITHOUT: &str = "the zones of the card's time are not grouped by the title's phases";
@@ -1277,6 +1277,7 @@ extern "system" fn ingame_ticking(state: usize) -> usize {
     vint_hle::reflex::tick_begin();
     // AMD Anti-Lag 2 (VINT_ANTILAG2=1): the driver's hold, before the frame's simulation reads input.
     vint_hle::antilag::frame_start();
+    vint_hle::modules::gameinput::before_tick();
     let result = original(state);
     vint_hle::reflex::tick_end();
     result

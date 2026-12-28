@@ -210,9 +210,13 @@ static CHAIN_PRESENTS: AtomicBool = AtomicBool::new(false);
 static SHOWN_EACH: AtomicU32 = AtomicU32::new(0);
 static GENERATED: AtomicU64 = AtomicU64::new(0);
 
+pub(crate) fn shown_each() -> u32 {
+    SHOWN_EACH.load(Relaxed)
+}
+
 /// For the overlay: XeSS FG's version and the multiplier while it generates.
 pub(crate) fn status() -> Option<(String, u32)> {
-    let each = SHOWN_EACH.load(Relaxed);
+    let each = shown_each();
     (each > 1).then(|| (VERSION.get().cloned().unwrap_or_default(), each))
 }
 
@@ -705,6 +709,8 @@ pub(crate) fn after_present() {
             );
         }
         SHOWN_EACH.store(status.frames_presented, Relaxed);
+    } else if status.is_frame_gen_enabled == 0 {
+        SHOWN_EACH.store(0, Relaxed);
     }
 }
 

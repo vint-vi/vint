@@ -61,6 +61,7 @@ pub(crate) struct Shader {
     /// The first 8 bytes of its BLAKE3, as logged.
     pub(crate) hash: String,
     container: Vec<u8>,
+    foliage: OnceLock<bool>,
     translated: OnceLock<Option<Translated>>,
     /// A pixel program's quad mask variant ([`Shader::quad_translated`]).
     quad: OnceLock<Option<Translated>>,
@@ -113,6 +114,7 @@ fn shader_hashed(stage: &'static str, bytes: &[u8], full: blake3::Hash) -> Arc<S
                 stage,
                 hash: full.to_hex()[..16].to_owned(),
                 container: bytes.to_vec(),
+                foliage: OnceLock::new(),
                 translated: OnceLock::new(),
                 quad: OnceLock::new(),
                 alternate: OnceLock::new(),
@@ -394,6 +396,7 @@ pub(crate) fn quad_mask_stage(first: &Shader) -> Option<Arc<Shader>> {
         // (not a program's hash: nothing is found by it)
         hash: format!("{}-quad-mask", first.hash),
         container: Vec::new(),
+        foliage: OnceLock::new(),
         translated,
         quad: OnceLock::new(),
         alternate: OnceLock::new(),
@@ -709,6 +712,44 @@ pub(crate) fn is_skipped(this: This) -> bool {
         }
     }
     skipped
+}
+
+/// Inspect cached shader identities without asking a worker for a pipeline.
+pub(crate) fn foliage(this: This, include_other: bool) -> Option<(u64, u128, u64)> {
+    if this.is_null() {
+        return None;
+    }
+    let p = pipeline(this);
+    let s = p
+        .shaders
+        .iter()
+        .find(|s| {
+            *s.foliage
+                .get_or_init(|| crate::play_profile::foliage::matches(&s.hash, &s.container))
+        })
+        .or_else(|| {
+            if include_other {
+                p.shaders.first()
+            } else {
+                None
+            }
+        })?;
+    Some((
+        u64::from_str_radix(&s.hash, 16).ok()?,
+        u128::from_str_radix(p.host.key(), 16).unwrap_or(0),
+        p.host.audit_state(),
+    ))
+}
+
+pub(crate) fn rejection(this: This, kind: u64) {
+    if !crate::runtime_v5::diagnostics() { return; }
+    let why = crate::runtime_v5::take_reason();
+    if !crate::play_profile::active() {return;}
+    let (key,state) = if this.is_null() { (0,0) } else {
+        let p = &pipeline(this).host;
+        (u128::from_str_radix(p.key(),16).unwrap_or(0),p.audit_state())
+    };
+    crate::play_profile::rejected(kind,key,state,why);
 }
 
 /// Record a missed command with the base PSO identity and its current state.
@@ -1028,10 +1069,21 @@ mod created;
 pub(crate) mod host;
 mod learned;
 mod make;
+mod mesh_link;
 mod opening;
+mod predictive;
 #[cfg(test)]
 mod samplers;
 mod variants;
+
+/// Digest of everything restored by the shader cache. The offline
+/// binding audit detaches DXIL first. Native passes pin the whole record.
+#[cfg(windows)]
+pub(crate) trait BindingDigest {
+    fn translation_digest(&self) -> blake3::Hash;
+    #[cfg(test)]
+    fn binding_digest(&self) -> blake3::Hash;
+}
 
 /// Has the blobs' writer append to the lists of the title's creations
 /// (`blobs::save_soon`); called by the host's sweep.
@@ -1093,6 +1145,10 @@ pub fn precompile() -> Result<u64, String> {
 
 /// At the end of a run: the queued blobs written and the creation lists saved.
 pub fn save_pipeline_cache() {
+    crate::draw::native_bind::report();
+    crate::draw::native_constants::report();
+    crate::native_pass::report();
+    crate::bufobj::native_owner::report();
     blobs::end();
     blobs::save_created();
 }

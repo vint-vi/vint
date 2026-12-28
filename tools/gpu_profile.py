@@ -94,10 +94,10 @@ def clock(samples):
 
 
 EXTRA_WIDTH = {b"K": 4, b"T": 5, b"D": 8, b"V": 8, b"E": 6, b"U": 5, b"P": 8,
-               b"A": 8, b"O": 8, b"W": 8}
+               b"A": 8, b"O": 8, b"W": 8, b"B": 6, b"Q": 8, b"J": 4, b"G": 11, b"L": 8}
 
 
-def read(path, lo, hi, extended=None):
+def read(path, lo, hi, extended=None, *, lighting=None):
     sends, fences, labels = {}, {}, {}
     stages, samples, lists = defaultdict(list), defaultdict(list), defaultdict(list)
     beats, reverse = [], Counter()
@@ -119,6 +119,11 @@ def read(path, lo, hi, extended=None):
                 if len(values) != EXTRA_WIDTH.get(code):
                     raise ValueError(f"invalid GPU extension {code!r}")
                 fields = tuple(map(int, values))
+                if lighting is not None and code == b"L":
+                    key = fields[:3]
+                    if key in lighting:
+                        raise ValueError("duplicate lighting counter")
+                    lighting[key] = fields[3:]
                 if extended is not None:
                     extended.setdefault(code.decode("ascii"), []).append(fields)
             else:
@@ -205,9 +210,10 @@ def metrics(counter, frames):
     return {k: round(v/frames/1000, 6) for k, v in counter.most_common()}
 
 
-def analyze(folder):
+def analyze(folder, *, observe=None):
     path, lo, hi, frames = profile_window(folder)
-    sends, fences, labels, stages, samples, lists, reverse = read(path, lo, hi)
+    lighting = {} if observe is not None else None
+    sends, fences, labels, stages, samples, lists, reverse = read(path, lo, hi, lighting=lighting)
     n = len(frames)
     result = dict(presents=n, seconds=(hi-lo)/1e6, reverse_waits=dict(reverse), queues={})
     for q, batch in lists.items():
@@ -273,11 +279,16 @@ def analyze(folder):
             covered += max(0, min(b, hi)-max(a, left))
             inside = lo <= a and b <= hi
             cursor = t0
-            for part in data.split(b"\t"):
+            for mark, part in enumerate(data.split(b"\t")):
                 index, delta = map(int, part.split(b":"))
                 duration = delta * scale
                 if not inside:
                     duration = max(0, min(hi, wall(cursor+delta))-max(lo, wall(cursor)))
+                if observe is not None and q == 0 and (inside or duration > 0 or lo <= wall(cursor) < hi):
+                    # Use exactly the phase budget's clipping. A partial
+                    # segment contributes time but isn't a complete sample.
+                    complete = inside or (lo <= wall(cursor) and wall(cursor+delta) <= hi)
+                    observe(labels[index], duration, complete, lighting.get((sid, t0, mark)))
                 ticks[index] += duration
                 counts[index] += 1
                 if duration > maxima[index]:
@@ -310,12 +321,35 @@ def analyze(folder):
     return result
 
 
+def mesh_pairs(graphics, count):
+    """Select observed pairs by draw time. A draw contributes once to the pair."""
+    from shader_tune import DRAW
+
+    if count < 1 or graphics["missing_sends"] or graphics["starts_before_send_50us"]:
+        raise ValueError("expected a positive pair count and complete graphics trace")
+    pairs = []
+    for name, cost in graphics["programs_ms"].items():
+        hit = DRAW.fullmatch(name)
+        if hit and hit[1] == "mesh" and hit[3] and cost > 0:
+            pairs.append((-cost, hit[2] + ":" + hit[3]))
+    selection = ",".join(sorted(pair for _, pair in sorted(pairs)[:count]))
+    if not selection or len(selection) > 32760:
+        raise ValueError("expected a nonempty selection that fits VINT_MESH_TRIM")
+    return selection
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Summarize one indoor walk or historical flight capture.")
     parser.add_argument("folder", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--mesh-pairs", type=int, metavar="N",
+                        help="emit VINT_MESH_TRIM for the N costliest observed mesh and pixel pairs")
     args = parser.parse_args()
-    text = json.dumps(analyze(args.folder), indent=2)
+    report = analyze(args.folder)
+    if args.mesh_pairs is None:
+        text = json.dumps(report, indent=2)
+    else:
+        text = mesh_pairs(report["queues"][0], args.mesh_pairs)
     if args.output:
         args.output.write_text(text+"\n", encoding="utf8")
     else:

@@ -37,7 +37,7 @@ RUNTIME = {
     'D3D12/d3d12SDKLayers.dll': 'c88965578df1e99c12beb178c77aee0c0359c85f0f50e506cb08afe12ec10cdd',
 }
 LAUNCHER = (
-    'Vint Launcher.cmd', 'vint.ps1', 'launch-variables.txt', 'bench-watch.ps1', 'vint.ico',
+    'Vint Launcher.cmd', 'launch-variables.txt', 'bench-watch.ps1', 'vint.ico',
     'vint-wordmark.svg',
     'optiscaler/OptiScaler.dll', 'optiscaler/OptiScaler.ini', 'optiscaler/version.txt',
     'optiscaler/Licenses/DirectX_LICENSE.txt', 'optiscaler/Licenses/FidelityFX_v1_LICENSE.md',
@@ -57,6 +57,36 @@ def read_file(root, name, expected=None):
     return data
 
 
+def training_source(src):
+    # Reproducible, source-only companion for local profile-guided builds.
+    # Never collect an installed tree, target/, arbitrary data or logs.
+    names = {"Cargo.toml", "Cargo.lock", ".vint-root", ".cargo/config.toml",
+             "rust-toolchain.toml", "tools/build_vint.py", "LICENSE",
+             "crates/vint-formats/src/bcpack-tables.bin",
+             "assets/fonts/kumbh-sans/KumbhSans-Bold.ttf",
+             "assets/fonts/kumbh-sans/KumbhSans-Medium.ttf",
+             "assets/fonts/vint-figures/VINTFigures-Regular.ttf",
+             "assets/fonts/vint-figures/VINTFigures-Bold.ttf", "assets/fonts/vint-figures/OFL.txt",
+             "assets/dusk.png", "assets/fonts/bebas-neue/BebasNeue.ttf",
+             "assets/fonts/bebas-neue/OFL.txt", "assets/fonts/kumbh-sans/OFL.txt"}
+    for folder, suffixes in (("apps", {".rs", ".toml"}),
+                             ("crates", {".rs", ".toml", ".h", ".hlsl", ".cpp", ".c"}),
+                             ("shaders", {".hlsl", ".hlsli", ".interface", ".views"}),
+                             ("locales", {".json"})):
+        for path in (src/folder).rglob("*"):
+            name = path.relative_to(src).as_posix()
+            if "target" in path.relative_to(src).parts:
+                continue
+            if (path.suffix in suffixes or path.name in {"LICENSE.txt", "NOTICES.txt"}
+                    or name.endswith(".rs.txt") or "/early_pipelines/" in name and path.suffix == ".txt"):
+                names.add(name)
+    out = io.BytesIO()
+    with ZipFile(out, "w") as z:
+        for name in sorted(names):
+            z.writestr(ZipInfo(name), read_file(src, name), compress_type=ZIP_DEFLATED)
+    return out.getvalue()
+
+
 def release_files(src, runtime):
     release = src / 'release'
     # AMD can discover providers in the executable directory as well as the loader folder.
@@ -73,9 +103,19 @@ def release_files(src, runtime):
         yield name, read_file(release, name)
     yield 'LICENSE', read_file(src, 'LICENSE')
     yield 'README.md', read_file(release, 'README.md')
+    yield 'tools/pgo-source.zip', training_source(src)
     yield 'tools/play_profile.py', read_file(src, 'tools/play_profile.py')
     yield 'bin/vint.exe', read_file(src, 'target/release/vint.exe')
     yield 'vint-launcher.exe', read_file(src, 'target/release/vint-launcher.exe')
+    yield 'bin/licenses/RenoDX.txt', read_file(src, 'crates/vint-gpu/src/hdr/renodx/LICENSE.txt')
+    yield 'bin/licenses/Bebas-Neue-OFL.txt', read_file(
+        src, 'assets/fonts/bebas-neue/OFL.txt',
+        '72082f6cb4d04be2ecf7cc7d9e1e7d73787f0af8a5a278a47cade70c16b78341',
+    )
+    yield 'bin/licenses/VINT-Figures-OFL.txt', read_file(
+        src, 'assets/fonts/vint-figures/OFL.txt',
+        'c676351bf8576b9aba743cd5eaa8c0e7ee0d51f805d720447b4df4ddb6a2e416',
+    )
     yield 'bin/licenses/Kumbh-Sans-OFL.txt', read_file(
         src, 'assets/fonts/kumbh-sans/OFL.txt',
         'b7057fc68425720a92830bbd18b39f070d784a4551de7b0b7e1ad3cc6747d3fc',

@@ -79,21 +79,141 @@ namespace Vint.Launcher
 
     internal static class Preferences
     {
+        // Apply the measured combination to the visible controls. Every
+        // choice stays individually editable and Extra still takes precedence.
+        internal static Values HybridCore()
+        {
+            var defaults = Defaults();
+            var result = new Values();
+            foreach (var opt in Option.All.Where(o => o.Page == Section.Experiments && o.Group == "Hybrid native renderer"))
+                result[opt.Key] = defaults[opt.Key];
+            result["NativeGather"] = "Handwritten";
+            result["NativeBlur"] = "Wave rounding";
+            result["NativeMeshAllocation"] = "Merged indices";
+            result["NativeMarch"] = "Shared depth + slices";
+            result["NativeLightRecords"] = "Grouped reads";
+            foreach (var key in new[] {
+                "NativePlacement", "NativeConstants", "NativeWide", "NativeTemporal", "NativeMasks",
+                "NativeLuminance", "NativeTiled", "NativeRadiance", "NativeCompact",
+                "NativeReconstruction", "NativeResolved", "NativeDisocclusion", "NativeSharedGeometry"
+            }) result[key] = "On";
+            return result;
+        }
+
         internal static Values Defaults()
         {
             var result = new Values
             {
-                ["GameDir"] = "", ["Profile"] = "Auto", ["FrameGen"] = "Off", ["AntiLag"] = "On",
+                ["GameDir"] = "", ["Profile"] = "Auto", ["FrameGen"] = "Off", ["FgScheduler"] = "Immediate", ["AntiLag"] = "On",
+                ["V9Consolidate"] = "Off",
+                ["V9Submission"] = "Off",
+                ["V9Bursts"] = "Off",
+                ["V9Landing"] = "Off",
+                ["V9Geometry"] = "Off",
+                ["V9Local"] = "Off",
+                ["V9Classified"] = "Off",
+                ["V9Materials"] = "Off",
+                ["V9Spatial"] = "Off",
+                ["V9Glass"] = "Off",
+                ["V9Checker"] = "Off",
+                ["V9Shadows"] = "Off",
+                ["V9Barriers"] = "Off",
+                ["V9Profile"] = "Off",
+                ["V8Consolidate"] = "Off",
+                ["V8Bursts"] = "Off",
+                ["V8Detile"] = "Off",
+                ["V8Submission"] = "Off",
+                ["V8Cleanup"] = "Off",
+                ["V8Geometry"] = "Off",
+                ["V8Local"] = "Off",
+                ["V8Classified"] = "Off",
+                ["V8Materials"] = "Off",
+                ["V8Spatial"] = "Off",
+                ["V8Glass"] = "Off",
+                ["V8Checker"] = "Off",
+                ["V8Structures"] = "Off",
+                ["V8Profile"] = "Off",
+                ["V7Submission"] = "Off",
+                ["V7Landing"] = "Off",
+                ["V7Slots"] = "Off",
+                ["V7Indexed"] = "Off",
+                ["V7Predictive"] = "Off",
+                ["V7Geometry"] = "Off",
+                ["V7Probes"] = "Off",
+                ["V7Gathers"] = "Off",
+                ["V7Opaque"] = "Off",
+                ["V7Glass"] = "Off",
+                ["V7Resolve"] = "Off",
+                ["V7Attribution"] = "Off",
+                ["V6Reclaim"] = "Off",
+                ["V6Publication"] = "Off",
+                ["V6Indexed"] = "Off",
+                ["V6Geometry"] = "Off",
+                ["V6Probes"] = "Off",
+                ["V6Gathers"] = "Off",
+                ["V6Opaque"] = "Off",
+                ["V6Glass"] = "Off",
+                ["V6Resolve"] = "Off",
+                ["V6Predictive"] = "Off",
+                ["V6Classification"] = "Off",
+                ["V6Producers"] = "Off",
+                ["V5Submission"] = "Off",
+                ["V5Geometry"] = "Off",
+                ["V5Resources"] = "Off",
+                ["V5Lighting"] = "Off",
+                ["V5Structures"] = "Off",
+                ["V5Diagnostics"] = "Off",
+                ["V5Profile"] = "Off",
+                ["V5Mode"] = "Lightweight",
+                ["V4Geometry"] = "Off",
+                ["V4Submission"] = "Off",
+                ["V4Lighting"] = "Off",
+                ["V4Textures"] = "Off",
+                ["V4Streaming"] = "Off",
+                ["V4Profile"] = "Off",
+                ["V3Profile"] = "Off",
+                ["V3Textures"] = "Off",
+                ["V3Streaming"] = "Off",
+                ["V3Compute"] = "Off",
+                ["V3Pacing"] = "Off",
+                ["V2Relay"] = "Off",
+                ["V2Composition"] = "Off",
+                ["V2Buffers"] = "Off",
+                ["V2Streaming"] = "Off",
+                ["V2Textures"] = "Off",
+                ["V2Submission"] = "Off",
+                ["V2Pacing"] = "Off",
+                ["V2Profile"] = "Off",
+                ["RuntimeV1"] = "Off", ["FgReserve"] = "Off", ["NativeBind"] = "Off", ["NativeDepthTiles"] = "Off",
+                ["NativeLighting"] = "Off", ["NativeGather"] = "Off", ["NativeAudit"] = "Off",
+                ["NativeWide"] = "Off", ["NativeTemporal"] = "Off", ["NativeMasks"] = "Off",
+                ["NativeBlur"] = "Off", ["NativeRadiance"] = "Off",
+                ["NativeLightRecords"] = "Off", ["NativeResolved"] = "Off",
+                ["NativeReconstruction"] = "Off", ["NativeBentAO"] = "Off", ["NativeDisocclusion"] = "Off", ["NativeMeshRows"] = "Off", ["NativeMeshAllocation"] = "Off",
+                ["NativeLuminance"] = "Off", ["NativeMarch"] = "Off", ["NativeTiled"] = "Off", ["NativeShadows"] = "Off",
+                ["NativeDeferred"] = "Off", ["NativeMeshConstants"] = "Off",
+                ["NativePanelSource"] = "Off", ["NativeZeroTests"] = "Off",
+                ["NativePlanePair"] = "Off",
+                ["NativeTileOrder"] = "Off", ["NativeRayClasses"] = "Off",
+                ["NativePanelUpload"] = "Off", ["NativeRayRoutes"] = "Off",
+                ["HustlerProfiles"] = "Off", ["HustlerProbe"] = "Off", ["HustlerConstants"] = "Off", ["HustlerCounters"] = "Off", ["HustlerGI"] = "Off", ["HustlerReflections"] = "Off",
+                ["NativeProducts"] = "Off", ["NativeSharedGeometry"] = "Off",
+                ["NativeOwner"] = "Off", ["NativeCompact"] = "Off", ["NativeConstants"] = "Off", ["NativePlacement"] = "Off",
                 ["CrashFix"] = "Auto", ["Compile"] = "Smooth", ["ModMenu"] = "Off", ["Window"] = "Borderless",
-                ["CrashReports"] = "Ask", ["FixOwnOpti"] = "On", ["TesterKey"] = "", ["AutoHideHelp"] = "Off",
-                ["ShowUltraPill"] = "Off", ["Controls"] = "Auto", ["Overlay"] = "Off", ["Intro"] = "Skip",
-                ["Ultrawide"] = "Off", ["Prompts"] = "Auto", ["FirstPerson"] = "Off", ["Hdr"] = "Auto",
+                ["CrashReports"] = "Ask", ["TesterKey"] = "", ["AutoHideHelp"] = "Off",
+                ["ShowUltraPill"] = "Off", ["Controls"] = "Auto", ["Overlay"] = "Off",
+                ["MenuGuide"] = "On", ["OverlayOpacity"] = "80%", ["OverlayBlur"] = "Off", ["Intro"] = "Skip",
+                ["Ultrawide"] = "Off", ["Prompts"] = "Auto",
+                ["DsStrength"] = "Strong", ["DsHaptics"] = "Auto", ["DsTouchpad"] = "Off", ["FirstPerson"] = "Off", ["Hdr"] = "Auto",
+                ["HdrMapper"] = "Game", ["HdrPeak"] = "Auto", ["HdrGame"] = "203", ["HdrUi"] = "200",
                 ["FsrVersion"] = "Auto", ["CrashData"] = "Off", ["Extra"] = "", ["Shortcut"] = "",
                 ["CacheDir"] = "", ["SmoothOnce"] = "6", ["Theme"] = "Purple", ["Language"] = "English",
                 ["UiScale"] = "Auto", ["CrashSeen"] = "", ["StreamBudget"] = "Auto", ["Vignette"] = "Off",
-                ["RayRegeneration"] = "Off", ["RayScope"] = "Auto", ["CompileThreads"] = "Auto",
+                ["RayRegeneration"] = "Off", ["RayScope"] = "Auto", ["RayRaw"] = "Off",
+                ["RayResolution"] = "Half", ["RayRough"] = "Off", ["FsrMasks"] = "Off",
+                ["Weather"] = "Seasonal", ["WeatherVariance"] = "High", ["RainFix"] = "Off", ["CompileThreads"] = "Auto",
                 ["WaveWidth"] = "Auto", ["DepthOfField"] = "On", ["Ultimate"] = "On",
-                ["Mods"] = "On", ["ShaderOptSeen"] = "", ["Kerosene"] = "Off", ["DebugMode"] = "Off",
+                ["Mods"] = "On", ["ShaderOptSeen"] = "", ["DebugMode"] = "Off",
                 ["RayTracing"] = "Profile", ["AutoUpdate"] = "On"
             };
             foreach (var opt in Option.All)
@@ -104,6 +224,57 @@ namespace Vint.Launcher
         internal static string CleanExtra(string text) => string.Join(";", (text ?? "").Split(';')
             .Select(x => x.Trim()).Where(x => x.Length > 0 &&
             !Regex.IsMatch(x, @"^VINT_INPUT_SCRIPT\s*=", RegexOptions.IgnoreCase)));
+
+        // Keep the eight-shader advanced switch preset and its legacy
+        // removal rules independent of the explicit 16-shader experiment.
+        internal const string LightingSelection =
+            "39f0e9aeb156a61c=295698432," + LightingTail;
+        const string LightingTail =
+            "87df99711607dd60=67108864,5cf00dc39042edaf=101187584," +
+            "915ed81ea580a276=67108864,34fb51b8a0312e82=33554432,f0c91b4d2578f5bf=33554432," +
+            "5a51983c7d66607b=33554432,9938c251a313fe28=33554432";
+
+        internal const string WideLightingSelection =
+            "39f0e9aeb156a61c=2443182080,87df99711607dd60=67108864,5cf00dc39042edaf=1185415168," +
+            "915ed81ea580a276=67108864,34fb51b8a0312e82=1117782016,f0c91b4d2578f5bf=1117782016," +
+            "5a51983c7d66607b=33554432,9938c251a313fe28=33554432,48e74d16cbfa45e3=1084227584," +
+            "21e71a8255a23fba=1084227584,e3bcc5316b65b7b0=1084227584,2dc364df5d3278b8=1084227584," +
+            "8cb27ccf2d50c606=1084227584,117143a278e9a631=1084227584,940c2635dc1312f4=1084227584," +
+            "0a5ecfee6b79e13b=1084227584";
+
+        internal static string[] LightingSwitches(string selection) => new[] {
+            "VINT_RT_RECORD_BATCH=1", "VINT_RECORDER_SIBLINGS=2", "VINT_TABLE_RECORDS=1", "VINT_ROOT_SPANS=1",
+            "VINT_SHADER_TUNE=" + selection };
+
+        internal static bool TrySeparateMemory(string extra, out bool remove, out string next)
+        {
+            const string separate = "VINT_ALIAS_SHARE=0";
+            var switches = CleanExtra(extra).Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+            var overlap = switches.Where(t => Regex.IsMatch(t, @"^VINT_ALIAS_(SHARE|PACK)\s*=", RegexOptions.IgnoreCase)).ToArray();
+            remove = overlap.Length == 1 && overlap[0] == separate;
+            next = extra;
+            if (!remove && overlap.Length != 0) return false;
+            next = string.Join(";", remove ? switches.Where(t => t != separate) : switches.Concat(new[] { separate }));
+            return true;
+        }
+
+        internal static bool TryLightingTrial(string extra, out bool remove, out string next)
+        {
+            var trial = LightingSwitches(LightingSelection);
+            var current = CleanExtra(extra).Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+            var keys = new HashSet<string>(trial.Select(t => t.Split('=')[0]), StringComparer.OrdinalIgnoreCase);
+            var matching = current.Where(t => keys.Contains(t.Split('=')[0].Trim())).ToArray();
+            // Users may have the exact earlier four-switch trial saved in a local slot.
+            // Keep it removable without treating a custom selection as ours.
+            if (matching.Length == 4)
+                trial = new[] { "VINT_RECORDER_SIBLINGS=1", "VINT_TABLE_RECORDS=1", "VINT_ROOT_SPANS=1",
+                    "VINT_SHADER_TUNE=39f0e9aeb156a61c=27262976," + LightingTail };
+            remove = matching.Length == trial.Length && trial.All(t => matching.Contains(t));
+            next = extra;
+            if (!remove && matching.Length != 0) return false;
+            next = string.Join(";", remove ? current.Where(t => !trial.Contains(t)) : current.Concat(trial));
+            return true;
+        }
 
         internal static Values Load(string text)
         {
@@ -125,7 +296,7 @@ namespace Vint.Launcher
             if (result["Profile"] == "Ultra") result["Profile"] = "Auto";
             result["ShowUltraPill"] = "Off";
             // Preserve explicit rendering choices even for old installs. New defaults
-            // fill missing fields only. Classic also uses marker 6 for this layout.
+            // fill missing fields only.
             if (!int.TryParse(result["SmoothOnce"], out var revision) || revision < 6)
                 result["SmoothOnce"] = "6";
             return result;
@@ -134,7 +305,7 @@ namespace Vint.Launcher
         internal static Values Export(Values source)
         {
             var result = new Values();
-            foreach (var opt in Option.All.Where(x => x.Key != "CrashReports")) result[opt.Key] = source[opt.Key];
+            foreach (var opt in Option.All.Where(x => x.Key != "MenuGuide" && x.Key != "CrashReports")) result[opt.Key] = source[opt.Key];
             return result;
         }
 
@@ -147,10 +318,24 @@ namespace Vint.Launcher
             {
                 int separator = line.IndexOf('=');
                 if (separator > 0 && Option.ByKey.TryGetValue(line.Substring(0, separator).Trim(), out var opt)
-                    && opt.Key != "CrashReports" && opt.Read(line.Substring(separator + 1)) is string value)
+                    && opt.Key != "MenuGuide" && opt.Key != "CrashReports" && opt.Read(line.Substring(separator + 1)) is string value)
                     result[opt.Key] = value;
             }
             return result;
+        }
+
+        internal static void IndoorNative(Values s)
+        {
+            IndoorQuality(s);
+            s["Console"] = "PS5 Pro";
+            foreach (string field in ("texture_streaming_quality directional_shadow_quality reflection_quality " +
+                "global_illumination_quality rt_directional_shadows rt_dynamic_shadows volumetrics_quality " +
+                "particle_quality hair_gpu_memory_budget").Split(' '))
+                s["D_" + field] = "Profile";
+            s["Resolution"] = "4K";
+            s["UpscaleQuality"] = "Native";
+            s["FgScheduler"] = "Smooth";
+            s["Overlay"] = "Expanded";
         }
 
         internal static void IndoorQuality(Values s)
@@ -169,7 +354,7 @@ namespace Vint.Launcher
         internal static void Recommend(Values s, Hardware hw)
         {
             var defaults = Defaults();
-            foreach (var key in new[] { "FrameGen", "AntiLag", "Compile", "CrashFix", "CrashData", "Window",
+            foreach (var key in new[] { "FrameGen", "FgScheduler", "AntiLag", "Compile", "CrashFix", "CrashData", "Window",
                 "Console", "Resolution", "Upscaler", "UpscaleQuality", "FrameRate", "FsrVersion", "StreamBudget" })
                 s[key] = defaults[key];
             s["Profile"] = hw.Series;
@@ -213,7 +398,7 @@ namespace Vint.Launcher
 
     internal sealed class Store
     {
-        internal readonly string Root, Bin, Engine, Ini, Profiles, Classic, Data, Logs, PackageVersion;
+        internal readonly string Root, Bin, Engine, Ini, Profiles, Data, Logs, PackageVersion;
         internal string Version { get; private set; }
         readonly object gate = new object();
         string original, slotsText;
@@ -225,7 +410,6 @@ namespace Vint.Launcher
             Engine = Path.Combine(Bin, "vint.exe");
             Ini = Path.Combine(Root, "vint.ini");
             Profiles = Path.Combine(Root, "profiles.json");
-            Classic = Path.Combine(Root, "vint.ps1");
             Data = Path.Combine(Root, "data");
             Logs = Path.Combine(Root, "logs");
             PackageVersion = ReadOptional(Path.Combine(Root, "version.txt")).Trim();

@@ -40,6 +40,108 @@ fn face(bold: bool) -> &'static Font {
     slot.get_or_init(|| Font::from_bytes(data, Default::default()).expect("embedded Kumbh Sans"))
 }
 
+// Lining, tabular numerals share the body cap height and one grid cell.
+// Keep the condensed face's own digits for prompts such as F10 and R3.
+fn figures(bold: bool) -> &'static Font {
+    static REGULAR: OnceLock<Font> = OnceLock::new();
+    static EMPHASIS: OnceLock<Font> = OnceLock::new();
+    let (slot, data): (_, &[u8]) = if bold {
+        (
+            &EMPHASIS,
+            include_bytes!("../../../assets/fonts/vint-figures/VINTFigures-Bold.ttf"),
+        )
+    } else {
+        (
+            &REGULAR,
+            include_bytes!("../../../assets/fonts/vint-figures/VINTFigures-Regular.ttf"),
+        )
+    };
+    slot.get_or_init(|| Font::from_bytes(data, Default::default()).expect("embedded VINT Figures"))
+}
+
+fn display_face() -> &'static Font {
+    static DISPLAY: OnceLock<Font> = OnceLock::new();
+    DISPLAY.get_or_init(|| {
+        Font::from_bytes(
+            &include_bytes!("../../../assets/fonts/bebas-neue/BebasNeue.ttf")[..],
+            Default::default(),
+        )
+        .expect("embedded Bebas Neue")
+    })
+}
+
+impl Grid {
+    /// Fit a proportional label to a physical rectangle without dropping
+    /// translated text. Alignment is 0 for left, 0.5 for centre, 1 for right.
+    pub fn label(
+        &self,
+        text: &str,
+        bounds: [u32; 4],
+        em: f32,
+        align: f32,
+        display: bool,
+        mut put: impl FnMut(usize, u8),
+    ) {
+        let [x, y, right, bottom] = bounds;
+        let right = right.min(self.width);
+        let bottom = bottom.min(self.height);
+        if x >= right || y >= bottom || text.is_empty() {
+            return;
+        }
+        let font = if display { display_face() } else { face(false) };
+        let advance: f32 = text
+            .chars()
+            .map(|c| {
+                if (!display && c.is_ascii_digit()) || !font.has_glyph(c) {
+                    (self.char_width)(c) as f32 * CELL_W as f32 / EM
+                } else {
+                    font.metrics(c, EM).advance_width / EM
+                }
+            })
+            .sum();
+        let size = em
+            .min((right - x) as f32 / advance.max(0.01))
+            .min((bottom - y) as f32);
+        let eighths = (size * 8.).floor().max(1.) as u16;
+        let actual = eighths as f32 / 8.;
+        let mut pen = x as f32 + ((right - x) as f32 - advance * actual) * align;
+        let baseline =
+            (y.midpoint(bottom) as f32 + actual * if display { 0.35 } else { 0.28 }).round() as i32;
+        CACHE.with_borrow_mut(|cache| {
+            for c in text.chars() {
+                let wide = (self.char_width)(c) == 2;
+                let key = Key {
+                    c,
+                    eighths,
+                    display,
+                    bold: false,
+                    wide,
+                    traditional: wide && self.traditional_cjk,
+                };
+                cache.with_glyph(key, |glyph| {
+                    let left = pen.round() as i32 + glyph.x;
+                    pen += glyph.advance;
+                    if glyph.width == 0 {
+                        return;
+                    }
+                    for (j, line) in glyph.mask.chunks_exact(glyph.width).enumerate() {
+                        let py = baseline + glyph.y + j as i32;
+                        if py < y as i32 || py >= bottom as i32 {
+                            continue;
+                        }
+                        for (i, &a) in line.iter().enumerate() {
+                            let px = left + i as i32;
+                            if a != 0 && px >= x as i32 && px < right as i32 {
+                                put(py as usize * self.width as usize + px as usize, a);
+                            }
+                        }
+                    }
+                });
+            }
+        });
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Text<'a> {
     pub column: u16,
@@ -64,6 +166,7 @@ pub struct Grid {
 
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 struct Key {
+    display: bool,
     c: char,
     eighths: u16,
     bold: bool,
@@ -81,7 +184,13 @@ struct Glyph {
 
 impl Glyph {
     fn new(key: Key) -> Glyph {
-        let font = face(key.bold);
+        let font = if key.display {
+            display_face()
+        } else if key.c.is_ascii_digit() {
+            figures(key.bold)
+        } else {
+            face(key.bold)
+        };
         let size = f32::from(key.eighths) / 8.0;
         let cell = CELL_W as f32 * size / EM;
         let index = font.lookup_glyph_index(key.c);
@@ -106,7 +215,10 @@ impl Glyph {
             }
             (font.lookup_glyph_index('?'), Some(advance))
         } else {
-            (index, key.c.is_ascii_digit().then_some(cell))
+            (
+                index,
+                (!key.display && key.c.is_ascii_digit()).then_some(cell),
+            )
         };
         let (m, mask) = font.rasterize_indexed(index, size);
         let advance = fixed_advance.unwrap_or(m.advance_width);
@@ -250,6 +362,7 @@ impl Grid {
                 for (letter, c) in span.text[..bytes].chars().enumerate() {
                     let wide = (self.char_width)(c) == 2;
                     let key = Key {
+                        display: false,
                         c,
                         eighths,
                         bold,

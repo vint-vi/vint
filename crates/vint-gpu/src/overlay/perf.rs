@@ -9,7 +9,7 @@
 //! kept textures / budget), what of the card's memory each of the layer's
 //! pools holds (`crate::hostmem`), and the host pipelines made and being
 //! made. Toggled with F9 (`vint_hle`'s
-//! gameinput), shown from the start with `VINT_PERF_OVERLAY=1`. The
+//! gameinput), shown from the start with `VINT_PERF_OVERLAY=1` (compact) or 2 (full). The
 //! settings menu, in the middle, shows beside it.
 //!
 //! Hidden, a present reads one atomic here. Shown, each of the title's
@@ -20,7 +20,7 @@
 
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-/// Toggles of the panel so far, odd while it shows; [`UNREAD`] until the
+/// Initial panel state plus F9 presses. [`UNREAD`] until the
 /// environment was read.
 static TOGGLES: AtomicU32 = AtomicU32::new(UNREAD);
 const UNREAD: u32 = u32::MAX;
@@ -31,9 +31,35 @@ fn toggles() -> u32 {
     if t != UNREAD {
         return t;
     }
-    let on = std::env::var("VINT_PERF_OVERLAY").is_ok_and(|v| !matches!(v.trim(), "" | "0"));
-    let _ = TOGGLES.compare_exchange(UNREAD, u32::from(on), Ordering::AcqRel, Ordering::Acquire);
+    let initial = initial_state(std::env::var("VINT_PERF_OVERLAY").ok().as_deref());
+    if TOGGLES
+        .compare_exchange(UNREAD, initial, Ordering::AcqRel, Ordering::Acquire)
+        .is_ok()
+        && initial == 2
+    {
+        tracing::info!("F9 performance panel initial state 2 (expanded)");
+    }
     TOGGLES.load(Ordering::Acquire)
+}
+
+fn initial_state(value: Option<&str>) -> u32 {
+    match value.map(str::trim) {
+        None | Some("" | "0") => 0,
+        Some("2") => 2,
+        // Keep the legacy non-zero switch compact.
+        _ => 1,
+    }
+}
+
+#[test]
+fn expanded_start_is_the_second_f9_state() {
+    for value in [None, Some(""), Some(" 0 ")] {
+        assert_eq!(initial_state(value), 0);
+    }
+    for value in ["1", "yes", "3"] {
+        assert_eq!(initial_state(Some(value)), 1);
+    }
+    assert_eq!(initial_state(Some(" 2 ")), 2);
 }
 
 /// The panel's states, [`TOGGLES`] modulo this: 0 hidden, 1 compact, 2 full, 3 frame rate only.
@@ -352,6 +378,40 @@ mod sampler {
             band: Band::Plain,
             spans: vec![span(0, label, Tone::Dim), right(value, tone)],
         }
+    }
+
+    // Population variance of exactly the title intervals counted in the
+    // rate above. The swap-chain counter includes generated frames.
+    fn variance(times: &VecDeque<f32>, n: u32, mean_ms: f32) -> Option<f64> {
+        (n >= 2).then(|| {
+            times
+                .iter()
+                .rev()
+                .take(n as usize)
+                .map(|&ms| (f64::from(ms) - f64::from(mean_ms)).powi(2))
+                .sum::<f64>()
+                / f64::from(n)
+        })
+    }
+
+    fn variance_row(times: &VecDeque<f32>, n: u32, mean_ms: f32) -> Row {
+        let value = variance(times, n, mean_ms)
+            .map(|v| format!("{v:.2} ms²"))
+            .unwrap_or_else(|| "—".into());
+        line("FRAME VAR", value, Tone::Rgb(WHITE))
+    }
+
+    #[test]
+    fn frame_variance_uses_only_the_rate_window() {
+        let times = VecDeque::from([250., 10., 14., 14.]);
+        assert_eq!(variance(&times, 0, 0.), None);
+        assert_eq!(variance(&times, 1, 14.), None);
+        assert_eq!(variance(&times, 2, 14.), Some(0.));
+        assert!((variance(&times, 3, 38. / 3.).unwrap() - 32. / 9.).abs() < 1e-9);
+        assert_eq!(
+            variance_row(&VecDeque::from([10., 14.]), 2, 12.).spans[1].text,
+            "4.00 ms²"
+        );
     }
 
     fn recording_row(rows: &mut Vec<Row>) {
@@ -1033,6 +1093,7 @@ mod sampler {
                     band: Band::Head,
                     spans: head,
                 });
+                rows.push(variance_row(&self.times, n, mean_ms));
             }
             // The frames' graph, as the full panel draws it.
             let longest = self.times.iter().copied().fold(0.0f32, f32::max);
@@ -1308,6 +1369,7 @@ mod sampler {
                     band: Band::Head,
                     spans: head,
                 });
+                rows.push(variance_row(&self.times, n, mean_ms));
             }
             let _ = copied;
             // The frames' times, a bar each, the top of the graph the
@@ -1414,6 +1476,11 @@ mod sampler {
                     }
                 };
                 let target = crate::cardmem::figures().map_or(g[0][0], |f| f.target());
+                if crate::cardmem::recovering() {
+                    rows.push(line("VRAM", "Reclaiming cache", Tone::Fixed));
+                } else if g[0][0] > 0 && g[0][1] > g[0][0] {
+                    rows.push(line("VRAM", "Over budget · Ctrl+Shift+F9", Tone::Fixed));
+                }
                 if on(VRAM) {
                     rows.push(line(
                         "VRAM",
@@ -1528,6 +1595,11 @@ mod sampler {
                     _ => ("OFF".to_owned(), Tone::Dim),
                 };
                 rows.push(line("FRAME GEN", fg.0, fg.1));
+                rows.push(line(
+                    "FRAME PACING",
+                    crate::pacing::status().to_uppercase(),
+                    Tone::Value,
+                ));
                 // Anti-Lag 2: on, with the driver's per-frame updates (they grow while it works, in the world only: the
                 // update runs at the start of each simulation tick).
                 let al = match crate::antilag::status() {

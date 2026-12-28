@@ -2,14 +2,26 @@
 id: "osd-typography"
 title: "VINT overlay typography"
 kind: "source"
-revision: "3b97bc37fdca6be84b7e2a239c64eaed615ffdb5cedb55a688f199f4e58b2e28"
+revision: "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a"
 tags: ["OSD","HUD","Kumbh Sans","font","DPI","localisation","themes","Mocha","startup"]
 symbols: ["Grid","Text","Cache","text_grid","raster","pick_palette","VINT_THEME","VINT_THEME_ACCENT","VINT_THEME_BG"]
 ---
 
 # VINT overlay typography
 
-VINT draws its own panels with Kumbh Sans. The title still draws its own interface. The [GPU overlay](../../crates/vint-gpu/src/overlay.rs#L461) handles startup progress, notifications, the performance HUD and settings.
+VINT draws its own panels with Kumbh Sans, Bebas Neue and VINT Figures. See the [design system](osd-design-system.md) and [full-screen settings renderer](../../crates/vint-gpu/src/overlay/settings.rs). The title still draws its own interface. The [GPU overlay](../../crates/vint-gpu/src/overlay.rs#L640) handles startup progress, notifications, the performance HUD and settings.
+
+## Background and timing
+
+In [Controls](../../launcher/Options.cs), Background opacity applies to F9, the picture editor and progress or status panels on the next launch. `VINT_OVERLAY_OPACITY` takes a whole percent from 0 through 100. Missing or invalid values give 80% backing opacity. The launcher sends explicit 100% choices too. `VINT_OVERLAY_BLUR=1` filters the scene behind translucent panels. Opaque panels and the bare FPS number bypass composition once motion finishes.
+
+The [rasterizer](../../crates/vint-gpu/src/overlay.rs) preserves glyph coverage separately from panel colour. The cursor keeps a minimum highlight. The [compositor](../../crates/vint-gpu/src/overlay/composite.rs) copies just the covered area, leases a private GPU buffer per in-flight panel and restores the back buffer to copy destination. The [compute shader](../../crates/vint-gpu/src/overlay/composite.hlsl) blends in the output format with an optional 5×5 binomial filter clamped to panel bounds. Check SDR, HDR10 and floating-point output separately. If pipeline creation or scratch allocation fails, the panel uses its direct copy.
+
+The launcher Performance overlay choices are Off, On (compact) and Expanded. The [panel](../../crates/vint-gpu/src/overlay/perf.rs) starts expanded with `VINT_PERF_OVERLAY=2`. F9 then cycles to FPS only, hidden, compact and expanded. The FRAME PACING row reflects the last [active presentation path](../../crates/vint-gpu/src/pacing.rs), including fallback to Immediate.
+
+Normal and expanded F9 add **FRAME VAR** under FPS. The [sampler](../../crates/vint-gpu/src/overlay/perf.rs) takes the mean squared deviation of the same game-frame intervals as the FPS figure, up to the last second or 152 samples. Units are ms². A steady cadence gives zero and fewer than two samples show a dash. Generated presents are excluded. Turning off the FPS group hides variance too.
+
+On 26 December 2026 a separate Radeon indoor run with 60% opacity and blur showed a readable compact F9 variance row with superscript units over the live scene. This was a functional check. Expanded F9 shares the row builder. F10, HDR and generated-frame blending still need visual checks.
 
 ## Source and distribution
 
@@ -25,17 +37,21 @@ Verify the original files with `git hash-object assets/fonts/kumbh-sans/<file>` 
 | KumbhSans-Bold.ttf | `fa409c490eb61b90abb903bef39c64b96f024c16` |
 | OFL.txt | `678f3f2ae0626d9750bea8b5df1c52dfc28b8999` |
 
+[VINT Figures](../../assets/fonts/vint-figures/VINTFigures-Regular.ttf) is a two-weight digit subset of [Outfit](https://github.com/Outfitio/Outfit-Fonts) distributed with its [OFL notice](../../assets/fonts/vint-figures/OFL.txt). The source variable font has SHA-256 `fc7287273e66929776e2ba54f144fe699080bec29f61bf649d70d871468aeade`. The two cuts use weights 455 and 525. Each uses Outfit’s tabular glyphs except for the angled `one.ss01`. Centre each ink box on x 600 after doubling the source coordinates, with 1200 advance in a 1900 unit em. The [OSD](../../crates/vint-osd/src/lib.rs#L45) and [launcher](../../launcher/Theme.xaml) embed these same digits. The launcher tries the digit family first, with Kumbh Sans for the remaining body text. Display labels keep Bebas Neue numerals.
+
 ## Layout and cost
 
-[Grid::paint](../../crates/vint-osd/src/lib.rs#L162) uses the existing 12-pixel logical columns and scales the TrueType outlines for each output. Emit spans in increasing column order. Labels have proportional spacing, digits keep a fixed advance, and a value ending at the panel edge stays right aligned. The first span of a head row uses double size. [Windows fallback](../../crates/vint-osd/src/fallback.rs#L61) handles missing characters and distinguishes traditional and simplified Chinese. Coverage depends on installed fallback fonts.
+The [HUD](../../crates/vint-gpu/src/overlay.rs) uses the fitted label renderer for all three F9 views. The FPS unit and left labels use Bebas Neue. The rate and right column use tabular figures, with Kumbh Sans for units. Text and graphs scale down together by about 20% from the initial redesign. A minimum scale of 0.75 precedes the screen-fit limit. Picture adjustments scale with the scene. Full-screen settings preserve the grid and use 85% of the original font sizes. See the [tokens](osd-design-tokens.json) for individual factors.
 
-The [per-thread cache](../../crates/vint-osd/src/lib.rs#L127) reuses greyscale masks by character, size, weight and fallback choice. It clears when the next insertion would exceed 2,048 entries or 4 MiB of masks. Oversized masks bypass the cache. The Windows fallback uses the metrics of the replacement glyph (`?`) when the requested glyph is missing. The [picture cache](../../crates/vint-gpu/src/overlay.rs#L716) still skips unchanged panels. Output encoding, submission and [pipeline accounting](pipeline-counts.md) stay separate from typography.
+[Grid::paint](../../crates/vint-osd/src/lib.rs#L274) uses the existing 12-pixel logical columns and scales the TrueType outlines for each output. Emit spans in increasing column order. Labels have proportional spacing, digits keep a fixed advance, and a value ending at the panel edge stays right aligned. The first span of a head row uses double size. [Windows fallback](../../crates/vint-osd/src/fallback.rs#L61) handles missing characters and distinguishes traditional and simplified Chinese. Coverage depends on installed fallback fonts.
 
-## Mocha accents
+The [per-thread cache](../../crates/vint-osd/src/lib.rs#L249) reuses greyscale masks by character, size, weight and fallback choice. It clears when the next insertion would exceed 2,048 entries or 4 MiB of masks. Oversized masks bypass the cache. The Windows fallback uses the metrics of the replacement glyph (`?`) when the requested glyph is missing. The [picture cache](../../crates/vint-gpu/src/overlay.rs#L1165) still skips unchanged panels. Output encoding, submission and [pipeline accounting](pipeline-counts.md) stay separate from typography.
 
-The [shared palette](../../crates/vint-osd/src/mocha.rs) uses [Catppuccin Mocha](https://catppuccin.com/palette/) for accents. Keep `#151515` panels, `#101010` title bands, `#F8F8F8` body text, `#393939` selected rows and `#444444` separators. Use mauve headings, sky values, peach fixed settings, green immediate changes and yellow restart labels. The wordmark is shaded after glyph placement. F9 counters and the compilation meter retain the same geometry.
+## Dusk palette
 
-[Theme selection](../../crates/vint-gpu/src/overlay.rs#L336) recognises `VINT_THEME_ACCENT=#CBA6F7` and `VINT_THEME_BG=#151515`. Explicit pairs take precedence over a named `VINT_THEME`. The default works without a launcher. The original INI token Purple selects VINT · Mocha in the desktop launcher.
+The [shared palette](../../crates/vint-osd/src/mocha.rs) uses #26263D ink, white text, #FFD3FF accents and #BCBDD3 secondary labels. The legacy named colours remain available for graph series. The [Bebas Neue licence](../../assets/fonts/bebas-neue/OFL.txt) travels with the font and the Kumbh Sans licence in the package. Use the display face for headings and prompts. Use VINT Figures for tabular values.
+
+[Theme selection](../../crates/vint-gpu/src/overlay.rs) recognises VINT_THEME_ACCENT=#FFD3FF and VINT_THEME_BG=#26263D. Explicit pairs take precedence over a named theme. The original INI token Purple selects VINT · Dusk in the desktop launcher.
 
 ## Focused checks
 

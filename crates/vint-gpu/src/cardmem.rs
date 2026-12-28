@@ -254,6 +254,95 @@ pub(crate) fn figures() -> Option<Figures> {
     look().0
 }
 
+static PURGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static RECOVER_UNTIL: AtomicU64 = AtomicU64::new(0);
+
+/// Queue a cache purge at the next submission sweep, never on the input thread.
+pub fn request_purge() {
+    PURGE.store(true, Relaxed);
+}
+
+fn take_purge() -> bool {
+    PURGE.swap(false, Relaxed)
+}
+
+pub(crate) fn recovering() -> bool {
+    // No timer-only resume between sweeps. Rebuilding the provider even
+    // for one frame can immediately push the working set over budget.
+    RECOVER_UNTIL.load(Relaxed) != 0
+}
+
+fn pressure_window(now: u64, until: u64, manual: bool, f: Option<Figures>) -> (bool, u64) {
+    let over = f.is_some_and(|v| v.budget != 0 && v.used > v.budget);
+    let high = f.is_some_and(|v| v.budget != 0 && v.used > v.target());
+    if manual || (over && now >= until) {
+        (true, now.saturating_add(5000))
+    } else if until != 0 && high && !over {
+        // Once below budget, keep headroom until the working set settles.
+        (false, until.max(now.saturating_add(2000)))
+    } else if now >= until {
+        (false, 0)
+    } else {
+        (false, until)
+    }
+}
+
+fn recovery_due(now: u64, manual: bool, f: Option<Figures>) -> bool {
+    let (purge, until) = pressure_window(now, RECOVER_UNTIL.load(Relaxed), manual, f);
+    RECOVER_UNTIL.store(until, Relaxed);
+    purge
+}
+
+/// Called once per second at a submission boundary. Return the same DXGI
+/// sample to the lighter spare-heap policy when no purge was needed.
+pub(crate) fn recovery_sweep(now: u64, on: bool) -> Option<Figures> {
+    let manual = take_purge();
+    #[cfg(feature = "bench")]
+    let manual = manual || {
+        static AT: std::sync::LazyLock<std::sync::atomic::AtomicU64> = std::sync::LazyLock::new(|| {
+            std::sync::atomic::AtomicU64::new(std::env::var("VINT_PURGE_FRAME").ok()
+                .and_then(|s| s.parse().ok()).unwrap_or(0))
+        });
+        let at = AT.load(Relaxed);
+        at != 0 && crate::frame::current() >= at && AT.swap(0, Relaxed) != 0
+    };
+    static BEFORE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let before = BEFORE.swap(0, Relaxed);
+    let figures = (on || manual || before != 0).then(figures).flatten();
+    if before != 0 && let Some(f) = figures {
+        tracing::info!(before_mb = before >> 20, now_mb = f.used >> 20,
+            budget_mb = f.budget >> 20, over = f.used > f.budget, "VRAM recovery follow-up");
+    }
+    let purge = recovery_due(now, manual, if on { figures } else { None });
+    crate::shadow::let_go_idle(purge);
+    if purge {
+        BEFORE.store(figures.map_or(0, |f| f.used), Relaxed);
+        let released = crate::mips::purge_kept();
+        crate::fsr::clear_cache();
+        let (heaps, bytes) = crate::heaps::trim_empty(false);
+        tracing::warn!(manual, ?figures, kept_removed_mb = released >> 20, heaps,
+            empty_heap_mb = bytes >> 20, "VRAM recovery: dropped cache references; GPU retirement may lag");
+        return None;
+    }
+    figures.filter(|_| on)
+}
+
+#[test]
+fn pressure_uses_the_effective_budget_and_coalesces_repeated_overruns() {
+    let sample = |used| Some(Figures { budget: 4096 << 20, system: 8192 << 20, used });
+    assert_eq!(pressure_window(10, 0, false, sample(4096 << 20)), (false, 0));
+    let over = sample(4100 << 20);
+    assert_eq!(pressure_window(10, 0, false, over), (true, 5010));
+    assert_eq!(pressure_window(11, 5010, false, over), (false, 5010));
+    assert_eq!(pressure_window(5010, 5010, false, over), (true, 10010));
+    assert_eq!(pressure_window(4800, 5010, false, sample(3900 << 20)), (false, 6800));
+    assert_eq!(pressure_window(5500, 5010, false, sample(3900 << 20)), (false, 7500));
+    assert_eq!(pressure_window(5500, 5010, false, sample(3700 << 20)), (false, 0));
+    assert_eq!(pressure_window(5500, 5010, false, over), (true, 10500));
+    assert_eq!(pressure_window(12, 5010, true, None), (true, 5012));
+    assert_eq!(pressure_window(12, 0, false, None), (false, 0));
+}
+
 /// The texture detail the player asked for (`vint_game` `settings.rs`
 /// `Target::TextureDetail`): how many levels below the title's choice every
 /// streamed texture is asked for, 0 to 2. The title's own band choice is
@@ -319,12 +408,19 @@ pub(crate) fn may_grow(bytes: u64) -> bool {
 /// counted with the use: a load makes many copies between two looks.
 pub(crate) fn may_place(bytes: u64) -> bool {
     let Some(f) = figures() else { return true };
-    reserve_placement(&PLACED_SINCE, f.used, place_limit(f), bytes)
+    reserve_placement(&PLACED_SINCE, f.used, place_limit(f, crate::texheap::packing()), bytes)
 }
 
-fn place_limit(f: Figures) -> u64 {
+fn place_limit(f: Figures, pack: bool) -> u64 {
     let tenths = if f.budget < SMALL_BUDGET { 8 } else { 9 };
-    f.target().min(f.budget / 10 * tenths)
+    let limit = f.target().min(f.budget / 10 * tenths);
+    if pack {
+        // Leave room for concurrent geometry and RT allocations. This only
+        // affects optional local copies; requested texture levels are intact.
+        limit.saturating_sub(f.reserve().min(f.budget / 16))
+    } else {
+        limit
+    }
 }
 
 /// Under this budget (8 GB cards) placing past four fifths stalls the card
@@ -486,8 +582,8 @@ pub(crate) fn line(a: &crate::hostmem::Account, kept: u64) -> String {
         .join(", ");
     let heaps = crate::texheap::blocks().map_or(String::new(), |[blocks, pooled, all]| {
         format!(
-            "; the streamed textures' heaps: {blocks} of {} MB, {} MB in heaps of one texture",
-            mb(crate::texheap::BLOCK),
+            "; the streamed textures' heaps: {blocks} totalling {} MB, {} MB in heaps of one texture",
+            mb(pooled),
             mb(all.saturating_sub(pooled))
         )
     });
@@ -540,7 +636,7 @@ mod tests {
             used: 0,
         };
         assert_eq!(f8.reserve(), (7 * GIB) / 16);
-        assert_eq!(place_limit(f8), (7 * GIB) / 10 * 8);
+        assert_eq!(place_limit(f8, false), (7 * GIB) / 10 * 8);
 
         let f16 = Figures {
             budget: 15 * GIB,
@@ -548,14 +644,17 @@ mod tests {
             used: 0,
         };
         assert_eq!(f16.reserve(), RESERVE_MOST);
-        assert_eq!(place_limit(f16), (15 * GIB) / 10 * 9);
+        assert_eq!(place_limit(f16, false), (15 * GIB) / 10 * 9);
+        assert_eq!(place_limit(f16, true), place_limit(f16, false) - RESERVE_MOST);
+        assert_eq!(place_limit(f8, true), place_limit(f8, false) - f8.reserve());
+        assert_eq!(place_limit(Figures { budget: 0, ..f8 }, true), 0);
         // 16 GB card with ~4 GB taken by desktop apps.
         let busy16 = Figures {
             budget: 11_600 << 20,
             system: 15 * GIB,
             used: 0,
         };
-        assert_eq!(place_limit(busy16), (11_600u64 << 20) / 10 * 9);
+        assert_eq!(place_limit(busy16, false), (11_600u64 << 20) / 10 * 9);
         const _: () = {
             assert!(16 * GIB < SHARE_UNDER);
             assert!(17 * GIB >= SHARE_UNDER);

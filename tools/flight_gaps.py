@@ -3,9 +3,10 @@ import argparse
 import bisect
 import csv
 import json
-import re
 from collections import defaultdict
 from pathlib import Path
+
+from captures import lap_window, stream_events
 
 
 def union(parts):
@@ -17,11 +18,7 @@ def union(parts):
 
 
 def gaps(folder, minimum_ms):
-    log = (folder / "tp-log.txt").read_text()
-    times = re.findall(r"lap (\d+) (start|end) unix=([\d.]+)", log)
-    if not times or times[0][1] != "start" or times[-1][1] != "end" or "DEATH/RESPAWN" in log:
-        raise ValueError("need complete clean lap markers")
-    start, stop = (round(float(t[2]) * 1e6) for t in (times[0], times[-1]))
+    start, stop = lap_window(folder)
     frames, = folder.glob("frames-*.csv")
     events = frames.with_name(frames.name.replace("frames-", "stream-", 1))
     slow = []
@@ -39,34 +36,25 @@ def gaps(folder, minimum_ms):
     if ends != sorted(ends):
         raise ValueError("non-monotonic frame timestamps")
     earliest, latest = None, 0
-    with events.open("rb") as f:
-        if next(f).strip() != b"end_us,duration_us,thread,event,id,detail,lost":
-            raise ValueError("unexpected stream header")
-        for record in f:
-            if not record.endswith(b"\n"):
-                break  # A partial final write is allowed only beyond the measured window.
-            end, dur, _, name, key, compute, lost = record.split(b",")
-            if int(lost):
-                raise ValueError("lost stream events")
-            b = int(end)
-            earliest = b if earliest is None else min(b, earliest)
-            latest = max(latest, b)
-            if name not in (b"pipeline_wait", b"compile", b"io", b"meter", b"relay"):
-                continue
-            a = b - int(dur)
-            # Writers can finish out of order. Search by interval, never by CSV order.
-            i = bisect.bisect_right(ends, a)
-            while i < len(slow):
-                t, dt, _, _, data = slow[i]
-                if t - dt >= b:
-                    break
-                part = max(a, t - dt), min(t, b)
-                if name in (b"pipeline_wait", b"compile"):
-                    if compute == b"1":
-                        data[name, key].append(part)
-                else:
-                    data[name].append(part)
-                i += 1
+    for b, dur, name, key, compute in stream_events(events):
+        earliest = b if earliest is None else min(b, earliest)
+        latest = max(latest, b)
+        if name not in (b"pipeline_wait", b"compile", b"io", b"meter", b"relay"):
+            continue
+        a = b - dur
+        # Writers can finish out of order. Search by interval, never by CSV order.
+        i = bisect.bisect_right(ends, a)
+        while i < len(slow):
+            t, dt, _, _, data = slow[i]
+            if t - dt >= b:
+                break
+            part = max(a, t - dt), min(t, b)
+            if name in (b"pipeline_wait", b"compile"):
+                if compute == b"1":
+                    data[name, key].append(part)
+            else:
+                data[name].append(part)
+            i += 1
     if earliest is None or earliest > start or latest < max(stop, max(ends, default=0)):
         raise ValueError("missing stream coverage")
     for t, dt, line, tex, data in slow:

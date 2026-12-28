@@ -6,7 +6,8 @@ import re
 import statistics
 from pathlib import Path
 
-ANSI = re.compile(r"\x1b\[[0-9;]*m")
+from captures import plain
+
 # The present distribution and CPU stages span a report. The FPS line is
 # only the most recent one-second bucket. Keep the populations separate.
 PARTS = (
@@ -32,10 +33,9 @@ PATTERNS = [re.compile(p) for p in PARTS]
 def parse(lines):
     reports, starts, partial = [], 0, {}
     expected = 0
-    for line in lines:
+    for line in plain(lines):
         if "vint_gpu::host" not in line:
             continue
-        line = ANSI.sub("", line)
         if "times between presents over " in line:
             starts += 1
             partial = {}
@@ -85,14 +85,21 @@ def main():
     parser.add_argument("--tail-ms", type=float, default=33.33,
                         help="split on each report's p99 present interval")
     args = parser.parse_args()
-    data = args.log.read_bytes()
-    reports, incomplete = parse(data.decode("utf-8", errors="replace").splitlines())
+    check = hashlib.sha256()
+
+    def lines(log):
+        for raw in log:
+            check.update(raw)
+            yield raw.decode("utf-8", errors="replace")
+
+    with args.log.open("rb") as log:
+        reports, incomplete = parse(lines(log))
     if not reports:
         parser.error("No complete Vint text reports. Check version, log level and encoding.")
     kept = [r for r in reports if r["draws"] >= args.min_draws
             and (args.max_draws is None or r["draws"] <= args.max_draws)]
     print(json.dumps({
-        "sha256": hashlib.sha256(data).hexdigest(),
+        "sha256": check.hexdigest(),
         "complete": len(reports), "incomplete": incomplete,
         "min_draws": args.min_draws, "max_draws": args.max_draws, "tail_ms": args.tail_ms,
         "selected": summary(kept),

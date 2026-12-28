@@ -7,16 +7,16 @@ import math
 from pathlib import Path
 import statistics
 
+from captures import digest, nearest_rank, presents
 from house_match import abba, startup
-from house_walk import FRONT, LIVING, SETUP_COAST, TOLERANCE, at_start, parse_pose, route_metrics
-from route_report import INDOOR_FPS_CAP, read_csv, score, score_window, settings
+from house_walk import FRONT, LIVING, SETUP_COAST, TOLERANCE, at_start, read_track, route_metrics
+from route_report import INDOOR_FPS_CAP, score, score_window, settings
 
 
 def first_circuit(folder):
     marker = json.loads((folder/"walk-setup.json").read_text())
     a, turn, b = (marker[k] for k in ("start", "turn", "end"))
-    points = [parse_pose(line) for line in (folder/"track.csv").read_bytes().splitlines()[1:]]
-    leg = [p for p in points if a <= p.unix_s <= b]
+    leg = [p for p in read_track(folder) if a <= p.unix_s <= b]
     route = route_metrics(leg, 1, setup=True)
     # The first return releases the stick 25 cm earlier to allow for coasting.
     crossing = next(p for p in leg if p.y <= FRONT + TOLERANCE)
@@ -29,7 +29,7 @@ def first_circuit(folder):
 
 def screen(folder, *, archived=False):
     mode = "score" if archived else "screen"
-    digest, env, worker = settings(folder, check_runtime=True, expected_mode=mode)
+    build, env, worker = settings(folder, check_runtime=True, expected_mode=mode)
     if (env.get("VINT_HOUSE_WALK") != "1" or env.get("VINT_DRIVE_MANUAL") != "0"
             or env.get("VINT_DRIVE_GOD") != "0" or "VINT_DRIVE_NODE" in env
             or (folder/"fly-end.txt").exists() or (folder/"done.txt").read_text().strip() != "house walk ended"
@@ -41,9 +41,8 @@ def screen(folder, *, archived=False):
     lo, hi, route = first_circuit(folder)
     if archived and hi >= round(json.loads((folder/"walk.json").read_text())["start"]*1e6):
         raise ValueError("first and scored circuits overlap")
-    path, = folder.glob("frames-*.csv")
-    frames = [(int(r["unix_us"]), int(r["interval_us"])) for r in read_csv(path)]
-    result = score_window(folder, "house-screen", digest, worker, route, lo, hi, frames)
+    _, frames = presents(folder)
+    result = score_window(folder, "house-screen", build, worker, route, lo, hi, frames)
     if "VINT_FRAME_RATE" in env:
         result.update(fps_cap=INDOOR_FPS_CAP, near_cap=result["fps"] >= INDOOR_FPS_CAP - 1)
     result["startup"] = startup(folder)
@@ -86,7 +85,7 @@ def summarize(pairs):
     return dict(pairs=len(pairs), median_bias_pct=statistics.median(errors),
                 median_following_seconds=statistics.median(a["following_seconds"] for a, _ in pairs),
                 median_abs_pct=statistics.median(ordered),
-                p90_abs_pct=ordered[math.ceil(.9*len(ordered))-1], worst_abs_pct=max(ordered),
+                p90_abs_pct=nearest_rank(ordered, .9), worst_abs_pct=max(ordered),
                 within_5_pct=sum(x <= 5 for x in ordered))
 
 
@@ -126,7 +125,7 @@ def calibrate(roots):
         for path in (folder/"manifest.json", marker, folder/"walk.json", folder/"track.csv",
                      next(folder.glob("frames-*.csv")), next((folder/"logs").glob("perf-*.csv")),
                      folder/"out.log", folder/"err.log", folder/"verified", folder/"done.txt"):
-            evidence.update(hashlib.sha256(path.read_bytes()).digest())
+            evidence.update(bytes.fromhex(digest(path)))
     if not groups:
         raise ValueError(f"no comparable first circuits: {dict(rejected)}")
     return dict(attempts=len(markers), rejected=dict(rejected), evidence_sha256=evidence.hexdigest(),

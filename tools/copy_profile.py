@@ -10,6 +10,7 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from captures import log_lines
 from gpu_profile import clock, profile_window, metrics, percentile, read, split_gap
 from task_profile import merged, length
 
@@ -20,14 +21,14 @@ COMMANDS = ("skip", "builder", "dispatch pipeline", "dispatch bind", "mesh", "dr
             "indexed", "unknown", "invalid signature")
 
 
-def render_audit(records, lo, hi, frames, log=""):
+def render_audit(records, lo, hi, frames, log=()):
     """Time-window counts of successful FSR calls, distinct frames and missed work."""
     calls = [r for r in records.get("V", []) if lo < r[0] <= hi]
     misses = [r for r in records.get("E", []) if lo < r[0] <= hi]
     dimensions, commands, states, keys = Counter(), Counter(), Counter(), Counter()
     for _, _, w, h, u, v, _, _ in calls:
         dimensions[f"{w}x{h}->{u}x{v}"] += 1
-    excluded = set(re.findall(r"pipeline: left out[^\n]*?pipeline=([0-9a-f]{32})", log))
+    excluded = {m[1] for line in log if (m := re.search(r"pipeline: left out.*?pipeline=([0-9a-f]{32})", line))}
     for _, _, kind, state, high, low in misses:
         name = f"indirect {kind-16}" if kind >= 16 else COMMANDS[kind]
         commands[name] += 1
@@ -287,9 +288,9 @@ def report(folder):
     path, lo, hi, frames = profile_window(folder)
     records = {}
     sends, fences, labels, _, samples, lists, _ = read(path, lo, hi, records)
-    log = folder/"run.log.err"
-    result = {"render": render_audit(records, lo, hi, len(frames),
-                                     log.read_text(errors="replace") if log.exists() else "")}
+    # Old flights redirected stderr to run.log.err. house_run.py writes err.log.
+    log = next((p for p in (folder/"err.log", folder/"run.log.err") if p.is_file()), None)
+    result = {"render": render_audit(records, lo, hi, len(frames), log_lines(log) if log else ())}
     routed = defaultdict(Counter)
     for at, _, mask, count, size in records.get("U", []):
         if lo < at <= hi:

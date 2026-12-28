@@ -9,8 +9,9 @@ import re
 from pathlib import Path
 import statistics as stats
 
-from house_walk import FRONT, TOLERANCE, parse_pose, route_metrics
-from route_report import house, presentation, read_csv, score, settings
+from captures import log_lines, presents
+from house_walk import FRONT, TOLERANCE, read_track, route_metrics
+from route_report import house, presentation, score, settings
 
 # Fixed beforehand. All legal starting poses are north of the first cut.
 # All legal turns are south of the final cut. Four equal sections each way.
@@ -50,10 +51,8 @@ def matched(poses, records):
 
 def report(folder):
     a, b, route = house(folder)
-    poses = [parse_pose(line) for line in (folder/"track.csv").read_bytes().splitlines()[1:]]
-    poses = [p for p in poses if a <= round(p.unix_s*1e6) <= b]
-    frames, = folder.glob("frames-*.csv")
-    records = [(int(r["unix_us"]), int(r["interval_us"])) for r in read_csv(frames)]
+    poses = [p for p in read_track(folder) if a <= round(p.unix_s*1e6) <= b]
+    _, records = presents(folder)
     whole = presentation(a, b, records)
     durations = [d for t, d in records if a < t <= b]
     return dict(name=folder.name, route=route, whole=whole, matched=matched(poses, records),
@@ -67,21 +66,20 @@ def startup(folder):
     probe = blobs = remaining = None
     timed_out = device_error = False
     if path.is_file():
-        with path.open(encoding="utf-8", errors="replace") as log:
-            for line in log:
-                if match := re.search(r"\bmean_ms=([0-9.]+) samples=(\d+) cold=(true|false)\b", line):
-                    probe = dict(ms=float(match[1]), samples=int(match[2]), cold=match[3] == "true")
-                if 'at="the end"' in line and (match := re.search(
-                        r"\bloaded_with_blob=(\d+) made_without=(\d+).*?\brefused=(\d+)", line)):
-                    blobs = dict(loaded=int(match[1]), made_without=int(match[2]), refused=int(match[3]))
-                if match := re.search(r"\bremaining_at_release=(\d+)", line):
-                    remaining = int(match[1])
-                timed_out |= any(s in line for s in (
-                    "pipelines: hard cap reached", "no pipeline or shader progress for 60 s",
-                    "none finished for 60 s"))
-                device_error |= bool(re.search(
-                    r"DXGI_ERROR_DEVICE_(?:HUNG|RESET|REMOVED)|\bdevice (?:removed|reset)\b",
-                    line, re.IGNORECASE))
+        for line in log_lines(path):
+            if match := re.search(r"\bmean_ms=([0-9.]+) samples=(\d+) cold=(true|false)\b", line):
+                probe = dict(ms=float(match[1]), samples=int(match[2]), cold=match[3] == "true")
+            if 'at="the end"' in line and (match := re.search(
+                    r"\bloaded_with_blob=(\d+) made_without=(\d+).*?\brefused=(\d+)", line)):
+                blobs = dict(loaded=int(match[1]), made_without=int(match[2]), refused=int(match[3]))
+            if match := re.search(r"\bremaining_at_release=(\d+)", line):
+                remaining = int(match[1])
+            timed_out |= any(s in line for s in (
+                "pipelines: hard cap reached", "no pipeline or shader progress for 60 s",
+                "none finished for 60 s"))
+            device_error |= bool(re.search(
+                r"DXGI_ERROR_DEVICE_(?:HUNG|RESET|REMOVED)|\bdevice (?:removed|reset)\b",
+                line, re.IGNORECASE))
     issues = []
     if probe is None or probe["samples"] != 256:
         issues.append("missing or incomplete driver probe")

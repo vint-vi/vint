@@ -54,7 +54,10 @@ def article(path):
         if anchor:
             if not re.fullmatch(r"L[1-9]\d*", anchor):
                 raise ValueError(f"Invalid source line in {link}")
-            snippet = lines(target)[int(anchor[1:]) - 1].strip()
+            number = int(anchor[1:])
+            if number > len(lines(target)):
+                raise ValueError(f"{path.name} links past the end of {relative}#{anchor}")
+            snippet = lines(target)[number - 1].strip()
         meta["sources"][relative + ("#" + anchor if anchor else "")] = snippet
     return meta
 
@@ -73,7 +76,7 @@ def main():
         if not INDEX.exists() or INDEX.read_text(encoding="utf-8") != result:
             parser.error("Stale index or shifted source anchors. Review links and run python tools/kb.py")
     else:
-        INDEX.write_text(result, encoding="utf-8")
+        INDEX.write_text(result, encoding="utf-8", newline="\n")
     print(f"{len(articles)} articles, {sum(len(a['sources']) for a in articles)} source references")
 
 

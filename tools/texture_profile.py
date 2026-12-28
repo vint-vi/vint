@@ -2,10 +2,11 @@
 import argparse
 import csv
 import json
-import re
 import statistics
 from collections import Counter
 from pathlib import Path
+
+from captures import lap_window, stream_events
 
 CLEANUP = ("tex_clear", "tex_linger_add", "tex_release", "tex_mirror",
            "tex_due", "tex_flip", "tex_linger_scan", "tex_unmake")
@@ -67,11 +68,7 @@ def report(folder):
         from gpu_profile import profile_window
         _, lo, hi, _ = profile_window(folder)
     else:
-        log = (folder / "tp-log.txt").read_text()
-        markers = re.findall(r"lap (\d+) (start|end) unix=([\d.]+)", log)
-        if not markers or markers[0][1] != "start" or markers[-1][1] != "end" or "DEATH/RESPAWN" in log:
-            raise ValueError("incomplete or interrupted route")
-        lo, hi = (round(float(m[2]) * 1e6) for m in (markers[0], markers[-1]))
+        lo, hi = lap_window(folder)
     frames, = folder.glob("frames-*.csv")
     frame_ns = Counter()
     n = 0
@@ -89,30 +86,21 @@ def report(folder):
     samples = {}
     no_budget = 0
     first, last = None, 0
-    with path.open("rb") as f:
-        if next(f).strip() != b"end_us,duration_us,thread,event,id,detail,lost":
-            raise ValueError("unexpected trace schema")
-        fields = {s.encode(): s for s in COUNTS}
-        cache = {s.encode(): s for s in CACHE}
-        for line in f:
-            if not line.endswith(b"\n"):
-                break
-            t, d, _, stage, key, detail, lost = line.split(b",")
-            if int(lost):
-                raise ValueError("lost events")
-            t = int(t)
-            first = t if first is None else min(first, t)
-            last = max(last, t)
-            if not lo < t <= hi:
-                continue
-            name = fields.get(stage)
-            if name:
-                totals[name] += int(d)
-                counts[COUNTS[name]] += int(detail)
-            elif stage in cache:
-                samples.setdefault(key, {})[cache[stage]] = int(detail)
-            elif stage == b"kept_no_budget":
-                no_budget += 1
+    fields = {s.encode(): s for s in COUNTS}
+    cache = {s.encode(): s for s in CACHE}
+    for t, d, stage, key, detail in stream_events(path):
+        first = t if first is None else min(first, t)
+        last = max(last, t)
+        if not lo < t <= hi:
+            continue
+        name = fields.get(stage)
+        if name:
+            totals[name] += d
+            counts[COUNTS[name]] += int(detail)
+        elif stage in cache:
+            samples.setdefault(key, {})[cache[stage]] = int(detail)
+        elif stage == b"kept_no_budget":
+            no_budget += 1
     if first is None or first > lo or last < hi or "mip_plan" not in totals:
         raise ValueError("missing texture breakdown or incomplete trace")
     regions = counts["uploaded_regions"] + counts["retained_regions"]

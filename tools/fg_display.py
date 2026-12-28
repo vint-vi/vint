@@ -16,7 +16,7 @@ from pathlib import Path
 import re
 import statistics
 
-
+from captures import log_lines, nearest_rank
 from fg_report import timing, window
 
 
@@ -122,16 +122,16 @@ def display(rows, start, end, floor, zone, blanks=None, *, proxy=None):
     overlap = proxy_overlap(*proxy, start, end, samples, long) if proxy is not None else None
     return dict(displayed=n, dropped=dropped, proxy=overlap,
                 modes=dict(Counter(mode for _, _, mode in samples)),
-                median_ms=statistics.median(durations), p95_ms=durations[math.ceil(.95*n)-1],
-                p99_ms=durations[math.ceil(.99*n)-1], max_ms=durations[-1],
+                median_ms=statistics.median(durations), p95_ms=nearest_rank(durations, .95),
+                p99_ms=nearest_rank(durations, .99), max_ms=durations[-1],
                 transitions=len(transitions), adjacent=len(adjacent), floor_hz=floor,
                 long=len(long), long_adjacent=len(long & adjacent), long_with_interior_blank=inside)
 
 
-def refresh(text, start, end):
+def refresh(lines, start, end):
     """Keep complete counter periods. A missing measurement stays unknown."""
     selected = []
-    for line in re.sub(r"\x1b\[[0-9;]*m", "", text).splitlines():
+    for line in lines:
         if "DXGI refresh counters elapsed_ms=" not in line:
             continue
         timestamp = datetime.fromisoformat(line.split()[0]).timestamp()
@@ -171,7 +171,7 @@ def analyze(folder, floor, zone, require_walk=False, proxy_real_hz=None):
             proxy = list(csv.DictReader(file)), proxy_real_hz
     pm = display(rows, start, end, floor, zone, blanks, proxy=proxy)
     log = folder / "err.log"
-    dxgi = refresh(log.read_text(encoding="utf-8-sig"), start, end) if log.exists() else None
+    dxgi = refresh(log_lines(log), start, end) if log.exists() else None
     return dict(name=folder.name, seconds=end-start, route=route, display=pm, dxgi=dxgi)
 
 

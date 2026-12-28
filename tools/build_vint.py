@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 
+# Keep this file self-contained. The launcher runs a packaged copy with python -I.
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = "x86_64-pc-windows-msvc"
 

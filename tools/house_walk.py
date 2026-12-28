@@ -38,6 +38,10 @@ def parse_pose(line):
     return pose
 
 
+def read_track(folder):
+    return [parse_pose(line) for line in (folder/"track.csv").read_bytes().splitlines()[1:]]
+
+
 def latest(data, now):
     complete = data.rpartition(b"\n")[0]
     pose = parse_pose(complete.rpartition(b"\n")[2])

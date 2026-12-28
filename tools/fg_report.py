@@ -1,13 +1,13 @@
 """Inspect FSR 2x bench captures separately from generation-off route scores."""
 import argparse
 from datetime import datetime
-import hashlib
 import json
 import math
 from pathlib import Path
 import re
 import statistics
 
+from captures import digest, log_lines, nearest_rank, presents
 from house_match import report
 from play_profile import Stream
 from route_report import house, intervals, presentation, read_csv
@@ -48,8 +48,8 @@ def timing(rows, lo, hi):
     def latency(values):
         ordered = sorted(values)
         return dict(count=len(values), median_ms=statistics.median(values),
-                    p95_ms=ordered[math.ceil(.95 * len(values)) - 1],
-                    p99_ms=ordered[math.ceil(.99 * len(values)) - 1], max_ms=ordered[-1])
+                    p95_ms=nearest_rank(ordered, .95),
+                    p99_ms=nearest_rank(ordered, .99), max_ms=ordered[-1])
 
     if proxy:
         # One API return covers both pictures. Only DXGI or a display
@@ -101,8 +101,8 @@ def arrival_budget(rows, lo, hi, real_hz, reserve_ms):
     def summary(gaps):
         ordered = sorted(gaps)
         return dict(min_ms=ordered[0], max_ms=ordered[-1],
-                    p95_ms=ordered[math.ceil(.95 * len(ordered)) - 1],
-                    p99_ms=ordered[math.ceil(.99 * len(ordered)) - 1],
+                    p95_ms=nearest_rank(ordered, .95),
+                    p99_ms=nearest_rank(ordered, .99),
                     over_by_1ms=sum(g > period + 1 for g in ordered))
 
     return dict(real_hz=real_hz, reserve_ms=reserve_ms, intervals=len(observed),
@@ -134,7 +134,7 @@ def window(folder, require_walk=False):
 def replay(folder, real_hz, reserve_ms, require_walk=False):
     lo, hi, route = window(folder, require_walk)
     path, = folder.glob("fg-*.csv")
-    return dict(name=folder.name, route=route, digest=hashlib.sha256(path.read_bytes()).hexdigest(),
+    return dict(name=folder.name, route=route, digest=digest(path),
                 **arrival_budget(read_csv(path), lo, hi, real_hz, reserve_ms))
 
 
@@ -166,7 +166,7 @@ def input_timing(lines, lo, hi):
     def summary(values):
         return dict(count=len(values), mean_ms=statistics.mean(values),
                     median_ms=statistics.median(values),
-                    p95_ms=sorted(values)[math.ceil(.95 * len(values)) - 1])
+                    p95_ms=nearest_rank(sorted(values), .95))
 
     return dict(pad_age=summary(ages), refresh=summary(waits) if waits else None, missed=missed)
 
@@ -180,7 +180,7 @@ def analyze(folder):
         raise ValueError("expected an FSR 2x indoor recording")
     frames, = folder.glob("frames-*.csv")
     if route is None:
-        records = [(int(r["unix_us"]), int(r["interval_us"])) for r in read_csv(frames)]
+        _, records = presents(folder)
         out = dict(name=folder.name, route=None, whole=presentation(lo, hi, records))
     else:
         out = report(folder)
@@ -197,8 +197,7 @@ def analyze(folder):
         sources.extend([folder / "track.csv", folder / "walk.json"])
     if env.get("VINT_INPUT_TIMING") == "1":
         sources.append(folder / "err.log")
-        with (folder / "err.log").open(encoding="utf-8", errors="replace") as log:
-            out["input"] = input_timing(log, lo, hi)
+        out["input"] = input_timing(log_lines(folder / "err.log"), lo, hi)
         if env.get("VINT_INPUT_LATE") == "1" and not out["input"]["refresh"]:
             raise ValueError("missing late refresh measurements")
     if env.get("VINT_FG_TIMING") == "1":
@@ -212,7 +211,7 @@ def analyze(folder):
             out["return"] = timing(rows, turn, hi)
         if abs(out["whole"]["presents"] - out["timing"]["original"]["count"]) > 3:
             raise ValueError("title and FG populations disagree")
-    out["digests"] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sources}
+    out["digests"] = {p.name: digest(p) for p in sources}
     return out
 
 

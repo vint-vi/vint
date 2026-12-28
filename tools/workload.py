@@ -1,6 +1,5 @@
 """Run fixed VINT workloads without a title, saves, input automation or a window."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+from captures import digest
 
 ROOT = Path(__file__).resolve().parents[1]
 # Bump when the input stream, timing boundary or validation contract changes.
@@ -121,7 +122,7 @@ def run_case(binary, folder, case, samples, env):
 def run(profile, gpu, samples):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("VINT_", "RUST_TEST_"))}
     binary = build(profile, env)
-    digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+    before = digest(binary)
     cases = CASES if gpu else CASES[:1]
     rustc = subprocess.check_output(["rustc", "-V"], cwd=ROOT, encoding="utf-8").strip()
     settings = dict(version=VERSION, profile=profile, rustc=rustc, samples=samples, warmups=1,
@@ -140,9 +141,9 @@ def run(profile, gpu, samples):
             if adapter:
                 settings["adapter"] = adapter[0]
         seconds = time.perf_counter() - start
-    if digest != hashlib.sha256(binary.read_bytes()).hexdigest():
+    if before != digest(binary):
         raise ValueError("Test executable changed during run")
-    return dict(settings=settings, binary_sha256=digest, samples_ns=timings,
+    return dict(settings=settings, binary_sha256=before, samples_ns=timings,
                 suite_seconds=round(seconds, 3))
 
 

@@ -4,27 +4,20 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
+from captures import stream_events
+
 
 def observations(path, threshold_us):
     """A long wait must overlap creation of that compute PSO for at least 90%."""
     waits, makes = defaultdict(list), defaultdict(list)
-    with path.open("rb") as stream:
-        if next(stream).strip() != b"end_us,duration_us,thread,event,id,detail,lost":
-            raise ValueError(f"unrecognised trace in {path}")
-        for row in stream:
-            if not row.endswith(b"\n"):
-                break
-            end, duration, _, name, key, compute, lost = row.split(b",")
-            if int(lost):
-                raise ValueError(f"incomplete trace in {path}")
-            if compute != b"1" or name not in (b"pipeline_wait", b"compile"):
-                continue
-            t, d = int(end), int(duration)
-            if name == b"pipeline_wait" and d < threshold_us:
-                continue
-            if name == b"compile" and d * 10 < threshold_us * 9:
-                continue
-            (waits if name == b"pipeline_wait" else makes)[int(key)].append((t - d, t))
+    for t, d, name, key, compute in stream_events(path):
+        if compute != b"1" or name not in (b"pipeline_wait", b"compile"):
+            continue
+        if name == b"pipeline_wait" and d < threshold_us:
+            continue
+        if name == b"compile" and d * 10 < threshold_us * 9:
+            continue
+        (waits if name == b"pipeline_wait" else makes)[int(key)].append((t - d, t))
     for key, spans in waits.items():
         if key and any((min(b, y) - max(a, x)) * 10 >= (b - a) * 9
                        for a, b in spans for x, y in makes[key]):

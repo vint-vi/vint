@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 
+from captures import digest, log_lines
 from house_match import startup
 from route_report import INDOOR_FPS_CAP, INDOOR_PRESETS, score, settings, verify_indoor_cap
 from shader_tune import PASSES, TABLE_PASSES
@@ -73,11 +74,6 @@ ALTERNATING_KERNELS = ("TEMPORAL", "MASKS", "LUMINANCE", "BLUR", "RADIANCE", "RE
 def require(ok, message):
     if not ok:
         raise ValueError(message)
-
-
-def digest(path):
-    with path.open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def check_path(path):
@@ -323,7 +319,7 @@ def launch(args, env, hashes, config, seed_sha256=None):
         finally:
             finish(child, d)
     if args.mode == "precompile":
-        require("precompile: done" in (d/"out.log").read_text(errors="replace"),
+        require(any("precompile: done" in line for line in log_lines(d/"out.log")),
                 "precompile deferred work")
         return
     if args.mode == "screen":

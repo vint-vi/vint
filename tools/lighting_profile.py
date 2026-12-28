@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import subprocess
 
+from captures import log_lines
 import gpu_profile
 
 PHASES = ("phase 1: lighting", "phase 1")
@@ -249,16 +250,15 @@ def ray_report(folder, result, dxc, replacements, dispatch_sizes=None):
     if result["mode"] == "stretches":
         raise ValueError("ray attribution needs lighting command boundaries")
     loaded = defaultdict(set)
-    with (folder / "err.log").open(encoding="utf8", errors="replace") as log:
-        for line in log:
-            if "shader replaced hash=" not in line:
-                continue
-            match = re.search(r'shader replaced hash="([0-9a-f]{16})" stage="(\w+)" .*?'
-                              r' vkd3d_hash=([0-9a-f]{16}) ', line)
-            if not match:
-                raise ValueError("unrecognized shader replacement record")
-            key, stage, digest = match.groups()
-            loaded[stage, key].add(digest)
+    for line in log_lines(folder / "err.log"):
+        if "shader replaced hash=" not in line:
+            continue
+        match = re.search(r'shader replaced hash="([0-9a-f]{16})" stage="(\w+)" .*?'
+                          r' vkd3d_hash=([0-9a-f]{16}) ', line)
+        if not match:
+            raise ValueError("unrecognized shader replacement record")
+        key, stage, digest = match.groups()
+        loaded[stage, key].add(digest)
     if not loaded:
         raise ValueError("missing shader replacement records")
     evidence, programs, launches = {}, {}, {}

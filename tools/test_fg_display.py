@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from datetime import timezone
 
+from captures import plain
 from fg_display import display, refresh
 from fg_report import window
 from house_walk import CENTER, FRONT, LIVING, Pose, route_metrics
@@ -125,7 +126,7 @@ class Display(unittest.TestCase):
                       "al2_registrations=30 al2_errors=0 fg_present_max_us=480"),
             sample(4, "presents=60 refreshes=60"),
         ])
-        result = refresh(text, START + .5, START + 3)
+        result = refresh(text.splitlines(), START + .5, START + 3)
         self.assertEqual((result["presents"], result["refreshes"]), (119, 123))
         self.assertEqual(result["proxy_generated"], 60)
         self.assertEqual(result["al2_registrations"], 61)
@@ -135,12 +136,12 @@ class Display(unittest.TestCase):
         self.assertEqual(result["extra_windows"], 1)
         self.assertEqual(result["matched_windows"], 0)
         self.assertEqual(result["max_extra"], 5)
-        self.assertIsNone(refresh("", START, START + 1))
+        self.assertIsNone(refresh([], START, START + 1))
 
     def test_console_colours_and_older_missing_counters(self):
         line = ("\x1b[2m2026-01-01T00:00:02Z\x1b[0m INFO DXGI refresh counters "
                 "\x1b[3melapsed_ms\x1b[0m=1000 presents=60 refreshes=61")
-        counters = refresh(line, START, START + 2)
+        counters = refresh(plain([line]), START, START + 2)
         self.assertIsNotNone(counters)
         self.assertEqual(counters["net_extra"], 1)
         self.assertNotIn("al2_updates", counters)

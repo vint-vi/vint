@@ -3,8 +3,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from producer_profile import clipped_waits, merge_recordings, overlap, report, sidecar, SYNC
+from producer_profile import clipped_waits, report, sidecar, SYNC
 from producer_profile import concurrent_recordings, Producers
+from task_profile import length, merged
 
 
 class ProducerTests(unittest.TestCase):
@@ -70,9 +71,9 @@ H\t1101000\t0
         self.assertEqual(sync["closer_open_ms"]["same_thread_open"], 10)
 
     def test_nested_open_list_windows(self):
-        merged = merge_recordings([(9, 2), (8, 4), (7, 1), (13, 11)])
-        self.assertEqual(merged, [(9, 1), (13, 11)])
-        self.assertEqual(overlap(merged, 3, 12), 7)
+        windows = merged([(2, 9), (4, 8), (1, 7), (11, 13)])
+        self.assertEqual(windows, [(9, 1), (13, 11)])
+        self.assertEqual(length(windows, 3, 12), 7)
 
     def test_reset_invalidates_old_close(self):
         self.path.write_text(self.text.replace("1035000\t4", "1032000\t2\tR\t5\t0\t0\n1035000\t4"))

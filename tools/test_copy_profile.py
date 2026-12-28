@@ -114,7 +114,7 @@ class CopyTests(unittest.TestCase):
     def test_render_audit(self):
         events = dict(V=[(100, 0, 1, 1, 1, 1, 9, 1), (200, 1, 1712, 960, 2560, 1440, 0, 0)],
                       E=[(110, 1, 26, 5, 0, 1), (130, 1, 2, 2, 0, 2)])
-        a = render_audit(events, 100, 200, 1, "pipeline: left out pipeline=" + "0"*31 + "1")
+        a = render_audit(events, 100, 200, 1, ["pipeline: left out pipeline=" + "0"*31 + "1"])
         self.assertEqual(a["dimensions"], {"1712x960->2560x1440": 1})
         self.assertEqual(a["resets"], 0)
         self.assertEqual(a["frames_with_misses"], 1)

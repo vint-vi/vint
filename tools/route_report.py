@@ -12,7 +12,8 @@ import re
 import statistics as stats
 from typing import NamedTuple
 
-from house_walk import FRONT, TOLERANCE, parse_pose, route_metrics
+from captures import log_lines, presents
+from house_walk import FRONT, TOLERANCE, read_track, route_metrics
 
 
 def house(folder):
@@ -22,8 +23,7 @@ def house(folder):
     if meta["laps"] != 1:
         raise ValueError("expected exactly one indoor circuit")
     a, b = meta["start"], meta["end"]
-    points = [parse_pose(line) for line in (folder / "track.csv").read_bytes().splitlines()[1:]]
-    window = [p for p in points if a <= p.unix_s <= b]
+    window = [p for p in read_track(folder) if a <= p.unix_s <= b]
     metrics = route_metrics(window, 1)
     turn = next(p for p in window if p.y <= FRONT + TOLERANCE)
     if (window[0].unix_s != a or window[-1].unix_s != b or turn.unix_s != meta["turn"]
@@ -168,9 +168,8 @@ def settings(folder, *, check_runtime=False, expected_mode="score"):
 
 def verify_indoor_cap(folder):
     """Require the loaded title options, independently of measured frame times."""
-    with (folder/"out.log").open(encoding="utf-8", errors="replace") as log:
-        fields = next((line.partition("options set: ")[2].partition(";")[0].strip().split(", ")
-                       for line in log if "options set: " in line), [])
+    fields = next((line.partition("options set: ")[2].partition(";")[0].strip().split(", ")
+                   for line in log_lines(folder/"out.log") if "options set: " in line), [])
     if ([f for f in fields if f.startswith("frame_rate=")] != [f"frame_rate={INDOOR_FPS_CAP}"]
             or [f for f in fields if f.startswith("frame_gen=")] != ["frame_gen=off"]
             or any(f.startswith("frame_generation=") and f != "frame_generation=off" for f in fields)):
@@ -188,11 +187,10 @@ def verify_native(folder, console):
     if not required <= verify_indoor_cap(folder):
         raise ValueError("runtime settings disagree with the 4K Native AA preset")
     expanded = False
-    with (folder/"err.log").open(encoding="utf-8", errors="replace") as log:
-        for line in log:
-            expanded |= "F9 performance panel initial state 2 (expanded)" in line
-            if "cannot start Smooth" in line or "reverting to Immediate" in line:
-                raise ValueError("Smooth pacer fell back to Immediate")
+    for line in log_lines(folder/"err.log"):
+        expanded |= "F9 performance panel initial state 2 (expanded)" in line
+        if "cannot start Smooth" in line or "reverting to Immediate" in line:
+            raise ValueError("Smooth pacer fell back to Immediate")
     if not expanded:
         raise ValueError("missing expanded F9 startup confirmation")
 
@@ -206,8 +204,7 @@ def score(folder):
                 or "VINT_DRIVE_NODE" in env or (folder/"fly-end.txt").exists()):
             raise ValueError("unexpected road or flight mode")
         lo, hi, route = house(folder)
-        path, = folder.glob("frames-*.csv")
-        frames = [(int(r["unix_us"]), int(r["interval_us"])) for r in read_csv(path)]
+        _, frames = presents(folder)
     else:
         from gpu_profile import flight
         workload = "flight"

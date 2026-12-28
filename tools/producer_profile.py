@@ -15,7 +15,7 @@ from pathlib import Path
 
 from gpu_profile import clock, profile_window, metrics, percentile, read, split_gap
 from sync_profile import SYNC, partition
-from task_profile import Tasks
+from task_profile import Tasks, length, merged
 
 
 @dataclass(slots=True)
@@ -238,29 +238,8 @@ def sidecar(path, lo, hi, *, bound_unpaired=False, members=False):
     for spans in data.waits.values():
         spans.sort()
     for tid, spans in data.recordings.items():
-        data.recordings[tid] = merge_recordings(spans)
+        data.recordings[tid] = merged((start, stop) for stop, start in spans)
     return data
-
-
-def merge_recordings(spans):
-    """Union of same-thread reset-to-close windows, including nested lists."""
-    out = []
-    for stop, start in sorted(spans, key=lambda v: v[1]):
-        if out and out[-1][0] >= start:
-            out[-1] = max(out[-1][0], stop), out[-1][1]
-        else:
-            out.append((stop, start))
-    return out
-
-
-def overlap(spans, start, end):
-    i = bisect_left(spans, (start,))
-    total = 0
-    while i < len(spans) and spans[i][1] < end:
-        b, a = spans[i]
-        total += max(0, min(b, end) - max(a, start))
-        i += 1
-    return total
 
 
 def clipped_waits(spans, start, end):
@@ -413,7 +392,7 @@ def describe(prefixes, data, n):
             close_lead.append(call.at-call.last_close)
             closers[str(call.closer)] += before
             list_counts[str(call.count)] += before
-            busy = overlap(data.recordings[call.closer], left, left+before)
+            busy = length(data.recordings[call.closer], left, left+before)
             windows["same_thread_open"] += busy
             windows["no_observed_open"] += before-busy
             waits, ids = clipped_waits(data.waits[call.closer], left, left+before)

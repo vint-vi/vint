@@ -10,13 +10,12 @@ records (tools/copy_profile.py). GPU ticks and CPU microseconds are distinct.
 """
 import argparse
 import bisect
-import csv
 import json
-import re
 import statistics
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from captures import lap_window, presents
 from route_report import house, presentation
 
 STAGES = ("lock plan blocked sweep begin ask_once steps preludes flush snapshots "
@@ -31,23 +30,15 @@ def profile_window(folder):
     if (folder / "fly-end.txt").exists():
         raise ValueError("mixed indoor and flight records")
     lo, hi, _ = house(folder)
-    frames, = folder.glob("frames-*.csv")
-    with frames.open(newline="") as f:
-        records = [(int(r["unix_us"]), int(r["interval_us"])) for r in csv.DictReader(f)]
+    frames, records = presents(folder)
     presentation(lo, hi, records)
     ends = [(t, d) for t, d in records if lo < t <= hi]
     return frames.with_name(frames.name.replace("frames-", "gpu-")).with_suffix(".tsv"), lo, hi, ends
 
 
 def flight(folder):
-    log = (folder / "tp-log.txt").read_text()
-    marks = re.findall(r"lap (\d+) (start|end) unix=([\d.]+)", log)
-    if [m[:2] for m in marks] != [("1", "start"), ("1", "end")] or "DEATH/RESPAWN" in log:
-        raise ValueError("expected one completed uninterrupted lap")
-    lo, hi = [round(float(m[2]) * 1e6) for m in marks]
-    frames, = folder.glob("frames-*.csv")
-    with frames.open(newline="") as f:
-        records = [(int(r["unix_us"]), int(r["interval_us"])) for r in csv.DictReader(f)]
+    lo, hi = lap_window(folder, single=True)
+    frames, records = presents(folder)
     # Match the lab convention if the hook exits in a long last interval.
     nxt = next(((t, d) for t, d in records if t > hi), None)
     if nxt and nxt[1] >= 100000 and nxt[0] - hi < nxt[1] / 2:
@@ -59,6 +50,7 @@ def flight(folder):
 
 
 def percentile(values, p):
+    """Lower order statistic. Kept as is so new reports compare with recorded ones."""
     return sorted(values)[int(p * (len(values) - 1))] if values else None
 
 

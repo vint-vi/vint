@@ -216,6 +216,69 @@ impl ConfigureValue {
     }
 }
 
+/// `ffxConfigureDescGlobalDebug`, for one effect.
+#[repr(C)]
+struct GlobalDebug {
+    header: Header,
+    effect: u64,
+    message: unsafe extern "C" fn(u32, *const u16),
+    level: u32,
+}
+
+/// `ffxDispatchDescDenoiserDebugView`.
+#[repr(C)]
+struct DebugView {
+    header: Header,
+    output: Resource,
+    size: [u32; 2],
+    mode: u32,
+    viewport: u32,
+}
+
+const ENABLE_DEBUGGING: u32 = 1;
+const ENABLE_VALIDATION: u32 = 2;
+
+/// How to create the denoiser. Only bench builds read the environment.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Setup {
+    flags: u32,
+    /// The SDK's own default if none.
+    stability: Option<f32>,
+}
+
+impl Setup {
+    fn parse(check: Option<&str>, stability: Option<&str>, view: u32, bench: bool) -> Self {
+        let mut setup = Self { flags: 0, stability: Some(0.) };
+        if bench {
+            if requested(check) {
+                setup.flags |= ENABLE_VALIDATION;
+            }
+            if view >= AMD_VIEW {
+                setup.flags |= ENABLE_DEBUGGING;
+            }
+            if stability == Some("default") {
+                setup.stability = None;
+            } else if let Some(v) = stability.and_then(|v| v.parse::<f32>().ok())
+                && (0. ..=1.).contains(&v)
+            {
+                setup.stability = Some(v);
+            }
+        }
+        setup
+    }
+
+    fn requested(channel: Surface) -> Self {
+        let var = |name| std::env::var(name).ok();
+        let view = if channel == Surface::Opaque { beer_view() } else { 0 };
+        Self::parse(
+            var("VINT_RAY_CHECK").as_deref(),
+            var("VINT_RAY_STABILITY").as_deref(),
+            view,
+            cfg!(feature = "bench"),
+        )
+    }
+}
+
 struct Denoiser {
     api: &'static ffx::Api,
     handle: ffx::Context,
@@ -233,7 +296,7 @@ impl Drop for Denoiser {
 }
 
 impl Denoiser {
-    fn create(size: [u32; 2]) -> Result<Self, String> {
+    fn create(size: [u32; 2], setup: Setup) -> Result<Self, String> {
         ffx::prepare().inspect_err(|_| NO_PROVIDER.store(true, Ordering::Relaxed))?;
         let api = ffx::api().ok_or("FidelityFX API unavailable")?;
         let mut backend = ffx::backend().ok_or("no DX12 backend")?;
@@ -246,13 +309,26 @@ impl Denoiser {
             version_id: provider,
         };
         backend.header.next = &mut version.header;
+        if setup.flags & ENABLE_VALIDATION != 0 {
+            let debug = GlobalDebug {
+                header: Header::new(7), // FFX_API_CONFIGURE_DESC_TYPE_GLOBALDEBUG
+                effect: EFFECT,
+                message: crate::fsr::message,
+                level: u32::MAX >> 4, // FFX_API_CONFIGURE_GLOBALDEBUG_LEVEL_VERBOSE
+            };
+            // SAFETY: a global setting takes no context. The callback is static.
+            let rc = unsafe { (api.configure)(null_mut(), &debug.header) };
+            if rc != ffx::OK {
+                tracing::warn!("Ray Regeneration validation has no message output ({rc:#x})");
+            }
+        }
         let mut desc = Create {
             header: Header::new(EFFECT | 1),
             version: VERSION,
             max_size: size,
             signals: INDIRECT_SPECULAR,
             checkerboard: 0,
-            flags: 0,
+            flags: setup.flags,
         };
         desc.header.next = &mut backend.header;
         let mut handle = null_mut();
@@ -272,38 +348,50 @@ impl Denoiser {
         };
         // SAFETY: valid context and matching SDK query structure.
         let rc = unsafe { (api.query)(&mut ctx.handle, &mut actual.header) };
-        if rc != ffx::OK || (actual.id != provider && (actual.id != 0 || !actual.name.is_null())) {
+        // With validation on, the provider refuses that query as malformed.
+        const REFUSED: u32 = 6; // FFX_API_RETURN_ERROR_PARAMETER
+        let answered =
+            rc == ffx::OK || (rc == REFUSED && setup.flags & ENABLE_VALIDATION != 0);
+        if !answered || (actual.id != provider && (actual.id != 0 || !actual.name.is_null())) {
             return Err(format!(
                 "unexpected denoiser provider {:#x} (query {rc:#x})",
                 actual.id
             ));
         }
-        let mut max_radiance = 0.0;
-        let mut q = DefaultValue {
-            header: Header::new(EFFECT | 0x81),
-            key: 3, // FFX_API_CONFIGURE_DENOISER_KEY_MAX_RADIANCE
-            count: 1,
-            data: &mut max_radiance,
+        let mut default = |key| {
+            let mut value = 0.0f32;
+            let mut q = DefaultValue {
+                header: Header::new(EFFECT | 0x81),
+                key,
+                count: 1,
+                data: &mut value,
+            };
+            // SAFETY: each key read here returns one float into `value`.
+            let rc = unsafe { (api.query)(&mut ctx.handle, &mut q.header) };
+            (rc, value)
         };
-        // SAFETY: key 3 returns one float into the stack storage above.
-        let rc = unsafe { (api.query)(&mut ctx.handle, &mut q.header) };
+        // FFX_API_CONFIGURE_DENOISER_KEY_MAX_RADIANCE and _STABILITY_BIAS
+        let (rc, max_radiance) = default(3);
+        let (_, stability_default) = default(2);
         if rc != ffx::OK || !valid_default(max_radiance) {
             return Err(format!("denoiser configuration unavailable ({rc:#x})"));
         }
         // Half-resolution rays cover 2x2 lighting pixels. At the default
         // bias the provider smooths even stationary mirror detail across
         // many such cells. Use the responsive end of the SDK control.
-        let stability = 0.0;
-        let cfg = ConfigureValue::stability(&stability);
-        // SAFETY: the configuration holds a live float through this call.
-        let rc = unsafe { (api.configure)(&mut ctx.handle, &cfg.header) };
-        if rc != ffx::OK {
-            return Err(format!("denoiser stability configuration failed ({rc:#x})"));
+        if let Some(stability) = setup.stability {
+            let cfg = ConfigureValue::stability(&stability);
+            // SAFETY: the configuration holds a live float through this call.
+            let rc = unsafe { (api.configure)(&mut ctx.handle, &cfg.header) };
+            if rc != ffx::OK {
+                return Err(format!("denoiser stability configuration failed ({rc:#x})"));
+            }
         }
         tracing::info!(
             ?size,
             max_radiance,
-            stability,
+            ?setup,
+            stability_default,
             "Ray Regeneration 1.2.1 provider {provider:#x} ready"
         );
         Ok(ctx)
@@ -450,8 +538,10 @@ pub(crate) enum Surface {
 }
 
 // Keep the previous guided resolve available at both grid sizes, with the
-// same rough-surface setting. Views 2 through 9 are bench inspections.
+// same rough-surface setting. Views 2 through 9 are bench inspections. From
+// `AMD_VIEW` up come the SDK's own: its overview, then each viewport.
 const BEER_BASELINE: u32 = 10;
+const AMD_VIEW: u32 = 11;
 
 fn beer_view() -> u32 {
     static VIEW: LazyLock<u32> = LazyLock::new(|| {
@@ -472,6 +562,12 @@ fn parse_beer_view(value: Option<&str>, bench: bool) -> u32 {
         Some("distance") if bench => 8,
         Some("normal") if bench => 9,
         Some("baseline") => BEER_BASELINE,
+        Some("amd") if bench => AMD_VIEW,
+        Some(v) if bench => v
+            .strip_prefix("amd-")
+            .and_then(|n| n.parse::<u32>().ok())
+            .filter(|&n| n < 12) // FFX_API_DENOISER_DEBUG_VIEW_MAX_VIEWPORTS
+            .map_or(0, |n| AMD_VIEW + 1 + n),
         _ => 0,
     }
 }
@@ -578,19 +674,31 @@ struct Work {
     images: gpu::Images,
     kernels: gpu::Kernels,
     full: [u32; 2],
+    view: u32,
     sdk: Mutex<Denoiser>,
 }
 
 impl Work {
     fn new(full: [u32; 2], channel: Surface) -> Result<Self, String> {
+        Self::with(full, channel, Setup::requested(channel), beer_view())
+    }
+
+    fn with(
+        full: [u32; 2],
+        channel: Surface,
+        setup: Setup,
+        view: u32,
+    ) -> Result<Self, String> {
         let device = &crate::host::host().ok_or("host unavailable")?.device;
         let kernels = gpu::Kernels::create(device, channel)?;
-        let sdk = Mutex::new(Denoiser::create(channel.extent(full))?);
-        let images = gpu::Images::create(device, full, channel).map_err(|e| e.to_string())?;
+        let sdk = Mutex::new(Denoiser::create(channel.extent(full), setup)?);
+        let images = gpu::Images::create(device, full, channel, setup.flags & ENABLE_DEBUGGING != 0)
+            .map_err(|e| e.to_string())?;
         Ok(Self {
             images,
             kernels,
             full,
+            view,
             sdk,
             channel,
         })
@@ -632,6 +740,24 @@ impl Work {
             frame: frame as u32,
             flags: NON_ENCODED_ALBEDO | if reset { RESET } else { 0 },
         };
+        let mut debug = imgs.debug.as_ref().map(|output| {
+            // SAFETY: a private image of this work, read last by an earlier resolve.
+            unsafe { list.list.ResourceBarrier(&[crate::host::transition(
+                output,
+                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+                D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+            )]) };
+            DebugView {
+                header: Header::new(EFFECT | 0x42),
+                output: ffx::resource(output, ffx::STATE_UNORDERED_ACCESS),
+                size: self.full,
+                mode: u32::from(self.view > AMD_VIEW),
+                viewport: self.view.saturating_sub(AMD_VIEW + 1),
+            }
+        });
+        if let Some(debug) = &mut debug {
+            signal.header.next = &mut debug.header;
+        }
         desc.header.next = &mut signal.header;
         let mut sdk = self.sdk.lock().unwrap_or_else(|e| e.into_inner());
         // SAFETY: matching C layouts, on an open direct list. The list keeps
@@ -644,7 +770,14 @@ impl Work {
                 &imgs.filtered,
                 D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                 D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-            )])
+            )]);
+            if let Some(output) = &imgs.debug {
+                list.list.ResourceBarrier(&[crate::host::transition(
+                    output,
+                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                    D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+                )]);
+            }
         };
         rc
     }
@@ -821,8 +954,9 @@ impl Tables {
 
     // The late passes consume both the unfiltered radiance and the ray
     // metadata. The two paths have distinct geometry and no dependency on
-    // the opaque G-buffer behind the reflective surface.
-    fn late(&self, channel: Surface) -> Option<(Vec<Input>, Input, Camera)> {
+    // the opaque G-buffer behind the reflective surface. The last value tells
+    // whether glass has the velocity and depth its title resolve reads.
+    fn late(&self, channel: Surface) -> Option<(Vec<Input>, Input, Camera, bool)> {
         let (colour, target, packet) = match channel {
             Surface::Water => (13, 16, 19),
             Surface::Glass => (14, 17, 20),
@@ -847,7 +981,23 @@ impl Tables {
         {
             return None;
         }
-        Some((inputs, out, self.camera(full, packet)?))
+        let mut moving = false;
+        if channel == Surface::Glass {
+            let behind = [(66, DXGI_FORMAT_R16G16_FLOAT), (94, DXGI_FORMAT_R32_FLOAT)]
+                .map(|(entry, format)| self.image(0, entry, false, format));
+            moving = behind.iter().all(|v| v.as_ref().is_some_and(|v| v.extent == full));
+            for found in behind {
+                // Keep every declared slot valid. The shader reads neither
+                // substitute, as the flag keeps it to camera motion.
+                let input = found.filter(|_| moving).unwrap_or_else(|| Input {
+                    id: inputs[0].id,
+                    texture: inputs[0].texture.clone(),
+                    extent: inputs[0].extent,
+                });
+                inputs.push(input);
+            }
+        }
+        Some((inputs, out, self.camera(full, packet)?, moving))
     }
 }
 
@@ -860,7 +1010,7 @@ impl State {
             self.last = None;
             return false;
         }
-        let (src, packet, target) = if channel == Surface::Opaque {
+        let (src, packet, target, moving) = if channel == Surface::Opaque {
             let Some(src) = t.inputs() else {
                 fail(channel, "unrecognised input footprint");
                 return false;
@@ -869,13 +1019,13 @@ impl State {
                 fail(channel, "unrecognised camera");
                 return false;
             };
-            (Vec::from(src), camera, None)
+            (Vec::from(src), camera, None, false)
         } else {
-            let Some((src, out, camera)) = t.late(channel) else {
+            let Some((src, out, camera, moving)) = t.late(channel) else {
                 fail(channel, "unrecognised reflection resolve");
                 return false;
             };
-            (src, camera, Some(out))
+            (src, camera, Some(out), moving)
         };
         let full = src[0].extent.map(|v| 2 * v);
         if self.work.as_ref().is_none_or(|w| w.full != full) {
@@ -910,9 +1060,11 @@ impl State {
         let (frames, blend) = history_blend(self.history_frames, reset);
         let mut constants = packet.constants(&old, full);
         constants[22] = blend.to_bits();
-        if channel.raw() {
-            constants[23] = beer_view();
-        }
+        constants[23] = match channel {
+            Surface::Opaque => work.view,
+            Surface::Water => 0,
+            Surface::Glass => moving.into(),
+        };
         let source = src.iter().map(|s| &s.texture.texture).collect::<Vec<_>>();
         bindings.prepare(list, &work.kernels, &work.images, &constants, &source);
         list.hold(Box::new((work.clone(), bindings.clone(), src)));
@@ -938,7 +1090,8 @@ impl State {
                     beer_detail = beer_detail(),
                     beer_full = channel.full_rate(),
                     beer_rough = channel.raw() && rough_enabled(),
-                    beer_view = constants[23],
+                    beer_view = work.view,
+                    object_motion = channel == Surface::Opaque || moving,
                     "Ray Regeneration recorded indirect specular"
                 );
             }
@@ -1233,6 +1386,10 @@ impl Camera {
         v
     }
 }
+
+#[cfg(test)]
+#[path = "ray_regeneration/denoiser_tests.rs"]
+mod denoiser_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1588,6 +1745,9 @@ mod tests {
         assert_eq!(setting.key, 2);
         assert_eq!(setting.count, 1);
         assert_eq!(setting.data, &level as *const f32);
+        assert_eq!(size_of::<GlobalDebug>(), 40);
+        assert_eq!(size_of::<DebugView>(), 80);
+        assert_eq!(offset_of!(DebugView, size), 64);
         assert_eq!(size_of::<Dispatch>(), 448);
         assert_eq!(offset_of!(Dispatch, linear_depth), 24);
         assert_eq!(offset_of!(Dispatch, normals), 120);
@@ -1598,6 +1758,26 @@ mod tests {
         assert_eq!(offset_of!(Dispatch, bounds), 424);
         assert_eq!(offset_of!(Dispatch, render_size), 432);
         assert_eq!(offset_of!(Dispatch, flags), 444);
+    }
+
+    #[test]
+    fn only_bench_builds_take_sdk_diagnostics() {
+        let normal = Setup { flags: 0, stability: Some(0.) };
+        let view = parse_beer_view(Some("amd-11"), true);
+        assert_eq!(view, AMD_VIEW + 12);
+        assert_eq!(parse_beer_view(Some("amd"), true), AMD_VIEW);
+        for bad in ["amd-12", "amd-", "amd-x", "other"] {
+            assert_eq!(parse_beer_view(Some(bad), true), 0);
+        }
+        assert_eq!(parse_beer_view(Some("amd-1"), false), 0);
+        assert_eq!(Setup::parse(Some("1"), Some("0.5"), view, false), normal);
+        assert_eq!(Setup::parse(None, None, 0, true), normal);
+        let all = Setup::parse(Some("1"), Some("0.5"), view, true);
+        assert_eq!(all, Setup { flags: 3, stability: Some(0.5) });
+        assert_eq!(Setup::parse(None, Some("default"), 0, true).stability, None);
+        for bad in ["-1", "NaN", "2", ""] {
+            assert_eq!(Setup::parse(None, Some(bad), 0, true), normal);
+        }
     }
 
     #[test]

@@ -327,7 +327,7 @@ static FAILED: AtomicU64 = AtomicU64::new(0);
 static SKIPPED: AtomicU64 = AtomicU64::new(0);
 
 /// The runtime's messages, the first 50.
-unsafe extern "C" fn message(kind: u32, text: *const u16) {
+pub(crate) unsafe extern "C" fn message(kind: u32, text: *const u16) {
     static SAID: AtomicU64 = AtomicU64::new(0);
     if text.is_null() || SAID.fetch_add(1, Relaxed) >= 50 {
         return;

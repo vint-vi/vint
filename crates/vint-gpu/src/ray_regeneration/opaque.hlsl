@@ -10,6 +10,7 @@ cbuffer Adapter : register(b0) {
     float4 previousYAxis;
     float2 previousFocal;
     float historyBlend;
+    // The VINT_RAY_VIEW choice. For glass, whether title velocity is bound.
     uint beerView;
     float4 viewX;
     float4 viewY;
@@ -39,6 +40,33 @@ float3 unpackNormal(float2 uv) {
 
 float2 oct12(uint bits) {
     return (uint2(bits, bits >> 12) & 4095u) * (1.0 / 4095.0);
+}
+
+// AMD's fit of the GGX directional albedo, from its denoiser guide. `f0` is the
+// reflectance at normal incidence and `nov` the cosine of the view angle.
+float3 specularGuide(float3 f0, float rough, float nov) {
+    float a = rough * rough;
+    nov = saturate(nov);
+    float4 x = float4(1.0, nov, nov * nov, nov * nov * nov);
+    float4 y = float4(1.0, a, a * a, a * a * a);
+    const float2x2 m1 = float2x2(0.99044, -1.28514, 1.29678, -0.755907);
+    const float3x3 m2 = float3x3(1.0, 2.92338, 59.4188, 20.3225, -27.0302, 222.592,
+                                 121.563, 626.13, 316.627);
+    const float2x2 m3 = float2x2(0.0365463, 3.32707, 9.0632, -9.04756);
+    const float3x3 m4 = float3x3(1.0, 3.59685, -1.36772, 9.04401, -16.3174, 9.22949,
+                                 5.56589, 19.7886, -20.2123);
+    float bias = dot(mul(m1, x.xy), y.xy) / dot(mul(m2, x.xyw), y.xyw);
+    float scale = dot(mul(m3, x.xy), y.xy) / dot(mul(m4, x.xzw), y.xyw);
+    bias *= saturate(f0.g * 50.0); // no reflection from a material without any
+    return saturate(f0 * max(scale, 0.0) + max(bias, 0.0));
+}
+
+// Title velocity belongs to the opaque surface behind a pane. As the title's own
+// glass history does (34992f2b65a789a5), follow it only when that surface lies
+// within an eighth of its distance, such as a cabin behind its window.
+float2 glassMotion(float2 camera, float2 object, float paneZ, float behindZ) {
+    bool attached = abs(behindZ - paneZ) < 0.125 * max(behindZ, 0.001);
+    return attached && all(isfinite(object)) ? object : camera;
 }
 
 #ifdef BEER_RAW
@@ -104,6 +132,8 @@ Texture2D<float> geometryDepth : register(t3);
 Texture2D<float4> surface : register(t4);
 #elif defined(GLASS)
 Texture2D<uint2> pane : register(t3);
+Texture2D<float2> velocity : register(t4);
+Texture2D<float> behindDepth : register(t5);
 #else
 Texture2D<float> rayDepth : register(t3);
 Texture2D<float2> velocity : register(t4);
@@ -254,12 +284,11 @@ void main(uint2 p : SV_DispatchThreadID) {
     d = found ? selectedHit : 0;
 #endif
     float3 raw = radiance[ray];
-    float2 uv = oct12(code);
-    float4 s = guides(samplePixel);
-#ifdef BEER_RAW
-    // Use the traced receiver's G-buffer normal. The packed vector is a sampled
+    // Use the traced receiver's own normal. The packed vector is a sampled
     // facet, which departs from the surface normal as roughness grows.
-    uv = s.xy;
+    float4 s = guides(samplePixel);
+    float2 uv = s.xy;
+#ifdef BEER_RAW
 #ifdef BEER_FULL
     owners[r] = owned ? 1u : 0u;
 #else
@@ -279,6 +308,7 @@ void main(uint2 p : SV_DispatchThreadID) {
 #if defined(WATER) || defined(GLASS)
     // Reproject the camera-relative surface. The late alpha velocity
     // pass has not executed yet. Depth discontinuities are rejected.
+    // The title's water resolve binds no velocity, so waves keep this.
     float2 previous = float2(dot(pos, previousXAxis),dot(pos, previousYAxis));
     float2 mv = previous * previousFocal * float2(0.5,-0.5) / max(-previousZ,0.01)
               + 0.5 - screen;
@@ -286,6 +316,10 @@ void main(uint2 p : SV_DispatchThreadID) {
     float3 f0 = 0.0204;
 #else
     float3 f0 = 0.04;
+    [branch] if (beerView != 0) {
+        float behind = reversedZ.y / max(1.e-8, abs(behindDepth[samplePixel]) + reversedZ.x);
+        mv = glassMotion(mv, velocity[samplePixel] / float2(fullSize), z, behind);
+    }
 #endif
 #else
     float2 mv = velocity[samplePixel] / float2(fullSize);
@@ -306,11 +340,10 @@ void main(uint2 p : SV_DispatchThreadID) {
     float3 q = encoded * encoded;
     float3 f0 = q * (2.0 - q);
 #endif
-    // Schlick approximation for the guide only. The game's lighting
-    // pass still applies its original BRDF to unmodulated radiance.
+    // For the guide only. The game's lighting pass still applies its
+    // original BRDF to unmodulated radiance.
     float3 view = -normalize(viewX.xyz*pos.x + viewY.xyz*pos.y + viewZ.xyz*pos.z);
-    float grazing = 1.0 - saturate(dot(n, view));
-    float3 specular = lerp(f0, 1.0, grazing*grazing*grazing*grazing*grazing);
+    float3 specular = specularGuide(f0, s.z, dot(n, view));
 #ifdef BEER_RAW
     bool usable = code != 0xffffffffu && (code & 0x20000000u) == 0 &&
         isfinite(d) && d != 0.0 && all(samplePixel < fullSize);
@@ -318,11 +351,11 @@ void main(uint2 p : SV_DispatchThreadID) {
 #else
     bool usable = traced(code,d);
 #endif
-#ifdef BEER_RAW
-    // The low 24 bits encode a sampled facet, not the receiver normal.
     bool guideValid = s.w > 0 && all(isfinite(s)) && s.z >= 0 && s.z <= 1;
-#else
-    bool guideValid = dot(n, unpackNormal(s.xy)) > 0.90;
+#if defined(WATER) || defined(GLASS)
+    // These grids store no traced depth to compare. A facet far from the
+    // surface normal shows a ray that belongs to something else.
+    guideValid = guideValid && dot(n, unpackNormal(oct12(code))) > 0.90;
 #endif
     bool valid = usable && z > 0.02 && z < 10000.0 &&
         abs(s.w - z) <= max(0.01, z * 0.02) &&
@@ -351,9 +384,12 @@ RWTexture2D<float4> replacement : register(u0);
 RWTexture2D<float4> audit : register(u1);
 #endif
 
+#if defined(AUDIT) && !defined(BEER_ROUGH)
+Texture2D<float4> amdView : register(t7);
+#endif
+
 #ifdef BEER_RAW
 Texture2D<uint> owners : register(t6);
-
 
 static const float3 BEER_LUMA = float3(0.2126, 0.7152, 0.0722);
 static const int2 BEER_RING[8] = {
@@ -676,9 +712,12 @@ void main(uint2 p : SV_DispatchThreadID) {
     float2 response = !guided ? float2(0.20, 0.60) :
                       (direct ? float2(0.55, 1.0) : float2(0.35, 0.80));
 #else
-    confidence *= 1.0 - smoothstep(0.048,0.12,g.z);
-    // Opaque rays have a denser grid and title velocity.
-    const float2 response = float2(0.20, 0.60);
+    // Opaque rays have a denser grid, true normals and title velocity. Allow
+    // what the guided resolve allows a neighbour. "legacy" keeps the old limits.
+    bool strict = beerView == 1;
+    confidence *= strict ? 1.0 - smoothstep(0.048, 0.12, g.z)
+                         : 1.0 - smoothstep(0.065, 0.20, g.z);
+    float2 response = strict ? float2(0.20, 0.60) : float2(0.35, 0.80);
 #endif
     // Full confidence through response.x, then a smooth rolloff. Weight
     // absolute RGB disagreement to catch colour shifts and use relative
@@ -725,6 +764,9 @@ void main(uint2 p : SV_DispatchThreadID) {
     if (beerView == 8) colour = log2(1.0 + noisy[q].w) * (RADIANCE_UNIT / 16.0);
     if (beerView == 9) colour = (0.5 + 0.5 * n) * RADIANCE_UNIT;
     if (beerView >= 2 && beerView <= 9) colour = all(isfinite(colour)) ? clamp(colour, 0.0, 65504.0) : 0;
+#endif
+#if defined(AUDIT) && !defined(BEER_ROUGH) && !defined(WATER) && !defined(GLASS)
+    if (beerView >= 11) colour = saturate(amdView[p].rgb) * RADIANCE_UNIT;
 #endif
     replacement[p] = float4(colour,1);
 #ifdef AUDIT

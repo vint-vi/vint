@@ -193,6 +193,8 @@ pub(super) struct Images {
     previous: Option<ID3D12Resource>,
     rough: Option<[ID3D12Resource; 2]>,
     pub(super) filtered: ID3D12Resource,
+    /// The SDK's debug view, for a bench inspection.
+    pub(super) debug: Option<ID3D12Resource>,
     pub(super) colour: ID3D12Resource,
     #[cfg(feature = "bench")]
     pub(super) samples: ID3D12Resource,
@@ -203,6 +205,7 @@ impl Images {
         device: &ID3D12Device,
         full: [u32; 2],
         channel: Surface,
+        debug: bool,
     ) -> WinResult<Self> {
         let ray = channel.extent(full);
         let input = || image(device, ray, HALF, READ);
@@ -228,6 +231,7 @@ impl Images {
                 .then(|| image(device, ray, DXGI_FORMAT_R32_UINT, READ))
                 .transpose()?,
             filtered: input()?,
+            debug: debug.then(|| image(device, full, HALF, READ)).transpose()?,
             colour: image(device, full, HALF, LIGHT)?,
             #[cfg(feature = "bench")]
             samples: image(
@@ -278,6 +282,8 @@ impl Bindings {
                 device.CreateUnorderedAccessView(offset, None, None, at(9 + 7));
                 device.CreateShaderResourceView(offset, None, at(17 + 7));
                 device.CreateShaderResourceView(prior, None, at(17 + 8));
+            } else if let Some(debug) = &images.debug {
+                device.CreateShaderResourceView(debug, None, at(17 + 7));
             }
             let i = &images.inputs;
             for (slot, r) in [&i[0], &i[2], &i[4], &images.filtered, &i[5]]

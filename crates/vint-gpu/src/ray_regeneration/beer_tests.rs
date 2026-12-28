@@ -96,6 +96,41 @@ void main(uint3 id : SV_DispatchThreadID) {
 
 #[test]
 #[ignore = "requires a D3D12 device"]
+fn guides_account_for_roughness_and_attached_motion() -> WinResult<()> {
+    let source = concat!(
+        "#define RESOLVE 1\n#define main unusedResolve\n",
+        include_str!("opaque.hlsl"),
+        r#"
+#undef main
+RWByteAddressBuffer results : register(u3);
+[numthreads(1,1,1)]
+void main(uint3 id : SV_DispatchThreadID) {
+    float one = 1 + id.x;
+    results.Store4(0,asuint(float4(specularGuide(0.04,0,one).x,specularGuide(0.04,0,0.1*one).x,
+        specularGuide(0.04,0.6,0.1*one).x,specularGuide(0,0.3,0.1*one).x)));
+    results.Store4(16,asuint(float4(specularGuide(1,0.02,one).x,specularGuide(1,1,one).x,
+        specularGuide(1,0.5,0).x,specularGuide(1,1,0).x)));
+    float2 camera = 0.25*one, object = 0.5;
+    results.Store4(32,asuint(float4(glassMotion(camera,object,8,8.5).x,
+        glassMotion(camera,object,8,12).x,glassMotion(camera,object,8,65504).x,
+        glassMotion(camera,asfloat(0x7f800000),8,8).x)));
+    results.Store4(48,0);
+    results.Store4(64,0);
+}
+"#
+    );
+    let v = read_probe(compile_source(source).unwrap())?;
+    assert!((v[0] - 0.04).abs() < 0.02, "a mirror head-on keeps f0: {v:?}");
+    assert!(v[1] > 0.3 && v[2] < 0.6 * v[1], "roughness removes the grazing peak: {v:?}");
+    assert_eq!(v[3], 0.);
+    assert!(v[4] > 0.95 && v[5] < 0.8 * v[4], "{v:?}");
+    assert!(v.iter().all(|x| (0. ..=1.).contains(x)), "{v:?}");
+    assert_eq!(v[8..12], [0.5, 0.25, 0.25, 0.25]);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a D3D12 device"]
 fn beer_detail_resolves_edges_without_reinjecting_speckles() -> WinResult<()> {
     let source = concat!(
         "#define BEER_DETAIL 1\n#define RESOLVE 1\n#define main unusedResolve\n",

@@ -57,7 +57,7 @@ fn draw(h: &Host, paired: bool) -> Vec<u32> {
         Flags: D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL,
         ..Default::default()
     };
-    let target = crate::dlssfg::texture(&desc, D3D12_RESOURCE_STATE_COMMON).unwrap();
+    let target = crate::framegen::texture(&desc, D3D12_RESOURCE_STATE_COMMON).unwrap();
     let title = ResourceDesc {
         dimension: desc.Dimension.0 as u32,
         alignment: 0,

@@ -4343,7 +4343,7 @@ impl State {
     }
 
     /// Something not of ours recorded into `list` and left it in a state of
-    /// its own (NGX, `crate::dlss`): as for a new list ([`Self::replay`]),
+    /// its own (FSR, `crate::fsr`): as for a new list ([`Self::replay`]),
     /// the next draw or dispatch sets the heaps, root signatures and
     /// pipeline, and the fixed-function state the title set is set again.
     pub(crate) fn after_foreign(&mut self, list: &HostList) {

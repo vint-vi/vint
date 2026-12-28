@@ -1,14 +1,14 @@
 //! Intel XeSS frame generation (`VINT_XESS_FG=<2..4>`, the multiplier: 2x to 4x, within what the card offers) from
-//! Intel's `libxess_fg.dll` and `libxell.dll` in `VINT_XESS_PATH`. Unlike [`crate::dlssfg`], whose own pacer shows
+//! Intel's `libxess_fg.dll` and `libxell.dll` in `VINT_XESS_PATH`. Unlike [`crate::framegen`], whose own pacer shows
 //! the frames it generates, XeSS FG is a swap chain: Intel's proxy is made in place of ours ([`swap_chain`]) and
 //! generates and paces the frames itself at each present. It needs Intel's latency library (XeLL) beside it, whose
 //! markers carry each frame's present id.
 //!
-//! Each frame's inputs are the ones the upscaler's dispatch gives frame generation ([`crate::dlssfg::dispatched`]:
+//! Each frame's inputs are the ones the upscaler's dispatch gives frame generation ([`crate::framegen::dispatched`]:
 //! our copies of its depth and motion vectors, its jitter and motion-vector scale, the camera), tagged on the list
 //! that copies the frame into the back buffer ([`tag`]), with the picture before the title's interface planes as the
-//! HUD-less picture: the interface is kept out of the generated frames. Works with any upscaler of the layer's (FSR,
-//! XeSS, DLSS), not with the title's own (no dispatch of ours gives the inputs).
+//! HUD-less picture: the interface is kept out of the generated frames. Works with the layer's FSR
+//! upscaling, not with the title's own (no dispatch of ours gives the inputs).
 
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr::{null, null_mut};
@@ -504,7 +504,7 @@ pub(crate) fn tag(
         set_enabled(api, r, false);
         return None;
     }
-    let Some(input) = crate::dlssfg::take_for_xefg() else {
+    let Some(input) = crate::framegen::take_for_xefg() else {
         COUNTS[NO_INPUTS].fetch_add(1, Relaxed);
         set_enabled(api, r, false);
         return None;
@@ -544,7 +544,7 @@ pub(crate) fn tag(
             incoming_state: state.0,
         }
     };
-    let rest = crate::dlssfg::XEFG_INPUT_STATE;
+    let rest = crate::framegen::XEFG_INPUT_STATE;
     let (view, projection) = input
         .camera
         .map_or((IDENTITY, IDENTITY), |(v, p)| (flat(v), flat(p)));

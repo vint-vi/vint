@@ -275,7 +275,7 @@ pub struct WatchedRings {
 /// The title's viewport records (`g_frame_viewports_q`), from which its
 /// post-processing pass takes the planes and the field of view it gives
 /// its upscaler: the camera of the frame being drawn, for frame generation
-/// (`vint_gpu::dlssfg`).
+/// (`vint_gpu::framegen`).
 #[derive(Debug, Clone, Copy)]
 pub struct Viewports {
     /// Offset in the image of the records, and the size of one.
@@ -363,7 +363,7 @@ pub struct RangeAllocator {
     pub unlock_fn: usize,
 }
 
-/// The title's pick of its upscaler (`VINT_UPSCALER`, `vint_gpu::dlss`).
+/// The title's pick of its upscaler (`VINT_UPSCALER`, `vint_gpu::upscale`).
 #[derive(Debug, Clone, Copy)]
 pub struct UpscalerMode {
     /// `frame_upscaler_pick_mode() -> u32`: 7 (FidelityFX) when the device

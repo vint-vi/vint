@@ -171,7 +171,7 @@ fn classify(name: &str) -> &'static str {
     let label = name.to_ascii_lowercase();
     let has = |keys: &[&str]| keys.iter().any(|key| label.contains(key));
     if label.starts_with("layer:") {
-        if has(&["fsr", "nis sharpening"]) {
+        if has(&["fsr"]) {
             "layer upscaling"
         } else if has(&["barrier"]) {
             "layer barriers"

@@ -315,7 +315,7 @@ mod tests {
                 Proxy::create(&factory, &queue, window, &desc, Preference::Fsr4).unwrap();
             let read = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
             let texture = |[w, h]: [u32; 2], fmt| {
-                crate::dlssfg::texture(
+                crate::framegen::texture(
                     &D3D12_RESOURCE_DESC {
                         Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
                         Width: w.into(),

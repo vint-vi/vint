@@ -86,7 +86,7 @@ fn compare(h: &Host, source_format: DXGI_FORMAT, opaque_first: bool) {
     let dst = D3D12_RESOURCE_STATE_COPY_DEST;
     let src = D3D12_RESOURCE_STATE_COPY_SOURCE;
     let texture = |format| {
-        crate::dlssfg::texture(
+        crate::framegen::texture(
             &D3D12_RESOURCE_DESC {
                 Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
                 Width: WIDTH.into(),

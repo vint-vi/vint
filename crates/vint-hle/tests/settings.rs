@@ -42,7 +42,8 @@ fn pad_and_hud_changes_follow_the_loaded_settings_file() {
     .unwrap();
     // The PS5 Pro overlay changes the actual title block, leaves explicit
     // choices intact, and disappears when the same file loads on Series X.
-    let ini = "[picture]\nframe_rate = 117\nhdr_ui_white = 180\nhdr_tonemap = psychov\n[untested]\nlighting_quality = medium\nbvh_quality = default\n";
+    // The first four values were saved while DLSS and Reflex were options.
+    let ini = "[picture]\nupscaler = dlss\nframe_generator = dlss\nframe_generation = off\nreflex = boost\nframe_rate = 117\nhdr_ui_white = 180\nhdr_tonemap = psychov\n[untested]\nlighting_quality = medium\nbvh_quality = default\n";
     fs::write(&first, ini).unwrap();
     let block = |pro| {
         settings::load_profile(first.clone(), pro);
@@ -63,6 +64,7 @@ fn pad_and_hud_changes_follow_the_loaded_settings_file() {
     assert_eq!(stock[0x4bc], 0);
     assert_eq!(stock[0x4f8], 0);
     assert_eq!(fs::read_to_string(&first).unwrap(), ini);
+    assert_eq!(vint_gpu::upscale::asked_upscaler_now(), None);
 
     settings::load(first.clone());
     assert_eq!(padcfg::layout(), 2);
@@ -79,10 +81,10 @@ fn pad_and_hud_changes_follow_the_loaded_settings_file() {
     ] {
         press(key);
     }
-    assert_eq!(vint_gpu::dlssfg::reserve_status(), Some(false));
+    assert_eq!(vint_gpu::framegen::reserve_status(), Some(false));
     assert!(fs::read_to_string(&first).unwrap().contains("fg_reserve = on"));
     settings::load(first.clone());
-    assert_eq!(vint_gpu::dlssfg::reserve_status(), Some(false));
+    assert_eq!(vint_gpu::framegen::reserve_status(), Some(false));
     // Picture -> Experiments -> Pad -> Vibration.
     for key in [
         TOGGLE, PREV_PAGE, PREV_PAGE, DOWN, DOWN, CONFIRM, RIGHT, CONFIRM, TOGGLE,

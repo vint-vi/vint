@@ -1166,7 +1166,7 @@ mod copy {
             return record(host, &copy.list, back, format, width, height);
         }
         let source = original.filter(|texture| {
-            crate::dlssfg::generated_each() == 0
+            crate::framegen::generated_each() == 0
                 && !crate::xefg::can_run()
                 && composite::source_matches(texture, back, format, [width, height])
         });

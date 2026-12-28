@@ -273,23 +273,22 @@ impl<W: Write> Log<W> {
             .as_ref()
             .and_then(|c| c.submitter.as_ref())
             .map(|b| b.percent));
-        let sizes = crate::dlss::sizes();
-        let up = match crate::dlss::upscaler() {
-            crate::dlss::FSR => "FSR",
-            crate::dlss::DLSS => "DLSS",
-            crate::dlss::XESS => "XeSS",
+        let sizes = crate::upscale::sizes();
+        let up = match crate::upscale::upscaler() {
+            crate::upscale::FSR => "FSR",
             _ => "title",
         };
         let running = crate::fsr::running_version().unwrap_or_default();
         let fsr = version(&running);
-        let fg = match crate::dlssfg::running() {
-            Some(crate::dlssfg::Generator::Fsr) => "FSR",
-            Some(crate::dlssfg::Generator::Dlss) => "DLSS",
-            _ if crate::xefg::presents() => "XeSS",
-            _ => "off",
+        let fg = if crate::framegen::generated_each() != 0 {
+            "FSR"
+        } else if crate::xefg::presents() {
+            "XeSS"
+        } else {
+            "off"
         };
         let multiplier =
-            crate::xefg::status().map_or_else(|| 1 + crate::dlssfg::generated_each(), |(_, n)| n);
+            crate::xefg::status().map_or_else(|| 1 + crate::framegen::generated_each(), |(_, n)| n);
         use crate::picture::{Effect::*, active};
         let [dof, vignette, taa, haze] = [DepthOfField, Vignette, TemporalAa, HeatHaze].map(active);
         let rr = crate::ray_regeneration::enabled();

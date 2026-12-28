@@ -1,5 +1,5 @@
 //! Live frame pacing preference and the single outstanding native present.
-use crate::dlssfg::smooth::Clock;
+use crate::framegen::smooth::Clock;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 use std::sync::{OnceLock, mpsc};
 use std::time::{Duration, Instant};

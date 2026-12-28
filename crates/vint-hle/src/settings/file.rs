@@ -174,7 +174,7 @@ fn localize_start_reason(why: &str) -> &str {
         "no hook of the condition of the settings manager's update" => {
             "setting.start_reason.no_update_hook"
         }
-        "neither DLSS nor FSR is there, or no hook of the title's frame reset" => {
+        "FSR is not there, or no hook of the title's frame reset" => {
             "setting.start_reason.no_upscaler_or_reset"
         }
         "the ultrawide mod takes its size once, at start" => "setting.start_reason.ultrawide",
@@ -229,13 +229,13 @@ mod tests {
     #[test]
     fn the_last_setting_keeps_spacing_and_inline_comments() {
         let mut file = File::parse(
-            "[picture]\nreflex = default\n  reflex=  off  # custom\nother= ; comment\n",
+            "[picture]\nanti_lag = default\n  anti_lag=  off  # custom\nother= ; comment\n",
         );
-        file.set("reflex", "boost", Page::Picture);
+        file.set("anti_lag", "on", Page::Picture);
         file.set("other", "on", Page::Picture);
         assert_eq!(
             file.text(),
-            "[picture]\nreflex = default\n  reflex=  boost  # custom\nother= on; comment\n"
+            "[picture]\nanti_lag = default\n  anti_lag=  on  # custom\nother= on; comment\n"
         );
     }
 
@@ -243,9 +243,9 @@ mod tests {
     fn a_byte_order_mark_does_not_hide_the_first_line() {
         // Notepad's "UTF-8 with BOM" and PowerShell 5's `-Encoding UTF8`
         // start the file with U+FEFF.
-        let file = File::parse("\u{FEFF}upscaler = fsr ; comment\n[picture]\nreflex = on\n");
+        let file = File::parse("\u{FEFF}upscaler = fsr ; comment\n[picture]\nanti_lag = on\n");
         let entries: Vec<(&str, &str)> = file.entries().map(|e| (e.key, e.value)).collect();
-        assert_eq!(entries, [("upscaler", "fsr"), ("reflex", "on")]);
+        assert_eq!(entries, [("upscaler", "fsr"), ("anti_lag", "on")]);
         assert_eq!(file.strays().count(), 0);
 
         let commented = File::parse("\u{FEFF}; The settings\n[picture]\n");

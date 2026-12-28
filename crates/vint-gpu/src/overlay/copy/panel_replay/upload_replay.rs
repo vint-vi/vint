@@ -20,7 +20,7 @@ fn expanded() -> Panel {
 }
 
 fn texture() -> ID3D12Resource {
-    crate::dlssfg::texture(
+    crate::framegen::texture(
         &D3D12_RESOURCE_DESC {
             Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
             Width: WIDTH.into(),

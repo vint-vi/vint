@@ -2,7 +2,7 @@
 //! `amd_fidelityfx_loader_dx12.dll` and the effect libraries beside it
 //! (`amd_fidelityfx_upscaler_dx12.dll`, `amd_fidelityfx_framegeneration_dx12.dll`
 //! and `amd_fidelityfx_denoiser_dx12.dll`) in `VINT_FSR_PATH`. FSR upscaling
-//! ([`crate::dlss`]), frame generation ([`crate::dlssfg`]) and optional
+//! ([`crate::upscale`]), frame generation ([`crate::framegen`]) and optional
 //! reflection denoising ([`crate::ray_regeneration`]) use [`api`].
 //!
 //! The runtime is loaded and called by function pointer, not linked:

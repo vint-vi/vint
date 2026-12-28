@@ -1,5 +1,5 @@
-//! AMD FSR frame generation: the second of [`crate::dlssfg`]'s two
-//! generators, through AMD's runtime ([`crate::ffx`]), which runs the newest
+//! AMD FSR frame generation: the generator of [`crate::framegen`],
+//! through AMD's runtime ([`crate::ffx`]), which runs the newest
 //! version the card has (FSR 4's frame generation on the cards that have
 //! it, else FSR 3.1's frame interpolation). It generates one frame to each
 //! of the title's.
@@ -20,7 +20,7 @@
 //! reset, starts the generation anew.
 //!
 //! The context is not thread-safe (`frame-interpolation-api.md`, "Thread
-//! safety"): it is made, used and destroyed under [`crate::dlssfg`]'s lock
+//! safety"): it is made, used and destroyed under [`crate::framegen`]'s lock
 //! of its presenting side.
 
 pub(crate) mod swapchain;
@@ -295,7 +295,7 @@ pub(crate) struct Context {
     pub(crate) memory: u64,
 }
 
-// SAFETY: the runtime's handle, used under [`crate::dlssfg`]'s lock.
+// SAFETY: the runtime's handle, used under [`crate::framegen`]'s lock.
 unsafe impl Send for Context {}
 // SAFETY: as above.
 unsafe impl Sync for Context {}

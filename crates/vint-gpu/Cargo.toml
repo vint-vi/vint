@@ -18,7 +18,7 @@ anyhow.workspace = true
 vint-formats.workspace = true
 vint-pipeline.workspace = true
 vint-shader.workspace = true
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 windows = { workspace = true, features = [
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D_Fxc",
@@ -50,8 +50,6 @@ cc = "1"
 [features]
 # Debugging switches (frame capture, the host debug layer, per-draw data).
 diagnostics = []
-# NVIDIA's Aftermath (`aftermath.rs`): off in every build unless asked for.
-aftermath = []
 # The bench's measuring: the per-second performance log (`VINT_PERF_LOG`) and the
 # card-time marks at the title's barriers, copies, resolves and clears. Off in the
 # play build, so it carries none of it.

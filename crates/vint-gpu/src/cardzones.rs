@@ -50,8 +50,7 @@
 //! `vkCmdCopyQueryPoolResults` in the list's own command buffer
 //! (`command.c`, `d3d12_command_list_EndQuery`, `_ResolveQueryData`),
 //! commands Vulkan allows on graphics and compute queues only. With them
-//! on the copy queue's lists the card stopped at the third frame on the
-//! NVIDIA driver. What the copy queue costs the host queues is in the time
+//! on the copy queue's lists the card stopped at the third frame. What the copy queue costs the host queues is in the time
 //! their submissions stand behind a wait for it (`behind`).
 //!
 //! The sums (`VINT_CARD_TIMES`, `times`): each stretch between two
@@ -180,7 +179,7 @@ fn pass_counter(name: &str, scope: &str) -> &'static AtomicU64 {
     use crate::runtime_v3::*;
     if name == TITLE_BARRIERS {
         &GPU_BARRIER_US
-    } else if name == "layer: FSR runtime" || name.contains("NIS sharpening") {
+    } else if name == "layer: FSR runtime" {
         &GPU_SCALE_US
     } else if name.starts_with("layer:") {
         &GPU_LAYER_US

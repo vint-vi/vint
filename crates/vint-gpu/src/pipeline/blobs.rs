@@ -183,7 +183,7 @@ const APP_CACHE: &str = "pipeline_library_app_cache";
 /// "shader_cache is used, global_pipeline_cache is enforced"), with which
 /// `CreatePipelineLibrary` stores neither the SPIR-V nor the driver's
 /// compiled pipeline (`d3d12_device_CreatePipelineLibrary`). Its own cache
-/// on an NVIDIA card holds shader module identifiers only (2,407 entries of
+/// on one card held shader module identifiers only (2,407 entries of
 /// 200 bytes in one), which answer only while the driver's cache
 /// still has the pipeline; else the DXIL is converted and compiled again.
 /// Measured offline under Proton on the RTX 5090 with the driver's cache

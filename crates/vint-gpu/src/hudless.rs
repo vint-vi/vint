@@ -1,10 +1,10 @@
 //! The colour of a presented frame without the title's interface, for
-//! frame generation's UI exclusion (DLSS-G's `DLSSG.HUDLess`, FSR's
+//! frame generation's UI exclusion (FSR's
 //! `hudless`): where the interface is drawn into the texture the title
 //! presents by one triangle of the interface composite, the texture as it
 //! is before that draw is copied into one of our textures in front of it,
 //! and the present after the list's submission tags the frame with the
-//! copy. Same capture as the DLSS frame generation path uses.
+//! copy.
 //!
 //! A copy is recorded by [`before_target_draw`], called from
 //! `crate::draw` before a draw into a single colour target with no
@@ -14,7 +14,7 @@
 //! instance). One copy a list ([`crate::host::HostList::hudless`]); a
 //! list that recorded one has it taken at its submission
 //! ([`submitted`], from `crate::host`), and the present of its target
-//! ([`presented`], from `crate::dlssfg`) takes the first copy submitted
+//! ([`presented`], from `crate::framegen`) takes the first copy submitted
 //! for it since the target's last present.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -38,7 +38,7 @@ use crate::pipeline::host::HostPipeline;
 pub(crate) const INTERFACE_COMPOSITE: [&str; 2] = ["0602c2384acbb3b2", "a78d088fa55aa495"];
 
 /// Whether draws are looked at for the colour without the interface:
-/// frame generation is on (`crate::dlssfg`), and the capture has not been
+/// frame generation is on (`crate::framegen`), and the capture has not been
 /// switched off with `VINT_FG_HUDLESS=0` (the escape hatch if the composite
 /// detection ever misbehaves on a machine: frame generation then works
 /// exactly as it did before this capture existed).
@@ -55,7 +55,7 @@ pub(crate) fn wanted() -> bool {
             tracing::info!("hudless: VINT_FG_HUDLESS=0, interface capture off");
         }
     }
-    !OFF.load(Ordering::Relaxed) && crate::dlssfg::generated_each() != 0
+    !OFF.load(Ordering::Relaxed) && crate::framegen::generated_each() != 0
 }
 
 /// The host textures of the last presents (their addresses): the textures
@@ -262,7 +262,7 @@ fn hudless_texture(target: &ID3D12Resource, id: u64) -> Option<ID3D12Resource> {
         ours.Flags = D3D12_RESOURCE_FLAG_NONE;
         ours.Alignment = 0;
         let textures = (0..4)
-            .map(|_| crate::dlssfg::texture(&ours, D3D12_RESOURCE_STATE_COPY_DEST))
+            .map(|_| crate::framegen::texture(&ours, D3D12_RESOURCE_STATE_COPY_DEST))
             .collect::<Option<Vec<_>>>()?;
         let textures: [ID3D12Resource; 4] = textures.try_into().ok()?;
         *slot = Some(HudlessTextures {

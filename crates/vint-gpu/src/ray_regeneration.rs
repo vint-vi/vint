@@ -754,7 +754,7 @@ fn fail(channel: Surface, why: &str) {
         tracing::warn!(
             ?channel,
             frame = crate::queue::presented() + 1,
-            upscaler = ?crate::dlss::sizes(),
+            upscaler = ?crate::upscale::sizes(),
             why,
             "Ray Regeneration kept title lighting"
         );
@@ -810,7 +810,7 @@ impl Tables {
             self.image(0, 83, false, DXGI_FORMAT_R8G8B8A8_UNORM)?,
             self.image(0, 101, false, DXGI_FORMAT_R32_FLOAT)?,
         ];
-        if !compatible(s[0].extent, s[4].extent, crate::dlss::sizes())
+        if !compatible(s[0].extent, s[4].extent, crate::upscale::sizes())
             || s[..4].iter().any(|x| x.extent != s[0].extent)
             || s[4..].iter().any(|x| x.extent != s[4].extent)
         {
@@ -841,7 +841,7 @@ impl Tables {
         } else {
             inputs.push(self.image(0, 117, false, DXGI_FORMAT_R32G32_UINT)?);
         }
-        if !compatible(inputs[0].extent, full, crate::dlss::sizes())
+        if !compatible(inputs[0].extent, full, crate::upscale::sizes())
             || inputs[1..3].iter().any(|v| v.extent != inputs[0].extent)
             || inputs[3..].iter().any(|v| v.extent != full)
         {

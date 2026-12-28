@@ -31,7 +31,7 @@
 //! So the pools on the card and the free space of the layer's heaps there
 //! are the card's memory the layer took. The system's count of the card's
 //! memory in use (`Host::video_memory_groups`) less that is memory nothing
-//! here names: the runtime's and the driver's own, DLSS's, the swap chain,
+//! here names: the runtime's and the driver's own, FSR's, the swap chain,
 //! pipelines, descriptor and query heaps (not counted: small, and their
 //! memory is the host's to lay out).
 //!
@@ -81,10 +81,8 @@ pub(crate) enum Pool {
     /// (`crate::descriptor::host`), the walks' directory and tables
     /// (`crate::memory`), buffers a list's copy goes through.
     Bind,
-    /// Frame generation's own textures (`crate::dlssfg`).
+    /// Frame generation's own textures (`crate::framegen`).
     FrameGen,
-    /// The sharpening pass's copy of the upscaled picture (`crate::sharpen`).
-    Sharpen,
     /// Upload and staging memory the CPU fills for the card to read.
     Upload,
     /// Memory the card writes for the CPU to read: read-back buffers,
@@ -100,7 +98,7 @@ pub(crate) enum Pool {
 }
 
 /// Every pool, in [`Pool`]'s order.
-pub(crate) const POOLS: [Pool; 13] = [
+pub(crate) const POOLS: [Pool; 12] = [
     Pool::Streamed,
     Pool::Textures,
     Pool::Copies,
@@ -109,7 +107,6 @@ pub(crate) const POOLS: [Pool; 13] = [
     Pool::RayTracing,
     Pool::Bind,
     Pool::FrameGen,
-    Pool::Sharpen,
     Pool::Upload,
     Pool::ReadBack,
     Pool::Diagnostics,
@@ -129,7 +126,6 @@ impl Pool {
             Pool::RayTracing => ("pool.ray_tracing", "ray tracing"),
             Pool::Bind => ("pool.bind", "bind scratch, tables"),
             Pool::FrameGen => ("pool.frame_gen", "frame generation"),
-            Pool::Sharpen => ("pool.sharpen", "sharpening"),
             Pool::Upload => ("pool.upload", "upload, staging"),
             Pool::ReadBack => ("pool.read_back", "read-backs"),
             Pool::Diagnostics => ("pool.diagnostics", "diagnostics"),
@@ -504,7 +500,7 @@ fn line(groups: Option<[[u64; 4]; 2]>, passed: bool) -> String {
         |[own, shared]| {
             format!(
                 "the system's count: the card's own memory in use {} of a budget of {}, the PC's shared with the card in \
-                 use {} of {}; on the card and in no pool (the runtime's and the driver's, DLSS's, the swap chain, \
+                 use {} of {}; on the card and in no pool (the runtime's and the driver's, FSR's, the swap chain, \
                  pipelines, descriptor heaps): {}",
                 mb(own[1]),
                 mb(own[0]),

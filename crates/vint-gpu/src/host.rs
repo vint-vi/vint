@@ -2264,12 +2264,6 @@ pub(crate) fn fail(what: std::fmt::Arguments) -> ! {
     // Compiled pipelines still queued for the disk are written first (they need no device): a crash otherwise lost
     // them, and every start after it compiled them again.
     crate::pipeline::save_pipeline_cache();
-    // The card driver's dump of the fault, if Aftermath is on: written by
-    // a thread of the driver's, which the end of the process would cut off.
-    #[cfg(feature = "aftermath")]
-    if removed {
-        crate::aftermath::wait_dump();
-    }
     // vkd3d-proton marks the device removed before it writes its fault
     // report (up to 5 s to see the loss, 1 s for the driver's report: its
     // `device.c`, `d3d12_device_report_fault`); ending the process at once
@@ -2350,9 +2344,6 @@ fn create() -> windows::core::Result<Host> {
     crate::pipeline::prepare_host();
     // And PIX's capture libraries hook its making.
     crate::pix::load();
-    // And NVIDIA's Aftermath takes no device made before it was enabled.
-    #[cfg(feature = "aftermath")]
-    crate::aftermath::enable();
     // SAFETY: plain D3D12 object creation with valid descriptions.
     unsafe {
         // The debug layer under its switch, in every build: a fault that
@@ -2411,15 +2402,13 @@ fn create() -> windows::core::Result<Host> {
                 "host device: removed already when it was made, before this run gave the card any work: {DRIVER_ADVICE}"
             );
         }
-        #[cfg(feature = "aftermath")]
-        crate::aftermath::initialize(&device);
         // The runtime's background work (the driver compiling shaders again
         // on the "D3D Background Thread"s, for minutes after pipelines were
         // made or loaded) is left as it is: while those threads ran, the
         // same shot took 1,000-1,200 ms a frame, and 830-950 ms from the
         // moment they stopped (one run), but whether
         // the card is slower with the shaders it then keeps is not known.
-        // the widest wave the GPU runs: 32 (NVIDIA) gets console wave64 compute programs whose
+        // the widest wave the GPU runs: 32 gets console wave64 compute programs whose
         // cross-lane code stays in 32-lane halves translated for waves of 32
         let mut o1 = D3D12_FEATURE_DATA_D3D12_OPTIONS1::default();
         // Whether the card's wave widths are known: the RDNA detection needs them.
@@ -2441,7 +2430,7 @@ fn create() -> windows::core::Result<Host> {
             );
             // The widest wave the card runs, unless `VINT_HOST_MAX_WAVE` (32 or 64, a width the
             // card supports) picks another: 32 on a card of 32 and 64 (AMD RDNA) translates with
-            // the forms tested on NVIDIA. (A black picture on AMD was the view
+            // the forms first tested on cards of 32 only. (A black picture on AMD was the view
             // heap's size, `descriptor::host::probe_view_limit`, not this.)
             let max = std::env::var("VINT_HOST_MAX_WAVE")
                 .ok()
@@ -2502,7 +2491,7 @@ fn create() -> windows::core::Result<Host> {
             .and_then(|factory| factory.EnumAdapterByLuid::<IDXGIAdapter3>(device.GetAdapterLuid()))
             .ok();
         // AMD (VendorId 0x1002): the AMD-only translation workarounds (BVH builder
-        // atomic UAV fences, `vint_shader::emit::bvh_fences_enabled`); NVIDIA unaffected.
+        // atomic UAV fences, `vint_shader::emit::bvh_fences_enabled`).
         let desc = adapter.as_ref().and_then(|a| a.GetDesc1().ok());
         if let Some(d) = &desc {
             play::ADAPTER.store(
@@ -2586,7 +2575,7 @@ fn create() -> windows::core::Result<Host> {
                     .iter()
                     .map(|h| format!("{h:016x}"))
                     .collect::<Vec<_>>(),
-                "host device: AMD GPU detected (AMD workarounds active; NVIDIA unaffected); RDNA 2 (no byte offset views): heap indices read as one value for the wave (VINT_HEAP_FIRST_LANE)"
+                "host device: AMD GPU detected (AMD workarounds active); RDNA 2 (no byte offset views): heap indices read as one value for the wave (VINT_HEAP_FIRST_LANE)"
             );
         }
         tracing::info!(dynamic_depth_bias, "host device: D3D12 device made");
@@ -3614,25 +3603,13 @@ pub(crate) fn heap_kind(resource: &ID3D12Resource) -> String {
 }
 
 /// Whether host objects are named: with device-removed data on, whose
-/// report names the allocations a page fault hit; with NVIDIA's Aftermath
-/// on (`crate::aftermath`, a build with the `aftermath` feature), whose dump names the resource a faulting
-/// address lay in, alive or destroyed; or with `VINT_NAME_OBJECTS` set
-/// (in every build), for a report taken outside the program: the same dump
-/// through Nsight's crash-dump monitor (under vkd3d-proton the names reach
-/// the driver only with `debug_utils` in `VKD3D_CONFIG`).
-/// `crate::aftermath::wanted`, in a build with the `aftermath` feature.
-fn aftermath_wanted() -> bool {
-    #[cfg(feature = "aftermath")]
-    return crate::aftermath::wanted();
-    #[cfg(not(feature = "aftermath"))]
-    false
-}
-
+/// report names the allocations a page fault hit; or with
+/// `VINT_NAME_OBJECTS` set (in every build), for a report taken outside the
+/// program (under vkd3d-proton the names reach the driver only with
+/// `debug_utils` in `VKD3D_CONFIG`).
 pub(crate) fn names_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| {
-        dred_on() || aftermath_wanted() || std::env::var_os("VINT_NAME_OBJECTS").is_some()
-    })
+    *ON.get_or_init(|| dred_on() || std::env::var_os("VINT_NAME_OBJECTS").is_some())
 }
 
 /// Names a host object for such a report ([`names_on`]).
@@ -4632,8 +4609,8 @@ struct Deferred {
     /// ([`HostList::hold_owned_batch`]); a copy already in a held batch is not
     /// added to `copies_held` later, though one held earlier may appear in both.
     held_batches: Vec<std::sync::Arc<OwnedBatch>>,
-    /// What else the list's commands need alive until it has run: a DLSS
-    /// feature it evaluated (`crate::dlss`).
+    /// What else the list's commands need alive until it has run: the
+    /// upscaler's context (`crate::fsr`).
     held: Vec<Box<dyn std::any::Any + Send>>,
     /// Buffer ranges refreshed since the last title copy (host copy,
     /// address, bytes): refreshing them again would find the same bytes.
@@ -12151,13 +12128,13 @@ impl Host {
 
     /// This query itself can block inside D3D12 during device removal.
     fn device_status(&self) -> windows::core::Result<()> {
-        let _noted = crate::dlssfg::telemetry::watching(crate::stall::Doing::DeviceStatus);
+        let _noted = crate::framegen::telemetry::watching(crate::stall::Doing::DeviceStatus);
         // SAFETY: a query on the live host device.
         unsafe { self.device.GetDeviceRemovedReason() }
     }
 
     /// Runs `list`, a closed list of frame generation's
-    /// (`crate::dlssfg`), on the graphics queue, behind everything sent to
+    /// (`crate::framegen`), on the graphics queue, behind everything sent to
     /// it so far, and signals `fence` with `value` behind it. The list
     /// reads the texture the title presents and textures of the caller's
     /// own, and writes those and the swap chain's buffer: nothing a flight
@@ -16836,7 +16813,7 @@ impl RefreshStats {
     }
 
     fn sample(&mut self, chain: &IDXGISwapChain3) {
-        let fg = crate::dlssfg::telemetry::sample();
+        let fg = crate::framegen::telemetry::sample();
         let [originals, manual, proxy_generated] = SUBMISSIONS
             .get_or_init(Default::default)
             .each_ref()
@@ -17192,7 +17169,6 @@ impl Meter {
         if self.logged.elapsed() >= std::time::Duration::from_secs(5) {
             self.logged = std::time::Instant::now();
             self.intervals_line();
-            crate::reflex::line();
             #[cfg(feature = "diagnostics")]
             crate::descriptor::makings_line();
             #[cfg(feature = "diagnostics")]
@@ -17702,7 +17678,7 @@ impl Host {
             p.native.reset();
             // Presents sent ahead hold back buffers until they have run.
             settle_now(WHY_SYNC);
-            crate::dlssfg::before_resize();
+            crate::framegen::before_resize();
             if let Some(proxy) = &mut p.fsr {
                 proxy.wait();
             }
@@ -17742,7 +17718,7 @@ impl Host {
         {
             p.native.reset();
             settle_now(WHY_SYNC);
-            crate::dlssfg::before_resize();
+            crate::framegen::before_resize();
             if let Some(proxy) = &mut p.fsr {
                 proxy.wait();
             }
@@ -17788,12 +17764,12 @@ impl Host {
         // HDR10 chain is supported; the SDR way down from a refused HDR10
         // chain is not.
         let read_now = crate::capture::wanted(frame) || crate::capture::listed(frame);
-        let laid: Vec<crate::dlssfg::Over> = over
+        let laid: Vec<crate::framegen::Over> = over
             .iter()
             .map(|plane| (plane.0, plane.2, plane.5))
             .collect();
         let plain = read_now || out == Some(crate::hdr::Out::Sdr);
-        if crate::dlssfg::present(
+        if crate::framegen::present(
             self,
             &p.swap_chain,
             p.fsr.as_ref(),
@@ -18166,7 +18142,7 @@ impl Host {
             let queued = crate::pacing::requested()
                 && !read_now
                 && !crate::xefg::can_run()
-                && crate::dlssfg::generated_each() == 0
+                && crate::framegen::generated_each() == 0
                 && p.native.queue(&p.swap_chain, frame, flown, air);
             crate::pacing::active(queued);
             if !queued {
@@ -18232,7 +18208,7 @@ impl Host {
             let queue = &self.queues[crate::queues::GRAPHICS];
             let xess = crate::xefg::swap_chain(&factory, &self.device, queue, hwnd, &desc);
             let amd = if xess.is_none() && self.is_amd() && TEARING.load(Ordering::Relaxed) {
-                crate::dlssfg::smooth_fsr_launch().and_then(|version| {
+                crate::framegen::smooth_fsr_launch().and_then(|version| {
                     crate::fsrfg::swapchain::Proxy::create(&factory, queue, hwnd, &desc, version)
                 })
             } else {

@@ -1,5 +1,5 @@
-//! AMD FSR in place of the title's FidelityFX upscaler: the second answer
-//! of [`crate::dlss`], whose four entry points pass a context made for FSR
+//! AMD FSR in place of the title's FidelityFX upscaler: the answer
+//! of [`crate::upscale`], whose four entry points pass a context made for FSR
 //! here. The title's descriptions are FidelityFX's public API, the same
 //! structures AMD's PC runtime takes ([`crate::ffx`]), so FSR is the title's
 //! own calls passed on with what names the console replaced by the host's:
@@ -142,7 +142,7 @@ static ASKED_VERSION_KEY: AtomicU32 = AtomicU32::new(0);
 /// Asks for an upscaler version ("3.1", "4.1"; `None` as without the setting), from any thread.
 pub fn ask_version(version: Option<&str>) {
     let version = version.map(str::trim).filter(|v| !v.is_empty());
-    // Its digits as a number (3.1 -> 31), for the upscaler's choice ([`crate::dlss`]): a change raises the title's
+    // Its digits as a number (3.1 -> 31), for the upscaler's choice ([`crate::upscale`]): a change raises the title's
     // frame reset, which makes the context again.
     let key = version.map_or(0, |v| {
         v.chars()
@@ -203,7 +203,7 @@ struct Runtime {
 struct History {
     output: [u32; 2],
     fov: f32,
-    camera: Option<crate::dlssfg::Camera>,
+    camera: Option<crate::framegen::Camera>,
 }
 
 impl History {
@@ -214,7 +214,7 @@ impl History {
             return true;
         }
         let (Some(a), Some(b)) = (self.camera, old.camera) else { return false };
-        let valid = |c: crate::dlssfg::Camera, fov: f32| {
+        let valid = |c: crate::framegen::Camera, fov: f32| {
             (c.fov_degrees.to_radians() - fov).abs() < 0.03
                 && c.matrix.iter().flatten().all(|v| v.is_finite())
                 && (0..3).all(|i| {
@@ -233,7 +233,7 @@ impl History {
 
 #[test]
 fn history_rejects_teleports_and_cuts_but_ignores_unverified_cameras() {
-    let mut camera = crate::dlssfg::Camera {
+    let mut camera = crate::framegen::Camera {
         matrix: std::array::from_fn(|i| std::array::from_fn(|j| if i == j { 1. } else { 0. })),
         near: 0.1, far: 1000., fov_degrees: 60., aspect: 1.78,
     };
@@ -512,7 +512,7 @@ pub(crate) fn create(desc: *const u8) -> (Context, u32) {
 /// memory queries passed to the runtime on its context, with no chain (each
 /// is a header, plain values and out pointers into the title's memory).
 /// None: not passed (no runtime context, or another query), for
-/// [`crate::dlss::query`] to answer.
+/// [`crate::upscale::query`] to answer.
 pub(crate) fn query(ctx: &Context, desc: *mut u8) -> Option<u32> {
     let runtime = ctx.runtime.as_ref()?;
     let api = ffx::api()?;
@@ -612,8 +612,8 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
         }
         let host: Vec<_> = (0..7)
             .map(|i| match i {
-                OUTPUT => crate::dlss::output_resource(list, named[i]),
-                _ => crate::dlss::input_resource(list, named[i]),
+                OUTPUT => crate::upscale::output_resource(list, named[i]),
+                _ => crate::upscale::input_resource(list, named[i]),
             })
             .collect();
         let missing: Vec<usize> = REQUIRED
@@ -629,7 +629,7 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
             d.command_list = list.list.as_raw();
             // A runtime taken back from an earlier context has no temporal
             // history: the first dispatch after that resets it.
-            let now = History { output: d.upscale, fov: d.fov, camera: crate::dlssfg::current_camera() };
+            let now = History { output: d.upscale, fov: d.fov, camera: crate::framegen::current_camera() };
             let mut context = runtime.context.lock().unwrap_or_else(|e| e.into_inner());
             let cut = runtime.history.lock().unwrap_or_else(|e| e.into_inner())
                 .replace(now).is_some_and(|old| now.cut(old));
@@ -715,7 +715,7 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
                     u64::from(title.render[1]),
                     u64::from(title.upscale[0]),
                     u64::from(title.upscale[1]),
-                    u64::from(crate::dlssfg::generated_each()),
+                    u64::from(crate::framegen::generated_each()),
                     u64::from(effective_reset),
                 ],
             );
@@ -723,10 +723,10 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
         code = ffx::OK;
         // The frame's depth, motion vectors and camera, for the frame
         // generated at its present.
-        crate::dlssfg::dispatched(
+        crate::framegen::dispatched(
             list,
             title_list,
-            &crate::dlssfg::Dispatched {
+            &crate::framegen::Dispatched {
                 depth: named[1],
                 vectors: named[2],
                 render: title.render,

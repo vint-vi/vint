@@ -81,7 +81,6 @@ pub(crate) fn class(pool: Pool) -> Class {
         | Pool::FedHeap
         | Pool::RayTracing
         | Pool::FrameGen
-        | Pool::Sharpen
         | Pool::Upload
         | Pool::ReadBack
         | Pool::Diagnostics

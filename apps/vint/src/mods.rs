@@ -1,10 +1,6 @@
-//! Native mod DLL/ASI loader and MFG Unlocker loader for `vint`.
-//!
-//! - `VINT_MFG_UNLOCKER=1` or `VINT_MFG_UNLOCKER_DLL=<path>`: loads MFG Unlocker (`winmm.dll`)
-//!   before the D3D12 device or Streamline initializes, unlocking DLSS Frame Generation / MFG
-//!   on RTX 30-series GPUs.
-//! - Built-in `mods\` loader: loads every `.dll` / `.asi` in `<vint-root>\mods`, `<exe-dir>\mods`,
-//!   and `%LOCALAPPDATA%\vint\mods` (deduplicated by filename). Set `VINT_NO_MODS=1` to disable.
+//! Native mod DLL/ASI loader for `vint`: loads every `.dll` / `.asi` in `<vint-root>\mods`,
+//! `<exe-dir>\mods`, and `%LOCALAPPDATA%\vint\mods` (deduplicated by filename). Set
+//! `VINT_NO_MODS=1` to disable.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -50,57 +46,6 @@ pub fn load_ultrawide() {
     }
     tracing::info!(path = %path.display(), "ultrawide mod loaded");
     std::thread::sleep(std::time::Duration::from_millis(1500));
-}
-
-fn find_mfg_dll() -> Option<PathBuf> {
-    if let Some(explicit) = std::env::var_os("VINT_MFG_UNLOCKER_DLL")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-    {
-        return Some(explicit);
-    }
-    let enabled = std::env::var("VINT_MFG_UNLOCKER").is_ok_and(|v| v.trim() == "1");
-    if !enabled {
-        return None;
-    }
-    let mut candidates = Vec::new();
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(bin_dir) = exe.parent()
-    {
-        candidates.push(bin_dir.join("mfg").join("winmm.dll"));
-        if let Some(root) = bin_dir.parent() {
-            candidates.push(root.join("mfg").join("winmm.dll"));
-        }
-    }
-    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
-        candidates.push(local.join("vint").join("mfg").join("winmm.dll"));
-    }
-    candidates.into_iter().find(|p| p.is_file())
-}
-
-/// Loads MFG Unlocker before D3D12 / Streamline initialization when requested.
-pub fn load_mfg() {
-    let Some(dll) = find_mfg_dll() else {
-        if std::env::var("VINT_MFG_UNLOCKER").is_ok_and(|v| v.trim() == "1") {
-            tracing::warn!(
-                "VINT_MFG_UNLOCKER=1 set, but winmm.dll was not found in mfg\\ or %LOCALAPPDATA%\\vint\\mfg\\"
-            );
-        }
-        return;
-    };
-    match load_library(&dll) {
-        Ok(()) => {
-            tracing::info!(path = %dll.display(), "MFG Unlocker loaded (Backspace opens its menu)");
-            eprintln!(
-                "MFG Unlocker loaded ({}). Backspace opens its menu.",
-                dll.display()
-            );
-        }
-        Err(code) => {
-            tracing::warn!(path = %dll.display(), error = code, "MFG Unlocker failed to load");
-            eprintln!("MFG Unlocker did not load (Windows error {code}): running without it.");
-        }
-    }
 }
 
 /// Loads `.dll` and `.asi` mods from `<vint-root>\mods`, `<exe-dir>\mods`, and `%LOCALAPPDATA%\vint\mods`.

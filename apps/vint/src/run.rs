@@ -237,14 +237,14 @@ pub fn run(args: &RunArgs) -> Result<()> {
     crate::hooks::streamed_final(&hash, image.base());
     crate::hooks::render_phases(&hash, image.base());
     crate::hooks::render_phases_create(&hash, image.base());
-    crate::hooks::reflex(&hash, image.base());
+    crate::hooks::frame_starts(&hash, image.base());
     crate::hooks::global_tables(&hash, image.base());
     crate::hooks::descriptor_tables(&hash, image.base());
     crate::hooks::wcheap_final(&hash, image.base());
     // The moving benchmark (`VINT_DRIVE_BENCH=1`; unset: nothing installed or started).
     // SAFETY: the image is mapped at its base and no title code runs yet.
     unsafe { vint_hle::benchfly::install(image.base()) };
-    dlss(&hash, &image)?;
+    upscaler(&hash, &image)?;
     crate::hooks::view_pool_free(&hash, image.base());
     crate::hooks::stream_band_choice(&hash, image.base());
     crate::hooks::settings(&hash, image.base());
@@ -395,19 +395,19 @@ fn bvh_builder(image: &vint_loader::LoadedImage, hash: &str) -> Result<()> {
 }
 
 /// Unless `VINT_UPSCALER=off`: the title's FidelityFX upscaler is answered
-/// by DLSS, FSR or XeSS (`vint_gpu::dlss`, `vint_gpu::fsr`): the four
+/// by FSR (`vint_gpu::upscale`, `vint_gpu::fsr`): the four
 /// FidelityFX imports go to the layer and the title's upscaler pick is
 /// detoured to the FidelityFX path. Everything is checked first (the build's
-/// hooks, imports and the upscalers on the host device). If none is available,
-/// leave the title as it is.
-fn dlss(hash: &str, image: &vint_loader::LoadedImage) -> Result<()> {
-    use vint_hle::dlss;
-    if !dlss::wanted() {
+/// hooks, imports and FSR on the host device). If it is not available, the
+/// title is left as it is.
+fn upscaler(hash: &str, image: &vint_loader::LoadedImage) -> Result<()> {
+    use vint_hle::upscale;
+    if !upscale::wanted() {
         return Ok(());
     }
     let not_used = |why: &str| {
-        println!("dlss           not used: {why}");
-        dlss::not_used(why);
+        println!("upscaler       not used: {why}");
+        upscale::not_used(why);
     };
     const DLL: &str = "amd_fidelityfx_loader_xbox";
     let Some(mode) = vint_game::hooks::hooks(hash).and_then(|h| h.upscaler_mode) else {
@@ -417,14 +417,14 @@ fn dlss(hash: &str, image: &vint_loader::LoadedImage) -> Result<()> {
     let imports = [
         (
             "ffxCreateContext",
-            dlss::create_context as *const () as usize,
+            upscale::create_context as *const () as usize,
         ),
         (
             "ffxDestroyContext",
-            dlss::destroy_context as *const () as usize,
+            upscale::destroy_context as *const () as usize,
         ),
-        ("ffxDispatch", dlss::dispatch as *const () as usize),
-        ("ffxQuery", dlss::query as *const () as usize),
+        ("ffxDispatch", upscale::dispatch as *const () as usize),
+        ("ffxQuery", upscale::query as *const () as usize),
     ];
     if let Some((missing, _)) = imports
         .iter()
@@ -433,27 +433,14 @@ fn dlss(hash: &str, image: &vint_loader::LoadedImage) -> Result<()> {
         not_used(&format!("no import {missing}"));
         return Ok(());
     }
-    // Prepare each upscaler independently so any available provider can run.
-    let mut ready = false;
-    for (upscaler, name, prepared) in [
-        (dlss::DLSS, "DLSS", dlss::prepare()),
-        (dlss::FSR, "FSR", vint_hle::fsr::prepare()),
-        (dlss::XESS, "XeSS", vint_hle::xess::prepare()),
-    ] {
-        match prepared {
-            Ok(line) => {
-                println!("dlss           {name}: {line}");
-                ready = true;
-            }
-            Err(why) => {
-                println!("dlss           {name} not there: {why}");
-                dlss::missing(upscaler, &why);
-            }
+    match vint_hle::fsr::prepare() {
+        Ok(line) => println!("upscaler       FSR: {line}"),
+        Err(why) => {
+            println!("upscaler       FSR not there: {why}");
+            upscale::missing(&why);
+            not_used("FSR is not available");
+            return Ok(());
         }
-    }
-    if !ready {
-        not_used("none of DLSS, FSR or XeSS is available");
-        return Ok(());
     }
     // The imports first: only the FidelityFX path calls them, and it is not
     // taken until the pick is detoured. The console's FidelityFX code is
@@ -465,10 +452,9 @@ fn dlss(hash: &str, image: &vint_loader::LoadedImage) -> Result<()> {
     if crate::hooks::upscaler_mode(image.base(), &mode) {
         // Frame generation goes by the upscaler dispatch's inputs.
         crate::hooks::camera_source(hash, image.base());
-        // Each generator's answer: NGX's where DLSS's prepare made it
-        // ready, AMD's where its runtime loads (`vint_hle::ffx::prepare`).
-        for line in vint_hle::dlssfg::prepare() {
-            println!("dlss           {line}");
+        // AMD's answer, where its runtime loads (`vint_hle::ffx::prepare`).
+        for line in vint_hle::framegen::prepare() {
+            println!("upscaler       {line}");
         }
     }
     Ok(())

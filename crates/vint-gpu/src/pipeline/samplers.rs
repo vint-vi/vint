@@ -1,5 +1,5 @@
-//! Regression fixtures for the proposed static-sampler order tags on
-//! native NVIDIA drivers. The production pipeline hashes the serialized
+//! Regression fixtures for the proposed static-sampler order tags.
+//! The production pipeline hashes the serialized
 //! root signature as-is and does not prime a driver table or append tags.
 //! Keep the reference table and the encoding checks independent of D3D12.
 

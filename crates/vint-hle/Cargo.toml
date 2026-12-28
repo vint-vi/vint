@@ -56,8 +56,6 @@ windows-sys = { workspace = true, features = [
 [features]
 # Debugging switches (scripted keys and the like).
 diagnostics = ["vint-gpu/diagnostics", "vint-loader/diagnostics"]
-# NVIDIA's Aftermath (`vint-gpu` `aftermath.rs`).
-aftermath = ["vint-gpu/aftermath"]
 # The bench's measuring (`vint-gpu` `bench`).
 bench = ["vint-gpu/bench"]
 

@@ -317,7 +317,7 @@ const UNCAPPED_VIEWS: u32 = 1 << 21;
 /// view heap is made.
 ///
 /// Every host clamps. A host that caps view heaps at [`PORTABLE_VIEWS`]
-/// (NVIDIA) hung on a view index past the heap; one that does not (AMD
+/// hung on a view index past the heap; one that does not (AMD
 /// RDNA3, RX 7900 XT) took a page fault and removed the device on entering
 /// the world: a compute program read view slot 16,777,088 (0xffff80) of a
 /// heap of 1,507,328, past its end. Unclamped, that index is undefined on
@@ -2034,7 +2034,7 @@ impl HostHeap {
             }
         }
         if index >= self.count {
-            // Diagnostic (NVIDIA heap cap): the highest title slot past the
+            // Diagnostic (a host heap cap): the highest title slot past the
             // host heap seen so far.
             static HIGHEST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
             if HIGHEST.fetch_max(index, std::sync::atomic::Ordering::Relaxed) < index {
@@ -3731,7 +3731,7 @@ fn typed_store(format: u32) -> bool {
 
 /// Whether an unordered view in `format` can be made (any other view can):
 /// a host without typed stores to that format removes the device for one
-/// (NVIDIA and B5G5R5A1_UNORM: DXGI_ERROR_INVALID_CALL). Such a view is null
+/// (seen with B5G5R5A1_UNORM: DXGI_ERROR_INVALID_CALL). Such a view is null
 /// instead: its writes are dropped.
 fn stores(format: u32, unordered: bool) -> bool {
     if !unordered || typed_store(format) {

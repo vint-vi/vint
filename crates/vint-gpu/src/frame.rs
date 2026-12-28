@@ -167,7 +167,7 @@ pub(crate) fn output_interval() -> Option<Duration> {
 }
 
 fn render_interval(asked: Duration) -> Duration {
-    let each = crate::xefg::shown_each().max(1 + crate::dlssfg::produced_each());
+    let each = crate::xefg::shown_each().max(1 + crate::framegen::produced_each());
     let cap = cap_interval();
     let interval = title_interval(cap, asked, each);
     // Leave up to 2 ms to the pre-input limiter. Keep the event clock
@@ -419,7 +419,6 @@ pub(crate) extern "system" fn wait(
         vint_tracy::frame_mark_named!("title frame (origin event)");
         crate::host::tick();
         crate::stall::start();
-        crate::reflex::submit_begin();
         if !token.is_null() {
             // SAFETY: checked non-null; the title passes its token.
             unsafe { token.write(frame) };

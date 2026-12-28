@@ -11,8 +11,6 @@ mod hooks;
 mod inspect;
 mod mips;
 mod mods;
-#[cfg(windows)]
-mod nvprofile;
 mod pieces;
 #[cfg(test)]
 mod release_version;
@@ -133,20 +131,6 @@ enum Command {
     /// Compile every shader pipeline earlier runs met, without the game (the launcher's Compile Shaders), on every
     /// core; they are kept on disk for the game's next start.
     Precompile,
-    /// Inspect or set NVIDIA's shader heap (driver setting `0x001ABC0F`) to
-    /// 1024 or 2048 MiB to prevent `0x887A0005` Device Lost crashes.
-    #[cfg(windows)]
-    NvProfile {
-        /// Set the shader heap to 1024 or 2048 MiB (requires Administrator).
-        #[arg(long, value_name = "MB")]
-        mb: Option<u32>,
-        /// Remove the "Vint (shader heap)" profile (requires Administrator).
-        #[arg(long, conflicts_with = "mb")]
-        remove: bool,
-        /// Extra executable names to include alongside `vint.exe`.
-        #[arg(long = "exe", value_name = "EXE")]
-        exes: Vec<String>,
-    },
 }
 
 #[derive(Args)]
@@ -259,7 +243,6 @@ fn main() -> Result<()> {
             };
             if args.execute {
                 advisor::check();
-                mods::load_mfg();
                 mods::load_mods();
             }
             run::run(&args)
@@ -278,20 +261,6 @@ fn main() -> Result<()> {
             }
             println!("Pipeline preparation finished with {n} jobs scheduled.");
             Ok(())
-        }
-        #[cfg(windows)]
-        Command::NvProfile { mb, remove, exes } => {
-            let own = std::env::current_exe()
-                .ok()
-                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
-            let names = nvprofile::exe_names(own.as_deref(), &exes);
-            if remove {
-                nvprofile::remove()
-            } else if let Some(mb) = mb {
-                nvprofile::install(mb, &names)
-            } else {
-                nvprofile::status(&names)
-            }
         }
     }
 }

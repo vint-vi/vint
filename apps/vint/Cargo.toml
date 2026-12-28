@@ -40,9 +40,6 @@ diagnostics = [
 # thread names for `tracy-profiler` or `tracy-capture` to read. Off in the
 # release and diag builds.
 tracy = ["vint-tracy/tracy"]
-# NVIDIA's Aftermath on Windows (`vint-gpu` `aftermath.rs`, `VINT_AFTERMATH`): built only
-# when asked for (`--features aftermath`).
-aftermath = ["vint-hle/aftermath"]
 # The bench build: the performance log and card-time marks (`vint-gpu` `bench`).
 # The play build leaves it out.
 bench = ["vint-hle/bench"]

@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed};
 
 use windows::core::{GUID, HRESULT, Interface};
 
-use crate::dlssfg::telemetry::{self, Event};
+use crate::framegen::telemetry::{self, Event};
 
 /// `IAmdExtAntiLagApi` (`44085fbe-e839-40c5-bf38-0ebc5ab4d0a6`).
 const IID_ANTI_LAG: GUID = GUID::from_u128(0x44085fbe_e839_40c5_bf38_0ebc5ab4d0a6);
@@ -318,7 +318,7 @@ fn create(device: &windows::Win32::Graphics::Direct3D12::ID3D12Device) -> Result
 }
 
 /// XeSS pacing supplies no frame-type signals for Anti-Lag 2.
-/// Our FSR and DLSS paths mark the end of rendering. On AMD's
+/// Our FSR path marks the end of rendering. On AMD's
 /// swap chain the SDK also reports which picture is generated.
 fn fg_active() -> bool {
     crate::xefg::on()
@@ -432,7 +432,7 @@ fn pair_rate(step: std::time::Duration) -> u32 {
 fn requested_limit() -> u32 {
     static TRIAL: OnceLock<bool> = OnceLock::new();
     if *TRIAL.get_or_init(|| std::env::var_os("VINT_AL2_LIMIT").is_some_and(|s| s == "1"))
-        && crate::dlssfg::PROXY_GENERATED.load(Relaxed)
+        && crate::framegen::PROXY_GENERATED.load(Relaxed)
         && crate::pacing::requested()
     {
         return crate::frame::output_interval().map_or(0, pair_rate);
@@ -442,7 +442,7 @@ fn requested_limit() -> u32 {
 
 pub(crate) fn limiting(step: std::time::Duration) -> bool {
     let fps = LIMIT.load(Relaxed);
-    fps != 0 && crate::dlssfg::PROXY_GENERATED.load(Relaxed) && fps == pair_rate(step)
+    fps != 0 && crate::framegen::PROXY_GENERATED.load(Relaxed) && fps == pair_rate(step)
 }
 
 /// At the title's frame start, before reading input. The driver may wait here.

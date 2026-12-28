@@ -586,7 +586,7 @@ mod tests {
         let h = host().expect("D3D12 adapter");
         let rt = D3D12_RESOURCE_STATE_RENDER_TARGET;
         let make = |format, width, height| {
-            crate::dlssfg::texture(
+            crate::framegen::texture(
                 &D3D12_RESOURCE_DESC {
                     Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
                     Width: width,

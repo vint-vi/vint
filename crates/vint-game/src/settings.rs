@@ -30,17 +30,14 @@ pub enum Target {
         at: usize,
         kind: Kind,
     },
-    /// Render size as a fraction of the output size (`vint_gpu::dlss::preset_size`).
+    /// Render size as a fraction of the output size (`vint_gpu::upscale::preset_size`).
     UpscalePreset,
-    /// The driver's low latency mode (`vint_gpu::reflex`): 0 off, 1 on,
-    /// 2 on with boost.
-    Reflex,
     /// Presentation deadlines for original frames and FSR 2x.
     FramePacing,
     /// Live, opt-in bounded delay for a capped AMD FSR 2x presentation.
     FgReserve,
-    /// What answers the title's upscaler (`vint_gpu::dlss`): 0 the
-    /// title's own, 1 DLSS, 2 FSR, 3 XeSS.
+    /// What answers the title's upscaler (`vint_gpu::upscale`): 0 the
+    /// title's own, 2 FSR.
     Upscaler,
     /// The upscaled picture's sharpening (`vint_gpu::sharpen`): 0 off
     /// to 1.
@@ -57,14 +54,15 @@ pub enum Target {
     /// 0 off, 1 on.
     Borderless,
     /// The pictures frame generation makes to each of the title's frames
-    /// (`vint_gpu::dlssfg`): 0 none, 1 to 3.
+    /// (`vint_gpu::framegen`): 0 none, 1.
     FrameGeneration,
-    /// What generates them (`vint_gpu::dlssfg`): 1 DLSS, 2 FSR.
+    /// What generates them: 2 FSR, the only one. The key stays for the files
+    /// and launchers that name it.
     FrameGenerator,
     /// The game's own upscaler (0) or an FSR version (31 or 41). Resetting
-    /// to default restores the launch choice, which can also be DLSS or XeSS.
+    /// to default restores the launch choice.
     FsrVersion,
-    /// Shared with `vint_gpu::dlssfg::ask_line`. One generated frame per title frame.
+    /// Shared with `vint_gpu::framegen::ask_line`. One generated frame per title frame.
     FrameGen,
     /// The community ultrawide mod's size, which the launcher gives it before the start (`VINT_ULTRAWIDE_DLL`):
     /// nothing in this run; the launcher takes the file's value at its next start. 0 off, 1 the monitor's, then
@@ -112,14 +110,12 @@ impl Target {
     pub const fn layer_default(self) -> Option<&'static str> {
         match self {
             Target::Field { .. } | Target::OutputSize { .. } => None,
-            Target::Upscaler | Target::FrameGenerator => {
-                Some("DLSS where the card has it, else FSR")
-            }
+            Target::Upscaler | Target::FrameGenerator => Some("FSR where the card has it"),
             Target::UpscalePreset | Target::FsrVersion => Some("auto"),
             Target::Sharpening | Target::FrameGeneration | Target::FirstPerson => Some("off"),
             Target::Exposure => Some("0.0 EV"),
             Target::Borderless => Some("as the window is (Alt+Enter switches)"),
-            Target::Reflex | Target::DualSense => Some("on"),
+            Target::DualSense => Some("on"),
             Target::HdrMode
             | Target::HdrMapper
             | Target::HdrPeak
@@ -397,9 +393,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler",
         page: Page::Picture,
         label: "Upscaler",
-        about: "Select NVIDIA DLSS, AMD FSR or Intel XeSS. Off uses the game's own upscaler. The shared preset controls the render size for DLSS, FSR and XeSS.",
+        about: "AMD FSR, or off for the game's own upscaler. The shared preset controls the render size.",
         target: Target::Upscaler,
-        choices: &[c("off", 0.0), c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)],
+        choices: &[c("off", 0.0), c("fsr", 2.0)],
         when: When::Reset,
         env: Some("VINT_UPSCALER"),
     },
@@ -425,7 +421,7 @@ pub const SETTINGS: &[Setting] = &[
         label: "FSR upscaling",
         about: "Select FSR 3.1 or FSR 4.1 for upscaling. Off uses the game's own upscaler. Default restores the upscaler and version requested at launch.",
         target: Target::FsrVersion,
-        // off: the title's own upscaler in place of FSR (`vint_gpu::dlss::ask_upscaler`), at the frame reset too.
+        // off: the title's own upscaler in place of FSR (`vint_gpu::upscale::ask_upscaler`), at the frame reset too.
         choices: &[c("off", 0.0), c("3.1", 31.0), c("4.1", 41.0)],
         when: When::Reset,
         env: None,
@@ -527,7 +523,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler_sharpening",
         page: Page::Picture,
         label: "Upscaler sharpening",
-        about: "Adjust FSR's own sharpening or NVIDIA Image Scaling after DLSS. This setting has no effect with XeSS or the game's own upscaler.",
+        about: "Adjust FSR's own sharpening. This setting has no effect with the game's own upscaler.",
         target: Target::Sharpening,
         choices: &[
             c("off", 0.0),
@@ -669,9 +665,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_generation",
         page: Page::Picture,
         label: "Frame generation",
-        about: "Insert one to three frames between rendered frames. FSR generates at most one. Requires a compatible VINT upscaler.",
+        about: "Insert one frame between rendered frames with FSR. Requires a compatible VINT upscaler.",
         target: Target::FrameGeneration,
-        choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0)],
+        choices: &[c("off", 0.0), c("2x", 1.0)],
         when: When::Now,
         env: Some("VINT_FRAME_GENERATION"),
     },
@@ -679,9 +675,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_generator",
         page: Page::Picture,
         label: "Frame generator",
-        about: "Select NVIDIA DLSS or AMD FSR for frame generation, independently of the upscaler. The frame_gen setting can override this choice.",
+        about: "AMD FSR generates the frames. XeSS frame generation is chosen with frame_gen.",
         target: Target::FrameGenerator,
-        choices: &[c("dlss", 1.0), c("fsr", 2.0)],
+        choices: &[c("fsr", 2.0)],
         when: When::Now,
         env: Some("VINT_FRAME_GENERATOR"),
     },
@@ -710,16 +706,6 @@ pub const SETTINGS: &[Setting] = &[
         choices: &[c("immediate", 0.0), c("smooth", 1.0)],
         when: When::Now,
         env: None,
-    },
-    Setting {
-        key: "reflex",
-        page: Page::Picture,
-        label: "NVIDIA Reflex",
-        about: "The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. Boost also holds the card at its highest clock. NVIDIA cards.",
-        target: Target::Reflex,
-        choices: &[c("off", 0.0), c("on", 1.0), c("boost", 2.0)],
-        when: When::Now,
-        env: Some("VINT_REFLEX"),
     },
     Setting {
         key: "texture_detail",

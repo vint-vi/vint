@@ -577,7 +577,6 @@ mod sampler {
             Pool::RayTracing => [255, 98, 124],
             Pool::Bind => [80, 214, 214],
             Pool::FrameGen => [244, 124, 206],
-            Pool::Sharpen => [140, 232, 176],
             Pool::Upload => [168, 196, 92],
             Pool::ReadBack => [204, 164, 126],
             Pool::Diagnostics => [164, 164, 196],
@@ -1211,8 +1210,8 @@ mod sampler {
             // The title's frames: the last second's rate, large, and its
             // frame time; after the rate, in brackets, what the swap chain
             // was given while frame generation runs.
-            // DLSS or FSR frame generation (`dlssfg`), or XeSS's while it generates.
-            let each = crate::dlssfg::generated_each()
+            // FSR frame generation (`framegen`), or XeSS's while it generates.
+            let each = crate::framegen::generated_each()
                 .max(crate::xefg::status().map_or(0, |(_, n)| n.saturating_sub(1)));
             let shown = match (self.presents.front(), self.presents.back()) {
                 (Some(&(t0, c0)), Some(&(t1, c1))) if each > 0 && t1 > t0 => {
@@ -1323,7 +1322,7 @@ mod sampler {
                     spans: {
                         let mut v = vec![span(
                             0,
-                            cut(&gpu_name.replace("AMD ", "").replace("NVIDIA ", ""), 18),
+                            cut(&gpu_name.replace("AMD ", ""), 18),
                             Tone::Rgb(CYAN),
                         )];
                         let vram =
@@ -1528,37 +1527,25 @@ mod sampler {
                 rows.push(line("RT", rt_line.0, rt_line.1));
                 // Upscaler: who upscales and which version runs. The title's own FSR call is answered by AMD's PC
                 // runtime too (its version shows), so "GAME" means the title picked it, not that the console's runs.
-                let up = match (crate::dlss::upscaler(), crate::fsr::version()) {
-                    (crate::dlss::DLSS, _) => ("DLSS".to_owned(), Tone::Rgb(GENERATED)),
-                    (crate::dlss::XESS, _) => (
-                        format!("XESS {}", crate::xess::version().unwrap_or_default()),
-                        Tone::Rgb(GENERATED),
-                    ),
-                    (crate::dlss::FSR, Some(v)) => {
+                let up = match (crate::upscale::upscaler(), crate::fsr::version()) {
+                    (crate::upscale::FSR, Some(v)) => {
                         (format!("FSR {} ({v})", major(&v)), Tone::Rgb(GENERATED))
                     }
                     (_, Some(v)) => (format!("FSR {} ({v}) GAME", major(&v)), Tone::Value),
                     _ => ("GAME OWN".to_owned(), Tone::Dim),
                 };
                 rows.push(line("UPSCALER", up.0, up.1));
-                // Its mode (XeSS: the one it was made with; others: by the render size's part of the output's) and the sizes
-                // of the last upscale.
-                let [rw, rh, ow, oh] = crate::dlss::sizes();
+                // Its mode (by the render size's part of the output's) and the sizes of the last upscale.
+                let [rw, rh, ow, oh] = crate::upscale::sizes();
                 if rw > 0 && ow > 0 {
                     let ratio = f64::from(ow) / f64::from(rw);
-                    let mode = match crate::dlss::upscaler() {
-                        crate::dlss::XESS => {
-                            crate::xess::mode().unwrap_or("?").to_ascii_uppercase()
-                        }
-                        _ => match ratio {
-                            r if r >= 2.8 => "ULTRA PERFORMANCE",
-                            r if r >= 1.9 => "PERFORMANCE",
-                            r if r >= 1.62 => "BALANCED",
-                            r if r >= 1.42 => "QUALITY",
-                            r if r >= 1.15 => "ULTRA QUALITY",
-                            _ => "NATIVE AA",
-                        }
-                        .to_owned(),
+                    let mode = match ratio {
+                        r if r >= 2.8 => "ULTRA PERFORMANCE",
+                        r if r >= 1.9 => "PERFORMANCE",
+                        r if r >= 1.62 => "BALANCED",
+                        r if r >= 1.42 => "QUALITY",
+                        r if r >= 1.15 => "ULTRA QUALITY",
+                        _ => "NATIVE AA",
                     };
                     rows.push(line("MODE", format!("{mode} {ratio:.2}x"), Tone::Value));
                     rows.push(line(
@@ -1569,30 +1556,19 @@ mod sampler {
                 }
             }
             if on(FRAME_GEN) {
-                let each = crate::dlssfg::generated_each();
-                let fg = match crate::dlssfg::running() {
+                let each = crate::framegen::generated_each();
+                let fg = match crate::framegen::fsr_version() {
                     _ if crate::xefg::status().is_some() => {
                         let (v, shown) = crate::xefg::status().unwrap_or_default();
                         (format!("XESS FG {v} {shown}X"), Tone::Rgb(GENERATED))
                     }
                     _ if crate::xefg::on() => ("XESS FG WAITING".to_owned(), Tone::Dim),
-                    // VINT_FG_LABEL: the launcher names a DLSS-G stand-in (ANR through OptiScaler) so the panel does not say DLSS.
-                    Some(crate::dlssfg::Generator::Dlss) if each > 0 => {
-                        let name =
-                            std::env::var("VINT_FG_LABEL").unwrap_or_else(|_| "DLSS".to_owned());
-                        (
-                            format!("{} {}X", name.to_uppercase(), each + 1),
-                            Tone::Rgb(GENERATED),
-                        )
-                    }
-                    Some(_) if each > 0 => match crate::dlssfg::fsr_version() {
-                        Some(v) => (
-                            format!("FSR {} ({v}) {}X", major(&v), each + 1),
-                            Tone::Rgb(GENERATED),
-                        ),
-                        None => ("FSR FG WAITING".to_owned(), Tone::Dim),
-                    },
-                    _ => ("OFF".to_owned(), Tone::Dim),
+                    _ if each == 0 => ("OFF".to_owned(), Tone::Dim),
+                    Some(v) => (
+                        format!("FSR {} ({v}) {}X", major(&v), each + 1),
+                        Tone::Rgb(GENERATED),
+                    ),
+                    None => ("FSR FG WAITING".to_owned(), Tone::Dim),
                 };
                 rows.push(line("FRAME GEN", fg.0, fg.1));
                 rows.push(line(

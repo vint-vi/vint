@@ -248,7 +248,7 @@ fn tier(device: &ID3D12Device) -> i32 {
 /// `VINT_RT_WHOLE`: ray tracing's buffers ([`Class::Positions`], [`Class::Structures`]) are made
 /// whole whatever the device has. For a frame capture: a replay builds the structures again in
 /// buffers it maps itself, and one of a capture with reserved buffers stopped the card in a
-/// structure build (NVIDIA Nsight Graphics 2026.4 under Proton; whether the mappings are why is
+/// structure build (under Proton; whether the mappings are why is
 /// not shown). And as a test where structure builds stop the card (issue 3: RX 6800 XT, two
 /// removals in the builds of a list, no page fault). The buffers of streamed geometry are not
 /// ray tracing's and stay as the tier has them: up to 09.3 the switch made them whole too (four

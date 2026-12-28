@@ -1,9 +1,7 @@
 //! Startup hardware & driver health advisor for `vint`.
 //!
-//! Checks (read-only, sub-millisecond, no admin required):
-//! 1. Whether an NVIDIA GPU still has the default 512 MiB shader heap (`0x001ABC0F`),
-//!    which can cause `0x887A0005` Device Lost crashes.
-//! 2. Whether desktop RAM is running below its SMBIOS rated speed (XMP/EXPO off).
+//! Checks (read-only, sub-millisecond, no admin required) whether desktop RAM
+//! is running below its SMBIOS rated speed (XMP/EXPO off).
 //!
 //! Set `VINT_NO_ADVISOR=1` to silence.
 
@@ -13,19 +11,7 @@ pub fn check() {
         return;
     }
 
-    // 1. NVIDIA shader heap check
-    let own = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .unwrap_or_else(|| "vint.exe".to_owned());
-    if let Some(heap_mb) = crate::nvprofile::query_heap_mb(&own)
-        && heap_mb.is_none_or(|mb| mb < 1024)
-    {
-        eprintln!("{}", vint_core::i18n::text("advisor.nv_heap_warn"));
-        eprintln!("{}", vint_core::i18n::text("advisor.nv_heap_fix"));
-    }
-
-    // 2. SMBIOS Type 17 RAM speed vs rated speed check (XMP/EXPO off detection)
+    // SMBIOS Type 17 RAM speed vs rated speed check (XMP/EXPO off detection)
     if let Some((configured, rated)) = check_ram_below_rated() {
         eprintln!(
             "{}",

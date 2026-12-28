@@ -1267,50 +1267,43 @@ pub fn render_phases_create(blake3_hex: &str, base: usize) {
 /// `frame_game_state_ingame_tick_q` as it was.
 static INGAME_TICK: AtomicUsize = AtomicUsize::new(0);
 
-/// In place of `frame_game_state_ingame_tick_q(state)`: the function,
-/// between the driver's sleep with the start of a frame's simulation and
-/// that simulation's end (`vint_gpu::reflex`).
+/// In place of `frame_game_state_ingame_tick_q(state)`: the driver's hold
+/// of the frame's start (`vint_gpu::antilag`) and the pad's reader, then the
+/// function, a frame's simulation.
 extern "system" fn ingame_ticking(state: usize) -> usize {
     // SAFETY: the function as it was; its caller passes the state alone.
     let original: extern "system" fn(usize) -> usize =
         unsafe { std::mem::transmute(INGAME_TICK.load(Ordering::Acquire)) };
-    vint_hle::reflex::tick_begin();
     // AMD Anti-Lag 2 (VINT_ANTILAG2=1): the driver's hold, before the frame's simulation reads input.
     vint_hle::antilag::frame_start();
     vint_hle::modules::gameinput::before_tick();
-    let result = original(state);
-    vint_hle::reflex::tick_end();
-    result
+    original(state)
 }
 
 /// `frame_post_frame_token` as it was.
 static POST_FRAME_TOKEN: AtomicUsize = AtomicUsize::new(0);
 
 /// In place of `frame_post_frame_token(token)`, which the render thread
-/// calls as it begins a frame: the frame takes its number
-/// (`vint_gpu::reflex`), a change of upscaler not yet taken asks for the
-/// title's frame reset (`vint_gpu::dlss` `render_frame_begins`), then
+/// calls as it begins a frame: a change of upscaler not yet taken asks for the
+/// title's frame reset (`vint_gpu::upscale` `render_frame_begins`), then
 /// the function, which posts the item the submit thread runs.
 extern "system" fn frame_token_posting(token: u64) -> u64 {
     // SAFETY: the function as it was.
     let original: extern "system" fn(u64) -> u64 =
         unsafe { std::mem::transmute(POST_FRAME_TOKEN.load(Ordering::Acquire)) };
-    vint_hle::reflex::frame_posted(token);
-    vint_hle::dlss::render_frame_begins();
+    vint_hle::upscale::render_frame_begins();
     original(token)
 }
 
 /// Detours the title's in-game tick and its render thread's posting of a
 /// frame's token item in the image at `base`, if it is a build we have them
-/// for: the driver's low latency mode then decides when a frame's
-/// simulation starts, the frame's number goes with it to its present, and
-/// the render thread's frame begin is where the upscaler asks for a frame reset
-/// (the third place, the frame heaps' flip, is a heap event's hook). Call
-/// before the title runs.
-pub fn reflex(blake3_hex: &str, base: usize) {
+/// for: Anti-Lag 2 then decides when a frame's simulation starts, and the
+/// render thread's frame begin is where the upscaler asks for a frame reset.
+/// Call before the title runs.
+pub fn frame_starts(blake3_hex: &str, base: usize) {
     let hooks = vint_game::hooks::hooks(blake3_hex);
-    const NO_TICK: &str = "Reflex's markers have no simulation and its sleep is not called";
-    const NO_POST: &str = "no present carries its tick's frame number, and a change of upscaler waits for the next start";
+    const NO_TICK: &str = "Anti-Lag 2 does not hold the frame's start";
+    const NO_POST: &str = "a change of upscaler waits for the next start";
     let places = [
         (
             "frame_game_state_ingame_tick_q",
@@ -1338,9 +1331,9 @@ pub fn reflex(blake3_hex: &str, base: usize) {
             vint_loader::detour(base + f.rva, f.entry, f.rip_relative, replacement, original)
         } {
             Ok(()) => {
-                tracing::debug!("hook: {name} at title+{:#x} (Reflex)", f.rva);
+                tracing::debug!("hook: {name} at title+{:#x} (frame start)", f.rva);
                 if std::ptr::eq(original, &POST_FRAME_TOKEN) {
-                    vint_hle::dlss::render_thread_hooked();
+                    vint_hle::upscale::render_thread_hooked();
                 }
             }
             Err(e) => tracing::warn!(
@@ -1901,8 +1894,8 @@ static UPSCALER_CAPS: AtomicUsize = AtomicUsize::new(0);
 /// then where it picked the title's own upscaler (6) on a device that is
 /// not a Series S, FidelityFX (7) under the same condition on the caps as
 /// its Series S branch (0x40), read after the call (it fills them on first
-/// use), while the settings have DLSS or FSR as the title last took them
-/// (`vint_gpu::dlss` `answers`). FidelityFX is then answered by that.
+/// use), while the settings have FSR as the title last took them
+/// (`vint_gpu::upscale` `answers`). FidelityFX is then answered by that.
 extern "system" fn upscaler_mode_picked() -> u32 {
     // SAFETY: what the detour stored before this could be reached: the
     // function as it was, which takes nothing and returns the mode in eax.
@@ -1911,12 +1904,12 @@ extern "system" fn upscaler_mode_picked() -> u32 {
     let picked = original();
     // SAFETY: the title's global, a byte in its mapped image.
     let caps = unsafe { (UPSCALER_CAPS.load(Ordering::Relaxed) as *const u8).read_volatile() };
-    let answered = if picked == 6 && caps & 0x40 != 0 && vint_hle::dlss::answers() {
+    let answered = if picked == 6 && caps & 0x40 != 0 && vint_hle::upscale::answers() {
         7
     } else {
         picked
     };
-    vint_hle::dlss::mode_picked(picked, answered);
+    vint_hle::upscale::mode_picked(picked, answered);
     answered
 }
 
@@ -1946,9 +1939,9 @@ pub(crate) fn title_tls_block() -> usize {
 /// The camera of the frame the calling thread draws, from the title's
 /// viewport record: the one `pass_postfx_chain_q` takes its upscaler's
 /// planes and field of view from, picked as it picks it (by the thread's
-/// flags). For frame generation (`vint_gpu::dlssfg`), which checks it
+/// flags). For frame generation (`vint_gpu::framegen`), which checks it
 /// against the dispatch.
-fn camera() -> Option<vint_hle::dlssfg::Camera> {
+fn camera() -> Option<vint_hle::framegen::Camera> {
     let (v, base, tls_index) = VIEWPORTS.get()?;
     let array: usize;
     // SAFETY: reads the TEB's pointer to the calling thread's TLS array.
@@ -1977,7 +1970,7 @@ fn camera() -> Option<vint_hle::dlssfg::Camera> {
         let matrix = ((record + v.camera) as *const [[f32; 4]; 4]).read_volatile();
         let [near, far, fov_degrees, aspect] =
             ((record + v.perspective) as *const [f32; 4]).read_volatile();
-        Some(vint_hle::dlssfg::Camera {
+        Some(vint_hle::framegen::Camera {
             matrix,
             near,
             far,
@@ -1997,7 +1990,7 @@ pub fn camera_source(blake3_hex: &str, base: usize) -> bool {
         return false;
     };
     let _ = VIEWPORTS.set((viewports, base, tls_index));
-    vint_hle::dlssfg::set_camera_source(camera);
+    vint_hle::framegen::set_camera_source(camera);
     true
 }
 
@@ -2008,11 +2001,11 @@ static FSR_RENDER_SIZE: AtomicUsize = AtomicUsize::new(0);
 static RESET_SIZES: AtomicUsize = AtomicUsize::new(0);
 
 /// In place of `frame_reset_cb_output_render_size()`: what the settings ask
-/// of the upscaler is taken (`vint_gpu::dlss` `resetting`), then the function
+/// of the upscaler is taken (`vint_gpu::upscale` `resetting`), then the function
 /// itself, which asks the upscaler's pick and render size, as does every
 /// callback of the reset after it.
 extern "system" fn reset_sizes() {
-    vint_hle::dlss::resetting();
+    vint_hle::upscale::resetting();
     // SAFETY: what the detour stored before this could be reached: the
     // function as it was, which takes nothing and returns nothing.
     let original: extern "system" fn() =
@@ -2026,9 +2019,9 @@ extern "system" fn reset_sizes() {
 /// title renders at (its own upscaler renders at 0.6667 of the output on
 /// both consoles, its Series S branch here too) and whose render targets
 /// the title's write-combined heap has no room for.
-/// The render size on the path DLSS or FSR answers is the part of the output size
-/// the settings ask for, on the title's grid (`vint_gpu::dlss`
-/// `render_size`); the title's own on its consoles is 0.6667, DLSS Quality.
+/// The render size on the path FSR answers is the part of the output size
+/// the settings ask for, on the title's grid (`vint_gpu::upscale`
+/// `render_size`); the title's own on its consoles is 0.6667, FSR Quality.
 extern "system" fn fsr_render_size(
     fsr: usize,
     width: *mut i32,
@@ -2042,7 +2035,7 @@ extern "system" fn fsr_render_size(
     let original: Original =
         unsafe { std::mem::transmute(FSR_RENDER_SIZE.load(Ordering::Acquire)) };
     original(fsr, width, height, out_width, out_height);
-    let (w, h) = vint_hle::dlss::render_size(out_width, out_height);
+    let (w, h) = vint_hle::upscale::render_size(out_width, out_height);
     // SAFETY: the two results the title's function has just written.
     unsafe {
         width.write(w);
@@ -2077,10 +2070,10 @@ pub fn upscaler_mode(base: usize, mode: &vint_game::hooks::UpscalerMode) -> bool
         ),
         Err(e) => {
             println!(
-                "dlss           not used: frame_upscaler_fsr_render_size at title+{:#x} not placed: {e}",
+                "upscaler       not used: frame_upscaler_fsr_render_size at title+{:#x} not placed: {e}",
                 f.rva
             );
-            vint_hle::dlss::not_used("a hook of the title's upscaler was not placed");
+            vint_hle::upscale::not_used("a hook of the title's upscaler was not placed");
             return false;
         }
     }
@@ -2091,7 +2084,7 @@ pub fn upscaler_mode(base: usize, mode: &vint_game::hooks::UpscalerMode) -> bool
     match unsafe { vint_loader::detour(base + f.rva, f.entry, f.rip_relative, entry, &PICK_MODE) } {
         Ok(()) => {
             tracing::debug!(
-                "hook: frame_upscaler_pick_mode at title+{:#x} (VINT_UPSCALER): the FidelityFX path, answered by DLSS or FSR",
+                "hook: frame_upscaler_pick_mode at title+{:#x} (VINT_UPSCALER): the FidelityFX path, answered by FSR",
                 f.rva
             );
             // The frame reset last: a change of the settings while the
@@ -2103,7 +2096,7 @@ pub fn upscaler_mode(base: usize, mode: &vint_game::hooks::UpscalerMode) -> bool
                 vint_loader::detour(base + f.rva, f.entry, f.rip_relative, entry, &RESET_SIZES)
             } {
                 Ok(()) => {
-                    vint_hle::dlss::reset_hooked(base + mode.reset_request);
+                    vint_hle::upscale::reset_hooked(base + mode.reset_request);
                     tracing::debug!(
                         "hook: frame_reset_cb_output_render_size at title+{:#x} (VINT_UPSCALER): the settings' \
                          upscaler and render size taken at the title's frame reset",
@@ -2120,10 +2113,10 @@ pub fn upscaler_mode(base: usize, mode: &vint_game::hooks::UpscalerMode) -> bool
         }
         Err(e) => {
             println!(
-                "dlss           not used: frame_upscaler_pick_mode at title+{:#x} not placed: {e}",
+                "upscaler       not used: frame_upscaler_pick_mode at title+{:#x} not placed: {e}",
                 f.rva
             );
-            vint_hle::dlss::not_used("a hook of the title's upscaler was not placed");
+            vint_hle::upscale::not_used("a hook of the title's upscaler was not placed");
             false
         }
     }

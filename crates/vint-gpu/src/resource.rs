@@ -274,7 +274,7 @@ pub(crate) fn pc_format(format: u32) -> u32 {
 /// access, for the title's `format`. The console's GPU does both with the
 /// 16-bit colour formats B5G5R5A1 (86) and B4G4R4A4 (115), and
 /// the title has full-screen targets in both; a host that refuses either use
-/// (NVIDIA) refused the whole texture, so every pass that wrote it drew
+/// refused the whole texture, so every pass that wrote it drew
 /// nothing. There 8-bit RGBA stands in: the same channels in the same
 /// order, every 4-bit level exact and every 5-bit level within 1/510.
 /// The console also renders to and writes R9G9B9E5 (67): the output of

@@ -71,8 +71,8 @@ impl Opt {
     fn when(&self, live: bool) -> When {
         self.when_with_grid(
             live,
-            vint_gpu::dlss::live(),
-            vint_gpu::dlss::grid_restart_required(),
+            vint_gpu::upscale::live(),
+            vint_gpu::upscale::grid_restart_required(),
         )
     }
 
@@ -91,7 +91,7 @@ impl Opt {
                     When::Start("FSR Frame Generation + Ray Regeneration")
                 } else if !upscaler_live {
                     When::Start(
-                        "neither DLSS nor FSR is there, or no hook of the title's frame reset",
+                        "FSR is not there, or no hook of the title's frame reset",
                     )
                 } else {
                     When::Reset
@@ -123,7 +123,7 @@ impl Opt {
                 let default_word = vint_core::i18n::text("menu.value.default");
                 let ours_label = match self.def.target {
                     Target::Upscaler | Target::FrameGenerator => {
-                        vint_core::i18n::text("menu.default.dlss_or_fsr").to_owned()
+                        vint_core::i18n::text("menu.default.fsr").to_owned()
                     }
                     Target::HdrMode | Target::HdrMapper | Target::HdrPeak | Target::HdrGame | Target::HdrUi
                     | Target::FrameGen
@@ -216,6 +216,9 @@ fn parse(s: &Setting, value: &str) -> Option<Pick> {
     {
         return Some(Some(i));
     }
+    if let Some(now) = retired(s.target, value) {
+        return Some(now.and_then(|v| s.choices.iter().position(|c| c.value == v)));
+    }
     if s.target == Target::UpscalePreset {
         return None;
     }
@@ -224,6 +227,24 @@ fn parse(s: &Setting, value: &str) -> Option<Pick> {
         .iter()
         .position(|c| (c.value - n).abs() < 1e-4)
         .map(Some)
+}
+
+/// Keys of options that are gone, in files written before: left alone,
+/// without a warning.
+const RETIRED_KEYS: &[&str] = &["reflex"];
+
+/// What a value of `target` that is gone stands for now (by its text in any
+/// case): its default (`Some(None)`), or a value it still has. `None` for
+/// any other text.
+fn retired(target: Target, value: &str) -> Option<Option<f64>> {
+    let is = |names: &[&str]| names.iter().any(|n| value.trim().eq_ignore_ascii_case(n));
+    match target {
+        Target::Upscaler | Target::FrameGenerator if is(&["dlss", "xess"]) => Some(None),
+        Target::FrameGen if is(&["dlss", "dlss 2x", "dlss 3x", "dlss 4x"]) => Some(None),
+        // FSR generates one frame to each of the title's.
+        Target::FrameGeneration if is(&["3x", "4x"]) => Some(Some(1.0)),
+        _ => None,
+    }
 }
 
 /// The environment's value for `s`, if a variable fixes it.
@@ -242,10 +263,9 @@ fn env(s: &Setting) -> Option<(String, f64)> {
             .map(f64::from),
         // One of the option's own values, by its text, or its number; off
         // also leaves the title's upscaler unhooked
-        // (`vint_gpu::dlss::wanted`).
+        // (`vint_gpu::upscale::wanted`).
         Target::Upscaler | Target::FrameGenerator => match text.trim() {
             "0" if s.target == Target::Upscaler => Some(0.0),
-            "1" => Some(1.0),
             "2" => Some(2.0),
             t => s
                 .choices
@@ -271,24 +291,18 @@ fn env(s: &Setting) -> Option<(String, f64)> {
             t if t.eq_ignore_ascii_case("off") => Some(0.0),
             t => t.parse::<f64>().ok().filter(|v| (-2.0..=2.0).contains(v)),
         },
-        // One of the option's own values, by its text.
-        Target::Reflex => s
-            .choices
-            .iter()
-            .find(|c| c.text.eq_ignore_ascii_case(text.trim()))
-            .map(|c| c.value),
-        // The same, or the variable's numbers: 0 none, 1 or 2 one picture
-        // to each frame, 3 two, 4 three.
+        // One of the option's own values, by its text, or the variable's
+        // numbers: 0 none, 1 or 2 one picture to each frame; more is as
+        // many as FSR generates, one.
         Target::FrameGeneration => match text.trim() {
             "0" => Some(0.0),
-            "1" | "2" => Some(1.0),
-            "3" => Some(2.0),
-            "4" => Some(3.0),
+            "1" | "2" | "3" | "4" => Some(1.0),
             t => s
                 .choices
                 .iter()
                 .find(|c| c.text.eq_ignore_ascii_case(t))
-                .map(|c| c.value),
+                .map(|c| c.value)
+                .or_else(|| retired(s.target, t).flatten()),
         },
         // One of the option's own values, by its text.
         Target::FsrVersion
@@ -369,18 +383,12 @@ fn language_request(setting: &Setting, value: Option<f64>) -> Option<&'static st
 /// Gives the layer the value of one of its own options that takes effect
 /// while the title runs (`None`: its default); nothing for the others.
 fn ours(def: &Setting, value: Option<f64>) {
-    use vint_gpu::reflex::{self, Mode};
     match def.target {
-        Target::Reflex => reflex::set(match value {
-            Some(0.0) => Mode::Off,
-            Some(2.0) => Mode::Boost,
-            _ => Mode::On,
-        }),
         Target::FrameGeneration => {
-            vint_gpu::dlssfg::ask(value.unwrap_or(0.0) as u32);
+            vint_gpu::framegen::ask(value.unwrap_or(0.0) as u32);
         }
-        Target::Upscaler => vint_gpu::dlss::ask_upscaler(value.map(|v| v as u32)),
-        Target::UpscalePreset => vint_gpu::dlss::ask_preset(value),
+        Target::Upscaler => vint_gpu::upscale::ask_upscaler(value.map(|v| v as u32)),
+        Target::UpscalePreset => vint_gpu::upscale::ask_preset(value),
         Target::Sharpening => vint_gpu::sharpen::ask(value.unwrap_or(0.0)),
         Target::HdrMode => vint_gpu::hdr::ask_mode(value),
         Target::HdrMapper => vint_gpu::hdr::ask_mapper(value),
@@ -389,32 +397,33 @@ fn ours(def: &Setting, value: Option<f64>) {
         Target::HdrUi => vint_gpu::hdr::ask_ui_white(value),
         Target::Exposure => vint_gpu::planes::ask_exposure(value.unwrap_or(0.0)),
         Target::Borderless => vint_gpu::ask_borderless(value.map(|v| v >= 0.5)),
-        Target::FrameGenerator => vint_gpu::dlssfg::ask_generator(value.map(|v| v as u32)),
+        // FSR is the only one.
+        Target::FrameGenerator => {}
         // Its digits as the value: 31 asks for 3.1, 41 for 4.1; the default leaves VINT_FSR_VERSION's or the newest.
         // off: the title's own upscaler; 3.1 or 4.1: FSR at that version; the default: the upscaler the start asked
         // for (the hidden `upscaler` option above, the launcher's), and FSR's version as VINT_FSR_VERSION says.
         Target::FsrVersion => {
             static STARTED_WITH: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
-            let started_with = *STARTED_WITH.get_or_init(vint_gpu::dlss::asked_upscaler_now);
+            let started_with = *STARTED_WITH.get_or_init(vint_gpu::upscale::asked_upscaler_now);
             match value.map(|v| v.round() as u32) {
                 Some(0) => {
                     vint_gpu::fsr::ask_version(None);
-                    vint_gpu::dlss::ask_upscaler(Some(vint_gpu::dlss::OWN));
+                    vint_gpu::upscale::ask_upscaler(Some(vint_gpu::upscale::OWN));
                 }
                 Some(v) => {
                     vint_gpu::fsr::ask_version(Some(&format!("{}.{}", v / 10, v % 10)));
-                    vint_gpu::dlss::ask_upscaler(Some(vint_gpu::dlss::FSR));
+                    vint_gpu::upscale::ask_upscaler(Some(vint_gpu::upscale::FSR));
                 }
                 None => {
                     vint_gpu::fsr::ask_version(None);
-                    vint_gpu::dlss::ask_upscaler(started_with);
+                    vint_gpu::upscale::ask_upscaler(started_with);
                 }
             }
         }
         // The default leaves frame generation as the launcher started it (its own switches).
-        Target::FrameGen => vint_gpu::dlssfg::ask_line(value.map(|v| v.round() as u32)),
+        Target::FrameGen => vint_gpu::framegen::ask_line(value.map(|v| v.round() as u32)),
         Target::FramePacing => vint_gpu::pacing::ask(value.map(|v| v >= 0.5)),
-        Target::FgReserve => vint_gpu::dlssfg::ask_reserve(value.map(|v| v >= 0.5)),
+        Target::FgReserve => vint_gpu::framegen::ask_reserve(value.map(|v| v >= 0.5)),
         // The launcher gives the mod its size at the next start (from the file).
         Target::Ultrawide => {}
         Target::AntiLag => vint_gpu::antilag::ask(value.map(|v| v >= 0.5)),
@@ -503,7 +512,6 @@ fn display_choice(target: Target, text: &str) -> String {
         "windowed" => Some("menu.choice.windowed"),
         "borderless" => Some("menu.choice.borderless"),
         "fullscreen" => Some("menu.choice.fullscreen"),
-        "boost" => Some("menu.choice.boost"),
         "full" => Some("menu.choice.full"),
         "1 level down" => Some("menu.choice.1_level_down"),
         "2 levels down" => Some("menu.choice.2_levels_down"),
@@ -517,13 +525,12 @@ fn display_choice(target: Target, text: &str) -> String {
 /// for the menu, empty with nothing to say.
 fn ours_status(target: Target) -> String {
     match target {
-        Target::Reflex => vint_gpu::reflex::status(),
-        Target::FrameGeneration => vint_gpu::dlssfg::status(),
-        Target::Upscaler => vint_gpu::dlss::status(),
+        Target::FrameGeneration => vint_gpu::framegen::status(),
+        Target::Upscaler => vint_gpu::upscale::status(),
         // The render size and the output size of the last upscale, then how the upscaler stands.
         Target::UpscalePreset => {
-            let [rw, rh, ow, oh] = vint_gpu::dlss::sizes();
-            let status = vint_gpu::dlss::status();
+            let [rw, rh, ow, oh] = vint_gpu::upscale::sizes();
+            let status = vint_gpu::upscale::status();
             if rw > 0 && ow > 0 {
                 let sizes = vint_core::i18n::format("status.render_size", &[&rw, &rh, &ow, &oh]);
                 if status.is_empty() {
@@ -539,11 +546,11 @@ fn ours_status(target: Target) -> String {
         Target::Exposure => vint_gpu::planes::exposure_status(),
         Target::HdrMode | Target::HdrMapper | Target::HdrPeak | Target::HdrGame | Target::HdrUi => vint_gpu::hdr::status(),
         Target::Borderless => vint_gpu::borderless_status(),
-        Target::FrameGenerator => vint_gpu::dlssfg::status(),
-        Target::FsrVersion => vint_gpu::dlss::status(),
-        Target::FrameGen => vint_gpu::dlssfg::line_status(),
+        Target::FrameGenerator => vint_gpu::framegen::status(),
+        Target::FsrVersion => vint_gpu::upscale::status(),
+        Target::FrameGen => vint_gpu::framegen::line_status(),
         Target::FramePacing => vint_gpu::pacing::status().to_owned(),
-        Target::FgReserve => match vint_gpu::dlssfg::reserve_status() {
+        Target::FgReserve => match vint_gpu::framegen::reserve_status() {
             Some(true) => vint_core::i18n::text("status.fg_reserve_active").to_owned(),
             Some(false) => vint_core::i18n::text("status.fg_reserve_idle").to_owned(),
             None => String::new(),
@@ -662,6 +669,9 @@ pub fn load_profile(path: PathBuf, use_ps5_pro: bool) {
     }
     for e in file.entries() {
         let Some(o) = opts.iter_mut().find(|o| o.def.key == e.key) else {
+            if RETIRED_KEYS.contains(&e.key) {
+                continue;
+            }
             tracing::warn!(
                 "settings: {} line {}: unknown key `{}`, ignored",
                 path.display(),
@@ -908,7 +918,6 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
                 read(block, height_at, Kind::U32) as u32,
             )),
             Target::UpscalePreset
-            | Target::Reflex
             | Target::Upscaler
             | Target::Sharpening
             | Target::Exposure
@@ -963,7 +972,6 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
                 }
             }
             Target::UpscalePreset
-            | Target::Reflex
             | Target::Upscaler
             | Target::Sharpening
             | Target::Exposure
@@ -1152,6 +1160,54 @@ fn thread() -> String {
     // SAFETY: a plain query.
     let id = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
     format!("thread {id}")
+}
+
+#[cfg(test)]
+mod retired_tests {
+    use super::*;
+
+    fn setting(key: &str) -> &'static Setting {
+        SETTINGS.iter().find(|s| s.key == key).unwrap()
+    }
+
+    /// The number a saved value sets; `None` for the default.
+    fn saved(key: &str, value: &str) -> Option<f64> {
+        let s = setting(key);
+        parse(s, value).flatten().map(|i| s.choices[i].value)
+    }
+
+    #[test]
+    fn removed_upscalers_and_generators_fall_back_to_the_default() {
+        for key in ["upscaler", "frame_generator"] {
+            for value in ["dlss", "DLSS", "xess"] {
+                assert_eq!(parse(setting(key), value), Some(None), "{key}={value}");
+            }
+            // Their numbers are no choice: warned about, and the default.
+            for value in ["1", "3"] {
+                assert_eq!(parse(setting(key), value), None, "{key}={value}");
+            }
+            assert_eq!(saved(key, "fsr"), Some(2.0));
+        }
+        assert_eq!(saved("upscaler", "off"), Some(0.0));
+        assert_eq!(parse(setting("frame_gen"), "dlss 2x"), Some(None));
+        assert_eq!(saved("frame_gen", "xess 2x"), Some(1.0));
+        assert_eq!(saved("frame_gen", "fsr 2x"), Some(4.0));
+    }
+
+    #[test]
+    fn multipliers_only_dlss_had_become_fsrs_one_frame() {
+        for value in ["2x", "3x", "4X"] {
+            assert_eq!(saved("frame_generation", value), Some(1.0), "{value}");
+        }
+        assert_eq!(saved("frame_generation", "off"), Some(0.0));
+    }
+
+    #[test]
+    fn a_retired_key_is_no_option() {
+        for key in RETIRED_KEYS {
+            assert!(SETTINGS.iter().all(|s| s.key != *key), "{key}");
+        }
+    }
 }
 
 #[cfg(test)]

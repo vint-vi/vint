@@ -294,7 +294,7 @@ impl Sampler {
             in_flight: submits.saturating_sub(completions),
             pipeline_queue,
             pipeline_active,
-            fg_extra: crate::dlssfg::generated_each().into(),
+            fg_extra: crate::framegen::generated_each().into(),
             clocked: u64::from(clocked),
             v8_oldest_us: if crate::runtime_v8::profile() || crate::runtime_v9::profile() { crate::mips::oldest_us() } else { 0 },
             first: u64::from(self.id != id),

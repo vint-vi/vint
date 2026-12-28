@@ -14,8 +14,6 @@
 //! [`frame`] frame pacing, [`object`] what all console graphics objects
 //! share, and [`console`] which console model the title sees.
 
-#[cfg(feature = "aftermath")]
-mod aftermath;
 mod allocators;
 pub mod antilag;
 mod askwhy;
@@ -32,8 +30,7 @@ pub mod copyback;
 mod copyheaps;
 #[cfg(feature = "diagnostics")]
 mod copystat;
-pub mod dlss;
-pub mod dlssfg;
+pub mod framegen;
 pub mod pacing;
 pub mod ffx;
 pub mod framewaits;
@@ -85,7 +82,6 @@ mod submitzones;
 pub mod tableslots;
 mod texheap;
 mod xefg;
-pub mod xess;
 #[cfg(feature = "diagnostics")]
 pub use copystat::Counting;
 pub mod descriptor;
@@ -129,7 +125,6 @@ mod primitive;
 pub mod query;
 pub mod queue;
 mod queues;
-pub mod reflex;
 pub mod regions;
 mod residency;
 pub mod resource;
@@ -157,6 +152,7 @@ pub mod texevents;
 mod texlevels;
 mod texture;
 mod titleviews;
+pub mod upscale;
 mod vmcalls;
 mod watch;
 pub mod wcdemand;

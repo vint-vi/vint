@@ -56,12 +56,12 @@ namespace Vint.Launcher
                 Resolution = wide;
             }
             g["scaling_mode"] = Upscaler == "Off" ? "1/1" : "default";
-            if (Generation != "Off" && Upscaler != "FSR" && Upscaler != "XeSS")
+            if (Generation != "Off" && Upscaler != "FSR")
             {
                 if (Upscaler == "Off") Preset = "Native";
                 Upscaler = "FSR";
             }
-            e["VINT_UPSCALER"] = Upscaler == "FSR" || Upscaler == "XeSS" ? Upscaler.ToLowerInvariant() : "off";
+            e["VINT_UPSCALER"] = Upscaler == "FSR" ? "fsr" : "off";
             UseOpti = Generation.EndsWith("(OptiScaler)");
             if (Generation == "Off" || Generation.StartsWith("XeSS")) g["frame_generation"] = "off";
             bool fsrGeneration = Generation == "FSR 2x" || Generation == "FSR 4 2x" || Generation == "FSR 3.1 2x";
@@ -76,15 +76,8 @@ namespace Vint.Launcher
                 e["VINT_XESS_FG"] = Regex.Match(Generation, @"\d").Value;
                 if (UseOpti) e["VINT_XESS_FG_UNCAPPED"] = "1";
             }
-            else if (Generation.StartsWith("ANR"))
-            {
-                g["frame_generation"] = e["VINT_FRAME_GENERATION"] = Regex.Match(Generation, @"\dx").Value;
-                g["frame_generator"] = e["VINT_FRAME_GENERATOR"] = "dlss";
-                e["VINT_REFLEX"] = "off"; e["VINT_FG_LABEL"] = "ANR";
-            }
             g["upscaler_mode"] = GameLink.ToGame("UpscaleQuality", Preset);
-            g["fsr_version"] = Upscaler == "FSR" ? GameLink.ToGame("FsrVersion", s["FsrVersion"], "4.1")
-                : Upscaler == "XeSS" ? "default" : "off";
+            g["fsr_version"] = Upscaler == "FSR" ? GameLink.ToGame("FsrVersion", s["FsrVersion"], "4.1") : "off";
             g["display_mode"] = e["VINT_DISPLAY_MODE"] = GameLink.ToGame("Window", s["Window"], "borderless");
             if (s["Window"].StartsWith("Borderless (")) e["VINT_BORDERLESS_SHORT"] = e["VINT_NO_TEARING"] = "1";
             e["VINT_CONTROLS"] = s["Controls"] == "Mouse and keyboard" ? "mnk" : s["Controls"] == "Controller only" ? "pad" : "auto";
@@ -115,86 +108,15 @@ namespace Vint.Launcher
             e["VINT_UPLOAD_SPANS"] = e["VINT_VRAM_PACK"] = "1";
             e["VINT_SPLIT_RECORDERS"] = e["VINT_PRIMARY_RECORDERS"] = "1";
             e["VINT_KEPT_MIPS_ADAPTIVE"] = e["VINT_DESCRIPTOR_FAST"] = "1";
-            if (On("V9Consolidate")) e["VINT_V9_CONSOLIDATE"] = "1";
-            if (On("V9Submission")) e["VINT_V9_SUBMISSION"] = "1";
-            if (On("V9Bursts")) e["VINT_V9_BURSTS"] = "1";
-            if (On("V9Landing")) e["VINT_V9_LANDING"] = "1";
-            if (On("V9Geometry")) e["VINT_V9_GEOMETRY"] = "1";
-            if (On("V9Local")) e["VINT_V9_LOCAL"] = "1";
-            if (On("V9Classified")) e["VINT_V9_CLASSIFIED"] = "1";
-            if (On("V9Materials")) e["VINT_V9_MATERIALS"] = "1";
-            if (On("V9Spatial")) e["VINT_V9_SPATIAL"] = "1";
-            if (On("V9Glass")) e["VINT_V9_GLASS"] = "1";
-            if (On("V9Checker")) e["VINT_V9_CHECKER"] = "1";
-            if (On("V9Shadows")) e["VINT_V9_SHADOWS"] = "1";
-            if (On("V9Barriers")) e["VINT_V9_BARRIERS"] = "1";
-            if (On("V9Profile")) e["VINT_V9_PROFILE"] = "1";
-            if (On("V8Consolidate")) e["VINT_V8_CONSOLIDATE"] = "1";
-            if (On("V8Bursts")) e["VINT_V8_BURSTS"] = "1";
-            if (On("V8Detile")) e["VINT_V8_DETILE"] = "1";
-            if (On("V8Submission")) e["VINT_V8_SUBMISSION"] = "1";
-            if (On("V8Cleanup")) e["VINT_V8_CLEANUP"] = "1";
-            if (On("V8Geometry")) e["VINT_V8_GEOMETRY"] = "1";
-            if (On("V8Local")) e["VINT_V8_LOCAL"] = "1";
-            if (On("V8Classified")) e["VINT_V8_CLASSIFIED"] = "1";
-            if (On("V8Materials")) e["VINT_V8_MATERIALS"] = "1";
-            if (On("V8Spatial")) e["VINT_V8_SPATIAL"] = "1";
-            if (On("V8Glass")) e["VINT_V8_GLASS"] = "1";
-            if (On("V8Checker")) e["VINT_V8_CHECKER"] = "1";
-            if (On("V8Structures")) e["VINT_V8_STRUCTURES"] = "1";
-            if (On("V8Profile")) e["VINT_V8_PROFILE"] = "1";
-            if (On("V7Submission")) e["VINT_V7_SUBMISSION"] = "1";
-            if (On("V7Landing")) e["VINT_V7_LANDING"] = "1";
-            if (On("V7Slots")) e["VINT_V7_SLOTS"] = "1";
-            if (On("V7Indexed")) e["VINT_V7_INDEXED"] = "1";
-            if (On("V7Predictive")) e["VINT_V7_PREDICTIVE"] = "1";
-            if (On("V7Geometry")) e["VINT_V7_GEOMETRY"] = "1";
-            if (On("V7Probes")) e["VINT_V7_PROBES"] = "1";
-            if (On("V7Gathers")) e["VINT_V7_GATHERS"] = "1";
-            if (On("V7Opaque")) e["VINT_V7_OPAQUE"] = "1";
-            if (On("V7Glass")) e["VINT_V7_GLASS"] = "1";
-            if (On("V7Resolve")) e["VINT_V7_RESOLVE"] = "1";
-            if (On("V7Attribution")) e["VINT_V7_ATTRIBUTION"] = "1";
-            if (On("V6Reclaim")) e["VINT_V6_RECLAIM"] = "1";
-            if (On("V6Publication")) e["VINT_V6_PUBLICATION"] = "1";
-            if (On("V6Indexed")) e["VINT_V6_INDEXED"] = "1";
-            if (On("V6Geometry")) e["VINT_V6_GEOMETRY"] = "1";
-            if (On("V6Probes")) e["VINT_V6_PROBES"] = "1";
-            if (On("V6Gathers")) e["VINT_V6_GATHERS"] = "1";
-            if (On("V6Opaque")) e["VINT_V6_OPAQUE"] = "1";
-            if (On("V6Glass")) e["VINT_V6_GLASS"] = "1";
-            if (On("V6Resolve")) e["VINT_V6_RESOLVE"] = "1";
-            if (On("V6Predictive")) e["VINT_V6_PREDICTIVE"] = "1";
-            if (On("V6Classification")) e["VINT_V6_CLASSIFICATION"] = "1";
-            if (On("V6Producers")) e["VINT_V6_PRODUCERS"] = "1";
-            if (On("V5Submission")) e["VINT_V5_SUBMISSION"] = "1";
-            if (On("V5Geometry")) e["VINT_V5_GEOMETRY"] = "1";
-            if (On("V5Resources")) e["VINT_V5_RESOURCES"] = "1";
-            if (On("V5Lighting")) e["VINT_V5_LIGHTING"] = "1";
-            if (On("V5Structures")) e["VINT_V5_STRUCTURES"] = "1";
-            if (On("V5Diagnostics")) e["VINT_V5_DIAGNOSTICS"] = "1";
-            if (On("V5Profile")) e["VINT_V5_PROFILE"] = "1";
+            // V8Glass is VINT_V8_GLASS, HustlerGI is VINT_HUSTLER_GI.
+            foreach (var option in Option.All.Where(o => o.IsToggle && On(o.Key)))
+            {
+                var name = Regex.Match(option.Key, "^(V[2-9]|Hustler)([A-Z].*)$");
+                if (name.Success)
+                    e["VINT_" + name.Groups[1].Value.ToUpperInvariant() + "_" + name.Groups[2].Value.ToUpperInvariant()] = "1";
+            }
             if (On("V5Profile") && s["V5Mode"] != "Lightweight")
                 e["VINT_V5_MODE"] = s["V5Mode"] == "Detailed" ? "detailed" : "hitch";
-            if (On("V4Geometry")) e["VINT_V4_GEOMETRY"] = "1";
-            if (On("V4Submission")) e["VINT_V4_SUBMISSION"] = "1";
-            if (On("V4Lighting")) e["VINT_V4_LIGHTING"] = "1";
-            if (On("V4Textures")) e["VINT_V4_TEXTURES"] = "1";
-            if (On("V4Streaming")) e["VINT_V4_STREAMING"] = "1";
-            if (On("V4Profile")) e["VINT_V4_PROFILE"] = "1";
-            if (On("V3Profile")) e["VINT_V3_PROFILE"] = "1";
-            if (On("V3Textures")) e["VINT_V3_TEXTURES"] = "1";
-            if (On("V3Streaming")) e["VINT_V3_STREAMING"] = "1";
-            if (On("V3Compute")) e["VINT_V3_COMPUTE"] = "1";
-            if (On("V3Pacing")) e["VINT_V3_PACING"] = "1";
-            if (On("V2Relay")) e["VINT_V2_RELAY"] = "1";
-            if (On("V2Composition")) e["VINT_V2_COMPOSITION"] = "1";
-            if (On("V2Buffers")) e["VINT_V2_BUFFERS"] = "1";
-            if (On("V2Streaming")) e["VINT_V2_STREAMING"] = "1";
-            if (On("V2Textures")) e["VINT_V2_TEXTURES"] = "1";
-            if (On("V2Submission")) e["VINT_V2_SUBMISSION"] = "1";
-            if (On("V2Pacing")) e["VINT_V2_PACING"] = "1";
-            if (On("V2Profile")) e["VINT_V2_PROFILE"] = "1";
             if (On("RuntimeV1")) e["VINT_RUNTIME_V1"] = "1";
             if (On("NativeBind")) e["VINT_NATIVE_BIND"] = "1";
             if (On("NativeDepthTiles")) e["VINT_NATIVE_DEPTH_TILES"] = "1";
@@ -248,12 +170,6 @@ namespace Vint.Launcher
             if (On("NativeRayClasses")) e["VINT_NATIVE_RAY_CLASSES"] = "1";
             if (On("NativePanelUpload")) e["VINT_NATIVE_PANEL_UPLOAD"] = "1";
             if (On("NativeRayRoutes")) e["VINT_NATIVE_RAY_ROUTES"] = "1";
-            if (On("HustlerProfiles")) e["VINT_HUSTLER_PROFILES"] = "1";
-            if (On("HustlerProbe")) e["VINT_HUSTLER_PROBE"] = "1";
-            if (On("HustlerConstants")) e["VINT_HUSTLER_CONSTANTS"] = "1";
-            if (On("HustlerCounters")) e["VINT_HUSTLER_COUNTERS"] = "1";
-            if (On("HustlerGI")) e["VINT_HUSTLER_GI"] = "1";
-            if (On("HustlerReflections")) e["VINT_HUSTLER_REFLECTIONS"] = "1";
             if (On("NativeProducts")) e["VINT_NATIVE_PRODUCTS"] = "1";
             if (On("NativeSharedGeometry")) e["VINT_PIECES_SHARED_GRAPHICS"] = "1";
             if (On("NativeOwner")) e["VINT_NATIVE_OWNER"] = "1";
@@ -291,7 +207,7 @@ namespace Vint.Launcher
             if (On("OverlayBlur")) e["VINT_OVERLAY_BLUR"] = "1";
             if (s["Overlay"] == "Expanded") e["VINT_PERF_OVERLAY"] = "2";
             else if (On("Overlay")) e["VINT_PERF_OVERLAY"] = "1";
-            if (s["FrameGen"] != "Off" && !s["FrameGen"].StartsWith("XeSS")) e["VINT_EVEN_PACING"] = "1";
+            if (fsrGeneration) e["VINT_EVEN_PACING"] = "1";
             if (s["Compile"] == "Smooth") e["VINT_PIPELINE_SMOOTH"] = "1";
             e["VINT_SHADER_OPT"] = "200959";
             e["VINT_FEED_DIRECT"] = "1";
@@ -412,7 +328,10 @@ namespace Vint.Launcher
                 int separator = token.IndexOf('=');
                 if (separator <= 0) continue;
                 string key = token.Substring(0, separator).ToUpperInvariant();
-                if (Allowed(key)) env[key] = token.Substring(separator + 1).Trim();
+                string value = token.Substring(separator + 1).Trim();
+                // Saved overrides can still name a removed provider. Keep the launcher's choice.
+                if ((key == "VINT_UPSCALER" || key == "VINT_FRAME_GENERATOR") && GameSettings.Removed(value)) continue;
+                if (Allowed(key)) env[key] = value;
             }
         }
     }

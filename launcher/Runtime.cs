@@ -57,14 +57,11 @@ namespace Vint.Launcher
             if (!Has(@"bin\D3D12\D3D12Core.dll")) return @"Missing bin\D3D12\D3D12Core.dll. Extract the full VINT package.";
             if (Plan.Env.TryGetValue("VINT_ULTRAWIDE_DLL", out string wide) && !Has(wide))
                 return @"Install ultrawide\ultrawide-mod.dll or turn off Ultrawide in Display.";
-            bool xe = Plan.Env.ContainsKey("VINT_XESS_FG");
-            if (xe || Plan.Env["VINT_UPSCALER"] == "xess")
+            if (Plan.Env.ContainsKey("VINT_XESS_FG"))
             {
                 string folder = Plan.Env["VINT_XESS_PATH"];
                 if (folder.Length == 0) folder = @"bin\xess";
-                if (Plan.Env["VINT_UPSCALER"] == "xess" && !Has(Path.Combine(folder, "libxess.dll")))
-                    return @"Install libxess.dll in the XeSS folder or choose FSR upscaling in Display.";
-                if (xe && (!Has(Path.Combine(folder, "libxess_fg.dll")) || !Has(Path.Combine(folder, "libxell.dll"))))
+                if (!Has(Path.Combine(folder, "libxess_fg.dll")) || !Has(Path.Combine(folder, "libxell.dll")))
                     return @"Install libxess_fg.dll and libxell.dll in the XeSS folder or choose FSR frame generation in Display.";
             }
             if (Vise.Bundled(Store.Root)) return null;
@@ -82,7 +79,7 @@ namespace Vint.Launcher
             {
                 ["VINT_GAME_DIR"] = Title.Directory, ["VINT_CACHE_DIR"] = Cache, ["VINT_DATA_DIR"] = Data
             };
-            foreach (var name in new[] { "fsr", "dlss", "xess" })
+            foreach (var name in new[] { "fsr", "xess" })
             {
                 var key = "VINT_" + name.ToUpperInvariant() + "_PATH";
                 if (!env.ContainsKey(key)) env[key] = Path.Combine(Store.Bin, name);

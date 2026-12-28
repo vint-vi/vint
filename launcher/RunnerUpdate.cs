@@ -154,7 +154,8 @@ namespace Vint.Launcher
                         }
                         throw;
                     }
-                    File.Delete(backup);
+                    // A scanner can hold the old file open. The update itself has succeeded.
+                    try { File.Delete(backup); } catch (IOException) { } catch (UnauthorizedAccessException) { }
                 }
                 finally
                 {

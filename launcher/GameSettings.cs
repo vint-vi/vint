@@ -100,6 +100,9 @@ namespace Vint.Launcher
             return changed;
         }
 
+        internal static bool Removed(string provider) =>
+            Regex.IsMatch(provider, "^(dlss|xess)$", RegexOptions.IgnoreCase);
+
         internal void Write(Values game)
         {
             if (Store.ReadOptional(file) != original) throw new IOException("The game settings changed. Try Play again.");
@@ -107,6 +110,9 @@ namespace Vint.Launcher
             // wrote, so an unrelated in-game adjustment remains untouched.
             if (!game.ContainsKey("exposure") && previous.ContainsKey("exposure") && current["exposure"] == previous["exposure"])
                 game["exposure"] = "default";
+            // An earlier build may have left a provider the runner no longer has.
+            foreach (string key in new[] { "upscaler", "frame_generator" })
+                if (!game.ContainsKey(key) && Removed(current[key])) game[key] = "fsr";
             var pending = new Values(game);
             var text = original.Length > 0 ? original : "[untested]\r\n";
             text = Regex.Replace(text, @"(?m)^[ \t]*(\w+)[ \t]*=[^\r\n]*", match =>

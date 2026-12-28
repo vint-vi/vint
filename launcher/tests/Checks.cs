@@ -453,90 +453,20 @@ namespace Vint.Launcher.Tests
             Assert(defaults["FgReserve"] == "Off" && Option.ByKey["FgReserve"].Page == Section.Experiments,
                 "The FSR pacing experiment starts off in Experiments.");
             var control = new LaunchPlan(store, auto, Radeon());
-            foreach (var opt in Option.All.Where(o => o.Group == "Runtime V5" && o.Key != "V5Mode"))
+            foreach (var opt in Option.All.Where(o => o.Key != "V5Mode" &&
+                (o.Group == "Hustler-AMD" || o.Group.StartsWith("Runtime V", StringComparison.Ordinal))))
             {
-                var selectedV5 = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
-                string key = "VINT_V5_" + opt.Key.Substring(2).ToUpperInvariant();
-                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selectedV5.Env[key] == "1"
-                    && selectedV5.Env.Keys.Count(k => k.StartsWith("VINT_V5_", StringComparison.Ordinal)) == 1,
-                    opt.Key + " is independent.");
-            }
-            foreach (var opt in Option.All.Where(o => o.Group == "Runtime V2"))
-            {
-                var selectedV2 = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
-                string key = "VINT_V2_" + opt.Key.Substring(2).ToUpperInvariant();
-                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selectedV2.Env[key] == "1"
-                    && selectedV2.Env.Keys.Count(k => k.StartsWith("VINT_V2_", StringComparison.Ordinal)) == 1,
+                string prefix = opt.Group == "Hustler-AMD" ? "VINT_HUSTLER_" : "VINT_" + opt.Key.Substring(0, 2) + "_";
+                string key = prefix + opt.Key.Substring(prefix.Length - 6).ToUpperInvariant();
+                var selected = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
+                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selected.Env[key] == "1"
+                    && selected.Env.Keys.Count(k => k.StartsWith(prefix, StringComparison.Ordinal)) == 1,
                     opt.Key + " is independent.");
             }
             foreach (var mode in new[] { "Detailed", "Hitch capture" })
             {
                 var capture = new LaunchPlan(store, new Values(auto) { ["V5Profile"] = "On", ["V5Mode"] = mode }, Radeon());
                 Assert(capture.Env["VINT_V5_MODE"] == (mode == "Detailed" ? "detailed" : "hitch"), "V5 capture mode");
-            }
-            foreach (var opt in Option.All.Where(o => o.Group == "Runtime V7"))
-            {
-                var selectedV7 = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
-                string key = "VINT_V7_" + opt.Key.Substring(2).ToUpperInvariant();
-                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selectedV7.Env[key] == "1"
-                    && selectedV7.Env.Keys.Count(k => k.StartsWith("VINT_V7_", StringComparison.Ordinal)) == 1,
-                    opt.Key + " is independent.");
-            }
-            foreach (var opt in Option.All.Where(o => o.Group == "Runtime V2"))
-            {
-                var selectedV2 = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
-                string key = "VINT_V2_" + opt.Key.Substring(2).ToUpperInvariant();
-                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selectedV2.Env[key] == "1"
-                    && selectedV2.Env.Keys.Count(k => k.StartsWith("VINT_V2_", StringComparison.Ordinal)) == 1,
-                    opt.Key + " is independent.");
-            }
-            foreach (var opt in Option.All.Where(o => o.Group == "Runtime V6"))
-            {
-                var selectedV6 = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
-                string key = "VINT_V6_" + opt.Key.Substring(2).ToUpperInvariant();
-                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selectedV6.Env[key] == "1"
-                    && selectedV6.Env.Keys.Count(k => k.StartsWith("VINT_V6_", StringComparison.Ordinal)) == 1,
-                    opt.Key + " is independent.");
-            }
-            foreach (var opt in Option.All.Where(o => o.Group == "Runtime V2"))
-            {
-                var selectedV2 = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
-                string key = "VINT_V2_" + opt.Key.Substring(2).ToUpperInvariant();
-                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selectedV2.Env[key] == "1"
-                    && selectedV2.Env.Keys.Count(k => k.StartsWith("VINT_V2_", StringComparison.Ordinal)) == 1,
-                    opt.Key + " is independent.");
-            }
-            foreach (var opt in Option.All.Where(o => o.Group == "Runtime V4"))
-            {
-                var selectedV4 = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
-                string key = "VINT_V4_" + opt.Key.Substring(2).ToUpperInvariant();
-                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selectedV4.Env[key] == "1"
-                    && selectedV4.Env.Keys.Count(k => k.StartsWith("VINT_V4_", StringComparison.Ordinal)) == 1,
-                    opt.Key + " is independent.");
-            }
-            foreach (var opt in Option.All.Where(o => o.Group == "Runtime V2"))
-            {
-                var selectedV2 = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
-                string key = "VINT_V2_" + opt.Key.Substring(2).ToUpperInvariant();
-                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selectedV2.Env[key] == "1"
-                    && selectedV2.Env.Keys.Count(k => k.StartsWith("VINT_V2_", StringComparison.Ordinal)) == 1,
-                    opt.Key + " is independent.");
-            }
-            foreach (var opt in Option.All.Where(o => o.Group == "Runtime V3"))
-            {
-                var selectedV3 = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
-                string key = "VINT_V3_" + opt.Key.Substring(2).ToUpperInvariant();
-                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selectedV3.Env[key] == "1"
-                    && selectedV3.Env.Keys.Count(k => k.StartsWith("VINT_V3_", StringComparison.Ordinal)) == 1,
-                    opt.Key + " is independent.");
-            }
-            foreach (var opt in Option.All.Where(o => o.Group == "Runtime V2"))
-            {
-                var selectedV2 = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
-                string key = "VINT_V2_" + opt.Key.Substring(2).ToUpperInvariant();
-                Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selectedV2.Env[key] == "1"
-                    && selectedV2.Env.Keys.Count(k => k.StartsWith("VINT_V2_", StringComparison.Ordinal)) == 1,
-                    opt.Key + " is independent.");
             }
             var compute = new LaunchPlan(store, new Values(auto) { ["V3Compute"] = "On" }, Radeon());
             Assert(compute.Env["VINT_ASYNC_COMPUTE"] == "1" && compute.Env["VINT_ONE_QUEUE"] == "0"
@@ -686,11 +616,70 @@ namespace Vint.Launcher.Tests
                 new Values(), priorityLog, highPriority: true);
             Assert(code == 0 && File.ReadAllText(priorityLog).Trim() == "High", "Game child has High priority.");
             VerifyPlans(store);
+            VerifyRemovedProviders(store, title);
+            VerifyPadPipe();
             var timer = Stopwatch.StartNew();
             var local = await Task.Run(Hardware.Detect);
             Assert(!string.IsNullOrEmpty(local.Cpu) && local.Width > 0 && local.Height > 0, "Hardware probe.");
             Console.WriteLine("Hardware detection " + timer.ElapsedMilliseconds + " ms, VRAM returned: " + (local.Vram > 0) +
                 ", memory returned: " + (local.Ram > 0) + ", screen dimensions returned: " + (local.Height > 1));
+        }
+
+        // Settings saved while DLSS, ANR and XeSS upscaling were offered.
+        static void VerifyRemovedProviders(Store store, Title title)
+        {
+            var removed = new[] { "ANR", "DLSS", "NVIDIA", "Reflex", "NIS", "Aftermath" };
+            Assert(!Option.All.Any(o => o.Values.Any(v => removed.Any(n => v.IndexOf(n, StringComparison.OrdinalIgnoreCase) >= 0)))
+                && !Option.ByKey["Upscaler"].Values.Contains("XeSS"), "Only AMD and shared choices are offered.");
+            foreach (var name in new[] { "VINT_DLSS_PATH", "VINT_DLSS_PRESET", "VINT_REFLEX", "VINT_AFTERMATH", "VINT_FG_LABEL" })
+                Assert(!LaunchPlan.Allowed(name), "Removed runtime variable " + name);
+            foreach (var mode in new[] { "ANR 2x (OptiScaler)", "ANR 3x (OptiScaler)", "ANR 4x (OptiScaler)" })
+            {
+                string text = "Upscaler=XeSS\nFrameGen=" + mode + "\nResolution=1440p\n" +
+                    "Extra=VINT_DLSS_PRESET=k;VINT_REFLEX=on;VINT_UPSCALER=dlss;VINT_FRAME_GENERATOR=dlss;VINT_CORES=6\n";
+                var slot = new Slot { Profile = "Auto", Settings = new Dictionary<string,string> { ["Upscaler"] = "XeSS", ["FrameGen"] = mode } };
+                var loaded = Preferences.Defaults();
+                slot.Apply(loaded, true);
+                foreach (var s in new[] { Preferences.Load(text), new Values(loaded), Preferences.Import(text) })
+                    Assert(s["Upscaler"] == "FSR" && s["FrameGen"] == "FSR 2x", "Migrate " + mode + " from every source.");
+                var plan = new LaunchPlan(store, Preferences.Load(text), Radeon());
+                Assert(plan.Resolution == "1440p" && plan.Env["VINT_UPSCALER"] == "fsr" && plan.Env["VINT_FRAME_GENERATOR"] == "fsr"
+                    && plan.Env["VINT_CORES"] == "6" && !plan.Env.ContainsKey("VINT_REFLEX") && !plan.Env.ContainsKey("VINT_DLSS_PRESET")
+                    && !plan.UseOpti && plan.Game["fsr_version"] == "4.1", "Migrated setup starts with FSR.");
+            }
+            foreach (var mode in Option.ByKey["FrameGen"].Values.Where(v => v.StartsWith("XeSS")))
+            foreach (var upscaler in Option.ByKey["Upscaler"].Values)
+            {
+                var plan = new LaunchPlan(store, Preferences.Load("FrameGen=" + mode + "\nUpscaler=" + upscaler), Radeon());
+                Assert(plan.Env["VINT_UPSCALER"] == "fsr" && plan.Env["VINT_XESS_FG"] == mode.Substring(5, 1)
+                    && plan.UseOpti == (plan.Env["VINT_XESS_FG_UNCAPPED"] == "1") && plan.Game["frame_generation"] == "off",
+                    mode + " runs with FSR upscaling.");
+            }
+            var file = Path.Combine(store.Root, "old data", title.Id, "settings.ini");
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            File.WriteAllText(file, "[untested]\r\nupscaler = xess\r\nframe_generator = dlss\r\nheat_haze = off\r\n");
+            new GameSettings(Path.Combine(store.Root, "old data"), title).Write(new LaunchPlan(store, Preferences.Defaults(), Radeon()).Game);
+            var game = Values.Parse(File.ReadAllText(file));
+            Assert(game["upscaler"] == "fsr" && game["frame_generator"] == "fsr" && game["heat_haze"] == "off",
+                "Replace removed providers in the game settings.");
+            var damaged = Preferences.Load("Resolution=1440p\nWindow=Full\0\0\0\nOther=\0\n");
+            Assert(damaged["Resolution"] == "1440p" && damaged["Window"] == "Borderless" && damaged.Serialize().Length > 0,
+                "A damaged line cannot block saving.");
+        }
+
+        // .NET can put a byte order mark on the pipe when the console uses UTF-8.
+        static void VerifyPadPipe()
+        {
+            var info = new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "--launcher-pad-xinput")
+            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true };
+            using var child = Process.Start(info);
+            child.StandardInput.BaseStream.Write(new byte[] { 0xEF, 0xBB, 0xBF }, 0, 3);
+            child.StandardInput.BaseStream.Flush();
+            bool alive = !child.WaitForExit(1000);
+            child.StandardInput.Close();
+            bool ended = child.WaitForExit(5000);
+            if (!ended) child.Kill();
+            Assert(alive && ended, "The pad reader stays until its pipe closes.");
         }
 
         static void VerifyPlans(Store store)
@@ -704,7 +693,7 @@ namespace Vint.Launcher.Tests
             var machines = new[] { Radeon(),
                 new Hardware { Gpu="AMD Radeon RX 6700 XT", Vram=12, Ram=16, Threads=12, Width=3840, Height=2160 },
                 new Hardware { Gpu="AMD Radeon RX 7600M", Vram=8, Ram=12, Threads=8, Width=1920, Height=1080 },
-                new Hardware { Gpu="NVIDIA GeForce test", Vram=24, Ram=64, Threads=24, Width=3440, Height=1440 },
+                new Hardware { Gpu="Intel Arc test", Vram=24, Ram=64, Threads=24, Width=3440, Height=1440 },
                 new Hardware { Gpu="AMD Radeon 890M", Vram=8, Ram=24, Threads=16, Width=1920, Height=1200 }
             };
             int sequence = 0;
@@ -752,18 +741,21 @@ namespace Vint.Launcher.Tests
             var advanced = new LaunchPlan(store, Preferences.Load("Extra=VINT_PICK_DELTAS=1;VINT_WAIT_SPIN_STARTUP_ONLY=1;VINT_UPLOAD_SPANS=1"), machines[0]);
             Assert(advanced.Env["VINT_PICK_DELTAS"] == "1" && advanced.Env["VINT_WAIT_SPIN_STARTUP_ONLY"] == "1"
                 && advanced.Env["VINT_UPLOAD_SPANS"] == "1", "Recording and upload switches reach Play.");
-            var managed = new LaunchPlan(store, Preferences.Load("FrameGen=ANR 3x (OptiScaler)"), machines[0]);
+            var managed = new LaunchPlan(store, Preferences.Load("FrameGen=XeSS 3x (OptiScaler)"), machines[0]);
             var source = Directory.CreateDirectory(Path.Combine(store.Root, "optiscaler")).FullName;
             File.WriteAllText(Path.Combine(source, "OptiScaler.dll"), "inert");
-            File.WriteAllText(Path.Combine(source, "OptiScaler.ini"), "[FrameGen]\nEnabled=false\nFGInput=auto\n[XeFG]\nInterpolationCount=auto\n");
-            OptiScaler.Configure(store, managed);
+            File.WriteAllText(Path.Combine(source, "OptiScaler.ini"), "[FrameGen]\nEnabled=false\nFGInput=auto\n[XeFG]\nInterpolationCount=auto\n" +
+                "[Spoofing]\nDxgi=auto\n[Inputs]\nEnableDlssInputs=auto\n");
             var ini = Path.Combine(store.Bin, "OptiScaler.ini");
-            Assert(File.ReadAllText(ini).Contains("FGInput=nvngxfg"), "Managed ANR input.");
             Directory.CreateDirectory(Path.Combine(source, "plugins"));
             File.WriteAllText(Path.Combine(source, @"plugins\MFGUnlocker.asi"), "inert");
             Directory.CreateDirectory(Path.Combine(store.Bin, "xess"));
             foreach (string lib in new[] { "libxess_fg.dll", "libxell.dll" })
                 File.WriteAllText(Path.Combine(store.Bin, "xess", lib), "inert");
+            OptiScaler.Configure(store, managed);
+            Assert(File.ReadAllText(ini).Contains("InterpolationCount=2") && File.ReadAllText(ini).Contains("Dxgi=false")
+                && File.ReadAllText(ini).Contains("EnableDlssInputs=false")
+                && File.Exists(Path.Combine(store.Bin, @"OptiScaler\plugins\MFGUnlocker.asi")), "Managed XeSS 3x with the unlocker.");
             OptiScaler.Configure(store, new LaunchPlan(store, Preferences.Load("FrameGen=XeSS 4x (OptiScaler)"), machines[0]));
             Assert(File.ReadAllText(ini).Contains("InterpolationCount=3") && File.ReadAllText(ini).Contains("FGInput=xefg"),
                 "Switch to XeSS 4x, three generated frames per original.");

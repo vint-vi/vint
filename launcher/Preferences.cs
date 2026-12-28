@@ -24,11 +24,12 @@ namespace Vint.Launcher
         {
             var result = new Values();
             using var reader = new StringReader(text);
+            // Skip lines damaged by an interrupted write. Null characters would block every later save.
             string line;
             while ((line = reader.ReadLine()) != null)
             {
                 var match = Regex.Match(line, @"^\s*(\w+)\s*=(.*)$");
-                if (match.Success) result[match.Groups[1].Value] = match.Groups[2].Value.Trim();
+                if (match.Success && line.IndexOf('\0') < 0) result[match.Groups[1].Value] = match.Groups[2].Value.Trim();
             }
             return result;
         }
@@ -105,100 +106,6 @@ namespace Vint.Launcher
             var result = new Values
             {
                 ["GameDir"] = "", ["Profile"] = "Auto", ["FrameGen"] = "Off", ["FgScheduler"] = "Immediate", ["AntiLag"] = "On",
-                ["V9Consolidate"] = "Off",
-                ["V9Submission"] = "Off",
-                ["V9Bursts"] = "Off",
-                ["V9Landing"] = "Off",
-                ["V9Geometry"] = "Off",
-                ["V9Local"] = "Off",
-                ["V9Classified"] = "Off",
-                ["V9Materials"] = "Off",
-                ["V9Spatial"] = "Off",
-                ["V9Glass"] = "Off",
-                ["V9Checker"] = "Off",
-                ["V9Shadows"] = "Off",
-                ["V9Barriers"] = "Off",
-                ["V9Profile"] = "Off",
-                ["V8Consolidate"] = "Off",
-                ["V8Bursts"] = "Off",
-                ["V8Detile"] = "Off",
-                ["V8Submission"] = "Off",
-                ["V8Cleanup"] = "Off",
-                ["V8Geometry"] = "Off",
-                ["V8Local"] = "Off",
-                ["V8Classified"] = "Off",
-                ["V8Materials"] = "Off",
-                ["V8Spatial"] = "Off",
-                ["V8Glass"] = "Off",
-                ["V8Checker"] = "Off",
-                ["V8Structures"] = "Off",
-                ["V8Profile"] = "Off",
-                ["V7Submission"] = "Off",
-                ["V7Landing"] = "Off",
-                ["V7Slots"] = "Off",
-                ["V7Indexed"] = "Off",
-                ["V7Predictive"] = "Off",
-                ["V7Geometry"] = "Off",
-                ["V7Probes"] = "Off",
-                ["V7Gathers"] = "Off",
-                ["V7Opaque"] = "Off",
-                ["V7Glass"] = "Off",
-                ["V7Resolve"] = "Off",
-                ["V7Attribution"] = "Off",
-                ["V6Reclaim"] = "Off",
-                ["V6Publication"] = "Off",
-                ["V6Indexed"] = "Off",
-                ["V6Geometry"] = "Off",
-                ["V6Probes"] = "Off",
-                ["V6Gathers"] = "Off",
-                ["V6Opaque"] = "Off",
-                ["V6Glass"] = "Off",
-                ["V6Resolve"] = "Off",
-                ["V6Predictive"] = "Off",
-                ["V6Classification"] = "Off",
-                ["V6Producers"] = "Off",
-                ["V5Submission"] = "Off",
-                ["V5Geometry"] = "Off",
-                ["V5Resources"] = "Off",
-                ["V5Lighting"] = "Off",
-                ["V5Structures"] = "Off",
-                ["V5Diagnostics"] = "Off",
-                ["V5Profile"] = "Off",
-                ["V5Mode"] = "Lightweight",
-                ["V4Geometry"] = "Off",
-                ["V4Submission"] = "Off",
-                ["V4Lighting"] = "Off",
-                ["V4Textures"] = "Off",
-                ["V4Streaming"] = "Off",
-                ["V4Profile"] = "Off",
-                ["V3Profile"] = "Off",
-                ["V3Textures"] = "Off",
-                ["V3Streaming"] = "Off",
-                ["V3Compute"] = "Off",
-                ["V3Pacing"] = "Off",
-                ["V2Relay"] = "Off",
-                ["V2Composition"] = "Off",
-                ["V2Buffers"] = "Off",
-                ["V2Streaming"] = "Off",
-                ["V2Textures"] = "Off",
-                ["V2Submission"] = "Off",
-                ["V2Pacing"] = "Off",
-                ["V2Profile"] = "Off",
-                ["RuntimeV1"] = "Off", ["FgReserve"] = "Off", ["NativeBind"] = "Off", ["NativeDepthTiles"] = "Off",
-                ["NativeLighting"] = "Off", ["NativeGather"] = "Off", ["NativeAudit"] = "Off",
-                ["NativeWide"] = "Off", ["NativeTemporal"] = "Off", ["NativeMasks"] = "Off",
-                ["NativeBlur"] = "Off", ["NativeRadiance"] = "Off",
-                ["NativeLightRecords"] = "Off", ["NativeResolved"] = "Off",
-                ["NativeReconstruction"] = "Off", ["NativeBentAO"] = "Off", ["NativeDisocclusion"] = "Off", ["NativeMeshRows"] = "Off", ["NativeMeshAllocation"] = "Off",
-                ["NativeLuminance"] = "Off", ["NativeMarch"] = "Off", ["NativeTiled"] = "Off", ["NativeShadows"] = "Off",
-                ["NativeDeferred"] = "Off", ["NativeMeshConstants"] = "Off",
-                ["NativePanelSource"] = "Off", ["NativeZeroTests"] = "Off",
-                ["NativePlanePair"] = "Off",
-                ["NativeTileOrder"] = "Off", ["NativeRayClasses"] = "Off",
-                ["NativePanelUpload"] = "Off", ["NativeRayRoutes"] = "Off",
-                ["HustlerProfiles"] = "Off", ["HustlerProbe"] = "Off", ["HustlerConstants"] = "Off", ["HustlerCounters"] = "Off", ["HustlerGI"] = "Off", ["HustlerReflections"] = "Off",
-                ["NativeProducts"] = "Off", ["NativeSharedGeometry"] = "Off",
-                ["NativeOwner"] = "Off", ["NativeCompact"] = "Off", ["NativeConstants"] = "Off", ["NativePlacement"] = "Off",
                 ["CrashFix"] = "Auto", ["Compile"] = "Smooth", ["ModMenu"] = "Off", ["Window"] = "Borderless",
                 ["CrashReports"] = "Ask", ["TesterKey"] = "", ["AutoHideHelp"] = "Off",
                 ["ShowUltraPill"] = "Off", ["Controls"] = "Auto", ["Overlay"] = "Off",
@@ -217,7 +124,8 @@ namespace Vint.Launcher
                 ["RayTracing"] = "Profile", ["AutoUpdate"] = "On"
             };
             foreach (var opt in Option.All)
-                if (!result.ContainsKey(opt.Key)) result[opt.Key] = "Profile";
+                if (!result.ContainsKey(opt.Key))
+                    result[opt.Key] = opt.Page == Section.Experiments ? opt.Values[0] : "Profile"; // experiments start off
             return result;
         }
 
@@ -305,7 +213,7 @@ namespace Vint.Launcher
         internal static Values Export(Values source)
         {
             var result = new Values();
-            foreach (var opt in Option.All.Where(x => x.Key != "MenuGuide" && x.Key != "CrashReports")) result[opt.Key] = source[opt.Key];
+            foreach (var opt in Option.All.Where(x => x.Key != "MenuGuide")) result[opt.Key] = source[opt.Key];
             return result;
         }
 
@@ -318,7 +226,7 @@ namespace Vint.Launcher
             {
                 int separator = line.IndexOf('=');
                 if (separator > 0 && Option.ByKey.TryGetValue(line.Substring(0, separator).Trim(), out var opt)
-                    && opt.Key != "MenuGuide" && opt.Key != "CrashReports" && opt.Read(line.Substring(separator + 1)) is string value)
+                    && opt.Key != "MenuGuide" && opt.Read(line.Substring(separator + 1)) is string value)
                     result[opt.Key] = value;
             }
             return result;

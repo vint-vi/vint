@@ -39,7 +39,7 @@ namespace Vint.Launcher
         readonly SemaphoreSlim write = new SemaphoreSlim(1, 1);
         Section previous;
         bool updatingSearch, firstLoad = true, mini, twoColumns, shortRail, wide, closing, closeWhenClean, refreshing;
-        int revision, persisted;
+        int revision, persisted, noticeVersion;
         TaskCompletionSource<bool> answer;
         IInputElement lastFocus;
 
@@ -439,6 +439,7 @@ namespace Vint.Launcher
         internal void Notify(string text, bool error = false, bool reload = false)
         {
             toast.Stop();
+            noticeVersion++;
             Message.Text = text;
             Message.Foreground = BrushOf(error ? "Error" : "Accent");
             Notice.Background = BrushOf(error ? "Warning" : "Soft");
@@ -451,8 +452,13 @@ namespace Vint.Launcher
         void HideNotice()
         {
             toast.Stop();
-            if (Notice.Visibility == Visibility.Visible)
-                AnimatePanel(Notice, false, true, () => Notice.Visibility = Visibility.Collapsed);
+            if (Notice.Visibility != Visibility.Visible) return;
+            // A notice posted during the fade must not be hidden when it ends.
+            int version = ++noticeVersion;
+            AnimatePanel(Notice, false, true, () =>
+            {
+                if (version == noticeVersion) Notice.Visibility = Visibility.Collapsed;
+            });
         }
 
         Task<bool> Ask(string title, string detail, string accept, bool guide = false)

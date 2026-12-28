@@ -38,7 +38,8 @@ namespace Vint.Launcher
             [FieldOffset(8)] public short X;
             [FieldOffset(10)] public short Y;
         }
-        [DllImport("xinput1_4.dll")] static extern int XInputGetState(int index, out State state);
+        [DllImport("xinput1_4.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        static extern int XInputGetState(int index, out State state);
         internal static readonly Pad[] Buttons = { Pad.Select, Pad.Cancel, Pad.Delete, Pad.Search,
             Pad.Back, 0, Pad.Start, 0, 0, Pad.Prev, Pad.Next, Pad.Up, Pad.Down, Pad.Left, Pad.Right };
         IntPtr device;

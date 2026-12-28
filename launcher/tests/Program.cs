@@ -237,6 +237,7 @@ namespace Vint.Launcher.Tests
             {
                 ReachExperiment<ComboBox>("RuntimeV8Preset").SelectedIndex = i;
                 ReachExperiment<Button>("RuntimeV8Apply").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Assert(ReachExperiment<ComboBox>("RuntimeV8Preset").SelectedIndex == i, "Show the active comparison preset.");
                 Assert(await shell.Flush(), "V8 preset persisted.");
                 var result = store.Load();
                 Assert(v8.Count(k => result[k] == "On") == countsV8[i] && result["V3Compute"] == "Off"

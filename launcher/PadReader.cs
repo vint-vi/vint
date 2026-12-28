@@ -32,7 +32,8 @@ namespace Vint.Launcher
             var input = Console.OpenStandardInput();
             new Thread(() =>
             {
-                try { input.ReadByte(); } catch (IOException) { }
+                // With a UTF-8 console .NET opens this pipe with a byte order mark. Only EOF means exit.
+                try { while (input.ReadByte() >= 0) { } } catch (IOException) { }
                 Environment.Exit(0);
             }) { IsBackground = true }.Start();
             using var pad = new Controller(args[0] == Xbox);

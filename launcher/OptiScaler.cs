@@ -1,20 +1,17 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 
 namespace Vint.Launcher
 {
+    // Lets XeSS generate three or four pictures on cards Intel limits to 2x.
+    // OptiScaler takes XeSS frame generation in and out, and the MFG Unlocker
+    // plugin lifts the limit. Upscaling stays with VINT.
     // A managed installation is identified by the saved INI digest and the
     // bundled DLL. Never adopt, replace or remove a player's own installation.
     internal static class OptiScaler
     {
-        static string Digest(string file)
-        {
-            using var hash = SHA256.Create();
-            using var input = File.OpenRead(file);
-            return BitConverter.ToString(hash.ComputeHash(input)).Replace("-", "");
-        }
+        static string Digest(string file) => PersonalBuild.Hash(file);
 
         internal static void Configure(Store store, LaunchPlan plan)
         {
@@ -41,49 +38,36 @@ namespace Vint.Launcher
             if (!File.Exists(bundled) || !File.Exists(Path.Combine(src, "OptiScaler.ini")))
                 throw new IOException("Extract the complete OptiScaler folder or choose a different generator.");
 
-            bool anr = plan.Generation.StartsWith("ANR");
+            string count = (int.Parse(plan.Env["VINT_XESS_FG"]) - 1).ToString();
             var keys = new Values
             {
-                ["Upscalers.Dx12Upscaler"] = plan.Upscaler == "XeSS" ? "xess" : "ffx",
+                ["Upscalers.Dx12Upscaler"] = "ffx",
                 ["Spoofing.Dxgi"] = "false", ["Spoofing.StreamlineSpoofing"] = "false",
                 ["Log.LogToFile"] = "false", ["Menu.ShortcutKey"] = "0x24",
-                ["FrameGen.Enabled"] = "true", ["FrameGen.FGInput"] = anr ? "nvngxfg" : "xefg",
-                ["FrameGen.FGOutput"] = anr ? "auto" : "xefg",
+                ["FrameGen.Enabled"] = "true", ["FrameGen.FGInput"] = "xefg",
+                ["FrameGen.FGOutput"] = "xefg",
                 ["Inputs.EnableFsr2Inputs"] = "false", ["Inputs.EnableFsr3Inputs"] = "false",
-                ["Plugins.LoadAsiPlugins"] = anr ? "false" : "true",
+                ["Plugins.LoadAsiPlugins"] = "true",
                 ["Libraries.FfxDx12Path"] = @"fsr\amd_fidelityfx_loader_dx12.dll",
                 ["Libraries.FfxDx12SRPath"] = @"fsr\amd_fidelityfx_upscaler_dx12.dll",
                 ["Libraries.FfxDx12FGPath"] = @"fsr\amd_fidelityfx_framegeneration_dx12.dll"
             };
             var xess = plan.Env["VINT_XESS_PATH"];
             string folder = xess.Length > 0 ? Path.Combine(store.Root, xess) : Path.Combine(store.Bin, "xess");
-            if (File.Exists(Path.Combine(folder, "libxess.dll")))
-                keys["Libraries.XeSSPath"] = xess.Length > 0 ? Path.Combine(folder, "libxess.dll") : @"xess\libxess.dll";
             if (plan.Game["fsr_version"] == "3.1") keys["FSR.UpscalerIndex"] = "1";
+            // These default to on, which would route VINT's own upscaling through OptiScaler.
             foreach (string key in new[] { "EnableDlssInputs", "EnableXeSSInputs", "EnableFfxInputs", "UseFfxInputs" })
-                keys["Inputs." + key] = anr ? "true" : "false";
-            if (anr)
+                keys["Inputs." + key] = "false";
+            keys["XeFG.InterpolationCount"] = keys["XeFG.OverrideInterpolationCount"] = count;
+            keys["XeFG.IgnoreInitChecks"] = "true";
+            foreach (string name in new[] { @"plugins\MFGUnlocker.asi", "libxess_fg.dll", "libxell.dll" })
             {
-                keys["FrameGen.FGNvngxReplacement"] = "Apex Neural Rendering FG";
-                keys["FrameGen.DisableHudless"] = "false";
-                keys["fakenvapi.UseFakenvapi"] = "true";
-                keys["fakenvapi.ForceReflex"] = "0";
-                keys["fakenvapi.LowLatencyInput"] = keys["fakenvapi.LowLatencyOutput"] = "auto";
-            }
-            else
-            {
-                string count = (int.Parse(plan.Env["VINT_XESS_FG"]) - 1).ToString();
-                keys["XeFG.InterpolationCount"] = keys["XeFG.OverrideInterpolationCount"] = count;
-                keys["XeFG.IgnoreInitChecks"] = "true";
-                foreach (string name in new[] { @"plugins\MFGUnlocker.asi", "libxess_fg.dll", "libxell.dll" })
-                {
-                    string from = Path.Combine(name.EndsWith(".asi") ? src : folder, name);
-                    string to = Path.Combine(store.Bin, "OptiScaler", name);
-                    Paths.CheckOutput(to);
-                    Directory.CreateDirectory(Path.GetDirectoryName(to));
-                    if (!File.Exists(to)) File.Copy(from, to);
-                    else if (Digest(to) != Digest(from)) throw new IOException("Keep a backup and move the conflicting OptiScaler file " + name);
-                }
+                string from = Path.Combine(name.EndsWith(".asi") ? src : folder, name);
+                string to = Path.Combine(store.Bin, "OptiScaler", name);
+                Paths.CheckOutput(to);
+                Directory.CreateDirectory(Path.GetDirectoryName(to));
+                if (!File.Exists(to)) File.Copy(from, to);
+                else if (Digest(to) != Digest(from)) throw new IOException("Keep a backup and move the conflicting OptiScaler file " + name);
             }
             string section = "";
             var lines = File.ReadAllLines(Path.Combine(src, "OptiScaler.ini")).Select(line =>

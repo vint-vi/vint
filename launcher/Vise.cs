@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text;
 
 namespace Vint.Launcher
@@ -24,11 +23,7 @@ namespace Vint.Launcher
         internal static bool Bundled(string root) =>
             File.Exists(Path.Combine(root, Bundle)) || File.Exists(Path.Combine(root, Seed));
 
-        static string Digest(byte[] data)
-        {
-            using var sha = SHA256.Create();
-            return BitConverter.ToString(sha.ComputeHash(data)).Replace("-", "").ToLowerInvariant();
-        }
+        static string Digest(byte[] data) => RunnerAsset.Hash(new MemoryStream(data, false));
 
         static byte[] Verified(string root, string path, string digest)
         {

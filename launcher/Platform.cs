@@ -131,7 +131,7 @@ namespace Vint.Launcher
                     {
                         var name = gpu["Name"] as string;
                         if (string.IsNullOrWhiteSpace(name)) continue;
-                        bool discrete = Regex.IsMatch(name, "AMD|Radeon|NVIDIA|GeForce|Intel.*Arc", RegexOptions.IgnoreCase)
+                        bool discrete = Regex.IsMatch(name, "AMD|Radeon|Intel.*Arc", RegexOptions.IgnoreCase)
                             && !name.EndsWith("Graphics", StringComparison.OrdinalIgnoreCase);
                         if (hw.Gpu != "Unknown GPU" && !discrete) continue;
                         hw.Gpu = name.Trim();

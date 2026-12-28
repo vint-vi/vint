@@ -27,9 +27,7 @@ namespace Vint.Launcher
                 "Open" => "M12 5H5Q3 5 3 7V19Q3 21 5 21H17Q19 21 19 19V12 M13 3H21V11 M21 3L10 14",
                 "Refresh" => "M3 4V10H9 M3.3 10Q5 3 12 3Q20 3 21 11 M21 20V14H15 M20.7 14Q19 21 12 21Q4 21 3 13",
                 "Play" => "M5 3Q5 1.2 7 2.3L21 11Q22.6 12 21 13L7 21.7Q5 22.8 5 21Z",
-                "Check" => "M3 12L9 18 21 6",
                 "Dot" => "M19 12A7 7 0 1 1 5 12A7 7 0 1 1 19 12",
-                "Left" => "M21 12H3 M10 5L3 12 10 19",
                 _ => throw new ArgumentException("Unknown icon " + name)
             };
             var geometry = Geometry.Parse(path);

@@ -173,7 +173,8 @@ namespace Vint.Launcher
                 token.ThrowIfCancellationRequested();
                 if (expected.HasValue && buffer.Length != expected)
                     throw new InvalidDataException("Incomplete runner download.");
-                return buffer.ToArray();
+                // The runner buffer is exactly full. Avoid holding a second copy of it.
+                return expected.HasValue ? buffer.GetBuffer() : buffer.ToArray();
             }
         }
     }

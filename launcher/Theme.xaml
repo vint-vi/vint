@@ -14,7 +14,6 @@
   <SolidColorBrush x:Key="RailActive" Color="#53FFFFFF"/>
   <SolidColorBrush x:Key="Dim" Color="#D5D2E8"/>
   <SolidColorBrush x:Key="Light" Color="#FFFFFF"/>
-  <SolidColorBrush x:Key="OnDark" Color="#FFFFFF"/>
   <SolidColorBrush x:Key="Error" Color="#FFFA94"/>
   <SolidColorBrush x:Key="Warning" Color="#F33C283F"/>
   <SolidColorBrush x:Key="Panel" Color="#BC25233C"/>
@@ -27,7 +26,6 @@
   <SolidColorBrush x:Key="MochaMauve" Color="#CBA6F7"/>
   <SolidColorBrush x:Key="MochaPeach" Color="#FFD3FF"/>
   <SolidColorBrush x:Key="MochaBlue" Color="#FFD3FF"/>
-  <SolidColorBrush x:Key="MochaSky" Color="#89DCEB"/>
   <SolidColorBrush x:Key="MochaGreen" Color="#A6E3A1"/>
   <SolidColorBrush x:Key="MochaRed" Color="#F38BA8"/>
   <SolidColorBrush x:Key="WordmarkStroke" Color="#FEB5ED"/>

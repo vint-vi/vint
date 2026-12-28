@@ -206,29 +206,45 @@ namespace Vint.Launcher
             AutomationProperties.SetName(hybridPresetButton, label + " 4K core preset");
         }
 
-        Button runtimeV5Button;
-        static IEnumerable<Option> RuntimeV5Options() =>
-            Option.All.Where(o => o.Page == Section.Experiments && o.Group == "Runtime V5" && o.Key != "V5Mode");
-
-        void UpdateRuntimeV5()
+        static readonly Dictionary<string,(string Id, string Help)> ExperimentGroups =
+            new Dictionary<string,(string Id, string Help)>
         {
-            string label = RuntimeV5Options().All(o => Settings[o.Key] == "On") ? "Disable all" : "Enable all";
-            runtimeV5Button.Content = label;
-            AutomationProperties.SetName(runtimeV5Button, label + " Runtime V5 experiments");
+            ["Runtime V9"] = ("RuntimeV9All", "Only changes the fourteen switches below. Keeps profiling mode and earlier settings unchanged. Restart the game to apply."),
+            ["Runtime V8"] = ("RuntimeV8All", "Only changes the fourteen switches below. Keeps profiling mode and earlier settings unchanged. Restart the game to apply."),
+            ["Runtime V7"] = ("RuntimeV7All", "Only changes the twelve switches below. Keeps profiling mode and earlier settings unchanged. Restart the game to apply."),
+            ["Runtime V6"] = ("RuntimeV6All", "Only changes the twelve switches below. Keeps profiling mode and earlier settings unchanged. Restart the game to apply."),
+            ["Runtime V5"] = ("RuntimeV5All", "Only changes the seven switches below. Keeps your profiling mode and earlier settings unchanged. Restart the game to apply."),
+            ["Runtime V4"] = ("RuntimeV4All", "Only changes the six switches below. Keeps V2 and V3 settings unchanged. Restart the game to apply."),
+            ["Runtime V3"] = ("RuntimeV3All", "Only changes the five switches below. Keeps V2 settings unchanged. Restart the game to apply."),
+            ["Runtime V2"] = ("RuntimeV2All", "Only changes the eight switches below. Leave Runtime V1 off for independent tests. Restart the game to apply."),
+            ["Hustler-AMD"] = ("HustlerAll", "Toggle just this group. The two stability options change the image. Your 4K core and display settings stay as configured.")
+        };
+        readonly Dictionary<string,Button> groupButtons = new Dictionary<string,Button>();
+
+        static IEnumerable<Option> GroupOptions(string group) =>
+            Option.All.Where(o => o.Page == Section.Experiments && o.Group == group && o.Key != "V5Mode");
+
+        void UpdateGroup(string group)
+        {
+            string label = GroupOptions(group).All(o => Settings[o.Key] == "On") ? "Disable all" : "Enable all";
+            groupButtons[group].Content = label;
+            AutomationProperties.SetName(groupButtons[group], label + " " + group + " experiments");
         }
 
-        void RuntimeV5Preset()
+        void GroupPreset(string group)
         {
-            runtimeV5Button = ButtonFor("", () =>
+            var (id, help) = ExperimentGroups[group];
+            var button = ButtonFor("", () =>
             {
-                string value = RuntimeV5Options().All(o => Settings[o.Key] == "On") ? "Off" : "On";
-                foreach (var o in RuntimeV5Options()) Settings[o.Key] = value;
+                string value = GroupOptions(group).All(o => Settings[o.Key] == "On") ? "Off" : "On";
+                foreach (var o in GroupOptions(group)) Settings[o.Key] = value;
                 Changed();
                 Draw(true);
             });
-            AutomationProperties.SetAutomationId(runtimeV5Button, "RuntimeV5All");
-            UpdateRuntimeV5();
-            Row("All Runtime V5 experiments", "Only changes the seven switches below. Keeps your profiling mode and earlier settings unchanged. Restart the game to apply.", runtimeV5Button);
+            AutomationProperties.SetAutomationId(button, id);
+            groupButtons[group] = button;
+            UpdateGroup(group);
+            Row("All " + group + " experiments", help, button);
         }
 
         ComboBox runtimePreset;
@@ -259,30 +275,8 @@ namespace Vint.Launcher
                 || (preset == 4 && rendering) || (preset == 5 && streaming) ? "On" : "Off";
         }
 
-        Button runtimeV9Button;
-        static IEnumerable<Option> RuntimeV9Options() =>
-            Option.All.Where(o => o.Page == Section.Experiments && o.Group == "Runtime V9");
-
-        void UpdateRuntimeV9()
+        void RuntimeComparison()
         {
-            string label = RuntimeV9Options().All(o => Settings[o.Key] == "On") ? "Disable all" : "Enable all";
-            if (runtimePreset != null) runtimePreset.SelectedIndex = -1;
-            runtimeV9Button.Content = label;
-            AutomationProperties.SetName(runtimeV9Button, label + " Runtime V9 experiments");
-        }
-
-        void RuntimeV9Preset()
-        {
-            runtimeV9Button = ButtonFor("", () =>
-            {
-                string value = RuntimeV9Options().All(o => Settings[o.Key] == "On") ? "Off" : "On";
-                foreach (var o in RuntimeV9Options()) Settings[o.Key] = value;
-                Changed();
-                Draw(true);
-            });
-            AutomationProperties.SetAutomationId(runtimeV9Button, "RuntimeV9All");
-            UpdateRuntimeV9();
-            Row("All Runtime V9 experiments", "Only changes the fourteen switches below. Keeps profiling mode and earlier settings unchanged. Restart the game to apply.", runtimeV9Button);
             var options = Option.All.Where(IsRuntime).ToArray();
             runtimePreset = new ComboBox { ItemsSource = PresetNames, Width = 190 };
             AutomationProperties.SetName(runtimePreset, "Runtime comparison preset");
@@ -308,60 +302,13 @@ namespace Vint.Launcher
             Row("Comparison preset", "Sets Runtime V1–V9 on this build. V9 comparisons bypass V8 structure reuse and cleanup. Restart to apply.", controls);
         }
 
-        Button runtimeV8Button;
-        static IEnumerable<Option> RuntimeV8Options() =>
-            Option.All.Where(o => o.Page == Section.Experiments && o.Group == "Runtime V8");
-
-        void UpdateRuntimeV8()
+        void RuntimeV7Comparisons()
         {
-            string label = RuntimeV8Options().All(o => Settings[o.Key] == "On") ? "Disable all" : "Enable all";
-            if (runtimePreset != null) runtimePreset.SelectedIndex = -1;
-            runtimeV8Button.Content = label;
-            AutomationProperties.SetName(runtimeV8Button, label + " Runtime V8 experiments");
-        }
-
-        void RuntimeV8Preset()
-        {
-            runtimeV8Button = ButtonFor("", () =>
-            {
-                string value = RuntimeV8Options().All(o => Settings[o.Key] == "On") ? "Off" : "On";
-                foreach (var o in RuntimeV8Options()) Settings[o.Key] = value;
-                Changed();
-                Draw(true);
-            });
-            AutomationProperties.SetAutomationId(runtimeV8Button, "RuntimeV8All");
-            UpdateRuntimeV8();
-            Row("All Runtime V8 experiments", "Only changes the fourteen switches below. Keeps profiling mode and earlier settings unchanged. Restart the game to apply.", runtimeV8Button);
-        }
-
-        Button runtimeV7Button;
-        static IEnumerable<Option> RuntimeV7Options() =>
-            Option.All.Where(o => o.Page == Section.Experiments && o.Group == "Runtime V7");
-
-        void UpdateRuntimeV7()
-        {
-            string label = RuntimeV7Options().All(o => Settings[o.Key] == "On") ? "Disable all" : "Enable all";
-            runtimeV7Button.Content = label;
-            AutomationProperties.SetName(runtimeV7Button, label + " Runtime V7 experiments");
-        }
-
-        void RuntimeV7Preset()
-        {
-            runtimeV7Button = ButtonFor("", () =>
-            {
-                string value = RuntimeV7Options().All(o => Settings[o.Key] == "On") ? "Off" : "On";
-                foreach (var o in RuntimeV7Options()) Settings[o.Key] = value;
-                Changed();
-                Draw(true);
-            });
-            AutomationProperties.SetAutomationId(runtimeV7Button, "RuntimeV7All");
-            UpdateRuntimeV7();
-            Row("All Runtime V7 experiments", "Only changes the twelve switches below. Keeps profiling mode and earlier settings unchanged. Restart the game to apply.", runtimeV7Button);
             void Comparison(string id, string title, string description, params string[] keys)
             {
                 var button = ButtonFor("Apply", () =>
                 {
-                    foreach (var o in RuntimeV7Options()) Settings[o.Key] = keys.Contains(o.Key) ? "On" : "Off";
+                    foreach (var o in GroupOptions("Runtime V7")) Settings[o.Key] = keys.Contains(o.Key) ? "On" : "Off";
                     Changed();
                     Draw(true);
                 });
@@ -373,133 +320,6 @@ namespace Vint.Launcher
                 "V7Submission", "V7Landing", "V7Slots", "V7Indexed", "V7Predictive");
             Comparison("Shaders", "V7 shaders only", "Enable just the six V7 rendering switches. Both presets keep earlier groups unchanged.",
                 "V7Geometry", "V7Probes", "V7Gathers", "V7Opaque", "V7Glass", "V7Resolve");
-        }
-
-        Button runtimeV6Button;
-        static IEnumerable<Option> RuntimeV6Options() =>
-            Option.All.Where(o => o.Page == Section.Experiments && o.Group == "Runtime V6");
-
-        void UpdateRuntimeV6()
-        {
-            string label = RuntimeV6Options().All(o => Settings[o.Key] == "On") ? "Disable all" : "Enable all";
-            runtimeV6Button.Content = label;
-            AutomationProperties.SetName(runtimeV6Button, label + " Runtime V6 experiments");
-        }
-
-        void RuntimeV6Preset()
-        {
-            runtimeV6Button = ButtonFor("", () =>
-            {
-                string value = RuntimeV6Options().All(o => Settings[o.Key] == "On") ? "Off" : "On";
-                foreach (var o in RuntimeV6Options()) Settings[o.Key] = value;
-                Changed();
-                Draw(true);
-            });
-            AutomationProperties.SetAutomationId(runtimeV6Button, "RuntimeV6All");
-            UpdateRuntimeV6();
-            Row("All Runtime V6 experiments", "Only changes the twelve switches below. Keeps profiling mode and earlier settings unchanged. Restart the game to apply.", runtimeV6Button);
-        }
-
-        Button runtimeV4Button;
-        static IEnumerable<Option> RuntimeV4Options() =>
-            Option.All.Where(o => o.Page == Section.Experiments && o.Group == "Runtime V4");
-
-        void UpdateRuntimeV4()
-        {
-            string label = RuntimeV4Options().All(o => Settings[o.Key] == "On") ? "Disable all" : "Enable all";
-            runtimeV4Button.Content = label;
-            AutomationProperties.SetName(runtimeV4Button, label + " Runtime V4 experiments");
-        }
-
-        void RuntimeV4Preset()
-        {
-            runtimeV4Button = ButtonFor("", () =>
-            {
-                string value = RuntimeV4Options().All(o => Settings[o.Key] == "On") ? "Off" : "On";
-                foreach (var o in RuntimeV4Options()) Settings[o.Key] = value;
-                Changed();
-                Draw(true);
-            });
-            AutomationProperties.SetAutomationId(runtimeV4Button, "RuntimeV4All");
-            UpdateRuntimeV4();
-            Row("All Runtime V4 experiments", "Only changes the six switches below. Keeps V2 and V3 settings unchanged. Restart the game to apply.", runtimeV4Button);
-        }
-
-        Button runtimeV3Button;
-        static IEnumerable<Option> RuntimeV3Options() =>
-            Option.All.Where(o => o.Page == Section.Experiments && o.Group == "Runtime V3");
-
-        void UpdateRuntimeV3()
-        {
-            string label = RuntimeV3Options().All(o => Settings[o.Key] == "On") ? "Disable all" : "Enable all";
-            runtimeV3Button.Content = label;
-            AutomationProperties.SetName(runtimeV3Button, label + " Runtime V3 experiments");
-        }
-
-        void RuntimeV3Preset()
-        {
-            runtimeV3Button = ButtonFor("", () =>
-            {
-                string value = RuntimeV3Options().All(o => Settings[o.Key] == "On") ? "Off" : "On";
-                foreach (var o in RuntimeV3Options()) Settings[o.Key] = value;
-                Changed();
-                Draw(true);
-            });
-            AutomationProperties.SetAutomationId(runtimeV3Button, "RuntimeV3All");
-            UpdateRuntimeV3();
-            Row("All Runtime V3 experiments", "Only changes the five switches below. Keeps V2 settings unchanged. Restart the game to apply.", runtimeV3Button);
-        }
-
-        Button runtimeV2Button;
-        static IEnumerable<Option> RuntimeV2Options() =>
-            Option.All.Where(o => o.Page == Section.Experiments && o.Group == "Runtime V2");
-
-        void UpdateRuntimeV2()
-        {
-            string label = RuntimeV2Options().All(o => Settings[o.Key] == "On") ? "Disable all" : "Enable all";
-            runtimeV2Button.Content = label;
-            AutomationProperties.SetName(runtimeV2Button, label + " Runtime V2 experiments");
-        }
-
-        void RuntimeV2Preset()
-        {
-            runtimeV2Button = ButtonFor("", () =>
-            {
-                string value = RuntimeV2Options().All(o => Settings[o.Key] == "On") ? "Off" : "On";
-                foreach (var o in RuntimeV2Options()) Settings[o.Key] = value;
-                Changed();
-                Draw(true);
-            });
-            AutomationProperties.SetAutomationId(runtimeV2Button, "RuntimeV2All");
-            UpdateRuntimeV2();
-            Row("All Runtime V2 experiments", "Only changes the eight switches below. Leave Runtime V1 off for independent tests. Restart the game to apply.", runtimeV2Button);
-        }
-
-        Button hustlerButton;
-
-        static IEnumerable<Option> HustlerOptions() =>
-            Option.All.Where(o => o.Page == Section.Experiments && o.Group == "Hustler-AMD");
-
-        void UpdateHustler()
-        {
-            bool all = HustlerOptions().All(o => Settings[o.Key] == "On");
-            string label = all ? "Disable all" : "Enable all";
-            hustlerButton.Content = label;
-            AutomationProperties.SetName(hustlerButton, label + " Hustler-AMD experiments");
-        }
-
-        void HustlerPreset()
-        {
-            hustlerButton = ButtonFor("", () =>
-            {
-                string target = HustlerOptions().All(o => Settings[o.Key] == "On") ? "Off" : "On";
-                foreach (var o in HustlerOptions()) Settings[o.Key] = target;
-                Changed();
-                Draw(true);
-            });
-            AutomationProperties.SetAutomationId(hustlerButton, "HustlerAll");
-            UpdateHustler();
-            Row("All Hustler-AMD experiments", "Toggle just this group. The two stability options change the image. Your 4K core and display settings stay as configured.", hustlerButton);
         }
 
         void HybridPreset()
@@ -539,16 +359,13 @@ namespace Vint.Launcher
                 Heading(group.Key, first ? ButtonFor("Reset page", () => Reset(Current), "TextButton", "Refresh") : null, first);
                 first = false;
                 Line();
-                if (Current == Section.Experiments && group.Key == "Runtime V5") RuntimeV5Preset();
-                if (Current == Section.Experiments && group.Key == "Runtime V9") RuntimeV9Preset();
-                if (Current == Section.Experiments && group.Key == "Runtime V8") RuntimeV8Preset();
-                if (Current == Section.Experiments && group.Key == "Runtime V7") RuntimeV7Preset();
-                if (Current == Section.Experiments && group.Key == "Runtime V6") RuntimeV6Preset();
-                if (Current == Section.Experiments && group.Key == "Runtime V4") RuntimeV4Preset();
-                if (Current == Section.Experiments && group.Key == "Runtime V3") RuntimeV3Preset();
-                if (Current == Section.Experiments && group.Key == "Runtime V2") RuntimeV2Preset();
-                if (Current == Section.Experiments && group.Key == "Hybrid native renderer") HybridPreset();
-                if (Current == Section.Experiments && group.Key == "Hustler-AMD") HustlerPreset();
+                if (Current == Section.Experiments)
+                {
+                    if (ExperimentGroups.ContainsKey(group.Key)) GroupPreset(group.Key);
+                    if (group.Key == "Runtime V9") RuntimeComparison();
+                    if (group.Key == "Runtime V7") RuntimeV7Comparisons();
+                    if (group.Key == "Hybrid native renderer") HybridPreset();
+                }
                 foreach (var option in group) Setting(option);
             }
         }
@@ -807,19 +624,12 @@ namespace Vint.Launcher
             if (Current == Section.Overview) UpdateSummary();
             if (Current == option.Page)
             {
-                if (Current == Section.Experiments && option.Group == "Hybrid native renderer")
-                    UpdateHybridPreset();
-                if (Current == Section.Experiments && option.Group == "Runtime V5") UpdateRuntimeV5();
-                if (Current == Section.Experiments && IsRuntime(option) && runtimePreset != null) runtimePreset.SelectedIndex = -1;
-                if (Current == Section.Experiments && option.Group == "Runtime V9") UpdateRuntimeV9();
-                if (Current == Section.Experiments && option.Group == "Runtime V8") UpdateRuntimeV8();
-                if (Current == Section.Experiments && option.Group == "Runtime V7") UpdateRuntimeV7();
-                if (Current == Section.Experiments && option.Group == "Runtime V6") UpdateRuntimeV6();
-                if (Current == Section.Experiments && option.Group == "Runtime V4") UpdateRuntimeV4();
-                if (Current == Section.Experiments && option.Group == "Runtime V3") UpdateRuntimeV3();
-                if (Current == Section.Experiments && option.Group == "Runtime V2") UpdateRuntimeV2();
-                if (Current == Section.Experiments && option.Group == "Hustler-AMD")
-                    UpdateHustler();
+                if (Current == Section.Experiments)
+                {
+                    if (option.Group == "Hybrid native renderer") UpdateHybridPreset();
+                    if (IsRuntime(option) && runtimePreset != null) runtimePreset.SelectedIndex = -1;
+                    if (ExperimentGroups.ContainsKey(option.Group)) UpdateGroup(option.Group);
+                }
                 pages[Current] = (ContentStack, PageStamp());
             }
             Changed();
@@ -838,7 +648,7 @@ namespace Vint.Launcher
             };
             string generation = plan.Generation == "Off" ? "Frame generation off" :
                 Option.ByKey["FrameGen"].Caption(plan.Generation) + " frame generation";
-            if (plan.Upscaler == "FSR" || plan.Upscaler == "XeSS")
+            if (plan.Upscaler == "FSR")
                 up += " " + Option.ByKey["UpscaleQuality"].Caption(plan.Preset);
             if (plan.Upscaler == "FSR" && (Settings["Upscaler"] == "Off" || Settings["Upscaler"] == "Game"))
                 up += " required by frame generation";

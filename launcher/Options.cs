@@ -15,7 +15,7 @@ namespace Vint.Launcher
         internal readonly string[] Values;
         internal bool IsToggle => Values.Length == 2 && Values.Contains("Off") && Values.Contains("On");
         internal bool IsSlider => Key == "FrameRate" || Key == "D_upscaler_sharpening" || Key == "D_exposure";
-        internal bool Portable => Key != "MenuGuide" && Key != "Theme" && Key != "CrashReports";
+        internal bool Portable => Key != "MenuGuide" && Key != "Theme";
 
         private Option(Section page, string group, string key, string label, string help, string choices)
         {
@@ -32,6 +32,9 @@ namespace Vint.Launcher
             var raw = (value ?? "").Trim().TrimStart('★').TrimStart();
             if (Key == "UpscaleQuality" && (raw.Equals("Ultra Quality", StringComparison.OrdinalIgnoreCase)
                 || raw.Equals("Native AA", StringComparison.OrdinalIgnoreCase))) return "Native";
+            // Saved choices from builds that still offered these providers.
+            if (Key == "Upscaler" && Regex.IsMatch(raw, "^(XeSS|DLSS)$", RegexOptions.IgnoreCase)) return "FSR";
+            if (Key == "FrameGen" && Regex.IsMatch(raw, "^(ANR|DLSS)\\b", RegexOptions.IgnoreCase)) return "FSR 2x";
             if (Key == "FrameRate")
             {
                 if (raw.Equals("Auto", StringComparison.OrdinalIgnoreCase)
@@ -119,14 +122,14 @@ namespace Vint.Launcher
 
             group = "Frame pacing";
             Add("FrameRate", "FPS cap", "Includes generated frames. Type 1–1000 FPS, 0 for uncapped or Auto for 60.", "Profile|60|Uncapped");
-            Add("FrameGen", "Frame generation", "FSR Auto selects FSR 4 on supported RX 9000 cards and FSR 3.1 on older cards. Check F10 for the active version.", "Off|FSR 2x|FSR 4 2x|FSR 3.1 2x|XeSS 2x|XeSS 3x|XeSS 4x|XeSS 3x (OptiScaler)|XeSS 4x (OptiScaler)|ANR 2x (OptiScaler)|ANR 3x (OptiScaler)|ANR 4x (OptiScaler)");
+            Add("FrameGen", "Frame generation", "FSR Auto selects FSR 4 on supported RX 9000 cards and FSR 3.1 on older cards. Check F10 for the active version.", "Off|FSR 2x|FSR 4 2x|FSR 3.1 2x|XeSS 2x|XeSS 3x|XeSS 4x|XeSS 3x (OptiScaler)|XeSS 4x (OptiScaler)");
             Add("FgScheduler", "Frame pacing", "Smooth buffers frames for steadier timing with generation off or FSR 2x. This adds input delay. Switch live in F10.", "Immediate|Smooth");
             Add("AntiLag", "AMD Anti-Lag 2", "Available with frame generation off or set to FSR 2×.");
 
             group = "Reconstruction";
-            Add("Upscaler", "Upscaler", "Game uses the title’s renderer. With frame generation on, Game and Off use FSR.", "Profile|Game|FSR|XeSS|Off");
+            Add("Upscaler", "Upscaler", "Game uses the title’s renderer. With frame generation on, Game and Off use FSR.", "Profile|Game|FSR|Off");
             Add("FsrVersion", "FSR upscaling", "Auto requests FSR 4.1. Frame generation has its own version.", "Auto|4.1 (FSR 4)|3.1 (FSR 3)");
-            Add("UpscaleQuality", "FSR preset", "Auto picks Native AA at 1080p, Quality at 1440p and Performance at 4K. Also used by XeSS.", "Profile|Native|Quality|Balanced|Performance|Ultra Performance");
+            Add("UpscaleQuality", "FSR preset", "Auto picks Native AA at 1080p, Quality at 1440p and Performance at 4K.", "Profile|Native|Quality|Balanced|Performance|Ultra Performance");
 
             page = Section.Picture;
             group = "Ray tracing";

@@ -18,6 +18,9 @@ VENDORED = {
     # Upstream runner bundle stays sealed. User plugins never enter this manifest.
     'addons/VISE-0.5.0.zip': '48b2d7d421a384ff0b4aad9e3b41f70176417d8dec862c07f164d64db8441a6e',
     'vise-scripts/nofilter.luau': '47f89606b9300943b028f3b5bf1adf1f21942a0dc77ea65db5d40464314df885',
+    # XeSS 3x and 4x frame generation on AMD cards. See optiscaler/version.txt.
+    'optiscaler/OptiScaler.dll': '30cff75ae4a2c0631592b740af31f3e1a86ec4a5ec1d32cd70094bb1b3335748',
+    'optiscaler/plugins/MFGUnlocker.asi': 'ae31d1d40ad47c017e7a61c94b40ee828475ebc544bf4a84711c70b7fa46db7c',
     'bin/licenses/NoFilter-GPL-3.0.txt': '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986',
     'bin/licenses/VINT-OSD.txt': 'dedb1df6465d296352297672efc643090bb207ffbcc535ad0977128d32ccd03b',
     'bin/fsr/amd_fidelityfx_denoiser_dx12.dll': '4ca5182d5c8a855441e0c82673716e4776f9afcfadfdb4225d2fc6113b0f853c',
@@ -39,10 +42,10 @@ RUNTIME = {
 LAUNCHER = (
     'Vint Launcher.cmd', 'launch-variables.txt', 'bench-watch.ps1', 'vint.ico',
     'vint-wordmark.svg',
-    'optiscaler/OptiScaler.dll', 'optiscaler/OptiScaler.ini', 'optiscaler/version.txt',
+    'optiscaler/OptiScaler.ini', 'optiscaler/version.txt',
     'optiscaler/Licenses/DirectX_LICENSE.txt', 'optiscaler/Licenses/FidelityFX_v1_LICENSE.md',
     'optiscaler/Licenses/FidelityFX_v2_LICENSE.md', 'optiscaler/Licenses/XeSS_LICENSE.txt',
-    'optiscaler/plugins/MFGUnlocker.asi', 'optiscaler/plugins/LICENSE-MFGUnlocker.txt',
+    'optiscaler/plugins/LICENSE-MFGUnlocker.txt',
     'vise-patched/README.txt', 'vise-patched/vise-core.patch', 'vise-patched/vise-menu.patch',
 )
 

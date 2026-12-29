@@ -1408,15 +1408,11 @@ impl HostPipeline {
             && bound[0].shader.hash == crate::native_pass::light_records::VERTEX
         {
             let ps = &bound[1];
-            // For grouped reads the resolved companion can supply both
-            // paths from one packet. A separate decoder still owns its PSO.
-            let grouped = crate::native_pass::light_records::grouped();
             let lut = crate::native_pass::resolved::enabled();
             let records = || {
                 crate::native_pass::light_records::enabled()
                     .then(|| {
                         crate::native_pass::light_records::Pass::prepare(
-                            &host.device,
                             &root_blob,
                             ps,
                             &ps.shader.container,
@@ -1437,19 +1433,10 @@ impl HostPipeline {
                 )
                 .filter(|pass| !bound[0].root_srvs.iter().any(|&(_, p)| p == pass.shifts))
             };
-            if grouped && lut {
-                let resolved = resolve();
-                let light_records = if resolved.is_none() { records() } else { None };
-                (light_records, resolved)
-            } else {
-                let light_records = records();
-                let resolved = if light_records.is_none() && lut {
-                    resolve()
-                } else {
-                    None
-                };
-                (light_records, resolved)
-            }
+            // The resolved companion supplies both paths from one packet.
+            let resolved = if lut { resolve() } else { None };
+            let light_records = if resolved.is_none() { records() } else { None };
+            (light_records, resolved)
         } else {
             (None, None)
         };

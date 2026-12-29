@@ -559,11 +559,7 @@ impl Pending {
         }
         let stage = |name: &str| self.shaders.iter().find(|s| s.stage == name);
         match (stage("vertex"), stage("pixel")) {
-            (Some(vs), Some(ps)) => light_records::needs_companions(
-                &vs.hash,
-                &ps.hash,
-                light_records::grouped() || resolved::enabled(),
-            ),
+            (Some(vs), Some(ps)) => light_records::needs_companions(&vs.hash, &ps.hash),
             _ => false,
         }
     }

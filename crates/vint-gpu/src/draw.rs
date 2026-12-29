@@ -6392,12 +6392,11 @@ impl State {
         )
     }
 
-    fn material_binding<'a>(
-        &mut self,
-        list: &HostList,
+    fn material_rows<'a>(
+        &self,
         pass: &'a crate::native_pass::light_records::Pass,
         shape: [u32; 3],
-    ) -> Option<crate::native_pass::light_records::Binding<'a>> {
+    ) -> Option<&'a crate::native_pass::light_records::Pass> {
         pass.select(|| {
             let heap = self
                 .heaps
@@ -6405,20 +6404,16 @@ impl State {
                 .filter(|&&h| h != 0)
                 .map(|&h| crate::descriptor::heap(h as This))
                 .find(|h| !h.samplers())?;
-            let host = heap.host()?;
             let user = self.sent.had[0]
                 .get(pass.param as usize)
                 .filter(|h| h.kind == Arg::Constants as u8)?;
-            let input = crate::native_pass::light_records::input(
-                host,
+            crate::native_pass::light_records::input(
+                heap.host()?,
                 shape,
                 &user.words,
                 &self.scratch.made,
                 self.material_record_view()?,
-            )?;
-            pass.bind(list, host, input, || {
-                self.single(std::ptr::from_ref(heap) as usize, host)
-            })
+            )
         })
     }
 
@@ -10488,7 +10483,7 @@ impl State {
                     .light_records
                     .as_deref()
                     .filter(|_| kind == DRAW)
-                    .and_then(|pass| self.material_binding(list, pass, shape));
+                    .and_then(|pass| self.material_rows(pass, shape));
                 let candidate = p.native_pass.as_ref().filter(|_| kind == DISPATCH);
                 let native = candidate.and_then(|pass| {
                     let null = self.compute_null_view()?;
@@ -10539,9 +10534,6 @@ impl State {
                     crate::cardzones::lighting::command(
                         list,
                         match kind {
-                            DRAW if material.as_ref().is_some_and(|m| m.decodes()) => {
-                                "indirect-material-draw"
-                            }
                             DRAW if material.is_some() => "indirect-rows-draw",
                             DRAW if resolved.as_ref().is_some_and(|r| r.grouped()) => {
                                 "indirect-paired-draw"
@@ -10575,10 +10567,6 @@ impl State {
                 );
                 if let Some(binding) = &material {
                     binding.end(list, &p.pso);
-                    if binding.decodes() {
-                        self.host_compute_lost();
-                        self.sent.begin(true);
-                    }
                 } else if let Some(binding) = &mesh_constants {
                     binding.end(list);
                 } else if let Some(binding) = &resolved {

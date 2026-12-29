@@ -1498,23 +1498,6 @@ pub(crate) fn title_transition(
     title_groups(list, 1, std::ptr::from_ref(&group).cast());
 }
 
-// A global barrier cannot transition COMMON to SHADER_RESOURCE. Keep
-// both sides layout-independent and limit only the consuming sync scope.
-const LIGHT_DECODE_WAIT: Global = Global {
-    sync: [SYNC_ALL, SYNC_COMPUTE_SHADING],
-    access: [ACCESS_COMMON, ACCESS_COMMON],
-};
-
-/// The title may have scoped the producer of A[27] only to pixel shading.
-/// The auxiliary light decode now also reads it from compute. Include this
-/// wait in the enclosing material command timestamp.
-pub(crate) fn before_light_decode(list: &HostList) {
-    let read = LIGHT_DECODE_WAIT;
-    debug_assert!(read.global_takes());
-    #[cfg(feature = "bench")]
-    crate::host::overlap_audit::wait(list, || read);
-    record(&list.list7, &[read], &[]);
-}
 
 /// The title's wait for earlier work (pipeline sync 0x420) on `list`: a
 /// global barrier ALL / COMMON to ALL / COMMON.
@@ -2215,18 +2198,6 @@ mod tests {
         assert_eq!(resolve_subresource_layout(shape, 0, entries, 11), Some(6));
         assert_eq!(resolve_subresource_layout(shape, 0, entries, 12), None);
         assert!(!holds(3, ACCESS_COPY_SOURCE) && holds(7, ACCESS_COPY_SOURCE));
-    }
-
-    #[test]
-    fn light_decoder_waits_for_producers_without_requesting_a_layout_change() {
-        assert!(LIGHT_DECODE_WAIT.global_takes());
-        assert!(LIGHT_DECODE_WAIT.known());
-        assert_eq!(LIGHT_DECODE_WAIT.sync, [SYNC_ALL, SYNC_COMPUTE_SHADING]);
-        assert!(!LIGHT_DECODE_WAIT.orders_indirect());
-        assert!(!Global {
-            access: [ACCESS_COMMON, ACCESS_SHADER_RESOURCE],
-            ..LIGHT_DECODE_WAIT
-        }.global_takes());
     }
 
     #[test]

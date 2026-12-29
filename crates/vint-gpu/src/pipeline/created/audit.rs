@@ -85,67 +85,6 @@ fn native_lighting_inputs() {
 
 #[test]
 #[ignore = "private indoor history, Windows SDK, isolated test process"]
-fn native_light_record_inputs() {
-    indoor_host();
-    let from = PathBuf::from(std::env::var_os("VINT_LIST_BENCH_DIR").unwrap());
-    vint_core::ensure_outside_repo(&from).unwrap();
-    let data = std::fs::read(from.join(SHADERS_FILE)).unwrap();
-    let mut seen = std::collections::BTreeSet::new();
-    let mut changed = 0;
-    let mut sdk = Validator::load(Validator::default_path().as_deref()).unwrap();
-    let read = visit_shaders(&data, |hash, input| {
-        let hex = hash.to_hex();
-        let id = &hex[..16];
-        if !matches!(
-            id,
-            "48e74d16cbfa45e3" | "21e71a8255a23fba" | "e3bcc5316b65b7b0"
-        ) || !seen.insert(hex.clone())
-        {
-            return;
-        }
-        let mut original = emit::translate(input).unwrap();
-        let short = u64::from_str_radix(id, 16).unwrap();
-        let Some(alt) = emit::with_light_records(short, || emit::translate(input)) else {
-            eprintln!("unmatched material: {id}");
-            return;
-        };
-        let mut alt = alt.unwrap();
-        assert_eq!(emit::translate(input).unwrap(), original);
-        let mut before = std::mem::take(&mut original.dxil);
-        let mut after = std::mem::take(&mut alt.dxil);
-        assert_ne!(before, after);
-        assert_eq!(original, alt);
-        eprintln!(
-            "material={id} control={} bytes={} decoded={} bytes={} bindings={}",
-            blake3::hash(&before),
-            before.len(),
-            blake3::hash(&after),
-            after.len(),
-            alt.binding_digest()
-        );
-        if let Some(to) = std::env::var_os("VINT_NATIVE_MATERIAL_CANDIDATE_DIR") {
-            // Optional, private inputs for the device replay. Keep the on-disk
-            // identity identical to the bytecode passed to CreateGraphicsPSO.
-            let dir = PathBuf::from(to);
-            vint_core::ensure_outside_repo(&dir).unwrap();
-            std::fs::create_dir_all(&dir).unwrap();
-            let path = dir.join(format!("{id}.ps.dxil"));
-            vint_core::ensure_outside_repo(&path).unwrap();
-            std::fs::File::create_new(path)
-                .unwrap()
-                .write_all(&after)
-                .unwrap();
-        }
-        sdk.validate(&mut before).unwrap();
-        sdk.validate(&mut after).unwrap();
-        changed += 1;
-    });
-    assert_eq!(read, data.len() as u64);
-    assert_eq!((seen.len(), changed), (3, 3));
-}
-
-#[test]
-#[ignore = "private indoor history, Windows SDK, isolated test process"]
 fn native_light_row_inputs() {
     check_light_rows(false);
 }
@@ -427,7 +366,7 @@ fn native_resolved_inputs() {
         }
     };
     let mut seen = std::collections::BTreeSet::new();
-    let (mut ps, mut cs, mut paired) = (0, 0, 0);
+    let (mut ps, mut cs) = (0, 0);
     let mut direct = 0;
     let mut sdk = Validator::load(Validator::default_path().as_deref()).unwrap();
     let read = visit_shaders(&data, |hash, input| {
@@ -451,155 +390,141 @@ fn native_resolved_inputs() {
             before.len(),
             control.binding_digest(),
         );
-        for combined in [false, true] {
-            if combined && !PIXEL[..3].contains(&id) {
-                continue;
-            }
-            let candidate = emit::with_resolved(short, &control.user_data, || {
-                if combined {
-                    emit::with_light_records(short, || emit::translate(input))
-                } else {
-                    Some(emit::translate(input))
-                }
-            });
-            // Check scope restoration after both a hit and a failed proof.
-            let mut again = emit::translate(input).unwrap();
-            assert_eq!(std::mem::take(&mut again.dxil), before);
-            assert_eq!(again, control);
-            let Some((Some(alt), layout)) = candidate else {
-                eprintln!("resolved={id} combined={combined} miss");
-                continue;
-            };
-            let mut alt = alt.unwrap();
-            let code = std::mem::take(&mut alt.dxil);
-            assert_ne!(before, code, "{id}");
-            assert_eq!(control, alt, "{id}");
-            assert!(alt.root_srvs.contains(&emit::SLOT_TABLES));
-            assert!(alt.root_srvs.contains(&emit::SLOT_SHIFTS));
-            let mut distinct = std::collections::BTreeSet::new();
-            let mut count = 0u32;
-            let mut rows = b"index\tslot\tdword\tneeds_bias\tuser\n".to_vec();
-            for word in &layout {
-                assert_eq!(word.index, count);
-                assert_eq!(word.dword % 8, 0);
-                assert!(distinct.insert((word.slot, word.dword)));
-                let mut users = alt
-                    .user_data
+        let candidate = emit::with_resolved(short, &control.user_data, || {
+            emit::translate(input)
+        });
+        // Check scope restoration after both a hit and a failed proof.
+        let mut again = emit::translate(input).unwrap();
+        assert_eq!(std::mem::take(&mut again.dxil), before);
+        assert_eq!(again, control);
+        let Some((alt, layout)) = candidate else {
+            eprintln!("resolved={id} miss");
+            return;
+        };
+        let mut alt = alt.unwrap();
+        let code = std::mem::take(&mut alt.dxil);
+        assert_ne!(before, code, "{id}");
+        assert_eq!(control, alt, "{id}");
+        assert!(alt.root_srvs.contains(&emit::SLOT_TABLES));
+        assert!(alt.root_srvs.contains(&emit::SLOT_SHIFTS));
+        let mut distinct = std::collections::BTreeSet::new();
+        let mut count = 0u32;
+        let mut rows = b"index\tslot\tdword\tneeds_bias\tuser\n".to_vec();
+        for word in &layout {
+            assert_eq!(word.index, count);
+            assert_eq!(word.dword % 8, 0);
+            assert!(distinct.insert((word.slot, word.dword)));
+            let mut users = alt
+                .user_data
+                .iter()
+                .filter(|u| u.root == RootType::Table && u.slot == word.slot && u.dword == 0);
+            let user = users.next().unwrap().index;
+            assert!(users.next().is_none());
+            let bias = u32::from(word.needs_bias);
+            writeln!(
+                rows,
+                "{}\t{}\t{}\t{bias}\t{user}",
+                word.index, word.slot, word.dword
+            )
+            .unwrap();
+            count += 1 + bias;
+        }
+        let biases = count as usize - layout.len();
+        assert!(biases > 0 && count <= 508);
+        sdk.validate(&mut code.clone())
+            .unwrap_or_else(|e| panic!("resolved {id}: {e}"));
+        save(format!("{id}.{stage}.dxil"), &code);
+        save(format!("{id}.{stage}.tsv"), &rows);
+        if id == "5cf00dc39042edaf" && std::env::var_os("VINT_NATIVE_CHECKER_ROWS").is_some_and(|v| v=="1"){
+            let (alt, map)=emit::with_checker_rows(||emit::with_resolved(short,&control.user_data,||emit::translate(input))).expect("grouped checker proof").unwrap();
+            let mut alt=alt.unwrap();
+            let checker=std::mem::take(&mut alt.dxil);
+            assert_eq!(alt,control);
+            assert_eq!(map,layout);
+            assert_ne!(checker,code);
+            sdk.validate(&mut checker.clone()).expect("grouped checker SDK validation");
+            eprintln!("checker rows shader={id} digest={}",blake3::hash(&checker));
+            save(format!("{id}.checker.cs.dxil"), &checker);
+        }
+        let (mut bank, map, extra) =
+            emit::with_resolved_cbv(short, &control.user_data, false, || {
+                emit::translate(input).ok()
+            })
+            .unwrap_or_else(|| panic!("missing constant packet for {id}"));
+        let cbv = std::mem::take(&mut bank.dxil);
+        assert_eq!(bank.root_cbvs.pop(), Some(emit::RESOLVED_CBV));
+        assert_eq!(bank, control);
+        assert_eq!(map, layout);
+        assert!(extra.is_empty());
+        assert_ne!(cbv, code);
+        assert_ne!(cbv, before);
+        sdk.validate(&mut cbv.clone())
+            .unwrap_or_else(|e| panic!("packet {id}: {e}"));
+        save(format!("{id}.bank.{stage}.dxil"), &cbv);
+        audit_constant_views(id, stage, input, &control, &map, false, &mut sdk, &save);
+        eprintln!(
+            "bank={id} digest={} bytes={}",
+            blake3::hash(&cbv),
+            cbv.len()
+        );
+        let (candidate, original_words, origins) =
+            emit::with_resolved_origins(short, &control.user_data, || {
+                emit::translate(input)
+            })
+            .expect("resolved companion declined identical table map");
+        let mut candidate = candidate.unwrap();
+        let bytes = std::mem::take(&mut candidate.dxil);
+        assert_eq!(candidate, control);
+        assert_eq!(original_words, layout);
+        let size = count as usize + 2 * origins.len();
+        let mut pairs = b"index\tinline_slot\tlimit\n".to_vec();
+        for origin in &origins {
+            assert!(
+                layout
                     .iter()
-                    .filter(|u| u.root == RootType::Table && u.slot == word.slot && u.dword == 0);
-                let user = users.next().unwrap().index;
-                assert!(users.next().is_none());
-                let bias = u32::from(word.needs_bias);
-                writeln!(
-                    rows,
-                    "{}\t{}\t{}\t{bias}\t{user}",
-                    word.index, word.slot, word.dword
-                )
-                .unwrap();
-                count += 1 + bias;
-            }
-            let biases = count as usize - layout.len();
-            assert!(biases > 0 && count <= 508);
-            sdk.validate(&mut code.clone())
-                .unwrap_or_else(|e| panic!("resolved {id} combined={combined}: {e}"));
-            let suffix = if combined { ".combined" } else { "" };
-            save(format!("{id}{suffix}.{stage}.dxil"), &code);
-            save(format!("{id}{suffix}.{stage}.tsv"), &rows);
-            if id == "5cf00dc39042edaf" && std::env::var_os("VINT_NATIVE_CHECKER_ROWS").is_some_and(|v| v=="1"){
-                let (alt, map)=emit::with_checker_rows(||emit::with_resolved(short,&control.user_data,||emit::translate(input))).expect("grouped checker proof").unwrap();
-                let mut alt=alt.unwrap();
-                let checker=std::mem::take(&mut alt.dxil);
-                assert_eq!(alt,control);
-                assert_eq!(map,layout);
-                assert_ne!(checker,code);
-                sdk.validate(&mut checker.clone()).expect("grouped checker SDK validation");
-                eprintln!("checker rows shader={id} digest={}",blake3::hash(&checker));
-                save(format!("{id}.checker.cs.dxil"), &checker);
-            }
-            if !combined {
-                let (mut bank, map, extra) =
-                    emit::with_resolved_cbv(short, &control.user_data, false, || {
-                        emit::translate(input).ok()
-                    })
-                    .unwrap_or_else(|| panic!("missing constant packet for {id}"));
-                let cbv = std::mem::take(&mut bank.dxil);
-                assert_eq!(bank.root_cbvs.pop(), Some(emit::RESOLVED_CBV));
-                assert_eq!(bank, control);
-                assert_eq!(map, layout);
-                assert!(extra.is_empty());
-                assert_ne!(cbv, code);
-                assert_ne!(cbv, before);
-                sdk.validate(&mut cbv.clone())
-                    .unwrap_or_else(|e| panic!("packet {id}: {e}"));
-                save(format!("{id}.bank.{stage}.dxil"), &cbv);
-                audit_constant_views(id, stage, input, &control, &map, false, &mut sdk, &save);
-                eprintln!(
-                    "bank={id} digest={} bytes={}",
-                    blake3::hash(&cbv),
-                    cbv.len()
-                );
-                let (candidate, original_words, origins) =
-                    emit::with_resolved_origins(short, &control.user_data, || {
-                        emit::translate(input)
-                    })
-                    .expect("resolved companion declined identical table map");
-                let mut candidate = candidate.unwrap();
-                let bytes = std::mem::take(&mut candidate.dxil);
-                assert_eq!(candidate, control);
-                assert_eq!(original_words, layout);
-                let size = count as usize + 2 * origins.len();
-                let mut pairs = b"index\tinline_slot\tlimit\n".to_vec();
-                for origin in &origins {
-                    assert!(
-                        layout
-                            .iter()
-                            .any(|w| w.index == origin.index && !w.needs_bias)
-                    );
-                    assert_eq!(origin.inline_slot, emit::heap_view_slot());
-                    assert_eq!(origin.limit, emit::view_heap_limit());
-                    writeln!(
-                        pairs,
-                        "{}\t{}\t{}",
-                        origin.index, origin.inline_slot, origin.limit
-                    )
-                    .unwrap();
-                }
-                assert_eq!(origins.is_empty(), bytes == code);
-                sdk.validate(&mut bytes.clone())
-                    .unwrap_or_else(|e| panic!("resolved origins {id}: {e}"));
-                if !origins.is_empty() && size <= 192 {
-                    direct += 1;
-                }
-                save(format!("{id}.origin.{stage}.dxil"), &bytes);
-                save(format!("{id}.origin.{stage}.tsv"), &pairs);
-                eprintln!(
-                    "origin={id} code={} bytes={} pairs={} dwords={size} map={}",
-                    blake3::hash(&bytes),
-                    bytes.len(),
-                    origins.len(),
-                    blake3::hash(&pairs)
-                );
-            }
-            eprintln!(
-                "resolved={id} combined={combined} code={} bytes={} entries={} biases={biases} dwords={count} layout={}",
-                blake3::hash(&code),
-                code.len(),
-                layout.len(),
-                blake3::hash(&rows),
+                    .any(|w| w.index == origin.index && !w.needs_bias)
             );
-            if combined {
-                paired += 1;
-            } else if pixel {
-                ps += 1;
-            } else {
-                cs += 1;
-            }
+            assert_eq!(origin.inline_slot, emit::heap_view_slot());
+            assert_eq!(origin.limit, emit::view_heap_limit());
+            writeln!(
+                pairs,
+                "{}\t{}\t{}",
+                origin.index, origin.inline_slot, origin.limit
+            )
+            .unwrap();
+        }
+        assert_eq!(origins.is_empty(), bytes == code);
+        sdk.validate(&mut bytes.clone())
+            .unwrap_or_else(|e| panic!("resolved origins {id}: {e}"));
+        if !origins.is_empty() && size <= 192 {
+            direct += 1;
+        }
+        save(format!("{id}.origin.{stage}.dxil"), &bytes);
+        save(format!("{id}.origin.{stage}.tsv"), &pairs);
+        eprintln!(
+            "origin={id} code={} bytes={} pairs={} dwords={size} map={}",
+            blake3::hash(&bytes),
+            bytes.len(),
+            origins.len(),
+            blake3::hash(&pairs)
+        );
+        eprintln!(
+            "resolved={id} code={} bytes={} entries={} biases={biases} dwords={count} layout={}",
+            blake3::hash(&code),
+            code.len(),
+            layout.len(),
+            blake3::hash(&rows),
+        );
+        if pixel {
+            ps += 1;
+        } else {
+            cs += 1;
         }
     });
     assert_eq!(read, data.len() as u64);
     assert_eq!(seen.len(), PIXEL.len() + COMPUTE.len());
     eprintln!(
-        "resolved checked={} ps={ps}/6 cs={cs}/8 combined={paired}/3 origins={direct}/14",
+        "resolved checked={} ps={ps}/6 cs={cs}/8 origins={direct}/14",
         seen.len()
     );
     // A different tune can legitimately decline individual programs.

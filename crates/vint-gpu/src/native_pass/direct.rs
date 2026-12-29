@@ -227,29 +227,6 @@ pub(super) static RECONSTRUCTION: Program = Program {
     index: 6,
 };
 
-pub(super) static BENT_AO: Program = Program {
-    source: "117143a278e9a63182ab68b6af57d3e50f3516ffedba915d5019853e88a5e78b",
-    root: "b845b006e9791361b056e6144f5eebe8e66aa847767fd590a5817f64c172f5d5",
-    translations: &[
-        Translation {
-            digest: "2da0ffce1b9d5ac807abbca325eebf7c0acc5213a707539457332c456e3974e6",
-            #[cfg(test)]
-            dxil: "00c42092c79b7e577fee0a4ba21a0b9a45814786d2ee6b9e257642911db23ded",
-        },
-        Translation {
-            digest: "7711008865a5d8a08ec23a355b5a7663a530844a69c32a73d0faf1940ff0991d",
-            #[cfg(test)]
-            dxil: "7150a2cdb16564abaf20bf4b60c27a868b1e91af16e0145efb4ac3f7c074ba65",
-        },
-    ],
-    code: include_bytes!(concat!(env!("OUT_DIR"), "/bent_ao.dxil")),
-    switch: "VINT_NATIVE_BENT_AO",
-    work: Work::Direct(&[[240, 270, 1]]),
-    // Both output UAVs are used even when the whole tile is invalid.
-    views: &[6, 7],
-    index: 7,
-};
-
 pub(super) static DISOCCLUSION: Program = Program {
     source: "488b12f581b37bfc6ba460e24e1fdb0da859b355daa851ba233cb0642117fcaf",
     root: BLUR_ROOT,
@@ -263,11 +240,11 @@ pub(super) static DISOCCLUSION: Program = Program {
     work: Work::Direct(&[[480, 270, 1]]),
     // Current depth and material, history mask, motion and depth, both outputs.
     views: &[1, 2, 3, 4, 5, 6, 7],
-    index: 8,
+    index: 7,
 };
 
 const MAX_VIEWS: usize = 9;
-const PROGRAMS: [&Program; 9] = [
+const PROGRAMS: [&Program; 8] = [
     &TEMPORAL,
     &MASKS,
     &LUMINANCE,
@@ -275,7 +252,6 @@ const PROGRAMS: [&Program; 9] = [
     &BLUR_Y,
     &RADIANCE,
     &RECONSTRUCTION,
-    &BENT_AO,
     &DISOCCLUSION,
 ];
 

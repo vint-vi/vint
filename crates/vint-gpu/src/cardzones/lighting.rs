@@ -56,7 +56,6 @@ fn command_matches(name: &str, draws_only: bool) -> bool {
                         | "indexed"
                         | "mesh"
                         | "indirect-draw"
-                        | "indirect-material-draw"
                         | "indirect-rows-draw"
                         | "indirect-paired-draw"
                         | "indirect-resolved-draw"
@@ -193,7 +192,6 @@ mod tests {
             "indexed",
             "mesh",
             "indirect-draw",
-            "indirect-material-draw",
             "indirect-rows-draw",
             "indirect-paired-draw",
             "indirect-resolved-draw",

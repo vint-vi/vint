@@ -2845,7 +2845,6 @@ pub(crate) struct HostList {
     indirect_args: Mutex<Option<(ID3D12Resource, u64)>>,
     // Material draws on this list reuse one allocation. Contents are
     // regenerated per draw, and each use starts and ends in COMMON.
-    light_records: OnceLock<Option<ID3D12Resource>>,
     /// A device-local buffer constant buffer views of the list read, filled by copies on the card ([`HostList::card_constants`]):
     /// the buffer, the bytes used, and whether it is in the constant buffer
     /// state (it decays to the common state when a submission has run).
@@ -8191,7 +8190,6 @@ impl Host {
                 budget: OnceLock::new(),
                 card_budget: OnceLock::new(),
                 indirect_args: Mutex::default(),
-                light_records: OnceLock::new(),
                 card_constants: Mutex::default(),
                 card_reads: Mutex::default(),
                 repeat: std::sync::atomic::AtomicU8::new(0),
@@ -15019,15 +15017,6 @@ impl HostList {
                 D3D12_RESOURCE_STATE_COMMON,
             )]);
         }
-    }
-
-    pub(crate) fn light_record_buffer(&self) -> Option<ID3D12Resource> {
-        self.light_records.get_or_init(|| {
-            let size = crate::native_pass::light_records::CAPACITY;
-            let buffer = host()?.uav_buffer(Pool::Bind, size)?;
-            name(&buffer, || "material light records".to_owned());
-            Some(buffer)
-        }).clone()
     }
 
     /// A device-local unordered-access buffer of at least `size` bytes for

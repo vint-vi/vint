@@ -1480,6 +1480,7 @@ fn switch(
         forget_inputs();
         PRODUCED_EACH.store(0, Relaxed);
         GENERATED_EACH.store(0, Relaxed);
+        crate::hudless::release();
         tracing::info!("frame generation: off; the title's frames are presented as they are");
         return 0;
     }

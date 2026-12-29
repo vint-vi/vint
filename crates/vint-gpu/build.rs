@@ -30,10 +30,7 @@ fn planes() {
         ("src/native_pass/gather/masks.hlsl", "main", "cs_6_6", "hustler_masks"),
         ("src/native_pass/gather/luminance.hlsl", "main", "cs_6_6", "luminance"),
         ("src/native_pass/gather/material_vs.hlsl", "main", "vs_6_6", "material_vs"),
-        ("src/native_pass/gather/light_records.hlsl", "main", "cs_6_6", "light_records"),
-        ("src/native_pass/gather/light_records.hlsl", "reference", "cs_6_6", "light_records_reference"),
         ("src/native_pass/gather/disocclusion.hlsl", "main", "cs_6_6", "disocclusion"),
-        ("src/native_pass/gather/bent_ao.hlsl", "main", "cs_6_6", "bent_ao"),
         ("src/native_pass/gather/reconstruction.hlsl", "main", "cs_6_6", "reconstruction"),
         ("src/native_pass/gather/radiance.hlsl", "main", "cs_6_6", "radiance"),
         ("src/native_pass/gather/blur.hlsl", "horizontal", "cs_6_6", "blur_x"),
@@ -51,9 +48,6 @@ fn planes() {
         let mut command = std::process::Command::new(&compiler);
         if name.starts_with("hustler_") {
             command.arg("-DVINT_HUSTLER_STABILITY=1");
-        }
-        if name.starts_with("light_records") {
-            command.arg("-Gis");
         }
         if name.starts_with("blur_") {
             // The pinned translations already require native half operations.

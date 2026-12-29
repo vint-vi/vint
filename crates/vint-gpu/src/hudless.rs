@@ -293,6 +293,14 @@ fn hudless_texture(target: &ID3D12Resource, id: u64) -> Option<ID3D12Resource> {
     None
 }
 
+/// Frame generation went off: the textures of the copies go (four of the
+/// output's size). Lists and presents that still use one hold it themselves.
+pub(crate) fn release() {
+    drop(lock(&HUD_TEXTURES).take());
+    lock(&HUD_PENDING).clear();
+    lock(&HUD_SUBMITTED).clear();
+}
+
 /// A host list that recorded copy `id` of the colour without the interface
 /// is submitted (in submission order, before the present that follows it).
 pub(crate) fn submitted(id: u64) {

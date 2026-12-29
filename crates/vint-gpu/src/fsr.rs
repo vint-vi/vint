@@ -253,12 +253,15 @@ fn history_rejects_teleports_and_cuts_but_ignores_unverified_cameras() {
 }
 
 /// What an upscaler context was made for, to tell one from another.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct Identity {
     flags: u32,
     max_render: [u32; 2],
     max_upscale: [u32; 2],
     version: Option<u32>,
+    /// The upscaler version asked for ([`ask_version`]): another one needs
+    /// a context of its own.
+    asked: Option<String>,
 }
 
 /// One reusable runtime, kept across the title's frame resets: the title
@@ -269,11 +272,48 @@ struct Identity {
 /// runtime to reset.
 static CACHED: Mutex<Option<Arc<Runtime>>> = Mutex::new(None);
 
-/// Frees the cached runtime (the upscaler changed, or the card is going
-/// away).
+/// Frees the cached runtime (the card is going away).
 pub(crate) fn clear_cache() {
     let old = CACHED.lock().unwrap_or_else(|e| e.into_inner()).take();
     drop(old);
+}
+
+/// The cached runtime if it was made for `identity`; one made for anything
+/// else is let go.
+fn adopt(cache: &Mutex<Option<Arc<Runtime>>>, identity: &Identity) -> Option<Arc<Runtime>> {
+    let kept = cache.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+    if kept.identity != *identity {
+        return None;
+    }
+    kept.reset_next.store(true, Relaxed);
+    Some(kept)
+}
+
+#[test]
+fn a_cached_runtime_is_adopted_only_for_the_same_asked_version() {
+    let identity = |asked: Option<&str>| Identity {
+        flags: 8,
+        max_render: [2560, 1440],
+        max_upscale: [3840, 2160],
+        version: None,
+        asked: asked.map(str::to_owned),
+    };
+    let cached = || {
+        Mutex::new(Some(Arc::new(Runtime {
+            context: Mutex::new(std::ptr::null_mut()),
+            identity: identity(Some("4.1")),
+            reset_next: AtomicBool::new(false),
+            history: Mutex::new(None),
+            masks: Mutex::default(),
+        })))
+    };
+    let same = adopt(&cached(), &identity(Some("4.1"))).expect("the same kind");
+    assert!(same.reset_next.load(Relaxed));
+    for other in [Some("3.1"), None] {
+        let cache = cached();
+        assert!(adopt(&cache, &identity(other)).is_none());
+        assert!(cache.lock().unwrap().is_none());
+    }
 }
 
 // SAFETY: the runtime's handle, used under its lock.
@@ -309,6 +349,11 @@ impl Drop for Context {
         // title's context, so the next dispatch after it is adopted again
         // asks the runtime to reset.
         if let Some(rt) = self.runtime.take() {
+            // With the title's own upscaler chosen no context follows: the
+            // runtime's card memory goes once its last list has run.
+            if !crate::upscale::on() {
+                return;
+            }
             rt.reset_next.store(true, Relaxed);
             let old = CACHED.lock().unwrap_or_else(|e| e.into_inner()).replace(rt);
             drop(old);
@@ -399,34 +444,28 @@ pub(crate) fn create(desc: *const u8) -> (Context, u32) {
     // A runtime kept from an earlier context of the same kind (the title
     // destroys and re-creates its context at every frame reset): the card
     // does not make a new set of resources for it.
+    let asked = ASKED_VERSION
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
     let identity = Identity {
         flags: title.flags,
         max_render: title.max_render,
         max_upscale: title.max_upscale,
         version,
+        asked: asked.clone(),
     };
-    {
-        let mut cache = CACHED.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(rt) = cache.take() {
-            if rt.identity == identity {
-                tracing::info!(
-                    "FSR: the title's upscaler context made again: the runtime of the earlier one is taken back (its \
-                     temporal history is gone, so the first dispatch resets it)"
-                );
-                rt.reset_next.store(true, Relaxed);
-                return (Context { runtime: Some(rt) }, ffx::OK);
-            }
-            drop(rt);
-        }
+    if let Some(rt) = adopt(&CACHED, &identity) {
+        tracing::info!(
+            "FSR: the title's upscaler context made again: the runtime of the earlier one is taken back (its \
+             temporal history is gone, so the first dispatch resets it)"
+        );
+        return (Context { runtime: Some(rt) }, ffx::OK);
     }
     let mut version_desc = UpscaleVersion {
         header: Header::new(ffx::CREATE_UPSCALE_VERSION),
         version: version.unwrap_or(0),
     };
-    let asked = ASKED_VERSION
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
     let mut override_desc = asked
         .or_else(|| std::env::var("VINT_FSR_VERSION").ok())
         .map(|s| s.trim().to_owned())

@@ -746,7 +746,7 @@ fn pinned(path: PathBuf, hash: &str) -> Result<Vec<u8>> {
 
 const ID: &str = "5cf00dc39042edaf";
 const ORIGINAL: &str = "203f22b47cbcccefec91aea84ba43245bc17667b7da43923c58ee1bee7e90e95";
-const ARMS: [(&str, &str, &str); 7] = [
+const ARMS: [(&str, &str, &str); 4] = [
     (
         "VINT_NATIVE_CHECKER_PROFILES_DIR",
         "dc72b2dbeb42d98e69bff8580ede61826ce96035ebc4743b4cc7c64b65fe2423",
@@ -758,29 +758,14 @@ const ARMS: [(&str, &str, &str); 7] = [
         "c318e87f65c37d25c9b6b0418a15e07546415e25d24b44326c4e4959784f0617",
     ),
     (
-        "VINT_NATIVE_CHECKER_LANE_DEMAND_DIR",
-        "3a82544211405deb43165a77110883623aa8ebb91b558949fa3d9eb835795b9c",
-        "c16257e02078ac12554d6a9029f67ab786107e3ac8d701abd8228cbfd732b9fd",
-    ),
-    (
         "VINT_NATIVE_RESOLVED_CANDIDATE_DIR",
         ORIGINAL,
         "9c8d6fb249196c5fd8d0fb66972dd514ff37d0ee964ee676fb6edc4f86271b90",
     ),
     (
-        "VINT_NATIVE_CHECKER_FACES_DIR",
-        "9f42201937311037260e1426f39595708e4108113617cf909ac9dd861edee8ac",
-        "9224c8d36c47a724bc646bddf551b29124e359074935319bfca7492c647b747e",
-    ),
-    (
         "VINT_NATIVE_CHECKER_PRODUCTS_DIR",
         "271bfddf5ee895986dcab06cb71e8f73ca944d26e35e8c30577cee9a3a9ad548",
         "30ce87055a23e6763f0966ef347ccd23791b2dc683f00804ccb0261560957f61",
-    ),
-    (
-        "VINT_NATIVE_CHECKER_BOTH_DIR",
-        "35e2587757484ffa1d2d1e22cf2904a1edc00594deb3b71662483049cf09e54d",
-        "f97f8eb491bfa8445d1df50d6d2f9ca2f4cd7f0513150625355060bd9043de3a",
     ),
 ];
 

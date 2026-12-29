@@ -121,7 +121,7 @@ mod tests {
         }
         assert_eq!(
             hash.finalize().to_hex().as_str(),
-            "f51ad3bed50c632c876d3db19860fb7883413ea4a03b8a43bee08b5ca65258ba"
+            "7d60a0a97bdce4e382b39e1130e4d3240ab90a8caec528e9555dd070fefb25a1"
         );
         assert_eq!(codec("some future codec"), "some future codec");
     }

@@ -1,8 +1,8 @@
 //! Actual material pixel programs and companion translations, synthetic
 //! resources. The control and companion share the pinned graphics root.
 //! Preserve the class-depth test, compare both render targets bitwise and
-//! flip a decoded axis to prove the cache really participates in shading.
-use super::{light_records, replay::Surface};
+//! flip a decoded axis to prove the light source participates in shading.
+use super::replay::Surface;
 use crate::{
     host::{Host, host, transition},
     hostmem::Pool,
@@ -17,23 +17,20 @@ use windows::Win32::{
 const VERTEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/material_vs.dxil"));
 const ROOT: &str = "2cc56325d3d54e9cc5ddbe732699482f92faea018b706e78db69b958fb9e8dea";
 const STATE: &str = "12ca8d2010a0876ad430978a6168983602953f2974262dc87f0cf1da97b09c43";
-// Original analysis stem, original PS, companion PS. The distinct .state
+// Original analysis stem and original PS. The distinct .state
 // pin covers the render target formats, blend, depth and stencil settings.
-const SHADERS: [(&str, &str, &str); 3] = [
+const SHADERS: [(&str, &str); 3] = [
     (
         "48e74d16cbfa45e3-95e23c32984a1a09f6b830fadd70d7bd",
         "bfc082ab2788163b06bb65adabd64654256d6dc99e5a467df69f86950e16df30",
-        "186b6170d65e19bcc89044ffee071f088360c4298355b4455fc389a20d9992a6",
     ),
     (
         "21e71a8255a23fba-a6de53c439f687b9187e5f64dec913cc",
         "9edf1cfda5a2584fca35e47c249b8c5caa83044f19f8c8a0ddd197d982585417",
-        "103ce8a76698503ea81bc3f1726f74f140711741ef69b7dd686c39a9da117e06",
     ),
     (
         "e3bcc5316b65b7b0-98277e991efba7fdc4adbe4a6fff0fb5",
         "777edffdf8555551785ffd3afa389af24e8c1ad918fc75eb87771e7e4f5981e8",
-        "bfb9421747c0baee5dc40ad630a78d0613e04d2490577428887b453445a94af4",
     ),
 ];
 const W: usize = 64;
@@ -53,7 +50,6 @@ const B: usize = 208;
 const RAW: usize = 1024;
 const SHARED: usize = 606_783;
 const LIGHTS: usize = 8;
-const CACHE: usize = 10;
 const BLACK: usize = 12;
 const UINT: usize = 13;
 const GRID: usize = 17;
@@ -388,7 +384,6 @@ fn clusters(device: &ID3D12Device) -> Result<Surface> {
 fn views(
     device: &ID3D12Device,
     upload: &ID3D12Resource,
-    cache: Option<(&[ID3D12Resource; 2], usize)>,
     images: &[(Surface, usize)],
     source_words: usize,
     inline: bool,
@@ -438,11 +433,6 @@ fn views(
                 LIGHTS * RAW + i * SOURCE_WORDS,
                 source_words,
             );
-            if let Some((cache, count)) = cache {
-                raw(CACHE + i, &cache[i], 0, count * 12);
-            } else {
-                raw(CACHE + i, upload, RAW, RAW);
-            }
         }
         let null = |i, format, dim, data| {
             let desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
@@ -617,27 +607,10 @@ fn positions() -> impl Iterator<Item = (usize, usize)> {
     (0..H).flat_map(|y| (0..W).map(move |x| (x, y)))
 }
 
-// The first draw runs the captured control PS. Then prove parity with
-// the cache disabled, partly populated, and filled to the runtime cap.
-// Finally deliberately flip axis B, with caps bracketing several tile IDs.
-const DRAWS: [(usize, usize); 9] = [
-    (0, 0),
-    (CACHE + 1, 0),
-    (CACHE, 32),
-    (CACHE, COUNT),
-    (CACHE + 1, 31),
-    (CACHE + 1, 32),
-    (CACHE + 1, 33),
-    (CACHE + 1, COUNT - 1),
-    (CACHE + 1, COUNT),
-];
-
 // A resolved companion reads its table words and raw biases from a compact
 // t253 image. Keep the original t252 list and shift array for the control.
 struct Trial {
     root: usize,
-    slot: usize,
-    count: usize,
     // The intentionally flipped records occupy IDs 0..flipped.
     flipped: usize,
 }
@@ -757,33 +730,13 @@ fn packed_roots(data: &mut Vec<u32>, map: &str, origins: Option<&str>) -> Result
     Ok([regular, flipped])
 }
 
-fn trials(data: &mut Vec<u32>, resolved: Option<(&str, bool)>) -> Result<Vec<Trial>> {
-    let mut trials: Vec<_> = DRAWS
-        .into_iter()
-        .map(|(slot, count)| Trial {
-            root: SHIFT_BASE,
-            slot,
-            count,
-            flipped: if slot == CACHE + 1 { count } else { 0 },
-        })
-        .collect();
-    if let Some((map, combined)) = resolved {
-        if !combined {
-            trials.truncate(2);
-        }
-        let [regular, flipped] = packed_roots(data, map, None)?;
-        for t in &mut trials[1..] {
-            t.root = regular;
-        }
-        // The cold tail must change with the cache explicitly disabled.
-        trials.push(Trial {
-            root: flipped,
-            slot: CACHE,
-            count: 0,
-            flipped: RECORDS,
-        });
-    }
-    Ok(trials)
+// The captured control, its resolved companion, and the companion again with
+// only its packed light source flipped.
+fn trials(data: &mut Vec<u32>, map: &str) -> Result<Vec<Trial>> {
+    let [regular, flipped] = packed_roots(data, map, None)?;
+    Ok([(SHIFT_BASE, 0), (regular, 0), (flipped, RECORDS)]
+        .map(|(root, flipped)| Trial { root, flipped })
+        .into())
 }
 
 #[test]
@@ -791,7 +744,7 @@ fn resolved_material_replay_checks_offsets_and_redirects_only_packed_lights() ->
     let map = "index\tslot\tdword\tneeds_bias\tuser\n0\t0\t216\t1\t8\n2\t1\t80\t0\t9";
     let mut data = inputs(&SHADERS[0].0[..16], BIAS);
     let n = data.len();
-    let steps = trials(&mut data, Some((map, true)))?;
+    let steps = trials(&mut data, map)?;
     assert_eq!(steps[0].root, SHIFT_BASE);
     assert_eq!(steps[1].root, n);
     assert_eq!(&data[n..n + 3], &[LIGHTS as u32, BIAS as u32, GRID as u32]);
@@ -889,8 +842,7 @@ fn verify_targets(data: &[u32], trials: &[Trial], rows: Option<usize>, hair: boo
 
 #[derive(Clone, Copy)]
 enum Replay<'a> {
-    Records,
-    Resolved(&'a str, bool),
+    Resolved(&'a str),
     Rows {
         count: usize,
         bias: usize,
@@ -900,26 +852,6 @@ enum Replay<'a> {
         views: &'a [vint_shader::emit::ConstantView],
         planes: bool,
     },
-    Command,
-}
-
-fn indirect_draw(device: &ID3D12Device) -> Result<ID3D12CommandSignature> {
-    let arg = D3D12_INDIRECT_ARGUMENT_DESC {
-        Type: D3D12_INDIRECT_ARGUMENT_TYPE_DRAW,
-        ..Default::default()
-    };
-    let desc = D3D12_COMMAND_SIGNATURE_DESC {
-        ByteStride: 16,
-        NumArgumentDescs: 1,
-        pArgumentDescs: &arg,
-        NodeMask: 0,
-    };
-    let mut command = None;
-    // SAFETY: One DRAW and no root or buffer arguments.
-    unsafe {
-        device.CreateCommandSignature(&desc, None::<&ID3D12RootSignature>, &mut command)?;
-    }
-    command.context("indirect material draw")
 }
 
 fn draw(
@@ -932,35 +864,12 @@ fn draw(
 ) -> Result<()> {
     let device = &h.device;
     let list = h.new_list()?;
-    let command = matches!(replay, Replay::Command)
-        .then(|| indirect_draw(device))
-        .transpose()?;
     let (rows, bias, source_words) = match replay {
         Replay::Rows { count, bias, .. } => {
             ensure!(matches!(count, 384 | 1024) && matches!(bias, 0 | 4 | 8 | 12));
             (Some(count), bias, count * LIGHT_WORDS + bias / 4)
         }
-        Replay::Command => (Some(384), 0, 384 * LIGHT_WORDS),
-        _ => (None, BIAS, SOURCE_WORDS),
-    };
-    let decode = if rows.is_none() || command.is_some() {
-        let root = light_records::signature(device)?;
-        let cs = super::companion(device, &root, light_records::CODE, "material decode")
-            .context("material decode PSO")?;
-        let records = || {
-            h.uav_buffer(Pool::Bind, light_records::CAPACITY)
-                .context("records UAV")
-        };
-        ensure!(light_records::CAPACITY == (COUNT * 48) as u64);
-        let buffers = if command.is_some() {
-            let scratch = list.light_record_buffer().context("list scratch")?;
-            [scratch.clone(), scratch]
-        } else {
-            [records()?, records()?]
-        };
-        Some((root, cs, buffers))
-    } else {
-        None
+        Replay::Resolved(_) => (None, BIAS, SOURCE_WORDS),
     };
     let surface = |format, bytes, flags| {
         Surface::with_format(device, W as u32, H as u32, format, bytes, flags)
@@ -1024,23 +933,15 @@ fn draw(
         }
     }
     let mut trials = match replay {
-        Replay::Records => trials(&mut data, None)?,
-        Replay::Resolved(map, combined) => trials(&mut data, Some((map, combined)))?,
+        Replay::Resolved(map) => trials(&mut data, map)?,
         // A real SRV boundary with nonzero bytes beyond it. Draw each
-        // source with both PSOs. Only Command uses a decode dispatch.
-        Replay::Rows { .. } | Replay::Command => {
+        // source with both PSOs.
+        Replay::Rows { .. } => {
             let count = rows.unwrap();
-            // Reuse one scratch buffer for forward, flipped and forward
-            // again in a single command list, each against its own control.
-            // Then redirect only the CS, keeping the unflipped graphics
-            // input. This final draw must differ on every visible hot tile.
-            [0, 0, count, count, 0, 0, 0, count]
+            [0, 0, count, count]
                 .into_iter()
-                .take(if command.is_some() { 8 } else { 4 })
                 .map(|flipped| Trial {
                     root: SHIFT_BASE,
-                    slot: 0,
-                    count: 0,
                     flipped,
                 })
                 .collect()
@@ -1075,10 +976,6 @@ fn draw(
     let guard = data.len() * 4;
     data.extend(GUARD[..2].repeat(PIXELS));
     data.resize(data.len() + PIXELS, GUARD[2]);
-    let args = (data.len() * 4) as u64;
-    if command.is_some() {
-        data.extend([3, 1, 0, 0]);
-    }
     let (upload, mapped) = h
         .upload_buffer(Pool::Upload, (data.len() * 4) as u64)
         .context("upload")?;
@@ -1092,7 +989,6 @@ fn draw(
     let heap = views(
         device,
         &upload,
-        decode.as_ref().map(|d| (&d.2, rows.unwrap_or(COUNT))),
         &images,
         source_words,
         inline,
@@ -1116,7 +1012,6 @@ fn draw(
     let dst = D3D12_RESOURCE_STATE_COPY_DEST;
     let src = D3D12_RESOURCE_STATE_COPY_SOURCE;
     let ps = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-    let uav = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
     let render = D3D12_RESOURCE_STATE_RENDER_TARGET;
     let write = D3D12_RESOURCE_STATE_DEPTH_WRITE;
     let read = D3D12_RESOURCE_STATE_DEPTH_READ;
@@ -1136,21 +1031,6 @@ fn draw(
             l.ResourceBarrier(&[transition(&image.texture, dst, ps)]);
         }
         l.SetDescriptorHeaps(&[Some(heap.clone()), Some(samplers.clone())]);
-        if let Some((signature, cs, cache)) = &decode
-            && command.is_none()
-        {
-            l.SetComputeRootSignature(signature);
-            l.SetPipelineState(cs);
-            for (i, resource) in cache.iter().enumerate() {
-                l.ResourceBarrier(&[transition(resource, D3D12_RESOURCE_STATE_COMMON, uav)]);
-                let input = [(LIGHTS + i) as u32, BIAS as u32, COUNT as u32, 0];
-                l.SetComputeRoot32BitConstants(0, 4, input.as_ptr().cast(), 0);
-                l.SetComputeRootUnorderedAccessView(1, resource.GetGPUVirtualAddress());
-                l.Dispatch(COUNT.div_ceil(64) as u32, 1, 1);
-                l.ResourceBarrier(&[transition(resource, uav, ps)]);
-            }
-        }
-
         l.ResourceBarrier(&[transition(&depth.texture, dst, write)]);
         let dsv = h.dsv(&depth.texture, None);
         let flags = D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL;
@@ -1211,97 +1091,49 @@ fn draw(
             } else {
                 A
             };
-            ud[8..].copy_from_slice(&[
-                (a * 32) as u32,
-                (B * 32) as u32,
-                t.slot as u32,
-                t.count as u32,
-            ]);
-            // The last control and CS-only redirection deliberately rely
-            // on the graphics state restored by Binding::end.
-            if command.is_none() || draw < 6 {
-                l.SetGraphicsRoot32BitConstants(2, 12, ud.as_ptr().cast(), 0);
-                let shift_root = if cbv { SHIFT_BASE } else { t.root };
-                l.SetGraphicsRootShaderResourceView(
-                    4,
-                    upload.GetGPUVirtualAddress() + (shift_root * 4) as u64,
+            ud[8..10].copy_from_slice(&[(a * 32) as u32, (B * 32) as u32]);
+            l.SetGraphicsRoot32BitConstants(2, 12, ud.as_ptr().cast(), 0);
+            let shift_root = if cbv { SHIFT_BASE } else { t.root };
+            l.SetGraphicsRootShaderResourceView(
+                4,
+                upload.GetGPUVirtualAddress() + (shift_root * 4) as u64,
+            );
+            if cbv && t.root != SHIFT_BASE {
+                l.SetGraphicsRootConstantBufferView(
+                    5,
+                    upload.GetGPUVirtualAddress() + (t.root * 4) as u64,
                 );
-                if cbv && t.root != SHIFT_BASE {
-                    l.SetGraphicsRootConstantBufferView(
-                        5,
-                        upload.GetGPUVirtualAddress() + (t.root * 4) as u64,
-                    );
-                    if !payload.is_empty() {
-                        let base = upload.GetGPUVirtualAddress();
-                        let addresses = super::resolved::constant_addresses(
-                            payload,
-                            &data[t.root..],
-                            |index| {
-                                let index = index as usize;
-                                if inline && index == SHARED {
-                                    Some((base, (4 * LIGHTS * RAW) as u64))
-                                } else if index < LIGHTS {
-                                    Some((base + (4 * index * RAW) as u64, (4 * RAW) as u64))
-                                } else {
-                                    None
-                                }
-                            },
-                        )
-                        .context("material raw root outside fixture")?;
-                        for (i, &address) in addresses[..payload.len()].iter().enumerate() {
-                            l.SetGraphicsRootShaderResourceView(6 + i as u32, address);
-                        }
-                    }
-                }
-                l.SetPipelineState(
-                    if command.is_some() || draw == 0 || (rows.is_some() && draw == 2) {
-                        control
-                    } else {
-                        companion
-                    },
-                );
-            }
-            l.OMSetRenderTargets(2, Some(rtvs.as_ptr()), false, Some(&dsv));
-            if let Some(signature) = &command {
-                let run = || {
-                    l.ExecuteIndirect(signature, 1, &upload, args, None::<&ID3D12Resource>, 0);
-                };
-                let native = draw % 2 == 1;
-                let old = crate::cardzones::title_records(Some("phase 1: lighting"));
-                {
-                    #[cfg(feature = "bench")]
-                    let _light = crate::cardzones::lighting::command(
-                        &list,
-                        if native {
-                            "indirect-material-draw"
-                        } else {
-                            "indirect-draw"
+                if !payload.is_empty() {
+                    let base = upload.GetGPUVirtualAddress();
+                    let addresses = super::resolved::constant_addresses(
+                        payload,
+                        &data[t.root..],
+                        |index| {
+                            let index = index as usize;
+                            if inline && index == SHARED {
+                                Some((base, (4 * LIGHTS * RAW) as u64))
+                            } else if index < LIGHTS {
+                                Some((base + (4 * index * RAW) as u64, (4 * RAW) as u64))
+                            } else {
+                                None
+                            }
                         },
-                        [1, 16, 0],
-                    );
-                    if native {
-                        let (root, cs, _) = decode.as_ref().unwrap();
-                        let i = usize::from(t.flipped != 0);
-                        light_records::replay_command(
-                            &list,
-                            [control, companion],
-                            (root, cs),
-                            [
-                                (LIGHTS + i) as u32,
-                                bias as u32,
-                                rows.unwrap() as u32,
-                                (CACHE + i) as u32,
-                            ],
-                            run,
-                        );
-                    } else {
-                        run();
+                    )
+                    .context("material raw root outside fixture")?;
+                    for (i, &address) in addresses[..payload.len()].iter().enumerate() {
+                        l.SetGraphicsRootShaderResourceView(6 + i as u32, address);
                     }
                 }
-                crate::cardzones::title_records(old);
-            } else {
-                l.DrawInstanced(3, 1, 0, 0);
             }
+            l.SetPipelineState(
+                if draw == 0 || (rows.is_some() && draw == 2) {
+                    control
+                } else {
+                    companion
+                },
+            );
+            l.OMSetRenderTargets(2, Some(rtvs.as_ptr()), false, Some(&dsv));
+            l.DrawInstanced(3, 1, 0, 0);
             l.OMSetRenderTargets(0, None, false, None);
             for (i, target) in targets.iter().enumerate() {
                 l.ResourceBarrier(&[transition(&target.texture, render, src)]);
@@ -1336,71 +1168,21 @@ fn pinned(path: PathBuf, digest: &str) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-#[test]
-#[ignore = "requires D3D12 and private VINT_NATIVE_MATERIAL_DIR + VINT_NATIVE_MATERIAL_CANDIDATE_DIR"]
-fn material_reference() -> Result<()> {
-    decoded_materials(Replay::Records)
-}
-
-#[test]
-#[ignore = "requires D3D12 and private VINT_NATIVE_MATERIAL_DIR + VINT_NATIVE_MATERIAL_CANDIDATE_DIR"]
-fn material_decode_command_reference() -> Result<()> {
-    decoded_materials(Replay::Command)
-}
-
-fn decoded_materials(replay: Replay<'_>) -> Result<()> {
-    let dir =
-        PathBuf::from(std::env::var_os("VINT_NATIVE_MATERIAL_DIR").context("material controls")?);
-    let candidates = PathBuf::from(
-        std::env::var_os("VINT_NATIVE_MATERIAL_CANDIDATE_DIR").context("material companions")?,
-    );
-    let h = host().context("D3D12 adapter")?;
-    for (stem, original, candidate) in SHADERS {
-        let id = &stem[..16];
-        let file = |suffix: &str| dir.join(format!("{stem}.{suffix}"));
-        pinned(file("state"), STATE)?;
-        let bytes = pinned(file("rootsig"), ROOT)?;
-        let ps = pinned(file("ps.dxil"), original)?;
-        let variant = pinned(candidates.join(format!("{id}.ps.dxil")), candidate)?;
-        ensure!(ps != variant, "unchanged companion {id}");
-        // SAFETY: The serialized signature lives through creation.
-        let root: ID3D12RootSignature = unsafe { h.device.CreateRootSignature(0, &bytes)? };
-        let control = graphics(&h.device, &root, &ps).context("control PSO")?;
-        let companion = graphics(&h.device, &root, &variant).context("companion PSO")?;
-        draw(h, &root, &control, &companion, id, replay)
-            .with_context(|| format!("material {id}"))?;
-        if matches!(replay, Replay::Command) {
-            println!(
-                "{id} matched three repeated decoder dispatches and indirect controls, verified CS-only redirection, profiling={}",
-                crate::cardzones::profiling()
-            );
-        } else {
-            println!(
-                "{id} matched both MRTs, coverage and D24S8, verified cached and uncached lights"
-            );
-        }
-    }
-    Ok(())
-}
-
 // Pinned output of pipeline::created::audit::native_resolved_inputs using
-// the same host and translator choices as the captures above. Each triple
-// is the layout, resolved PS and combined PS, in SHADERS order.
-const RESOLVED: [(&str, &str, &str); 3] = [
+// the same host and translator choices as the captures above. Each pair
+// is the layout and resolved PS, in SHADERS order.
+const RESOLVED: [(&str, &str); 3] = [
     (
         "f3e212b8b2aee6b52876565a7205125c89bdfbd26ed7b87b79d643983b42aa30",
         "e4e2c4154819ec2b6d8486dc3673142f600b3b8d3a2eeb9281f5776be7f96ce2",
-        "786b03993323de25fc3c9bc855dd7ed8ac940fb378a741a39bf2fdee9d8560ee",
     ),
     (
         "7e5ea17619d5c334a3d92462da334dc34c38e491f585c586564b32258285df65",
         "708cc3f5a318623651374e2a0dcf0c37fa563b604834bd3bbafad15970bfcf02",
-        "d79ea9ec24d4d602477e4ea099960118cfc29a83f5a67953e4a6d2716b2b2b6e",
     ),
     (
         "5e90676be32acddc513deae5fe16f7bf8ba6ae9603917f93d993102a03796b5b",
         "695aed532d3b2b462acedbaa19eba64668f8e136d33d240f6a114908101cb347",
-        "a7ae8c750744911d9bcb09c0495e8ba6b8fbe0983a4c1323a2ee5a60d0229c41",
     ),
 ];
 
@@ -1413,7 +1195,7 @@ fn resolved_material_reference() -> Result<()> {
         std::env::var_os("VINT_NATIVE_RESOLVED_CANDIDATE_DIR").context("resolved companions")?,
     );
     let h = host().context("D3D12 adapter")?;
-    for ((stem, original, _), (layout, resolved, both)) in SHADERS.into_iter().zip(RESOLVED) {
+    for ((stem, original), (layout, resolved)) in SHADERS.into_iter().zip(RESOLVED) {
         let id = &stem[..16];
         let file = |suffix: &str| dir.join(format!("{stem}.{suffix}"));
         pinned(file("state"), STATE)?;
@@ -1423,25 +1205,14 @@ fn resolved_material_reference() -> Result<()> {
         // SAFETY: The serialized signature lives through creation.
         let root: ID3D12RootSignature = unsafe { h.device.CreateRootSignature(0, &bytes)? };
         let control = graphics(&h.device, &root, &ps).context("control PSO")?;
-        for (suffix, combined, hash) in [("", false, resolved), (".combined", true, both)] {
-            let path = |ext: &str| candidates.join(format!("{id}{suffix}.ps.{ext}"));
-            let code = pinned(path("dxil"), hash)?;
-            let map = String::from_utf8(pinned(path("tsv"), layout)?)?;
-            ensure!(code != ps, "unchanged resolved shader {id}{suffix}");
-            let companion = graphics(&h.device, &root, &code).context("resolved PSO")?;
-            draw(
-                h,
-                &root,
-                &control,
-                &companion,
-                id,
-                Replay::Resolved(&map, combined),
-            )
-            .with_context(|| format!("resolved material {id}{suffix}"))?;
-            println!(
-                "{id}{suffix} matched both MRTs, coverage and D24S8, verified packed t253 redirect"
-            );
-        }
+        let path = |ext: &str| candidates.join(format!("{id}.ps.{ext}"));
+        let code = pinned(path("dxil"), resolved)?;
+        let map = String::from_utf8(pinned(path("tsv"), layout)?)?;
+        ensure!(code != ps, "unchanged resolved shader {id}");
+        let companion = graphics(&h.device, &root, &code).context("resolved PSO")?;
+        draw(h, &root, &control, &companion, id, Replay::Resolved(&map))
+            .with_context(|| format!("resolved material {id}"))?;
+        println!("{id} matched both MRTs, coverage and D24S8, verified packed t253 redirect");
     }
     Ok(())
 }
@@ -1513,7 +1284,7 @@ const RESOLVED_ROWS: [(&str, &str); 6] = [
 
 #[test]
 fn light_rows_material_views_are_distinct_and_hide_real_tail_data() {
-    for ((stem, _, _), source) in ROWS.into_iter().zip(light_records::SOURCES) {
+    for ((stem, _, _), source) in ROWS.into_iter().zip(super::light_records::SOURCES) {
         let id = &stem[..16];
         assert_eq!(id, &source[..16]);
         for (count, bias) in WINDOWS {
@@ -1601,38 +1372,19 @@ fn products_material_reference() -> Result<()> {
 }
 
 // SDK checked, using the same resolved offsets and light rows as the 4K preset.
-const PREDICATES: [(&str, &str); 6] = [
-    (
-        "dd911f618c177b4a35094e8c2fb40809651e7d8a8c2a8c2cedd48dcf2be976e0",
-        "63d609a652beeec89791dd02dc405e4b3e37993b6d24579fa39a0db6efc85a5e",
-    ),
-    (
-        "178a8276a7c764a915256c438dc444c8b3364aa6a62ec2ee4d3b888ce80d6178",
-        "93b29a6e25efc26744b49bd16f39789cb0f8832b6a8868eee80b8960f5dfd23b",
-    ),
-    (
-        "e0c16f47db7d79d18ae6de19350e58a326e3e682379fe7a8a07e3fd38b8b1011",
-        "9623cbddd7979487fb5d37a624be97a717f1084053f6495faa65c37ae7c1bc25",
-    ),
-    (
-        "12310b8246772ca8d750f2ca8dae7ba7433da8b988570c9b7ba1059a645d0d6a",
-        "3952dcd1dedc55694f7be83f5323a2ddccf0709f07ca45674afab75a6599bfd8",
-    ),
-    (
-        "968b263133a7ab666ab0755e35d6bd666d5ae25ba2fd9cb851dcdce97bdd631d",
-        "b114d3c87bbde363476f2f0c048a11a3d12146bece86e5b1e4a4baf916cb49fa",
-    ),
-    (
-        "87a9dadcf76cebd433e34734ede82d9fe66b7996c28c5a30d24e8a09eb606711",
-        "2e4b2640c145b72797ed8baa858cce68b66d5a8a9c4402f5e1a38f614751955b",
-    ),
+const PREDICATES: [&str; 6] = [
+    "dd911f618c177b4a35094e8c2fb40809651e7d8a8c2a8c2cedd48dcf2be976e0",
+    "178a8276a7c764a915256c438dc444c8b3364aa6a62ec2ee4d3b888ce80d6178",
+    "e0c16f47db7d79d18ae6de19350e58a326e3e682379fe7a8a07e3fd38b8b1011",
+    "12310b8246772ca8d750f2ca8dae7ba7433da8b988570c9b7ba1059a645d0d6a",
+    "968b263133a7ab666ab0755e35d6bd666d5ae25ba2fd9cb851dcdce97bdd631d",
+    "87a9dadcf76cebd433e34734ede82d9fe66b7996c28c5a30d24e8a09eb606711",
 ];
 
 #[test]
-#[ignore = "requires private resolved light-row exports for both predicate passes"]
+#[ignore = "requires private resolved light-row exports for the magnitude pass"]
 fn predicate_material_reference() -> Result<()> {
-    replay_rows(MaterialVariant::Magnitude)?;
-    replay_rows(MaterialVariant::Demand)
+    replay_rows(MaterialVariant::Magnitude)
 }
 
 const PLANE_DIGESTS: [&str; 6] = [
@@ -1670,7 +1422,6 @@ enum MaterialVariant {
     Planes,
     Chains,
     Magnitude,
-    Demand,
     Rows,
     ResolvedRows,
     Bank { rows: bool },
@@ -1719,7 +1470,6 @@ fn replay_rows(variant: MaterialVariant) -> Result<()> {
         MaterialVariant::Planes => "VINT_NATIVE_LIGHT_PLANES_DIR",
         MaterialVariant::Chains => "VINT_NATIVE_ZERO_CHAINS_DIR",
         MaterialVariant::Magnitude => "VINT_NATIVE_ZERO_TESTS_DIR",
-        MaterialVariant::Demand => "VINT_NATIVE_LANE_DEMAND_DIR",
         MaterialVariant::Products => "VINT_NATIVE_PRODUCTS_DIR",
         _ => "VINT_NATIVE_LIGHT_ROWS_CANDIDATE_DIR",
     };
@@ -1751,12 +1501,11 @@ fn replay_rows(variant: MaterialVariant) -> Result<()> {
         } else {
             let map = pinned(candidates.join(format!("{id}.resolved.ps.tsv")), layout)?;
             let code = match variant {
-                MaterialVariant::ResolvedRows | MaterialVariant::Magnitude | MaterialVariant::Demand | MaterialVariant::Chains | MaterialVariant::Planes => {
+                MaterialVariant::ResolvedRows | MaterialVariant::Magnitude | MaterialVariant::Chains | MaterialVariant::Planes => {
                     let digest = match variant {
                         MaterialVariant::Planes => PLANE_DIGESTS[idx],
                         MaterialVariant::Chains => CHAINS[idx],
-                        MaterialVariant::Magnitude => PREDICATES[idx].0,
-                        MaterialVariant::Demand => PREDICATES[idx].1,
+                        MaterialVariant::Magnitude => PREDICATES[idx],
                         _ => combined,
                     };
                     pinned(candidates.join(format!("{id}.resolved.ps.dxil")), digest)?

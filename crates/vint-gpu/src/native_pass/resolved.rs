@@ -161,8 +161,7 @@ pub(crate) fn wants_cbv(stages: &[Stage]) -> bool {
         [cs] if cs.shader.stage == "compute" => cs,
         [vs, ps]
             if vs.shader.hash == super::light_records::VERTEX
-                && ps.shader.stage == "pixel"
-                && (!super::light_records::enabled() || super::light_records::grouped()) =>
+                && ps.shader.stage == "pixel" =>
         {
             ps
         }

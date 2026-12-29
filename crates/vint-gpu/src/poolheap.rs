@@ -469,7 +469,6 @@ fn lay_out(
             heap: one.heap,
         })
         .collect();
-    let compact = std::env::var("VINT_ALIAS_PACK").as_deref() == Ok("1");
     let mut offsets = vec![0u64; ones.len()];
     let flags: [D3D12_HEAP_FLAGS; 3] = if one_heap {
         [D3D12_HEAP_FLAG_NONE; 3]
@@ -483,7 +482,7 @@ fn lay_out(
     let mut heaps: Vec<ID3D12Heap> = Vec::new();
     let mut held = 0u64;
     for n in 0..heaps_n {
-        let plan = packing::plan(n, &requests, &shares, compact).ok_or(Why::NoHeap)?;
+        let plan = packing::plan(n, &requests, &shares).ok_or(Why::NoHeap)?;
         for (i, one) in ones.iter().enumerate() {
             if one.heap == n {
                 offsets[i] = plan.offsets[i];

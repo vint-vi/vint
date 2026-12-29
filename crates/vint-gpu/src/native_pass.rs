@@ -1,8 +1,6 @@
 //! Evidence for candidate compute passes. No replacement is selected by a
 //! short shader name or a matching dispatch extent.
 #[cfg(all(test, windows))]
-mod bent_ao_replay;
-#[cfg(all(test, windows))]
 mod blur_replay;
 #[cfg(all(test, windows))]
 mod checker_replay;
@@ -18,8 +16,6 @@ pub(crate) use direct::check_direct;
 #[cfg(all(test, windows))]
 mod gather_replay;
 pub(crate) mod light_records;
-#[cfg(all(test, windows))]
-mod light_records_replay;
 mod lighting;
 #[cfg(all(test, windows))]
 mod luminance_replay;

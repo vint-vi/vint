@@ -164,6 +164,11 @@ pub(crate) fn shown() -> Option<Start> {
     track().shown
 }
 
+/// The same for a trace of the other modes, to compare Smooth+ with.
+pub(crate) fn traced() -> Option<Start> {
+    tracing().then(shown).flatten()
+}
+
 const SAMPLES: usize = 30;
 const STALL: Duration = Duration::from_millis(250);
 /// The longest a picture is held after it is ready.

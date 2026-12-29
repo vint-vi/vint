@@ -18131,7 +18131,11 @@ impl Host {
             if !queued {
                 crate::pacing::active(false);
                 p.native.reset();
+                let ready = std::time::Instant::now();
                 present_original(&p.swap_chain, frame, flown, air, true);
+                if let Some(start) = crate::motion::traced() {
+                    crate::motion::record(start, ready, ready, Default::default());
+                }
             }
             p.meter.frame(p.hwnd, &p.swap_chain, frame, profile);
             #[cfg(feature = "diagnostics")]

@@ -165,7 +165,7 @@ pub fn status() -> &'static str {
 struct Job {
     chain: IDXGISwapChain3,
     due: Instant,
-    /// Smooth+: the frame's start, when it was ready and how long our own
+    /// Smooth+ or a trace: the frame's start, when it was ready and how long our own
     /// queue had held it up by then.
     timed: Option<(crate::motion::Start, Instant, Duration)>,
     frame: u64,
@@ -303,7 +303,9 @@ impl Native {
         let job = Job {
             chain: chain.clone(),
             due,
-            timed: start.map(|start| (start, now, drained)),
+            timed: start
+                .or_else(crate::motion::traced)
+                .map(|start| (start, now, drained)),
             frame,
             flown,
             air,

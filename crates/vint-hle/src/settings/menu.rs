@@ -2843,12 +2843,13 @@ mod picture_tests {
             }
             assert_eq!(s.opts[i].wanted, None);
             assert!(!s.file.entries().any(|e| e.key == key));
-            let [first, second] = if key == "frame_pacing" {
-                ["immediate", "smooth"]
+            let choices: &[&str] = if key == "frame_pacing" {
+                &["immediate", "smooth", "smooth+"]
             } else {
-                ["off", "on"]
+                &["off", "on"]
             };
-            for (value, expected) in [(first, Some(0)), (second, Some(1)), ("default", None)] {
+            let choices = choices.iter().zip(0..).map(|(&value, i)| (value, Some(i)));
+            for (value, expected) in choices.chain([("default", None)]) {
                 for action in [CONFIRM, RIGHT, CONFIRM] {
                     act_on(&mut s, action);
                 }

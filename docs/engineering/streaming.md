@@ -53,7 +53,7 @@ Submit is the mean shared tail. All texture sums the four frame CSV texture colu
 
 ## Memory pressure
 
-[video_memory](../../crates/vint-gpu/src/host.rs#L18387) queries local and nonlocal usage and budgets. [Figures::target](../../crates/vint-gpu/src/cardmem.rs#L121) leaves the larger of 256 MiB and 1/16 of the effective budget free. Placement has [additional limits](../../crates/vint-gpu/src/cardmem.rs#L408). The raw CSV budget can differ from the effective budget under `--card-budget`. This is separate from the title's `--stream-budget`.
+[video_memory](../../crates/vint-gpu/src/host.rs#L18391) queries local and nonlocal usage and budgets. [Figures::target](../../crates/vint-gpu/src/cardmem.rs#L121) leaves the larger of 256 MiB and 1/16 of the effective budget free. Placement has [additional limits](../../crates/vint-gpu/src/cardmem.rs#L408). The raw CSV budget can differ from the effective budget under `--card-budget`. This is separate from the title's `--stream-budget`.
 
 [Store::trim](../../crates/vint-gpu/src/mips.rs#L2865) removes the oldest kept textures under pressure and considers pending releases. The [default kept ceiling](../../crates/vint-gpu/src/mips.rs#L4152) is target/24 clamped to 128–512 MiB. `VINT_KEPT_MIPS_MB=0` removes this ceiling only. It does not disable caching. Correlate free space, nonlocal growth, evictions, re-creations, reuse distance and visible mip changes. Shared usage alone is insufficient to establish paging. Validate paging with a residency trace. Check the [kept texture diagnostic](../../crates/vint-gpu/src/mips.rs#L3035) in a separate diagnostics build when changing reuse.
 

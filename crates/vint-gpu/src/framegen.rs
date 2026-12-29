@@ -1997,8 +1997,14 @@ pub(crate) fn present(
                 keep,
             });
             timed = true;
-        } else if !p.show_proxy(host, pending, keep) {
-            return true;
+        } else {
+            let ready = Instant::now();
+            if !p.show_proxy(host, pending, keep) {
+                return true;
+            }
+            if let Some(start) = crate::motion::traced() {
+                crate::motion::record(start, ready, ready, blocked);
+            }
         }
     } else {
         p.retire(keep);

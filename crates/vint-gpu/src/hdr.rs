@@ -205,7 +205,7 @@ fn tone_words() -> tone::Words {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .unwrap_or(tone::BT2020);
-    let mapper = MAPPER.get() as u32;
+    let mapper = tone::usable(MAPPER.get() as u32);
     let mut words = [0.0; 12];
     words[0] = if tone::in_lut(mapper) {
         mapper as f32
@@ -261,10 +261,11 @@ impl Mapping {
 
 pub(crate) fn mapping() -> Mapping {
     let source = display_info().map_or(0.0, |d| d[1]);
-    let mut mapping = Mapping::new(MAPPER.get() as u32, peak(), GAME.get(), source);
+    let mapper = tone::usable(MAPPER.get() as u32);
+    let mut mapping = Mapping::new(mapper, peak(), GAME.get(), source);
     // The title calibrated its own signal before the live EV offset.
     if mapping.peak == 0.0 && crate::planes::exposure_active() {
-        mapping.peak = if tone::in_lut(MAPPER.get() as u32) {
+        mapping.peak = if tone::in_lut(mapper) {
             peak()
         } else {
             source

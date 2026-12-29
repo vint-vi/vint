@@ -5,7 +5,7 @@
 //! the unused end of the table of raw view shifts (`t253`), past the slots of
 //! any host heap. A table starts as zeros: the title's own tone map.
 
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use windows::Win32::Graphics::Dxgi::DXGI_OUTPUT_DESC1;
 
@@ -23,6 +23,28 @@ pub(crate) type Words = [f32; 12];
 /// scene in the title's LUT, so presentation must not map it again.
 pub(super) fn in_lut(mapper: u32) -> bool {
     (1..=3).contains(&mapper)
+}
+
+/// The choice, or the title's own tone map where the shaders that map the
+/// scene are missing. A runner update replaces only the executable, so an
+/// older package does not have them.
+pub(super) fn usable(mapper: u32) -> u32 {
+    static SHADERS: LazyLock<bool> = LazyLock::new(|| {
+        let all = crate::shader_replace::has_all(&[
+            ("9cf35ba02ea589f6", "compute"),
+            ("56a4ccd7485ca6c1", "compute"),
+            ("76cf21306691cd0c", "pixel"),
+        ]);
+        if !all {
+            tracing::warn!("HDR: this package has no scene tone map shaders, install the full VINT release");
+        }
+        all
+    });
+    choose(mapper, || *SHADERS)
+}
+
+fn choose(mapper: u32, shaders: impl FnOnce() -> bool) -> u32 {
+    if in_lut(mapper) && !shaders() { 0 } else { mapper }
 }
 
 pub(super) type Gamut = [f32; 9];
@@ -157,6 +179,17 @@ mod tests {
             a.iter().zip(b).all(|(a, b)| (a - b).abs() < 2e-3),
             "{a:?} {b:?}"
         );
+    }
+
+    #[test]
+    fn a_package_without_the_shaders_keeps_the_titles_tone_map() {
+        for mapper in 1..=3 {
+            assert_eq!(choose(mapper, || false), 0);
+            assert_eq!(choose(mapper, || true), mapper);
+        }
+        for mapper in [0, 5] {
+            assert_eq!(choose(mapper, || panic!("needs no shaders")), mapper);
+        }
     }
 
     #[test]

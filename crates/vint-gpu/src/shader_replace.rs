@@ -207,6 +207,18 @@ pub fn open() -> Result<(), String> {
         .map_err(Clone::clone)
 }
 
+/// Whether the folder has a usable file for every one of these programs.
+pub(crate) fn has_all(programs: &[(&str, &str)]) -> bool {
+    let Some(Ok(files)) = FOLDER.get() else {
+        return false;
+    };
+    programs.iter().all(|&(hash, stage)| {
+        STAGES
+            .iter()
+            .any(|s| s.0 == stage && files.contains_key(&(hash.to_owned(), s.0)))
+    })
+}
+
 /// The usable files, read by [`open`] at the start.
 fn files() -> &'static HashMap<(String, &'static str), File> {
     FOLDER

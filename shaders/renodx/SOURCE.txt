@@ -1,0 +1,19 @@
+RenoDX (MIT, see LICENSE.txt), the GTA VI mod and the shader library files it needs:
+https://github.com/mqhaji/renodx/tree/04f5a171e48914b48ddf7682fccbcbc7ee46c187/src
+
+shaders/ is src/shaders, Copyright (c) 2025 Carlos Lopez Jr.
+gta6/ is src/games/gta6, Copyright (C) 2026 Musa Haji, except tonemap/psychov/,
+Copyright (C) 2026 Carlos Lopez.
+The HDR programs in ../replace that include gta6/ come from the same folder.
+
+Changes for VINT:
+- gta6/shared.hlsli (shared.h there) reads the settings from the unused end of the view shift table (t253),
+  where crates/vint-gpu/src/hdr/tone.rs writes them, instead of from a constant buffer
+  at b0 space50. Controls VINT does not offer keep RenoDX's defaults as constants.
+- The SDR tone mapper option is not offered.
+- gta6/tonemap/lut_builder.hlsli moved up from lut/ and keeps the QuasiLog shaper and
+  the tone-map-only output, the one path the HDR LUT builders use.
+- shaders/tonemap/aces.hlsl includes color/rgb.hlsl in place of the whole colour library.
+- gta6/common.hlsli takes a pixel pass's first slot from word 8, as VINT's translations do.
+- shaders/math/sign.hlsl does not need native 16-bit types.
+- Include paths follow this folder. Line endings are normalised.

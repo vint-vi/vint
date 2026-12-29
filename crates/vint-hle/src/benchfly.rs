@@ -554,6 +554,11 @@ fn track_walk(plan: &Plan, log: &TpLog, house: bool) -> Result<String, String> {
             // Compare the original and replaced lighting at a fixed pose.
             // This bench hook may only suppress an opted-in effect.
             vint_gpu::ray_regeneration::compare_native(dir.join("picture-native").is_file());
+            // Compare HDR tone mappers at that pose: `hdr_tonemap`'s number.
+            let mapper = std::fs::read_to_string(dir.join("tone-mapper"));
+            if let Some(n) = mapper.ok().and_then(|n| n.trim().parse().ok()) {
+                vint_gpu::hdr::ask_mapper(Some(n));
+            }
             if picture_marker("picture", picture).is_some_and(|p| dir.join(p).is_file()) {
                 let n = vint_gpu::capture::request_walk_reference(dir)?;
                 log.say(&format!("picture {picture}: frame {n}"));

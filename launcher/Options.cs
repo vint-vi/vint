@@ -35,6 +35,8 @@ namespace Vint.Launcher
             // Saved choices from builds that still offered these providers.
             if (Key == "Upscaler" && Regex.IsMatch(raw, "^(XeSS|DLSS)$", RegexOptions.IgnoreCase)) return "FSR";
             if (Key == "FrameGen" && Regex.IsMatch(raw, "^(ANR|DLSS)\\b", RegexOptions.IgnoreCase)) return "FSR 2x";
+            if (Key == "HdrMapper" && Regex.IsMatch(raw, "^(RenoDX|RenoDRT)$", RegexOptions.IgnoreCase)) return "PhotopicDRT";
+            if (Key == "HdrMapper" && raw.Equals("ACES", StringComparison.OrdinalIgnoreCase)) return "Vanilla+";
             if (Key == "FrameRate")
             {
                 if (raw.Equals("Auto", StringComparison.OrdinalIgnoreCase)
@@ -92,7 +94,7 @@ namespace Vint.Launcher
                 .All(q => haystack.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) >= 0);
         }
 
-        internal const string HdrMappers = "Game|RenoDX|RenoDRT|PsychoV|ACES|Neutral";
+        internal const string HdrMappers = "Game|PhotopicDRT|Vanilla+|PsychoV|Neutral";
         internal const string HdrPeaks = "Auto|200|250|300|350|400|450|500|550|600|650|700|750|800|850|900|950|1000|1050|1100|1200|1300|1400|1500|1600|1800|2000|2500|3000|4000|6000|10000";
         internal const string HdrWhites = "80|100|120|140|150|160|180|200|203|220|240|250|260|280|300|325|350|375|400|450|500";
         internal static readonly Option[] All = Create().ToArray();
@@ -114,7 +116,7 @@ namespace Vint.Launcher
 
             group = "HDR";
             Add("Hdr", "HDR output", "Auto follows Windows HDR for native HDR scenes. On also puts an SDR game on an HDR display at paper white. Restart for native HDR after an SDR start.", "Auto|Off|On");
-            Add("HdrMapper", "HDR tone mapper", "Game keeps the original look. RenoDX maps each channel, RenoDRT maps luminance. PsychoV uses perception, ACES is filmic and Neutral softens highlights.", HdrMappers);
+            Add("HdrMapper", "HDR tone mapper", "Game keeps the original look. PhotopicDRT, Vanilla+ and PsychoV map the full scene range to this display. Neutral only softens the game's highlights.", HdrMappers);
             Add("HdrPeak", "HDR peak (nits)", "Auto reads the current display. Override only if Windows reports the wrong peak brightness.", HdrPeaks);
             Add("HdrGame", "Scene white (nits)", "Adjust scene brightness independently of the interface. 203 nits is the reference.", HdrWhites);
             Add("HdrUi", "UI white (nits)", "Set the brightness of separate menus, HUD and overlays on HDR displays.", HdrWhites);

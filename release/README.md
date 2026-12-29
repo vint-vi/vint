@@ -18,7 +18,7 @@ For troubleshooting, set `VINT_REFRESH_STATS=1` in advanced launch settings and 
 
 **System → Console profile → PS5 Pro** applies LMB graphics settings on the Series X device model. Set the upscaling preset to Auto for Balanced. Explicit detail choices take priority. In **Controls**, choose PlayStation button icons independently and adjust DualSense triggers, USB haptics and touchpad swipes. Auto switches hints after 400 ms of input from another device. With native DualSense input, choose Map for one-finger panning and two-finger pinch zoom. On adds swipes and Split also distinguishes clicks.
 
-**Display → HDR** follows Windows HDR on the game display. Start with Auto peak, 203 nits for the scene and 200 nits for the interface. In **F10 → Picture**, preview Game, RenoDX, RenoDRT, PsychoV, ACES or Neutral with Left/Right. Press Enter to save or Esc to cancel. If the game started in SDR, enable Windows HDR and restart for native HDR detail.
+**Display → HDR** follows Windows HDR on the game display. Start with Auto peak, 203 nits for both the scene and the interface. In **F10 → Picture**, preview Game, PhotopicDRT, Vanilla+, PsychoV or Neutral with Left/Right. Press Enter to save or Esc to cancel. If the game started in SDR, enable Windows HDR and restart for native HDR detail.
 
 **World → Dynamic weather** defaults to Seasonal. Choose Varied for Beer weather spells, or Off for the story schedule. Rain fix restores missing rain during wet free-roam weather. You can also toggle it in F10 → Picture.
 

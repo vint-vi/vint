@@ -244,6 +244,8 @@ fn retired(target: Target, value: &str) -> Option<Option<f64>> {
         Target::FrameGen if is(&["dlss", "dlss 2x", "dlss 3x", "dlss 4x"]) => Some(None),
         // FSR generates one frame to each of the title's.
         Target::FrameGeneration if is(&["3x", "4x"]) => Some(Some(1.0)),
+        Target::HdrMapper if is(&["renodx", "renodrt"]) => Some(Some(2.0)),
+        Target::HdrMapper if is(&["aces"]) => Some(Some(1.0)),
         _ => None,
     }
 }
@@ -488,10 +490,9 @@ fn display_choice(target: Target, text: &str) -> String {
         (Target::FramePacing, "immediate") => return "Immediate".to_owned(),
         (Target::HdrMapper, "game") => return vint_core::i18n::text("menu.choice.hdr_game").to_owned(),
         (Target::HdrMapper, "neutral") => return vint_core::i18n::text("menu.choice.hdr_neutral").to_owned(),
-        (Target::HdrMapper, "renodx") => return "RenoDX".to_owned(),
-        (Target::HdrMapper, "renodrt") => return "RenoDRT".to_owned(),
+        (Target::HdrMapper, "photopic") => return "PhotopicDRT".to_owned(),
+        (Target::HdrMapper, "vanilla plus") => return "Vanilla+".to_owned(),
         (Target::HdrMapper, "psychov") => return "PsychoV".to_owned(),
-        (Target::HdrMapper, "aces") => return "ACES".to_owned(),
         (Target::FramePacing, "smooth") => return "Smooth".to_owned(),
         (Target::FrameGen, "fsr 3.1 2x") => return "FSR 3.1 2x".to_owned(),
         (Target::FrameGen, "fsr 4 2x") => return "FSR 4 2x".to_owned(),

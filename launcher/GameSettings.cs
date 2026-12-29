@@ -33,7 +33,7 @@ namespace Vint.Launcher
             new GameLink("Window", "display_mode", "Windowed|Borderless|Fullscreen"),
             new GameLink("FrameRate", "frame_rate", "Uncapped=0"),
             new GameLink("Hdr", "hdr_mode", "Auto|Off|On"),
-            new GameLink("HdrMapper", "hdr_tonemap", Option.HdrMappers),
+            new GameLink("HdrMapper", "hdr_tonemap", "Game|PhotopicDRT=photopic|Vanilla+=vanilla plus|PsychoV|Neutral"),
             new GameLink("HdrPeak", "hdr_peak", Option.HdrPeaks),
             new GameLink("HdrGame", "hdr_game_white", Option.HdrWhites),
             new GameLink("HdrUi", "hdr_ui_white", Option.HdrWhites),
@@ -88,7 +88,9 @@ namespace Vint.Launcher
                     if (link.Map.ContainsValue(value)) Set("Upscaler", "FSR");
                 }
                 Set(link.Key, link.Key == "FrameRate" ? Option.ByKey[link.Key].Read(value)
-                    : link.Map.FirstOrDefault(x => x.Value == value).Key);
+                    : link.Map.FirstOrDefault(x => x.Value == value).Key
+                        // A tone mapper saved by a build that still had it.
+                        ?? (link.Key == "HdrMapper" ? Option.ByKey[link.Key].Read(value) : null));
             }
             foreach (var opt in Option.All.Where(o => o.Key.StartsWith("D_")))
             {

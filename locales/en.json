@@ -221,7 +221,7 @@
     "setting.hdr_mode.label": "HDR output",
     "setting.hdr_mode.about": "Auto follows Windows HDR for native HDR scenes. On can also show SDR at paper white. Restart for native HDR after an SDR start.",
     "setting.hdr_tonemap.label": "HDR tone mapper",
-    "setting.hdr_tonemap.about": "Game keeps the original look. RenoDX maps channels, RenoDRT maps luminance. PsychoV uses perception, ACES is filmic and Neutral softens highlights.",
+    "setting.hdr_tonemap.about": "Game keeps the original look. PhotopicDRT, Vanilla+ and PsychoV map the full scene range to this display. Neutral only softens the game's highlights.",
     "setting.hdr_peak.label": "HDR peak (nits)",
     "setting.hdr_peak.about": "Auto uses the current display. Override an inaccurate Windows peak brightness here.",
     "setting.hdr_game_white.label": "Scene white (nits)",

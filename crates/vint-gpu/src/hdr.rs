@@ -15,7 +15,7 @@
 //! Ported from a GPL-3.0-or-later project.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{LazyLock, OnceLock};
+use std::sync::{LazyLock, Mutex, OnceLock};
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Dxgi::Common::{
@@ -28,6 +28,8 @@ use windows::Win32::Graphics::Dxgi::{
 };
 use windows::Win32::Graphics::Gdi::{HMONITOR, MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
 use windows::core::Interface;
+
+pub(crate) mod tone;
 
 static HDR_ACTIVE: AtomicBool = AtomicBool::new(false);
 
@@ -135,18 +137,27 @@ static MODE: LazyLock<Control> = LazyLock::new(|| {
 });
 static PEAK: LazyLock<Control> = LazyLock::new(|| launch_nits("VINT_HDR_MAX_NITS", 0.0));
 static GAME: LazyLock<Control> = LazyLock::new(|| launch_nits("VINT_HDR_GAME_NITS", 203.0));
-static UI: LazyLock<Control> = LazyLock::new(|| launch_nits("VINT_HDR_PAPER_WHITE", 150.0));
+static UI: LazyLock<Control> = LazyLock::new(|| launch_nits("VINT_HDR_PAPER_WHITE", 203.0));
 static MAPPER: LazyLock<Control> = LazyLock::new(|| {
-    let name = std::env::var("VINT_HDR_TONEMAP").unwrap_or_default();
-    Control::new(
-        ["game", "renodx", "renodrt", "psychov", "aces", "neutral"]
-            .iter()
-            .position(|m| name.trim().eq_ignore_ascii_case(m))
-            .unwrap_or(0) as f32,
-    )
+    Control::new(mapper_named(&std::env::var("VINT_HDR_TONEMAP").unwrap_or_default()) as f32)
 });
-static DISPLAY_PEAK: AtomicU32 = AtomicU32::new(1000f32.to_bits());
+/// The window's display. 0 until [`Follow`] has read it.
+static DISPLAY_PEAK: AtomicU32 = AtomicU32::new(0);
+static DISPLAY_GAMUT: Mutex<Option<tone::Gamut>> = Mutex::new(None);
+/// The title was told HDR and the output is SDR.
+static SDR_FALLBACK: AtomicBool = AtomicBool::new(false);
 static DISPLAY_CHANGED: AtomicBool = AtomicBool::new(false);
+
+/// `hdr_tonemap`'s number for its text, with the names of earlier builds.
+fn mapper_named(name: &str) -> u32 {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "vanilla plus" | "aces" => 1,
+        "photopic" | "renodx" | "renodrt" => 2,
+        "psychov" => 3,
+        "neutral" => 5,
+        _ => 0,
+    }
+}
 
 pub fn ask_mode(value: Option<f64>) {
     MODE.set(value);
@@ -180,10 +191,36 @@ fn target_peak(display: f32, manual: f32) -> f32 {
 }
 
 fn peak() -> f32 {
-    target_peak(
-        f32::from_bits(DISPLAY_PEAK.load(Ordering::Relaxed)),
-        PEAK.get(),
-    )
+    let mut display = f32::from_bits(DISPLAY_PEAK.load(Ordering::Relaxed));
+    if display == 0.0 {
+        display = display_info().map_or(1000.0, |d| d[1]);
+    }
+    target_peak(display, PEAK.get())
+}
+
+/// What the scene tone mappers read ([`tone`]).
+fn tone_words() -> tone::Words {
+    let peak = peak();
+    let gamut = DISPLAY_GAMUT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or(tone::BT2020);
+    let mapper = MAPPER.get() as u32;
+    let mut words = [0.0; 12];
+    words[0] = if tone::in_lut(mapper) {
+        mapper as f32
+    } else {
+        0.0
+    };
+    words[1] = peak;
+    // The SDR fallback reads the scene with white at 203 nits.
+    words[2] = if SDR_FALLBACK.load(Ordering::Relaxed) {
+        203f32.min(peak)
+    } else {
+        GAME.get().clamp(80.0, 500.0).min(peak)
+    };
+    words[3..].copy_from_slice(&gamut);
+    words
 }
 
 pub fn paper_white() -> f32 {
@@ -198,6 +235,14 @@ pub(crate) struct Mapping {
 
 impl Mapping {
     fn new(mapper: u32, peak: f32, white: f32, source_peak: f32) -> Self {
+        if tone::in_lut(mapper) {
+            // The scene is already mapped to this display and white.
+            return Self {
+                mapper: 0,
+                peak: 0.0,
+                white: 203.0,
+            };
+        }
         let white = white.clamp(80.0, 500.0).min(peak);
         // Preserve original PQ codes when the game already targets this
         // display. Compress highlights if the window moved to a dimmer one.
@@ -219,7 +264,11 @@ pub(crate) fn mapping() -> Mapping {
     let mut mapping = Mapping::new(MAPPER.get() as u32, peak(), GAME.get(), source);
     // The title calibrated its own signal before the live EV offset.
     if mapping.peak == 0.0 && crate::planes::exposure_active() {
-        mapping.peak = source;
+        mapping.peak = if tone::in_lut(MAPPER.get() as u32) {
+            peak()
+        } else {
+            source
+        };
     }
     mapping
 }
@@ -273,6 +322,7 @@ pub fn display_info() -> Option<[f32; 3]> {
             );
             return None;
         }
+        *DISPLAY_GAMUT.lock().unwrap_or_else(|e| e.into_inner()) = Some(tone::gamut(&d));
         let display = luminances(&d);
         let max = target_peak(display.max_nits, PEAK.get());
         Some([display.min_nits, max, display.max_full_frame_nits.min(max)])
@@ -407,6 +457,7 @@ impl Follow {
         let hdr10 = requested && desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
         let shown = luminances(&desc);
         DISPLAY_PEAK.store(shown.max_nits.to_bits(), Ordering::Relaxed);
+        *DISPLAY_GAMUT.lock().unwrap_or_else(|e| e.into_inner()) = Some(tone::gamut(&desc));
         let changed = self.state != Some((hdr10, shown)) || hdr10 != hdr_active();
         self.state = Some((hdr10, shown));
         if changed {
@@ -516,6 +567,7 @@ pub(crate) fn set_swap_chain(chain: &IDXGISwapChain3, hdr10: bool, format: DXGI_
         }
     }
     HDR_ACTIVE.store(active, Ordering::Relaxed);
+    SDR_FALLBACK.store(!active && title_hdr(), Ordering::Relaxed);
     tracing::info!(active, "swap chain HDR10");
     active
 }
@@ -589,9 +641,29 @@ mod tests {
         assert_eq!(target_peak(600., 400.), 400.);
         assert_eq!(Mapping::new(0, 600., 203., 600.).peak, 0.);
         assert_eq!(Mapping::new(0, 400., 203., 600.).mapper, 5);
-        assert_eq!(Mapping::new(1, 300., 500., 600.).white, 300.);
-        for mapper in 1..=5 {
-            assert_eq!(Mapping::new(mapper, 600., 203., 600.).peak, 600.);
+        assert_eq!(Mapping::new(5, 600., 203., 600.).peak, 600.);
+        assert_eq!(Mapping::new(5, 300., 500., 600.).white, 300.);
+        // A scene mapped in the title's LUT is never mapped again.
+        for mapper in 1..=3 {
+            let mapping = Mapping::new(mapper, 400., 250., 600.);
+            assert_eq!((mapping.mapper, mapping.peak, mapping.white), (0, 0., 203.));
+        }
+    }
+
+    #[test]
+    fn tone_mapper_names_of_earlier_builds_still_select_one() {
+        for (name, mapper) in [
+            ("", 0),
+            ("game", 0),
+            (" Vanilla Plus ", 1),
+            ("photopic", 2),
+            ("PsychoV", 3),
+            ("neutral", 5),
+            ("aces", 1),
+            ("renodx", 2),
+            ("renodrt", 2),
+        ] {
+            assert_eq!(mapper_named(name), mapper, "{name}");
         }
     }
 

@@ -549,6 +549,42 @@ fn read_back_of(
     }
 }
 
+/// Saves an HDR10 frame as `walk-<n>-<w>x<h>.rgb10a2` for a walk's reference or
+/// `frame-...` in the capture folder: packed dwords in row order, PQ and
+/// Rec.2020.
+#[cfg(feature = "bench")]
+fn save_hdr10(frame: u64, buffer: &ID3D12Resource, f: &D3D12_SUBRESOURCE_FOOTPRINT) {
+    use std::sync::atomic::Ordering;
+    let walk = WALK_FRAME
+        .compare_exchange(frame, u64::MAX, Ordering::AcqRel, Ordering::Relaxed)
+        .is_ok();
+    let (dir, name) = if walk {
+        (WALK_DIR.get(), "walk")
+    } else {
+        (folder(), "frame")
+    };
+    let Some(dir) = dir else { return };
+    let path = dir.join(format!("{name}-{frame}-{}x{}.rgb10a2", f.Width, f.Height));
+    if path.exists() || vint_core::ensure_outside_repo(&path).is_err() {
+        return;
+    }
+    let (pitch, row) = (f.RowPitch as usize, f.Width as usize * 4);
+    let mut data = std::ptr::null_mut();
+    // SAFETY: the copy finished; the mapping spans the footprint's rows.
+    let pixels = unsafe {
+        if buffer.Map(0, None, Some(&mut data)).is_err() {
+            return;
+        }
+        let rows = std::slice::from_raw_parts(data.cast::<u8>(), pitch * f.Height as usize);
+        let pixels: Vec<u8> = rows.chunks(pitch).flat_map(|r| &r[..row]).copied().collect();
+        buffer.Unmap(0, None);
+        pixels
+    };
+    if let Err(error) = std::fs::write(&path, pixels) {
+        tracing::warn!(%error, "capture: HDR picture not saved");
+    }
+}
+
 /// Saves a frame read back by [`read_back`] (8-bit color only).
 pub(crate) fn save_read_back(
     frame: u64,
@@ -559,6 +595,12 @@ pub(crate) fn save_read_back(
     let bgra = match f.Format {
         DXGI_FORMAT_R8G8B8A8_UNORM | DXGI_FORMAT_R8G8B8A8_UNORM_SRGB => false,
         DXGI_FORMAT_B8G8R8A8_UNORM | DXGI_FORMAT_B8G8R8A8_UNORM_SRGB => true,
+        // An HDR10 frame's codes as they are.
+        #[cfg(feature = "bench")]
+        DXGI_FORMAT_R10G10B10A2_UNORM => {
+            save_hdr10(frame, buffer, &f);
+            return;
+        }
         other => {
             tracing::warn!(
                 format = other.0,

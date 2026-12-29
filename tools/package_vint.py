@@ -109,7 +109,7 @@ def release_files(src, runtime):
     yield 'tools/play_profile.py', read_file(src, 'tools/play_profile.py')
     yield 'bin/vint.exe', read_file(src, 'target/release/vint.exe')
     yield 'vint-launcher.exe', read_file(src, 'target/release/vint-launcher.exe')
-    yield 'bin/licenses/RenoDX.txt', read_file(src, 'crates/vint-gpu/src/hdr/renodx/LICENSE.txt')
+    yield 'bin/licenses/RenoDX.txt', read_file(src, 'shaders/renodx/LICENSE.txt')
     yield 'bin/licenses/Bebas-Neue-OFL.txt', read_file(
         src, 'assets/fonts/bebas-neue/OFL.txt',
         '72082f6cb4d04be2ecf7cc7d9e1e7d73787f0af8a5a278a47cade70c16b78341',

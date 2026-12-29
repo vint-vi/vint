@@ -221,7 +221,7 @@
     "setting.hdr_mode.label": "HDR 输出",
     "setting.hdr_mode.about": "自动模式下，原生 HDR 跟随 Windows 设置。开启后也可按参考白显示 SDR。要使用原生 HDR，请重启游戏。",
     "setting.hdr_tonemap.label": "HDR 色调映射",
-    "setting.hdr_tonemap.about": "游戏保留原有风格。RenoDX 分通道映射，RenoDRT 映射亮度。PsychoV 模拟视觉感知，ACES 呈现电影质感，中性柔化高光。",
+    "setting.hdr_tonemap.about": "游戏保留原有风格。PhotopicDRT、Vanilla+ 和 PsychoV 将完整场景亮度范围映射到显示器。中性仅柔化高光。",
     "setting.hdr_peak.label": "HDR 峰值（尼特）",
     "setting.hdr_peak.about": "自动读取当前显示器。若 Windows 报告的峰值亮度有误，可在此修正。",
     "setting.hdr_game_white.label": "场景白（尼特）",

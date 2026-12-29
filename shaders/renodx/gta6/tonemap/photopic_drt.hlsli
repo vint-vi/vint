@@ -1,0 +1,775 @@
+#ifndef PHOTOPIC_DRT_HLSLI_
+#define PHOTOPIC_DRT_HLSLI_
+
+/*
+ * Copyright (C) 2026 Musa Haji
+ * SPDX-License-Identifier: MIT
+ */
+
+// Stage 2 Yf-preserving gamut compression strength (0 = bypass Stage 2/3,
+// 1 = full compression into config.gamut_to_xyz).
+#ifndef PHOTOPIC_DRT_GAMUT_COMPRESSION_STRENGTH
+#define PHOTOPIC_DRT_GAMUT_COMPRESSION_STRENGTH 1.f
+#endif
+
+// Helmholtz-Kohlrausch luminance compensation when Stage 2 compresses OOG
+// saturation (0 = constant Yf, 1 = full H-K).
+#ifndef PHOTOPIC_DRT_HK_COMPENSATION_STRENGTH
+#define PHOTOPIC_DRT_HK_COMPENSATION_STRENGTH 1.f
+#endif
+
+// PhotopicDRT: Standalone display rendering transform in D65-normalized
+// CIE CAM16 M16 cones. Zero external includes; diffuse-white-relative I/O.
+//
+// Pipeline:
+//   1. Per-cone M16 grading and highlight shoulder anchored at
+//      anchor_in -> anchor_out (https://www.desmos.com/calculator/ovt6nff5au).
+//   2. Yf-preserving 6-face gamut compression into an arbitrary D65 target
+//      gamut [0, peak]^3 along M16^(1/3) opponent rays (Yf = Stockman-Sharpe
+//      2-deg V*(lambda)).
+//   3. Zero-trig Hellwig, Stolitzka & Fairchild (2022) CAM16-HK luminance
+//      compensation, headroom-capped to peak.
+//
+// Modeling philosophy (vision-informed engineering, not retinal simulation):
+//   A display transform targets a viewer who already looks at the screen with
+//   a real human visual system. Vision science supplies the compression basis
+//   (M16) and perceptual invariants (V*(lambda) luminance, Abney constant-hue
+//   rays, and inverting H-K brightness loss under gamut compression) rather
+//   than simulating raw cone bleaching, spatial RGC filtering, or temporal
+//   adaptation.
+//   - Emergent: Bezold-Brucke shifts, highlight desaturation toward D65, and
+//     chroma-contrast coupling emerge from per-cone M16 compression; Abney
+//     constant-hue paths emerge from M16^(1/3) opponent rays. These are
+//     validated against measurements rather than fitted to hue-shift tables.
+//   - Phenomenological: Post-receptoral/cortical effects that cannot emerge
+//     from cone compression alone (Stage 3 Helmholtz-Kohlrausch brightness
+//     inversion) use the peer-reviewed Hellwig, Stolitzka & Fairchild (2022)
+//     CAM16-HK model rather than ad-hoc fits.
+//   - Engineered / artistic: The C-infinity Unified Log-Normal grading and
+//     shoulder controls (contrast, highlights, shadows, flare, blowout,
+//     saturation) are artistic controls chosen for smoothness, zero
+//     cross-anchor bleed, and cross-peak consistency.
+//
+// Design choices and rejected alternatives:
+//   - CAM16 M16 over unsharpened Stockman-Sharpe / HPE LMS:
+//     Unsharpened LMS^-1 has strong +S -> X coupling (~+0.40), which twists
+//     bright Blue ~-15 deg toward Cyan under per-cone compression. M16
+//     (Li et al. 2017; CAM16 formulation:
+//     https://arxiv.org/abs/1802.06067) models horizontal-cell sharpening
+//     (~+0.15 coupling), stays strictly positive on the CIE 1931 spectral
+//     locus, holds P3 Blue within ~-0.6 deg, and unifies all three stages.
+//     Luminance Yf uses Stockman-Sharpe 2-deg V*(lambda) (Stockman & Sharpe
+//     2000; Sharpe et al. 2005 / CIE 170-2:
+//     https://github.com/colour-science/colour/blob/v0.4.7/colour/colorimetry/transformations.py#L289-L293),
+//     whose weights are strictly positive on all three M16 cones (unlike
+//     CIE 1931 Y in M16).
+//   - Per-cone compression over scalar luminance + post-hoc hue/chroma curves:
+//     Avoids fitted hue-shift hacks; Bezold-Brucke shifts, natural highlight
+//     desaturation toward D65, and chroma-contrast coupling with grading
+//     sliders emerge directly from per-cone compression.
+//   - Bounded midtone contrast + linear-headroom log-normal shoulder over a
+//     single unbounded Naka-Rushton or exp2 CInfinityRollOff curve:
+//     An unbounded c > 1 curve inflates diffuse white and upper midtones as
+//     display peak rises (400 -> 10000 nits). Relaxing contrast smoothly toward
+//     highlights (1.0 neutral) above mid gray keeps diffuse white consistent
+//     across peaks while carrying a proportional midtone boost upward. The
+//     linear-headroom log-normal shoulder (u = exp2(stops) - 1, default
+//     highlight_rolloff = 1.35) tracks Michaelis-Menten (n = 1) behavior with
+//     C-infinity anchor continuity and much lower third-derivative jerk and
+//     primary saturation pinch than exp2-based CInfinityRollOff.
+//   - M16^(1/3) opponent rays over linear M16 rays (or Oklab / IPT):
+//     Cuts Abney constant-hue error by ~2.5x vs. linear rays (cf. Mizokami
+//     et al. 2006, https://pmc.ncbi.nlm.nih.gov/articles/PMC2583218/), stays in M16 without extra
+//     color-space round-trips, and has an exact cubic inverse (v^3) so Newton
+//     needs no pow() or matrix multiplies while preserving Yf analytically.
+//     Stage 2 uses 1/3 (2.26 deg avg Abney error vs. 2.41 deg for 0.42), while
+//     Stage 3 uses 0.42 verbatim from Hellwig 2022. Decouples the q = 32
+//     corner-smoothed hull from the asymmetric p = 16 in-gamut / p = 8
+//     out-of-gamut thresholdless roll-off (leaves r <= 0.80 >99.5% untouched;
+//     pulls pure boundary primaries r = 1 inward ~6% for seam-free OOG
+//     gradation).
+//   - Hellwig 2022 CAM16-HK over Nayatani (1997) or CIELAB Fairchild-Pirrotta
+//     (1991):
+//     Fairchild-Pirrotta goes negative above diffuse white (Y > 1), and
+//     Nayatani uses luminance-invariant u'v' H-K that overpredicts on wide-
+//     gamut displays. Hellwig 2022 (Hellwig, Stolitzka & Fairchild 2022;
+//     https://github.com/colour-science/colour/blob/v0.4.7/colour/appearance/hellwig2022.py)
+//     runs directly in M16 and decays cleanly at HDR highlights. Configured
+//     for Dim surround at L_A = 20 cd/m^2 (20% of 100 nits, matching ACES
+//     2.0); because F_L cancels out of relative J and C, output varies by
+//     < 0.03% across 80-1000 nits.
+//
+// Validation summary:
+//   - Cone basis: Tested pure Michaelis-Menten (n = 1.0) and Valeton-van
+//     Norren (n = 0.74) per-cone compression across M16, Stockman-Sharpe
+//     (CIE 170-2 / Wuerger 2020), HPE, and Smith-Pokorny. M16 holds P3 Blue
+//     within ~-0.6 deg (vs. ~-15 deg in unsharpened LMS) and halves mid-gray
+//     max hue error.
+//   - Gamut rays: Abney constant-hue sweeps across M16^(1/3) (2.26 deg avg)
+//     vs. M16^0.42 (2.41 deg) and linear M16 (5.65 deg).
+//   - Shoulder & precision: Cross-peak benchmarks (203-10000 nits; 3.3 nits
+//     diffuse-white drift from 4k -> 10k), third-derivative jerk |d3| (0.041
+//     vs. 0.103-0.152 for CInfinityRollOff), 6-primary saturation smoothness,
+//     and float32 cancellation up to ~1e8 headroom (1 ULP).
+//   - H-K & portability: < 0.03% Hellwig 2022 ratio variance across
+//     80-1000 nits diffuse white; verified /WX across FXC SM5, DXC SM6.0/6.6,
+//     and SPIR-V.
+//
+// Contract, limitations, and non-goals:
+//   - Photopic cone-mediated scope: inspired by per-cone saturation and
+//     horizontal-cell sharpening, not a literal biophysical photoreceptor ODE
+//     (Valeton-van Norren n ~ 0.74).
+//   - Fixed D65 static adaptation (anchor_in -> anchor_out); intentionally
+//     omits spatial RGC center-surround filtering (avoids halos and fighting
+//     upstream local exposure), temporal adaptation, glare, cone noise,
+//     scotopic/Purkinje rod shifts, and absolute-luminance Hunt/Stevens
+//     scaling (keeping the authored look scale-invariant across 400-10000
+//     nits peaks).
+//   - Input sanitization: BT.709, DCI-P3, BT.2020, AP1, and the CIE 1931
+//     spectral locus all sit strictly inside M16 >= 0 (0% touched).
+//     Non-positive Yf luminance zeroes cleanly to black; positive-Yf
+//     negative-cone inputs (e.g. imaginary AP0 Blue or aggressive negative-RGB
+//     grading) project onto M16 >= 0 at constant Yf (C0; optional smooth
+//     precompression deferred to future work).
+//   - Inputs and parameters are trusted finite values; callers enforce valid
+//     parameter ranges and avoid extreme white_clip that overflows
+//     exp2(clip_stops) in float32 (no runtime parameter clamps).
+//   - Entry points: ApplyBT709, ApplyBT2020, ApplyAP1 (overloaded for both
+//     Config and PreparedConfig).
+namespace photopic_drt {
+
+// ---------------------------------------------------------------------------
+// 1. Color constants, internal matrices, and math helpers
+// ---------------------------------------------------------------------------
+
+// CIE CAM16 spectrally sharpened cone matrix M16 (Li et al. 2017; CAM16
+// formulation: https://arxiv.org/abs/1802.06067).
+static const float3x3 XYZ_TO_M16_MAT = float3x3(
+    0.401288f, 0.650173f, -0.051461f,
+    -0.250268f, 1.204414f, 0.045854f,
+    -0.002079f, 0.048952f, 0.953127f);
+
+namespace internal {
+
+static const float2 D65_XY = float2(0.3127f, 0.3290f);
+static const float3 D65_XYZ = float3(D65_XY.x / D65_XY.y, 1.f, (1.f - D65_XY.x - D65_XY.y) / D65_XY.y);
+
+float3x3 Invert3x3(float3x3 m) {
+  float a = m[0][0], b = m[0][1], c = m[0][2];
+  float d = m[1][0], e = m[1][1], f = m[1][2];
+  float g = m[2][0], h = m[2][1], i = m[2][2];
+
+  float A = e * i - f * h;
+  float B = -(d * i - f * g);
+  float C = d * h - e * g;
+  float D = -(b * i - c * h);
+  float E = a * i - c * g;
+  float F = -(a * h - b * g);
+  float G = b * f - c * e;
+  float H = -(a * f - c * d);
+  float I = a * e - b * d;
+
+  float det = a * A + b * B + c * C;
+  float inv_det = (det != 0.f) ? (1.f / det) : 0.f;
+  return float3x3(
+             A, D, G,
+             B, E, H,
+             C, F, I)
+         * inv_det;
+}
+
+float3x3 FromPrimariesImpl(float2 red_xy, float2 green_xy, float2 blue_xy) {
+  float3x3 primaries = float3x3(
+      red_xy.x / red_xy.y, green_xy.x / green_xy.y, blue_xy.x / blue_xy.y,
+      1.f, 1.f, 1.f,
+      (1.f - red_xy.x - red_xy.y) / red_xy.y,
+      (1.f - green_xy.x - green_xy.y) / green_xy.y,
+      (1.f - blue_xy.x - blue_xy.y) / blue_xy.y);
+  float3 scale = mul(Invert3x3(primaries), D65_XYZ);
+  return float3x3(
+      primaries[0] * scale,
+      primaries[1] * scale,
+      primaries[2] * scale);
+}
+
+static const float3x3 M16_TO_XYZ_MAT = Invert3x3(XYZ_TO_M16_MAT);
+static const float3x3 BT709_TO_XYZ_MAT = FromPrimariesImpl(
+    float2(0.64f, 0.33f), float2(0.30f, 0.60f), float2(0.15f, 0.06f));
+static const float3x3 DCI_P3_TO_XYZ_MAT = FromPrimariesImpl(
+    float2(0.68f, 0.32f), float2(0.265f, 0.69f), float2(0.15f, 0.06f));
+static const float3x3 BT2020_TO_XYZ_MAT = FromPrimariesImpl(
+    float2(0.708f, 0.292f), float2(0.170f, 0.797f), float2(0.131f, 0.046f));
+static const float3x3 XYZ_TO_BT709_MAT = Invert3x3(BT709_TO_XYZ_MAT);
+static const float3x3 XYZ_TO_BT2020_MAT = Invert3x3(BT2020_TO_XYZ_MAT);
+static const float3x3 AP1_TO_XYZ_MAT = float3x3(
+    0.6624541811f, 0.1340042065f, 0.1561876870f,
+    0.2722287168f, 0.6740817658f, 0.0536895174f,
+    -0.0055746495f, 0.0040607335f, 1.0103391003f);
+static const float3x3 XYZ_TO_AP1_MAT = Invert3x3(AP1_TO_XYZ_MAT);
+static const float3x3 D65_TO_D60_MAT = float3x3(
+    1.01303493f, 0.00610525766f, -0.0149709433f,
+    0.00769822997f, 0.998163342f, -0.00503203831f,
+    -0.00284131732f, 0.00468515651f, 0.924506127f);
+static const float3x3 D60_TO_D65_MAT = Invert3x3(D65_TO_D60_MAT);
+
+// Stockman-Sharpe 2-deg LMS fit and photopic luminance V*(lambda) weights.
+static const float3x3 XYZ_TO_STOCKMAN_LMS_MAT = float3x3(
+    0.2670502842655792f, 0.8471990148492798f, -0.03470416612462053f,
+    -0.38706882411220156f, 1.165429935890458f, 0.10302286696614202f,
+    0.026727793989083093f, -0.02729131667566509f, 0.5333267257603284f);
+static const float3 STOCKMAN_LMS_TO_YF = float3(0.68990272f, 0.34832189f, 0.f);
+
+static const float3x3 BT709_TO_M16_MAT = mul(XYZ_TO_M16_MAT, BT709_TO_XYZ_MAT);
+static const float3 WHITE_M16 = mul(BT709_TO_M16_MAT, 1.f.xxx);
+static const float3x3 XYZ_TO_M16_D65_MAT = float3x3(
+    XYZ_TO_M16_MAT[0] / WHITE_M16.x,
+    XYZ_TO_M16_MAT[1] / WHITE_M16.y,
+    XYZ_TO_M16_MAT[2] / WHITE_M16.z);
+static const float3x3 M16_D65_TO_XYZ_MAT = float3x3(
+    M16_TO_XYZ_MAT[0] * WHITE_M16,
+    M16_TO_XYZ_MAT[1] * WHITE_M16,
+    M16_TO_XYZ_MAT[2] * WHITE_M16);
+static const float3x3 BT709_TO_M16_D65_MAT = mul(XYZ_TO_M16_D65_MAT, BT709_TO_XYZ_MAT);
+static const float3x3 BT2020_TO_M16_D65_MAT = mul(XYZ_TO_M16_D65_MAT, BT2020_TO_XYZ_MAT);
+static const float3x3 AP1_TO_M16_D65_MAT = mul(XYZ_TO_M16_D65_MAT, mul(D60_TO_D65_MAT, AP1_TO_XYZ_MAT));
+static const float3x3 XYZ_D65_TO_AP1_MAT = mul(XYZ_TO_AP1_MAT, D65_TO_D60_MAT);
+
+static const float3 RAW_YF_WEIGHTS = mul(mul(STOCKMAN_LMS_TO_YF, XYZ_TO_STOCKMAN_LMS_MAT), M16_TO_XYZ_MAT) * WHITE_M16;
+static const float3 YF_AXIS_WEIGHTS = RAW_YF_WEIGHTS / (RAW_YF_WEIGHTS.x + RAW_YF_WEIGHTS.y + RAW_YF_WEIGHTS.z);
+static const float FLOAT_MIN_NORMAL = 1.17549435e-38f;
+
+float Min3(float3 v) {
+  return min(v.x, min(v.y, v.z));
+}
+
+float Max3(float3 v) {
+  return max(v.x, max(v.y, v.z));
+}
+
+float3 Select3(bool3 condition, float3 true_value, float3 false_value) {
+#if __SHADER_TARGET_MAJOR >= 6 || defined(VULKAN)
+  return select(condition, true_value, false_value);
+#else
+  return condition ? true_value : false_value;
+#endif
+}
+
+// 5-coeff rational erf fit (max error 1.44e-6) using the logistic identity
+// 0.5 * tanh(a) + 0.5 = 1 / (1 + exp(-2 * a)). Kept over tanh() because tanh()
+// cancels to 0 past x = -5.5, whereas exp(-2 * a) keeps float32 tail precision
+// down to ~2e-19 at x = -8.5 for the complementary CDF bar_hi.
+float3 NormalCdfFromScaled(float3 x) {
+  x = clamp(x, -8.5f, 8.5f);
+  float3 x2 = x * x;
+  float3 arg = x * (1.128388f + x2 * (0.3982305f + x2 * 0.0365043f))
+               / (1.f + x2 * (0.261925f + x2 * 0.0084701f));
+  return 1.f / (1.f + exp(-2.f * arg));
+}
+
+// Integral of the log-normal CDF parameterized by:
+//   mean       = pivot * exp(0.5 * sigma^2)
+//   log2_scale = ln(2) / (sqrt(2) * sigma)
+//   half_sigma = 0.5 * sigma / sqrt(2)
+static const float LN2_INV_SQRT2 = log(2.f) / sqrt(2.f);
+static const float HALF_INV_SQRT2 = 0.5f / sqrt(2.f);
+static const float GRADE_PIVOT_STOPS = 1.5f;
+static const float GRADE_SIGMA = 0.65f;
+static const float GRADE_MEAN_SCALE = exp(0.5f * GRADE_SIGMA * GRADE_SIGMA);
+static const float GRADE_MEAN_STOPS = GRADE_PIVOT_STOPS * GRADE_MEAN_SCALE;
+static const float GRADE_INV_MEAN_STOPS = 1.f / GRADE_MEAN_STOPS;
+static const float GRADE_LOG2_SCALE = LN2_INV_SQRT2 / GRADE_SIGMA;
+static const float GRADE_HALF_SIGMA = HALF_INV_SQRT2 * GRADE_SIGMA;
+
+float3 LogNormalRampFromMean(float3 t, float3 inv_mean, float3 mean, float log2_scale, float half_sigma) {
+  const bool3 pos = t > 0.f;
+  float3 safe_t = Select3(pos, t, 1.f.xxx);
+  float3 mid = log2(safe_t * inv_mean) * log2_scale;
+  float3 value = safe_t * NormalCdfFromScaled(mid + half_sigma)
+                 - mean * NormalCdfFromScaled(mid - half_sigma);
+  return Select3(pos, value, 0.f.xxx);
+}
+
+// Engineered C-infinity log-normal survival shoulder in linear headroom
+// u = exp2(stops) - 1, mapping [0, clip_stops] -> [1, peak_over_anchor]
+// (compresses when clip_headroom > peak_headroom, stretches when below), flat
+// above. Uses the complementary CDF bar_hi = Phi(-(mid + half_sigma)) so
+// large u values have zero float32 cancellation.
+float3 ApplyHighlightShoulder(float3 stops, float peak_over_anchor, float clip_stops,
+                              float mean, float inv_mean, float log2_scale, float half_sigma,
+                              float k, float one_minus_k, out float3 highlight_compression) {
+  float3 lin = exp2(min(stops, clip_stops));
+  float3 result = lin;
+  highlight_compression = 0.f;
+  [branch]
+  if (any(stops > 0.f)) {
+    float3 u = max(lin - 1.f, 0.f);
+    const bool3 u_pos = u > 0.f;
+    float3 safe_u = Select3(u_pos, u, 1.f.xxx);
+    float3 mid = log2(safe_u * inv_mean) * log2_scale;
+    float3 bar_hi = Select3(u_pos, NormalCdfFromScaled(-(mid + half_sigma)), 1.f.xxx);
+    float3 lo = Select3(u_pos, NormalCdfFromScaled(mid - half_sigma), 0.f.xxx);
+    float3 y_lin = 1.f + one_minus_k * u + k * (u * bar_hi + mean * lo);
+    float3 shoulder = Select3(stops >= clip_stops, peak_over_anchor.xxx, y_lin);
+    result = Select3(stops > 0.f, shoulder, lin);
+    highlight_compression = Select3(stops > 0.f, saturate(k * (1.f - bar_hi)), 0.f.xxx);
+  }
+  return result;
+}
+
+// Hellwig, Stolitzka & Fairchild (2022) CAM16-HK
+// (https://github.com/colour-science/colour/blob/v0.4.7/colour/appearance/hellwig2022.py),
+// Dim surround at L_A = 20 cd/m^2 (20% of 100 nits, matching ACES 2.0).
+static const float HK_C = 0.59f;
+static const float HK_NC = 0.9f;
+static const float HK_YB = 20.f;
+static const float HK_YW = 100.f;
+static const float HK_LA = 20.f;
+static const float HK_K = 1.f / (5.f * HK_LA + 1.f);
+static const float HK_K4 = HK_K * HK_K * HK_K * HK_K;
+static const float HK_FL = 0.2f * HK_K4 * (5.f * HK_LA)
+                           + 0.1f * (1.f - HK_K4) * (1.f - HK_K4) * pow(5.f * HK_LA, 1.f / 3.f);
+static const float HK_N = HK_YB / HK_YW;
+static const float HK_NBB = 0.725f * pow(HK_N, -0.2f);
+static const float HK_CZ = HK_C * (1.48f + sqrt(HK_N));
+static const float HK_PW = pow(HK_FL, 0.42f);
+static const float HK_RAW = 400.f * HK_PW / (HK_PW + 27.13f) + 0.1f;
+static const float HK_AW = (3.05f * HK_RAW - 0.305f) * HK_NBB;
+static const float HK_INV_AW = 1.f / HK_AW;
+static const float HK_C_SCALE = 35.f * 43.f * HK_NC * HK_INV_AW;
+
+// Evaluates J_HK = J + f(h) * C^0.587 on unit-Yf D65-normalized M16 cones.
+// Uses Chebyshev harmonics for cos/sin(k * h) to avoid atan2 + trig ops.
+float EvalHellwig2022JHK(float3 m16_unit, float y_rel, out float lightness_j, out float hk_add) {
+  float3 p = pow(max((HK_FL * y_rel) * m16_unit, 0.f), 0.42f);
+  float3 ra = (400.f * p) / (p + 27.13f) + 0.1f;
+  float a = ra.x - (12.f / 11.f) * ra.y + (1.f / 11.f) * ra.z;
+  float b = (1.f / 9.f) * (ra.x + ra.y - 2.f * ra.z);
+  float r2 = a * a + b * b;
+  float ach = max((2.f * ra.x + ra.y + 0.05f * ra.z - 0.305f) * HK_NBB, 1e-6f);
+  lightness_j = 100.f * pow(ach * HK_INV_AW, HK_CZ);
+  hk_add = 0.f;
+  if (r2 > 1e-24f) {
+    float inv_r = rsqrt(r2);
+    float r = r2 * inv_r;
+    float c1 = a * inv_r;
+    float s1 = b * inv_r;
+    float c2 = 2.f * c1 * c1 - 1.f;
+    float s2 = 2.f * s1 * c1;
+    float c3 = c1 * (2.f * c2 - 1.f);
+    float s3 = s1 * (2.f * c2 + 1.f);
+    float c4 = 2.f * c2 * c2 - 1.f;
+    float s4 = 2.f * s2 * c2;
+    float fh = 0.792f - 0.160f * c1 + 0.132f * c2 - 0.405f * s1 + 0.080f * s2;
+    float et = 1.f
+               - 0.0582f * c1 - 0.0258f * c2 - 0.1347f * c3 + 0.0289f * c4
+               - 0.1475f * s1 - 0.0308f * s2 + 0.0385f * s3 + 0.0096f * s4;
+    float chroma = max((HK_C_SCALE * et) * r, 0.f);
+    hk_add = fh * pow(chroma, 0.587f);
+  }
+  return lightness_j + hk_add;
+}
+
+// Helmholtz-Kohlrausch luminance ratio Y_comp / Y_final solving
+// J_HK(k * m16_final) == J_HK(m16_orig) via 1-step local-exponent inversion.
+float ComputeHKLuminanceRatio(float3 v_orig, float3 v_final, float inv_denom_final, float y_rel) {
+  float3 ps_orig = v_orig * v_orig * v_orig;
+  float3 m16_orig_unit = ps_orig / max(dot(YF_AXIS_WEIGHTS, ps_orig), 1e-12f);
+  float3 m16_final_unit = (v_final * v_final * v_final) * inv_denom_final;
+  float j_orig, hk_orig;
+  float jhk_orig = EvalHellwig2022JHK(m16_orig_unit, y_rel, j_orig, hk_orig);
+  float j_final, hk_final;
+  float jhk_final = EvalHellwig2022JHK(m16_final_unit, y_rel, j_final, hk_final);
+  float ratio = 1.f;
+  if (jhk_orig > jhk_final) {
+    float p_mid = pow(max(HK_FL * y_rel, 0.f), 0.42f);
+    float slope_mm = (0.42f * 27.13f) / (p_mid + 27.13f);
+    float inv_jhk_final = 1.f / max(jhk_final, 1e-6f);
+    float eff_exp = max(slope_mm * (HK_CZ * j_final + 0.587f * hk_final) * inv_jhk_final, 0.15f);
+    ratio = pow(max(jhk_orig * inv_jhk_final, 1.f), 1.f / eff_exp);
+  }
+  return ratio;
+}
+
+}  // namespace internal
+
+// ---------------------------------------------------------------------------
+// 2. Public color constants and target gamuts
+// ---------------------------------------------------------------------------
+
+static const float3x3 M16_TO_XYZ_MAT = internal::M16_TO_XYZ_MAT;
+static const float3x3 BT709_TO_M16_MAT = internal::BT709_TO_M16_MAT;
+static const float3 WHITE_M16 = internal::WHITE_M16;
+static const float3x3 M16_TO_BT709_MAT = mul(internal::XYZ_TO_BT709_MAT, internal::M16_TO_XYZ_MAT);
+
+namespace gamut {
+
+// Builds a D65-balanced target-RGB-to-XYZ matrix from CIE 1931 xy primaries.
+float3x3 FromPrimaries(float2 red_xy, float2 green_xy, float2 blue_xy) {
+  return internal::FromPrimariesImpl(red_xy, green_xy, blue_xy);
+}
+
+// Built-in D65 target gamut matrices (target RGB -> CIE XYZ).
+static const float3x3 BT709 = internal::BT709_TO_XYZ_MAT;
+static const float3x3 DCI_P3 = internal::DCI_P3_TO_XYZ_MAT;
+static const float3x3 BT2020 = internal::BT2020_TO_XYZ_MAT;
+
+}  // namespace gamut
+
+// ---------------------------------------------------------------------------
+// 3. Configuration and precomputation
+// ---------------------------------------------------------------------------
+
+// Callers must enforce valid parameter ranges:
+//   peak > anchor_out > 0, anchor_in > 0, white_clip > anchor_in, exposure >= 0,
+//   contrast > 0, highlights > 0, shadows in [0, 2] (higher = brighter),
+//   flare in [0, 1.5], highlight_rolloff in [0.25, 2.5],
+//   saturation >= 0, blowout in [0, 1].
+struct Config {
+  float peak;               // Peak-to-diffuse-white ratio (peak_nits / diffuse_white_nits)
+  float anchor_in;          // Scene mid-gray input anchor (default 0.18)
+  float anchor_out;         // Display mid-gray output anchor (default 0.18)
+  float exposure;           // Pre-tonemap linear scale (typical UI [0, 2], neutral 1)
+  float contrast;           // Mid-gray log-slope multiplier (typical UI (0, 2], neutral 1)
+  float highlights;         // Upper-highlight target slope (UI (0, 2], neutral 1; higher = brighter)
+  float shadows;            // Shadow-toe factor (UI [0, 2], neutral 1; higher = brighter)
+  float flare;              // Deep-black flare compensation (UI [0, 1], neutral 0; higher = darker)
+  float highlight_rolloff;  // Shoulder log-normal width (UI [0.25, 2.5], default 1.35; higher = softer)
+  float white_clip;         // Scene value reaching peak (default 100, or LUT input ceiling)
+  float saturation;         // M16^(1/3) opponent chroma scale (typical UI [0, 2], neutral 1)
+  float blowout;            // Analytic highlight desaturation (UI [0, 1], neutral 0)
+  float3x3 gamut_to_xyz;    // D65 target RGB -> CIE XYZ (use gamut::* or gamut::FromPrimaries)
+};
+
+Config CreateConfig(float peak = 1000.f / 203.f) {
+  Config config;
+  config.peak = peak;
+  config.anchor_in = 0.18f;
+  config.anchor_out = 0.18f;
+  config.exposure = 1.f;
+  config.contrast = 1.f;
+  config.highlights = 1.f;
+  config.shadows = 1.f;
+  config.flare = 0.f;
+  config.highlight_rolloff = 1.35f;
+  config.white_clip = 100.f;
+  config.saturation = 1.f;
+  config.blowout = 0.f;
+  config.gamut_to_xyz = gamut::BT2020;
+  return config;
+}
+
+// Precomputed uniform constants and matrices for per-pixel / LUT evaluation.
+struct PreparedConfig {
+  float peak;
+  float anchor_out;
+  float exposure_over_anchor_in;
+  float anchor_over_peak;
+  float contrast;
+  float highlight_delta;
+  float shadow_delta;
+  float flare;
+  float flare_mean;
+  float flare_inv_mean;
+  float peak_over_anchor;
+  float clip_stops;
+  float shoulder_mean;
+  float shoulder_inv_mean;
+  float shoulder_log2_scale;
+  float shoulder_half_sigma;
+  float shoulder_k;
+  float shoulder_one_minus_k;
+  float blowout;
+  float saturation;
+  float3x3 gamut_to_xyz;
+  float3x3 m16_d65_to_target;
+};
+
+PreparedConfig PrepareConfig(Config config) {
+  PreparedConfig prepared;
+  prepared.peak = config.peak;
+  prepared.anchor_out = config.anchor_out;
+  prepared.exposure_over_anchor_in = config.exposure / config.anchor_in;
+  prepared.anchor_over_peak = config.anchor_out / config.peak;
+
+  // Contrast relaxes smoothly toward highlights (1.0) above mid gray;
+  // shadows mirror highlights symmetrically via c_s = c * (2 - shadows).
+  float c = config.contrast;
+  prepared.contrast = c;
+  prepared.highlight_delta = config.highlights - c;
+  prepared.shadow_delta = c * (config.shadows - 1.f);
+
+  prepared.flare = config.flare;
+  prepared.flare_mean = (config.flare > 0.f) ? (3.f - 2.f * log2(config.flare)) * internal::GRADE_MEAN_SCALE : 1.f;
+  prepared.flare_inv_mean = 1.f / prepared.flare_mean;
+
+  prepared.peak_over_anchor = config.peak / config.anchor_out;
+  float clip_in_stops = log2(config.white_clip / config.anchor_in);
+  float clip_stops = c * clip_in_stops;
+  if (prepared.highlight_delta != 0.f) {
+    clip_stops += prepared.highlight_delta
+                  * internal::LogNormalRampFromMean(
+                        clip_in_stops.xxx, internal::GRADE_INV_MEAN_STOPS.xxx, internal::GRADE_MEAN_STOPS.xxx,
+                        internal::GRADE_LOG2_SCALE, internal::GRADE_HALF_SIGMA)
+                        .x;
+  }
+  prepared.clip_stops = clip_stops;
+
+  float peak_headroom = prepared.peak_over_anchor - 1.f;
+  float clip_headroom = exp2(clip_stops) - 1.f;
+  prepared.shoulder_log2_scale = internal::LN2_INV_SQRT2 / config.highlight_rolloff;
+  prepared.shoulder_half_sigma = internal::HALF_INV_SQRT2 * config.highlight_rolloff;
+  prepared.shoulder_mean = min(clip_headroom, peak_headroom);
+  prepared.shoulder_inv_mean = 1.f / prepared.shoulder_mean;
+  float mid_c = log2(clip_headroom * prepared.shoulder_inv_mean) * prepared.shoulder_log2_scale;
+  float hi_c = internal::NormalCdfFromScaled((mid_c + prepared.shoulder_half_sigma).xxx).x;
+  float lo_c = internal::NormalCdfFromScaled((mid_c - prepared.shoulder_half_sigma).xxx).x;
+  float bar_hi_c = internal::NormalCdfFromScaled((-(mid_c + prepared.shoulder_half_sigma)).xxx).x;
+  float bar_lo_c = internal::NormalCdfFromScaled((-(mid_c - prepared.shoulder_half_sigma)).xxx).x;
+  float denom_c = clip_headroom * hi_c - prepared.shoulder_mean * lo_c;
+  float inv_denom_c = 1.f / denom_c;
+  prepared.shoulder_k = (clip_headroom - peak_headroom) * inv_denom_c;
+  float num_omk = ((clip_headroom >= peak_headroom)
+                       ? (peak_headroom * bar_lo_c)
+                       : (peak_headroom - prepared.shoulder_mean * lo_c))
+                  - clip_headroom * bar_hi_c;
+  prepared.shoulder_one_minus_k = num_omk * inv_denom_c;
+
+  prepared.blowout = config.blowout;
+  prepared.saturation = config.saturation;
+  prepared.gamut_to_xyz = config.gamut_to_xyz;
+  prepared.m16_d65_to_target = mul(internal::Invert3x3(config.gamut_to_xyz), internal::M16_D65_TO_XYZ_MAT);
+  return prepared;
+}
+
+// ---------------------------------------------------------------------------
+// 4. Core transform and entry points
+// ---------------------------------------------------------------------------
+
+namespace internal {
+
+// Core transform operating on D65-normalized M16 cones; returns D65 CIE XYZ.
+float3 ApplyCore(float3 m16_in, PreparedConfig config) {
+  // 1. Input sanitization & per-cone M16 grading / shoulder (emergent Bezold-Brucke).
+  float min_in = Min3(m16_in);
+  [branch]
+  if (min_in < 0.f) {
+    float yf_in = dot(YF_AXIS_WEIGHTS, m16_in);
+    m16_in = (yf_in > 0.f) ? ((m16_in - min_in) * (yf_in / max(yf_in - min_in, FLOAT_MIN_NORMAL))) : 0.f;
+  }
+  if (all(m16_in == 0.f)) return 0.f;
+
+  const bool3 pos = m16_in > 0.f;
+  float3 safe_m16 = Select3(pos, m16_in, 1.f.xxx);
+  float3 stops = log2(safe_m16);
+
+  float3 graded_stops = config.contrast * stops;
+  [branch]
+  if ((config.highlight_delta != 0.f && any(stops > 0.f)) || (config.shadow_delta != 0.f && any(stops < 0.f))) {
+    float3 grade_ramp = LogNormalRampFromMean(
+        abs(stops), GRADE_INV_MEAN_STOPS.xxx, GRADE_MEAN_STOPS.xxx, GRADE_LOG2_SCALE, GRADE_HALF_SIGMA);
+    graded_stops += Select3(stops >= 0.f, config.highlight_delta.xxx, config.shadow_delta.xxx) * grade_ramp;
+  }
+  [branch]
+  if (config.flare > 0.f && any(stops < 0.f)) {
+    graded_stops -= LogNormalRampFromMean(
+        -stops, config.flare_inv_mean.xxx, config.flare_mean.xxx, GRADE_LOG2_SCALE, GRADE_HALF_SIGMA);
+  }
+
+  if (all(pos) && all(graded_stops >= config.clip_stops)) return config.peak * D65_XYZ;
+
+  float3 highlight_compression;
+  float3 m16_out = Select3(
+      pos,
+      ApplyHighlightShoulder(
+          graded_stops, config.peak_over_anchor, config.clip_stops,
+          config.shoulder_mean, config.shoulder_inv_mean,
+          config.shoulder_log2_scale, config.shoulder_half_sigma,
+          config.shoulder_k, config.shoulder_one_minus_k, highlight_compression),
+      0.f.xxx);
+
+  float yf_out = dot(YF_AXIS_WEIGHTS, m16_out);
+  if (yf_out <= 0.f) return 0.f;
+  float axis = yf_out * config.anchor_over_peak;
+  if (axis >= 1.f) return config.peak * D65_XYZ;
+
+  // Cube-root opponent offset around Yf in M16 with zero-cost analytic shoulder blowout.
+  float inv_yf_out = 1.f / max(yf_out, FLOAT_MIN_NORMAL);
+  float3 cbrt_m16 = Select3(m16_out > 0.f, pow(max(m16_out * inv_yf_out, 0.f), 1.f / 3.f), 0.f.xxx);
+  float chroma_gain = config.saturation * (1.f - config.blowout * dot(YF_AXIS_WEIGHTS, highlight_compression));
+  float3 d = chroma_gain * (cbrt_m16 - 1.f);
+  if (Max3(abs(d)) <= 1e-7f) {
+    return (axis * config.peak) * D65_XYZ;
+  }
+
+  // 2. Unified 6-face Yf-preserving cube-root gamut compression into target
+  // gamut [0, peak]^3. Precomputes the cubic coefficients of
+  // M * (1 + s * d)^3 - dot(W, (1 + s * d)^3) once so Newton runs without
+  // matrix multiplies, decoupling the q = 32 corner-smoothed hull from the
+  // asymmetric p = 16 in-gamut / p = 8 out-of-gamut thresholdless roll-off.
+  float3 target_rgb = 0.f;
+  float final_s = 1.f;
+  float inv_denom_final = 1.f;
+  bool reconstructed = false;
+  if (PHOTOPIC_DRT_GAMUT_COMPRESSION_STRENGTH > 0.f) {
+    float hi_weight = axis / (1.f - axis);
+    // Keep all cones non-negative: 1 + s * d >= 0.
+    float min_d = Min3(d);
+    float s_cap = (min_d < -1e-6f) ? min(16.f, -1.f / min_d) : 16.f;
+
+    float3 d2 = d * d;
+    float w1 = 3.f * dot(YF_AXIS_WEIGHTS, d);
+    float w2 = 3.f * dot(YF_AXIS_WEIGHTS, d2);
+    float3 a1 = 3.f * mul(config.m16_d65_to_target, d) - w1;
+    float3 a2 = 3.f * mul(config.m16_d65_to_target, d2) - w2;
+
+    // 2nd-order face-intersection seed along the cube-root opponent ray.
+    float3 sc0 = Select3(a1 >= 0.f, hi_weight.xxx, (-1.f).xxx);
+    float3 qa = sc0 * a2 - w2;
+    float3 qb = sc0 * a1 - w1;
+    float3 denom_q = qb + sqrt(max(qb * qb + 4.f * qa, 0.f));
+    float3 s_face = Select3(denom_q > 1e-12f, 2.f / denom_q, s_cap.xxx);
+    float s = clamp(Min3(s_face), 1e-6f, s_cap);
+
+    // Safeguarded Newton on sqrt(||face_distance||_32) == 1 and thresholdless
+    // asymmetric roll-off (p = 16 in-gamut, p = 8 out-of-gamut; skipped for
+    // s >= 3 where compressed_s rounds to 1.0 in float32).
+    [branch]
+    if (s < 3.f) {
+      float3 d3 = d2 * d;
+      float w3 = dot(YF_AXIS_WEIGHTS, d3);
+      float3 a3 = mul(config.m16_d65_to_target, d3) - w3;
+
+      float lo = 0.f;
+      float hi = s_cap;
+      bool has_hi = false;
+      [loop]
+      for (int i = 0; i < 3; ++i) {
+        float3 q = s * (s * (s * a3 + a2) + a1);
+        float3 dq = s * (s * (3.f * a3) + 2.f * a2) + a1;
+        float den = s * (s * (s * w3 + w2) + w1) + 1.f;
+        float dden = s * (s * (3.f * w3) + 2.f * w2) + w1;
+        float inv_den = 1.f / den;
+
+        float3 sc = Select3(q >= 0.f, hi_weight.xxx, (-1.f).xxx);
+        float3 fd_raw = max(q * sc, 0.f);
+        float mx_raw = max(Max3(fd_raw), 1e-12f);
+        float3 u = fd_raw / mx_raw;
+        float3 u2 = u * u;
+        float3 u4 = u2 * u2;
+        float3 u8 = u4 * u4;
+        float3 u16 = u8 * u8;
+        float sum_p32 = max(dot(u16, u16), FLOAT_MIN_NORMAL);
+        float norm_p32 = pow(sum_p32, 1.f / 32.f);
+        float dist = (mx_raw * inv_den) * norm_p32;
+        float3 d_raw = (dq - (dden * inv_den) * q) * sc;
+        float ddist = dot((u16 * u8) * (u4 * u2 * u), d_raw) * (inv_den * norm_p32 / sum_p32);
+
+        if (abs(dist - 1.f) <= 1e-5f || (s >= s_cap && dist < 1.f)) break;
+
+        float s_cand = s - 2.f * (dist - sqrt(dist)) / max(ddist, 1e-12f);
+        if (dist < 1.f) {
+          lo = max(lo, s);
+          if (ddist > 1e-6f) {
+            s = has_hi
+                    ? ((s_cand >= lo && s_cand <= hi) ? s_cand : 0.5f * (lo + hi))
+                    : min(s_cand, min(s * 2.f, s_cap));
+          } else {
+            s = has_hi ? 0.5f * (lo + hi) : min(s * 1.5f, s_cap);
+          }
+        } else {
+          hi = min(hi, s);
+          has_hi = true;
+          s = (ddist > 1e-6f && s_cand >= lo && s_cand <= hi) ? s_cand : 0.5f * (lo + hi);
+        }
+        s = clamp(s, 1e-6f, s_cap);
+      }
+
+      // Overflow- and underflow-safe form of r / (1 + r^16 / (0.5 + r^8))^(1/8) in s = 1 / r.
+      // Three nested sqrt() compute the 1/8th power without log2/exp2.
+      float compressed_s = s;
+      if (s >= 0.02f) {
+        float inv_m = 1.f / max(s, 1.f);
+        float2 t2 = float2(inv_m, s * inv_m);
+        t2 *= t2;
+        float2 t4 = t2 * t2;
+        float2 t8 = t4 * t4;
+        float roll_denom = 0.5f * t8.y * t8.y + t8.x * t8.y;
+        compressed_s = sqrt(sqrt(sqrt(roll_denom / (t8.x * t8.x + roll_denom))));
+      }
+      final_s = lerp(1.f, compressed_s, (float)(PHOTOPIC_DRT_GAMUT_COMPRESSION_STRENGTH));
+
+      // Reconstruct target RGB from the precomputed cubic: M * ps / D = 1 + Q / D.
+      if (PHOTOPIC_DRT_GAMUT_COMPRESSION_STRENGTH == 1.f || final_s <= s_cap) {
+        inv_denom_final = 1.f / (final_s * (final_s * (final_s * w3 + w2) + w1) + 1.f);
+        float3 q_final = final_s * (final_s * (final_s * a3 + a2) + a1);
+        target_rgb = (axis * config.peak) * (q_final * inv_denom_final + 1.f);
+        reconstructed = true;
+      }
+    }
+  }
+  if (!reconstructed) {
+    float3 v_final = max(1.f + final_s * d, 0.f);
+    float3 ps_final = v_final * v_final * v_final;
+    inv_denom_final = 1.f / dot(YF_AXIS_WEIGHTS, ps_final);
+    target_rgb = (axis * config.peak * inv_denom_final) * mul(config.m16_d65_to_target, ps_final);
+  }
+
+  // 3. Hellwig et al. (2022) CAM16-HK luminance compensation (headroom-capped to peak).
+  if (PHOTOPIC_DRT_HK_COMPENSATION_STRENGTH > 0.f && final_s < 0.9995f) {
+    float max_rgb = Max3(target_rgb);
+    [branch]
+    if (max_rgb < config.peak * 0.9999f) {
+      float hk_ratio = ComputeHKLuminanceRatio(
+          max(1.f + d, 0.f), max(1.f + final_s * d, 0.f), inv_denom_final, max(yf_out * config.anchor_out, 1e-4f));
+      float desired_boost = max(hk_ratio - 1.f, 0.f)
+                            * (float)(PHOTOPIC_DRT_HK_COMPENSATION_STRENGTH);
+      if (desired_boost > 0.f) {
+        float headroom = config.peak / max(max_rgb, 1e-12f) - 1.f;
+        target_rgb *= 1.f + (desired_boost * headroom) / (desired_boost + headroom);
+      }
+    }
+  }
+  return mul(config.gamut_to_xyz, clamp(target_rgb, 0.f, config.peak));
+}
+
+}  // namespace internal
+
+// Entry points: scene-linear in, display-linear out, diffuse-white-relative
+// (1.0 = diffuse white, config.peak = peak white).
+//   - ApplyBT709 / ApplyBT2020: D65 linear RGB in and out.
+//   - ApplyAP1: D60 ACEScg/AP1 in and out (Bradford-adapted to D65 internally).
+// For per-pixel use, call PrepareConfig(config) once per frame/dispatch (or
+// pass PreparedConfig via cbuffer). The Config overloads prepare inline:
+//   photopic_drt::Config cfg = photopic_drt::CreateConfig(peak_nits / diffuse_white_nits);
+//   cfg.gamut_to_xyz = photopic_drt::gamut::DCI_P3;
+//   float3 out_rgb = photopic_drt::ApplyBT709(in_rgb, cfg);
+float3 ApplyBT709(float3 bt709, PreparedConfig config) {
+  float3 m16_in = mul(internal::BT709_TO_M16_D65_MAT, bt709 * config.exposure_over_anchor_in);
+  return mul(internal::XYZ_TO_BT709_MAT, internal::ApplyCore(m16_in, config));
+}
+
+float3 ApplyBT2020(float3 bt2020, PreparedConfig config) {
+  float3 m16_in = mul(internal::BT2020_TO_M16_D65_MAT, bt2020 * config.exposure_over_anchor_in);
+  return mul(internal::XYZ_TO_BT2020_MAT, internal::ApplyCore(m16_in, config));
+}
+
+float3 ApplyAP1(float3 ap1, PreparedConfig config) {
+  float3 m16_in = mul(internal::AP1_TO_M16_D65_MAT, ap1 * config.exposure_over_anchor_in);
+  return mul(internal::XYZ_D65_TO_AP1_MAT, internal::ApplyCore(m16_in, config));
+}
+
+float3 ApplyBT709(float3 bt709, Config config) {
+  return ApplyBT709(bt709, PrepareConfig(config));
+}
+
+float3 ApplyBT2020(float3 bt2020, Config config) {
+  return ApplyBT2020(bt2020, PrepareConfig(config));
+}
+
+float3 ApplyAP1(float3 ap1, Config config) {
+  return ApplyAP1(ap1, PrepareConfig(config));
+}
+
+}  // namespace photopic_drt
+
+#endif  // PHOTOPIC_DRT_HLSLI_

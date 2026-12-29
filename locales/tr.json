@@ -221,7 +221,7 @@
     "setting.hdr_mode.label": "HDR çıkışı",
     "setting.hdr_mode.about": "Otomatik, doğal HDR için Windows'u izler. Açık, SDR'yi de referans beyazında gösterir. Doğal HDR için oyunu yeniden başlatın.",
     "setting.hdr_tonemap.label": "HDR ton eşleme",
-    "setting.hdr_tonemap.about": "Oyun özgün görünümü korur. RenoDX kanalları, RenoDRT parlaklığı eşler. PsychoV algısal, ACES sinematiktir. Nötr parlak alanları yumuşatır.",
+    "setting.hdr_tonemap.about": "Oyun özgün görünümü korur. PhotopicDRT, Vanilla+ ve PsychoV sahnenin tüm aralığını ekrana eşler. Nötr yalnızca parlak alanları yumuşatır.",
     "setting.hdr_peak.label": "HDR zirvesi (nit)",
     "setting.hdr_peak.about": "Otomatik, mevcut ekranı kullanır. Windows'un yanlış bildirdiği tepe parlaklığını düzeltin.",
     "setting.hdr_game_white.label": "Sahne beyazı (nit)",

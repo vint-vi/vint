@@ -549,9 +549,9 @@ impl HostHeap {
         let strides = table("element strides by view heap slot");
         let shifts = table("raw view shifts by view heap slot").map(|(buffer, gpu, data)| {
             (
-                buffer,
+                buffer.clone(),
                 gpu,
-                std::sync::Arc::new(Shifts::new(data as *mut u32)),
+                std::sync::Arc::new(Shifts::new(data as *mut u32, buffer)),
             )
         });
         // A view heap: [0, count) the title's, `title_null` null, the single
@@ -643,6 +643,12 @@ impl HostHeap {
         );
         if !sampler {
             let shifts = h.shifts.as_ref().map(|s| s.2.clone());
+            // The uncapped heap has slots where the settings go.
+            if let Some(table) = &shifts
+                && size as usize <= crate::hdr::tone::AT
+            {
+                crate::hdr::tone::register(table);
+            }
             super::stage::use_region(
                 &h.heap,
                 h.cpu,
@@ -2837,6 +2843,8 @@ pub(crate) struct Shifts {
     card: *mut u32,
     /// The shift each dword holds (0, 4, 8 or 12: `raw_window`).
     held: Box<[std::sync::atomic::AtomicU8]>,
+    /// The buffer `card` maps, alive as long as this is.
+    _buffer: Option<ID3D12Resource>,
 }
 // SAFETY: the mapping stands for the run; a slot's dword has one writer at a
 // time ([`write_shift`]).
@@ -2862,11 +2870,26 @@ impl Shifts {
     }
 
     /// Over the table mapped at `card`: `SLOT_STRIDES_COUNT` dwords of zero.
-    fn new(card: *mut u32) -> Self {
+    fn new(card: *mut u32, buffer: ID3D12Resource) -> Self {
         let held = (0..vint_shader::emit::SLOT_STRIDES_COUNT)
             .map(|_| std::sync::atomic::AtomicU8::new(0))
             .collect();
-        Self { card, held }
+        Self {
+            card,
+            held,
+            _buffer: Some(buffer),
+        }
+    }
+
+    /// Stores `words` from dword `at`, past every heap's slots
+    /// (`crate::hdr::tone`), so no view's shift is there.
+    pub(crate) fn write_tail(&self, at: usize, words: &[u32]) {
+        assert!(at >= 1_000_000 && at + words.len() < self.held.len());
+        for (i, &word) in words.iter().enumerate() {
+            // SAFETY: inside the mapping, as above. A shader that reads while
+            // we write sees each dword old or new.
+            unsafe { self.card.add(at + i).write_volatile(word) };
+        }
     }
 }
 
@@ -2912,6 +2935,7 @@ fn staged_shifts_never_truncate_or_classify_other_views_as_raw() {
         held: (0..2)
             .map(|_| std::sync::atomic::AtomicU8::new(0))
             .collect(),
+        _buffer: None,
     };
     for value in [
         0,

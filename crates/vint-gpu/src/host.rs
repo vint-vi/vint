@@ -17650,6 +17650,7 @@ impl Host {
         let p = presenter.as_mut()?;
         p.native.drain();
         let change = p.follow.check(p.hwnd);
+        crate::hdr::tone::publish();
         // A live switch from an SDR start can show SDR at paper white.
         // Native scene detail requires the game to have supplied HDR.
         let format = if p.follow.current().is_some_and(|(hdr, _)| hdr) {

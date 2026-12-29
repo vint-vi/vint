@@ -221,7 +221,7 @@
     "setting.hdr_mode.label": "HDR-Ausgabe",
     "setting.hdr_mode.about": "Auto folgt Windows bei nativem HDR. Ein zeigt auch SDR in Referenzweiß. Für natives HDR das Spiel neu starten.",
     "setting.hdr_tonemap.label": "HDR-Tonemapper",
-    "setting.hdr_tonemap.about": "Spiel behält den Look bei. RenoDX regelt Kanäle, RenoDRT die Leuchtdichte. PsychoV ist wahrnehmungsbasiert, ACES filmisch. Neutral mildert Spitzen.",
+    "setting.hdr_tonemap.about": "Spiel behält den Look bei. PhotopicDRT, Vanilla+ und PsychoV bilden den vollen Szenenumfang auf den Bildschirm ab. Neutral mildert nur Spitzen.",
     "setting.hdr_peak.label": "HDR-Spitze (Nits)",
     "setting.hdr_peak.about": "Auto nutzt den aktuellen Bildschirm. Hier lässt sich ein falscher Windows-Spitzenwert korrigieren.",
     "setting.hdr_game_white.label": "Szenenweiß (Nits)",

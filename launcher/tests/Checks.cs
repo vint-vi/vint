@@ -498,10 +498,12 @@ namespace Vint.Launcher.Tests
             foreach (var mapper in Option.ByKey["HdrMapper"].Values)
             {
                 var hdr = new LaunchPlan(store, new Values(defaults) { ["HdrMapper"] = mapper, ["HdrPeak"] = "600" }, hw);
-                Assert(hdr.Env["VINT_HDR"] == "auto" && hdr.Game["hdr_tonemap"] == mapper.ToLowerInvariant()
+                Assert(hdr.Env["VINT_HDR"] == "auto" && hdr.Game["hdr_tonemap"] == GameLink.ToGame("HdrMapper", mapper)
                     && hdr.Env["VINT_HDR_MAX_NITS"] == "600" && hdr.Game["hdr_game_white"] == "203"
-                    && hdr.Game["hdr_ui_white"] == "200", "HDR values " + mapper);
+                    && hdr.Game["hdr_ui_white"] == "203", "HDR values " + mapper);
             }
+            foreach (var (saved, token) in new[] { ("RenoDX", "photopic"), ("RenoDRT", "photopic"), ("ACES", "vanilla plus") })
+                Assert(GameLink.ToGame("HdrMapper", Option.ByKey["HdrMapper"].Read(saved)) == token, "Saved tone mapper " + saved);
             var calibration = new LaunchPlan(store, new Values(defaults) { ["Extra"] = "VINT_HDR_MAX_NITS=742" }, hw);
             Assert(calibration.Env["VINT_HDR_MAX_NITS"] == "742" && calibration.Game["hdr_peak"] == "default", "Custom HDR peak.");
             var dir = Path.Combine(store.Data, title.Id);

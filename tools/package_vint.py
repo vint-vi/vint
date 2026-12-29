@@ -46,7 +46,6 @@ LAUNCHER = (
     'optiscaler/Licenses/DirectX_LICENSE.txt', 'optiscaler/Licenses/FidelityFX_v1_LICENSE.md',
     'optiscaler/Licenses/FidelityFX_v2_LICENSE.md', 'optiscaler/Licenses/XeSS_LICENSE.txt',
     'optiscaler/plugins/LICENSE-MFGUnlocker.txt',
-    'vise-patched/README.txt', 'vise-patched/vise-core.patch', 'vise-patched/vise-menu.patch',
 )
 
 

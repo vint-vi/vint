@@ -442,9 +442,10 @@ namespace Vint.Launcher.Tests
             {
                 var selected = new Values(defaults) { ["FsrVersion"] = superResolution, ["FrameGen"] = generation };
                 var plan = new LaunchPlan(store, selected, Radeon());
-                Assert(!plan.Env.ContainsKey("VINT_FG_SCHEDULER"), "Immediate scheduler by default.");
-                selected["FgScheduler"] = "Smooth";
-                Assert(new LaunchPlan(store, selected, Radeon()).Env["VINT_FG_SCHEDULER"] == "smooth", "Smooth FSR scheduler.");
+                Assert(plan.Env["VINT_FG_SCHEDULER"] == "smooth" && plan.Game["frame_pacing"] == "smooth", "Smooth scheduler by default.");
+                selected["FgScheduler"] = "Immediate";
+                var immediate = new LaunchPlan(store, selected, Radeon());
+                Assert(immediate.Env["VINT_FG_SCHEDULER"] == "immediate" && immediate.Game["frame_pacing"] == "immediate", "Immediate reaches the runner and F10.");
                 selected["FgScheduler"] = "Smooth+";
                 var plus = new LaunchPlan(store, selected, Radeon());
                 Assert(plus.Env["VINT_FG_SCHEDULER"] == "smooth+" && plus.Game["frame_pacing"] == "smooth+", "Smooth+ reaches the runner and F10.");
@@ -523,7 +524,7 @@ namespace Vint.Launcher.Tests
                 .Replace("frame_gen = off", "frame_gen = fsr 4 2x")
                 .Replace("hdr_tonemap = game", "hdr_tonemap = psychov")
                 .Replace("hdr_peak = auto", "hdr_peak = 800")
-                .Replace("frame_pacing = immediate", "frame_pacing = smooth")
+                .Replace("frame_pacing = smooth", "frame_pacing = immediate")
                 .Replace("fg_reserve = off", "fg_reserve = on")
                 .Replace("motion_blur = default", "motion_blur = off").Replace("upscaler_mode = native","upscaler_mode = quality"));
             game = new GameSettings(store.Data, title);
@@ -532,9 +533,9 @@ namespace Vint.Launcher.Tests
             Assert(imported["FrameRate"] == "117" && new LaunchPlan(store, imported, hw).Game["frame_rate"] == "117",
                 "Preserve a custom output cap with a simultaneous generation change.");
             Assert(imported["HdrMapper"] == "PsychoV" && imported["HdrPeak"] == "800", "Import live HDR preferences.");
-            Assert(imported["FgScheduler"] == "Smooth", "Import live frame pacing.");
+            Assert(imported["FgScheduler"] == "Immediate", "Import live frame pacing.");
             Assert(imported["FgReserve"] == "On", "Import an F10 pacing experiment change.");
-            var originals = new LaunchPlan(store, new Values(imported) { ["FrameGen"] = "Off" }, hw);
+            var originals = new LaunchPlan(store, new Values(imported) { ["FrameGen"] = "Off", ["FgScheduler"] = "Smooth" }, hw);
             Assert(originals.Game["frame_pacing"] == "smooth" && originals.Env["VINT_FG_SCHEDULER"] == "smooth", "Smooth without generation.");
             Assert(imported["FrameGen"] == "FSR 4 2x" && new LaunchPlan(store, imported, hw).Game["frame_gen"] == "fsr 4 2x", "F10 FSR 4 choice reaches the next launch.");
             Assert(imported["Resolution"] == "720p" && imported["UpscaleQuality"] == "Quality" && imported["D_motion_blur"] == "off", "Per-setting launcher precedence.");

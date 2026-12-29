@@ -89,7 +89,7 @@ namespace Vint.Launcher
             if (s["DsHaptics"] != "Auto") e["VINT_DS_HAPTICS"] = On("DsHaptics") ? "1" : "0";
             if (s["DsTouchpad"] != "Off") e["VINT_DS_TOUCHPAD"] = s["DsTouchpad"].ToLowerInvariant();
 
-            if (s["FgScheduler"].StartsWith("Smooth")) e["VINT_FG_SCHEDULER"] = GameLink.ToGame("FgScheduler", s["FgScheduler"]);
+            e["VINT_FG_SCHEDULER"] = GameLink.ToGame("FgScheduler", s["FgScheduler"]);
             if (On("FgReserve")) e["VINT_FG_RESERVE"] = "1";
             if (On("AntiLag") && (Generation == "Off" || fsrGeneration)) e["VINT_ANTILAG2"] = "1";
             g["anti_lag"] = e.ContainsKey("VINT_ANTILAG2") ? "on" : "off";
@@ -265,7 +265,7 @@ namespace Vint.Launcher
                 Arguments += " --card-budget " + cardBudget;
 
             var xe = e["VINT_XESS_FG"];
-            g["frame_pacing"] = e["VINT_FG_SCHEDULER"] is "smooth" or "smooth+" ? e["VINT_FG_SCHEDULER"] : "immediate";
+            g["frame_pacing"] = e["VINT_FG_SCHEDULER"] is "immediate" or "smooth+" ? e["VINT_FG_SCHEDULER"] : "smooth";
             g["fg_reserve"] = e["VINT_FG_RESERVE"] == "1" ? "on" : "off";
             var fg = e["VINT_FRAME_GENERATION"];
             // The F10 line selects the provider family. Auto follows a specific

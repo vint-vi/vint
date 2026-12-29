@@ -129,9 +129,9 @@ fn mode() -> u8 {
 
 fn launch(value: Option<&str>) -> u8 {
     match value {
-        Some("smooth") => SMOOTH,
+        Some("immediate") => 0,
         Some("smooth+") => PLUS,
-        _ => 0,
+        _ => SMOOTH,
     }
 }
 
@@ -353,7 +353,7 @@ mod tests {
     #[test]
     fn launch_modes() {
         for (value, expected) in [
-            (None, 0),
+            (None, SMOOTH),
             (Some("immediate"), 0),
             (Some("smooth"), SMOOTH),
             (Some("smooth+"), PLUS),

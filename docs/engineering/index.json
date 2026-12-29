@@ -3159,12 +3159,10 @@
       "kind": "runbook",
       "revision": "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a",
       "tags": [
-        "GitHub Actions",
         "Windows",
         "releases",
         "packaging",
         "SHA-256",
-        "CI",
         "automatic updates",
         "launcher",
         "rollback"
@@ -3178,7 +3176,7 @@
         "VENDORED",
         "RunnerAsset",
         "RunnerUpdate",
-        "GitHubReleases",
+        "ReleaseFeed",
         "AutoUpdate",
         "CheckRunnerAsync"
       ],
@@ -3190,7 +3188,8 @@
       ],
       "switches": [
         "VINT_BUILD_VERSION",
-        "VINT_RELEASE"
+        "VINT_RELEASE",
+        "VINT_RELEASE_TOKEN_FILE"
       ],
       "related": [
         "runtime",
@@ -3201,20 +3200,20 @@
         "tools/fetch_runtime.py": "",
         "tools/package_vint.py": "",
         "apps/vint/build.rs": "",
-        ".github/workflows/windows.yml": "",
+        "tools/release.py": "",
         "tools/kb.py": "",
+        "tools/build_vint.py": "",
         "launcher/Shell.xaml.cs": "",
         "launcher/Updates.cs": "",
-        "launcher/GitHubReleases.cs": "",
+        "launcher/ReleaseFeed.cs": "",
         "launcher/RunnerUpdate.cs": "",
         "crates/vint-gpu/src/hdr/tone.rs": "",
         "launcher/Preferences.cs": "",
         "launcher/tests/Updates.cs": ""
       },
       "references": [
-        "https://github.com/vint-vi/vint/releases",
-        "https://docs.github.com/en/rest/releases/releases#get-the-latest-release",
-        "https://docs.github.com/en/rest/releases/assets#get-a-release-asset"
+        "https://git.gtahub.st/user/settings/applications",
+        "https://git.gtahub.st/vint/vint/releases"
       ]
     },
     {
@@ -4041,8 +4040,7 @@
         "CPU",
         "D3D12",
         "replay",
-        "regression",
-        "CI"
+        "regression"
       ],
       "symbols": [
         "workload::cpu",
@@ -4103,7 +4101,7 @@
       ],
       "sources": {
         "tools/workload.py": "",
-        ".github/workflows/windows.yml": "",
+        "tools/release.py": "",
         "crates/vint-core/src/policy.rs": "",
         "crates/vint-gpu/src/workload.rs": "",
         "crates/vint-gpu/src/descriptor.rs#L885": "pub(crate) fn exercise_shapes() {",

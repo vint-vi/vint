@@ -3,7 +3,7 @@ id: "workload"
 title: "Automated CPU and offscreen D3D12 workload"
 kind: "runbook"
 revision: "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a"
-tags: ["benchmark","renderer","CPU","D3D12","replay","regression","CI"]
+tags: ["benchmark","renderer","CPU","D3D12","replay","regression"]
 symbols: ["workload::cpu","workload::dispatch","workload::native_gather","synthetic_gathers","native_constants_device_replay","probe_worklist","native_owner_roundtrip","exercise_shapes","exercise_copy_runs","exercise_uploads","bound_split","Host::execute","VINT_WORKLOAD_SAMPLES","synthetic_temporal","synthetic_masks","synthetic_luminance","synthetic_radiance","synthetic_blur","native_compact_temporal","native_compact_masks","native_compact_gathers","synthetic_reconstruction","synthetic_disocclusion","native_tile_order_temporal","native_tile_order_masks","synthetic_products","synthetic_ray_classes","native_plane_pair_bitwise","native_panel_source_bitwise","native_panel_upload_bitwise"]
 ---
 
@@ -16,7 +16,7 @@ python -B tools/workload.py
 python -B tools/workload.py --gpu
 ```
 
-The default runs CPU checks. Add `--gpu` for the complete suite on a hardware D3D12 adapter with enhanced barriers. It never opens a game window. [Windows CI](../../.github/workflows/windows.yml) runs a one-sample CPU check with its existing test binary. There is no timing threshold in CI.
+The default runs CPU checks. Add `--gpu` for the complete suite on a hardware D3D12 adapter with enhanced barriers. It never opens a game window. [Release checks](../../tools/release.py) run a one-sample CPU check with the existing test binary and no timing threshold.
 
 The runner builds the locked `vint-gpu` library tests with the bench feature and the iterate profile. It locates the exact executable from Cargo's JSON output. Each case runs in a separate process with a fresh working directory, `VINT_CACHE_DIR`, `VINT_DATA_DIR` and temporary storage under a [checked](../../crates/vint-core/src/policy.rs) system temporary folder. Inherited `VINT_*` switches are removed. The runner sets `VINT_WORKLOAD_SAMPLES` and the listed case overrides. A failed check, missing test, missing sample, device failure or 60-second test timeout fails the command. The timeout excludes compilation. A requested GPU check cannot silently fall back to a CPU-only result.
 

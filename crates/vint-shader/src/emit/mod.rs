@@ -99,7 +99,6 @@
 mod bitcode;
 pub use bitcode::opt::v9::runtime_v9_counts;
 pub use bitcode::opt::deferred::with_deferred_level;
-pub use bitcode::opt::light_records::with_light_records;
 pub use bitcode::opt::light_rows::with_light_rows;
 pub use bitcode::opt::mesh_constants::with_mesh_constants;
 pub use bitcode::opt::placement::lighting_kernel_placed;

@@ -135,7 +135,6 @@ namespace Vint.Launcher
             else if (s["NativeMarch"] == "Shared depth") e["VINT_NATIVE_MARCH"] = "5";
             else if (s["NativeMarch"] == "Shared depth + slices") e["VINT_NATIVE_MARCH"] = "6";
             if (On("NativeDisocclusion")) e["VINT_NATIVE_DISOCCLUSION"] = "1";
-            if (On("NativeBentAO")) e["VINT_NATIVE_BENT_AO"] = "1";
             if (On("NativeMeshRows")) e["VINT_NATIVE_MESH_ROWS"] = "1";
             if (On("NativeMeshAllocation")) e["VINT_NATIVE_MESH_ALLOCATION"] = "1";
             else if (s["NativeMeshAllocation"] == "Early exports") e["VINT_NATIVE_MESH_ALLOCATION"] = "2";
@@ -150,8 +149,7 @@ namespace Vint.Launcher
             if (On("NativeShadows")) e["VINT_NATIVE_SHADOWS"] = "1";
             if (On("NativeTiled")) e["VINT_NATIVE_TILED"] = "1";
             if (On("NativePlacement")) e["VINT_NATIVE_PLACEMENT"] = "1";
-            if (On("NativeLightRecords")) e["VINT_NATIVE_LIGHT_RECORDS"] = "1";
-            else if (s["NativeLightRecords"] == "Grouped reads") e["VINT_NATIVE_LIGHT_ROWS"] = "1";
+            if (s["NativeLightRecords"] == "Grouped reads") e["VINT_NATIVE_LIGHT_ROWS"] = "1";
             else if (s["NativeLightRecords"] == "Include planes") e["VINT_NATIVE_LIGHT_ROWS"] = "3";
             if (On("NativeResolved")) e["VINT_NATIVE_RESOLVED"] = "1";
             else if (s["NativeResolved"] == "Constant offsets") e["VINT_NATIVE_RESOLVED"] = "3";

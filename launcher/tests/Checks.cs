@@ -199,9 +199,9 @@ namespace Vint.Launcher.Tests
                 && new LaunchPlan(store, defaults, new Hardware { Vram = 20 }).Env["VINT_ALIAS_SHARE"] == "0"
                 && !new LaunchPlan(store, defaults, new Hardware { Vram = 12 }).Env.ContainsKey("VINT_ALIAS_SHARE"),
                 "16 GB cards share, larger cards stay separate, smaller cards retain budget detection.");
-            var labOnly = new Values(defaults) { ["Extra"] = "VINT_ALIAS_PACK=1;VINT_MESH_TRIM=1;VINT_MESH_PACK=1" };
+            var labOnly = new Values(defaults) { ["Extra"] = "VINT_MESH_TRIM=1;VINT_MESH_PACK=1" };
             var normal = new LaunchPlan(store, labOnly, card16).Env;
-            Assert(!normal.ContainsKey("VINT_ALIAS_PACK") && !normal.ContainsKey("VINT_MESH_PACK")
+            Assert(!normal.ContainsKey("VINT_MESH_PACK")
                 && !normal.ContainsKey("VINT_MESH_TRIM") && normal["VINT_ALIAS_SHARE"] == "1",
                 "Developer packing trials stay out of desktop settings.");
             string separate;
@@ -210,7 +210,7 @@ namespace Vint.Launcher.Tests
                 "Memory sharing can be disabled alongside lighting.");
             Assert(Preferences.TrySeparateMemory(separate, out removeTrial, out restoredExtra) && removeTrial && restoredExtra == trial,
                 "Restoring sharing preserves lighting and custom switches.");
-            foreach (var custom in new[] { "VINT_ALIAS_SHARE=1", "vint_alias_share = 1", "VINT_ALIAS_PACK=1", separate + ";VINT_ALIAS_SHARE=0" })
+            foreach (var custom in new[] { "VINT_ALIAS_SHARE=1", "vint_alias_share = 1", separate + ";VINT_ALIAS_SHARE=0" })
                 Assert(!Preferences.TrySeparateMemory(custom, out removeTrial, out restoredExtra) && restoredExtra == custom,
                     "Preserve custom and conflicting alias switches.");
             var earlier = trial.Replace("VINT_RT_RECORD_BATCH=1;", "").Replace("SIBLINGS=2", "SIBLINGS=1")
@@ -334,7 +334,6 @@ namespace Vint.Launcher.Tests
             VerifyNativeOption("NativeMarch", "VINT_NATIVE_MARCH", "Shared depth", "5");
             VerifyNativeOption("NativeMarch", "VINT_NATIVE_MARCH", "Shared depth + slices", "6");
             VerifyNativeOption("NativeDisocclusion", "VINT_NATIVE_DISOCCLUSION");
-            VerifyNativeOption("NativeBentAO", "VINT_NATIVE_BENT_AO");
             VerifyNativeOption("NativeMeshRows", "VINT_NATIVE_MESH_ROWS");
             VerifyNativeOption("NativeMeshAllocation", "VINT_NATIVE_MESH_ALLOCATION");
             VerifyNativeOption("NativeMeshAllocation", "VINT_NATIVE_MESH_ALLOCATION", "Early exports", "2");
@@ -349,7 +348,10 @@ namespace Vint.Launcher.Tests
             VerifyNativeOption("NativeShadows", "VINT_NATIVE_SHADOWS");
             VerifyNativeOption("NativeTiled", "VINT_NATIVE_TILED");
             VerifyNativeOption("NativePlacement", "VINT_NATIVE_PLACEMENT");
-            VerifyNativeOption("NativeLightRecords", "VINT_NATIVE_LIGHT_RECORDS");
+            var retired = Preferences.Load("NativeLightRecords=On\nNativeBentAO=On");
+            Assert(retired["NativeLightRecords"] == "Off"
+                && !new LaunchPlan(store, retired, card16).Env.Keys.Any(k => k is "VINT_NATIVE_LIGHT_ROWS" or "VINT_NATIVE_BENT_AO"),
+                "Retired shader passes stay off in saved settings.");
             VerifyNativeOption("NativeLightRecords", "VINT_NATIVE_LIGHT_ROWS", "Grouped reads", "1");
             VerifyNativeOption("NativeLightRecords", "VINT_NATIVE_LIGHT_ROWS", "Include planes", "3");
             VerifyNativeOption("NativeResolved", "VINT_NATIVE_RESOLVED");
@@ -384,8 +386,8 @@ namespace Vint.Launcher.Tests
                 ["NativeBind"] = "On", ["NativeDepthTiles"] = "On", ["NativeLighting"] = "On",
                 ["NativeTemporal"] = "On", ["NativeMasks"] = "On",
                 ["NativeCompact"] = "On", ["NativeBlur"] = "On", ["NativeRadiance"] = "On",
-                ["NativeLightRecords"] = "On", ["NativeResolved"] = "On",
-                ["NativeReconstruction"] = "On", ["NativeBentAO"] = "On", ["NativeDisocclusion"] = "On", ["NativeMeshRows"] = "On", ["NativeMeshAllocation"] = "On",
+                ["NativeLightRecords"] = "Grouped reads", ["NativeResolved"] = "On",
+                ["NativeReconstruction"] = "On", ["NativeDisocclusion"] = "On", ["NativeMeshRows"] = "On", ["NativeMeshAllocation"] = "On",
                 ["NativeMarch"] = "On", ["NativeLuminance"] = "On", ["NativeShadows"] = "On", ["NativeTiled"] = "On",
                 ["NativeGather"] = "On", ["NativeAudit"] = "On", ["Extra"] = trial
             };
@@ -394,8 +396,8 @@ namespace Vint.Launcher.Tests
                 ["VINT_NATIVE_BIND"] = "1", ["VINT_NATIVE_DEPTH_TILES"] = "1", ["VINT_NATIVE_LIGHTING"] = "1",
                 ["VINT_NATIVE_TEMPORAL"] = "1", ["VINT_NATIVE_MASKS"] = "1",
                 ["VINT_NATIVE_COMPACT"] = "1", ["VINT_NATIVE_BLUR"] = "1", ["VINT_NATIVE_RADIANCE"] = "1",
-                ["VINT_NATIVE_LIGHT_RECORDS"] = "1", ["VINT_NATIVE_RESOLVED"] = "1",
-                ["VINT_NATIVE_RECONSTRUCTION"] = "1", ["VINT_NATIVE_BENT_AO"] = "1", ["VINT_NATIVE_DISOCCLUSION"] = "1", ["VINT_NATIVE_MESH_ROWS"] = "1", ["VINT_NATIVE_MESH_ALLOCATION"] = "1",
+                ["VINT_NATIVE_LIGHT_ROWS"] = "1", ["VINT_NATIVE_RESOLVED"] = "1",
+                ["VINT_NATIVE_RECONSTRUCTION"] = "1", ["VINT_NATIVE_DISOCCLUSION"] = "1", ["VINT_NATIVE_MESH_ROWS"] = "1", ["VINT_NATIVE_MESH_ALLOCATION"] = "1",
                 ["VINT_NATIVE_MARCH"] = "1", ["VINT_NATIVE_LUMINANCE"] = "1", ["VINT_NATIVE_SHADOWS"] = "1", ["VINT_NATIVE_TILED"] = "1",
                 ["VINT_NATIVE_GATHER"] = "1", ["VINT_NATIVE_AUDIT"] = "1"
             };

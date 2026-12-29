@@ -54,7 +54,6 @@ namespace Vint.Launcher
             if (Key == "NativeBlur" && value == "On") return "Native";
             if (Key == "NativeMeshAllocation" && value == "On") return "Early allocation";
             if (Key == "NativeResolved" && value == "On") return "View indices";
-            if (Key == "NativeLightRecords" && value == "On") return "Predecode";
             if (Key == "NativeMeshConstants" && value == "On") return "Restore after draw";
             if (Key == "NativeZeroTests" && value == "On") return "Pairs";
             if (Key == "NativeMarch" && value == "On") return "Reuse inputs";
@@ -315,14 +314,13 @@ namespace Vint.Launcher
             Add("NativeBlur", "Alpha transmission blur", "Filter the five 4K transmission levels horizontally and vertically. Wave rounding checks all samples before using an alternative half-precision rounding sequence.", "Off|On|Wave rounding");
             Add("NativeRadiance", "Probe radiance filter", "Use a native shader to filter screen probe lighting at 4K.");
             Add("NativeDisocclusion", "History rejection", "Use a native 4K shader to reject previously hidden pixels and compute history weights from depth, motion and material masks.");
-            Add("NativeBentAO", "Screen-space occlusion", "Use a native 4K shader to evaluate bent normals and occlusion on GPUs with 64-lane waves.");
             Add("NativeMeshRows", "Mesh constant reads", "Combine adjacent constant reads in selected mesh shaders on AMD GPUs. Out-of-range data uses the original reads.");
             Add("NativeMeshAllocation", "Mesh outputs", "Reserve space and export vertices earlier in selected AMD mesh shaders. Merged indices combines triangle writes. Choose Grouped counts to share output counts before vertex transforms in eight more shaders.", "Off|On|Early exports|More shaders|Merged indices|Grouped counts");
             Add("NativeReconstruction", "Ray-march reconstruction", "Reconstruct lighting from the original list of classified tiles using a native shader.");
             Add("NativeShadows", "Checkerboard shadows", "Group aligned light and shadow record reads in the AMD checkerboard pass.");
             Add("NativeTiled", "Tiled material lighting", "Share uniform light data in six tiled lighting shaders on supported AMD GPUs. Descriptor broadcasts only change when the heap workaround is active.");
             Add("NativePlacement", "AMD expression placement", "Move repeated probe calculations closer to their uses on AMD GPUs. Includes native probe specialisation when supported.");
-            Add("NativeLightRecords", "Light record reads", "Group adjacent light fields in six AMD material shaders. Choose Include planes to group all four coefficients of each light plane. Predecode uses an extra compute pass for three shaders.", "Off|Grouped reads|On|Include planes");
+            Add("NativeLightRecords", "Light record reads", "Group adjacent light fields in six AMD material shaders. Choose Include planes to group all four coefficients of each light plane.", "Off|Grouped reads|Include planes");
             Add("NativeResolved", "Resolve shader views", "Prepare view indices once for selected AMD shaders. Choose Direct reads to bind constant data separately when every access fits.", "Off|On|Constant offsets|Constant buffer|Direct reads");
             Add("NativeCompact", "Compact shader bindings", "Pass resource indices directly to native temporal GI, material masks and handwritten final gather. Requires at least one of those shaders.");
             Add("NativeConstants", "Constant buffer cache", "Share matching constant data within a command list. Changes to bindings or GPU writes invalidate reuse.");

@@ -934,7 +934,6 @@ impl Shader {
                 self.mesh_constants(passes);
             }
             self.m.light_rows(self.pixel, passes);
-            self.m.light_records(self.pixel, passes);
             self.resolved_views(passes);
             self.m.deferred_level(passes);
             self.m.hustler_profile(passes);

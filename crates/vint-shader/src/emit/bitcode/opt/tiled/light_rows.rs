@@ -2,7 +2,9 @@
 //! The caller must establish a stable, non-inline raw SRV with byte extent
 //! bias + 512*N, 1 <= N <= 1024, bias in {0,4,8,12}. The original program
 //! stays installed for unknown, aliased, truncated and partial views.
-use super::{Bin, DEAD, Module, Op, V, for_each_operand, pred, rows::Check};
+use super::{
+    Bin, Cast, DEAD, Module, Op, ROOT_CBV_SPACE, SLOT_SHIFTS, V, for_each_operand, pred, rows::Check,
+};
 use crate::emit::{by_hash, shader::RAW_BYTE_LIMIT};
 use std::cell::Cell;
 
@@ -122,6 +124,63 @@ impl Check<'_> {
             load,
             extract,
         })
+    }
+
+    fn light_bits(&self, value: V) -> Option<V> {
+        match *self.op(value)? {
+            Op::Cast(Cast::Bitcast, bits) => Some(bits),
+            _ => None,
+        }
+    }
+
+    fn light_first(&self, value: V) -> Option<V> {
+        let &[source] = self.call(value, "dx.op.waveReadLaneFirst.i32", 118)? else {
+            return None;
+        };
+        Some(source)
+    }
+
+    // Verify the actual handle and the offset decoder independently. A
+    // matching raw address without the A[27] binding is not sufficient.
+    fn light_binding(&self, handle: V, bias: V) -> Option<()> {
+        let &Op::Select(shared, inline, ordinary) = self.op(bias)? else {
+            return None;
+        };
+        let word = self.bin(inline, Bin::Shl, 4)?;
+        let &Op::Cmp(pred::NE, high, zero) = self.op(shared)? else {
+            return None;
+        };
+        if self.k(zero)? != 0
+            || self.bin(high, Bin::LShr, 31)? != word
+            || self.table_word(self.light_bits(word)?, 2, 48)? != (0, 27 * 32)
+        {
+            return None;
+        }
+        let id = self.annotated(handle, &[11, 0])?;
+        let &[index, sampler, varying] = self.call(id, "dx.op.createHandleFromHeap", 218)? else {
+            return None;
+        };
+        let (slot, limit) = self.min(index)?;
+        let &Op::Select(test, direct, other) = self.op(self.light_first(slot).unwrap_or(slot))?
+        else {
+            return None;
+        };
+        if self.0.int_k(sampler) != Some((1, 0))
+            || self.0.int_k(varying) != Some((1, 0))
+            || limit != 999_999
+            || test != shared
+            || self.k(direct)? != 606_783
+            || other != word
+        {
+            return None;
+        }
+        let &Op::Extract(raw, 0) = self.op(self.light_bits(ordinary)?)? else {
+            return None;
+        };
+        let (shifts, at) = self.raw(raw, 1)?;
+        self.root(shifts, &[11, 0], u32::from(SLOT_SHIFTS), ROOT_CBV_SPACE, 0)?;
+        let bounded = self.bin(self.unclamped(at)?, Bin::Shl, 2)?;
+        (self.min(bounded)? == (word, 2_097_151)).then_some(())
     }
 
     // The additional plane records have one address per active light

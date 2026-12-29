@@ -393,10 +393,10 @@ namespace Vint.Launcher.Tests
             Assert(await shell.Flush() && store.Load()["NativeMarch"] == "Shared depth + slices", "Shared depth and slices persist.");
             var lights = ReachExperiment<ComboBox>("NativeLightRecords");
             Assert(lights.SelectedIndex == 0 && lights.Items.Cast<string>().SequenceEqual(
-                new[] { "Off", "Grouped reads", "Predecode", "Include planes" }), "Material light reads default to off.");
+                new[] { "Off", "Grouped reads", "Include planes" }), "Material light reads default to off.");
             lights.SelectedIndex = 1;
             Assert(await shell.Flush() && store.Load()["NativeLightRecords"] == "Grouped reads", "Grouped reads persist.");
-            lights.SelectedIndex = 3;
+            lights.SelectedIndex = 2;
             Assert(await shell.Flush() && store.Load()["NativeLightRecords"] == "Include planes", "Light plane reads persist.");
             var meshReads = ReachExperiment<ComboBox>("NativeMeshConstants");
             Assert(meshReads.SelectedIndex == 0 && meshReads.Items.Cast<string>().SequenceEqual(
@@ -431,7 +431,7 @@ namespace Vint.Launcher.Tests
             Assert(await shell.Flush() && store.Load()["NativeResolved"] == "Constant buffer", "Constant buffer persists.");
             views.SelectedIndex = 4;
             Assert(await shell.Flush() && store.Load()["NativeResolved"] == "Direct reads", "Direct reads persist.");
-            var experiments = new[] { "V9Consolidate", "V9Submission", "V9Bursts", "V9Landing", "V9Geometry", "V9Local", "V9Classified", "V9Materials", "V9Spatial", "V9Glass", "V9Checker", "V9Shadows", "V9Barriers", "V9Profile", "V8Consolidate", "V8Bursts", "V8Detile", "V8Submission", "V8Cleanup", "V8Geometry", "V8Local", "V8Classified", "V8Materials", "V8Spatial", "V8Glass", "V8Checker", "V8Structures", "V8Profile", "V7Submission", "V7Landing", "V7Slots", "V7Indexed", "V7Predictive", "V7Geometry", "V7Probes", "V7Gathers", "V7Opaque", "V7Glass", "V7Resolve", "V7Attribution", "V6Reclaim", "V6Publication", "V6Indexed", "V6Geometry", "V6Probes", "V6Gathers", "V6Opaque", "V6Glass", "V6Resolve", "V6Predictive", "V6Classification", "V6Producers", "V5Submission", "V5Geometry", "V5Resources", "V5Lighting", "V5Structures", "V5Diagnostics", "V5Profile", "V4Geometry", "V4Submission", "V4Lighting", "V4Textures", "V4Streaming", "V4Profile", "V3Profile", "V3Textures", "V3Streaming", "V3Compute", "V3Pacing", "V2Relay", "V2Composition", "V2Buffers", "V2Streaming", "V2Textures", "V2Submission", "V2Pacing", "V2Profile", "RuntimeV1", "FgReserve", "NativeDeferred", "NativePanelSource", "NativePlanePair", "NativeTileOrder", "NativeRayClasses", "NativePanelUpload", "NativeRayRoutes", "HustlerProfiles", "HustlerProbe", "HustlerConstants", "HustlerCounters", "HustlerGI", "HustlerReflections", "NativeProducts", "NativeSharedGeometry", "NativeBind", "NativeDepthTiles", "NativeLighting", "NativeTemporal", "NativeMasks", "NativeWide", "NativeBentAO", "NativeDisocclusion", "NativeMeshRows", "NativeLuminance", "NativeRadiance", "NativeReconstruction", "NativeShadows", "NativeTiled", "NativePlacement", "NativeCompact", "NativeConstants", "NativeOwner", "NativeAudit" };
+            var experiments = new[] { "V9Consolidate", "V9Submission", "V9Bursts", "V9Landing", "V9Geometry", "V9Local", "V9Classified", "V9Materials", "V9Spatial", "V9Glass", "V9Checker", "V9Shadows", "V9Barriers", "V9Profile", "V8Consolidate", "V8Bursts", "V8Detile", "V8Submission", "V8Cleanup", "V8Geometry", "V8Local", "V8Classified", "V8Materials", "V8Spatial", "V8Glass", "V8Checker", "V8Structures", "V8Profile", "V7Submission", "V7Landing", "V7Slots", "V7Indexed", "V7Predictive", "V7Geometry", "V7Probes", "V7Gathers", "V7Opaque", "V7Glass", "V7Resolve", "V7Attribution", "V6Reclaim", "V6Publication", "V6Indexed", "V6Geometry", "V6Probes", "V6Gathers", "V6Opaque", "V6Glass", "V6Resolve", "V6Predictive", "V6Classification", "V6Producers", "V5Submission", "V5Geometry", "V5Resources", "V5Lighting", "V5Structures", "V5Diagnostics", "V5Profile", "V4Geometry", "V4Submission", "V4Lighting", "V4Textures", "V4Streaming", "V4Profile", "V3Profile", "V3Textures", "V3Streaming", "V3Compute", "V3Pacing", "V2Relay", "V2Composition", "V2Buffers", "V2Streaming", "V2Textures", "V2Submission", "V2Pacing", "V2Profile", "RuntimeV1", "FgReserve", "NativeDeferred", "NativePanelSource", "NativePlanePair", "NativeTileOrder", "NativeRayClasses", "NativePanelUpload", "NativeRayRoutes", "HustlerProfiles", "HustlerProbe", "HustlerConstants", "HustlerCounters", "HustlerGI", "HustlerReflections", "NativeProducts", "NativeSharedGeometry", "NativeBind", "NativeDepthTiles", "NativeLighting", "NativeTemporal", "NativeMasks", "NativeWide", "NativeDisocclusion", "NativeMeshRows", "NativeLuminance", "NativeRadiance", "NativeReconstruction", "NativeShadows", "NativeTiled", "NativePlacement", "NativeCompact", "NativeConstants", "NativeOwner", "NativeAudit" };
             foreach (var key in experiments)
             {
                 var toggle = ReachExperiment<ToggleButton>(key);
@@ -448,7 +448,7 @@ namespace Vint.Launcher.Tests
             Assert(ReachExperiment<ComboBox>("NativeResolved").SelectedIndex == 4, "Shader views fit compact screens.");
             Assert(ReachExperiment<ComboBox>("NativeMeshConstants").SelectedIndex == 2, "Direct mesh choices fit compact screens.");
             Assert(ReachExperiment<ComboBox>("NativeZeroTests").SelectedIndex == 2, "Zero checks fit compact screens.");
-            Assert(ReachExperiment<ComboBox>("NativeLightRecords").SelectedIndex == 3, "Light record reads fit compact screens.");
+            Assert(ReachExperiment<ComboBox>("NativeLightRecords").SelectedIndex == 2, "Light record reads fit compact screens.");
             Assert(ReachExperiment<ComboBox>("NativeMarch").SelectedIndex == 6, "Ray marching is reachable on compact screens.");
             Assert(ReachExperiment<ComboBox>("NativeGather").SelectedIndex == 5, "Gather is reachable on compact screens.");
             await Shot(shell, "experiments-small-end",700,520,1.5);

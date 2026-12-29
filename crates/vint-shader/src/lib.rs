@@ -169,7 +169,6 @@ mod tests {
                     || file == Path::new("emit/bitcode/opt/hustler/motion.rs")
                     || file == Path::new("emit/bitcode/opt/hustler/tests.rs")
                     || file == Path::new("emit/bitcode/opt/tiled.rs")
-                    || file == Path::new("emit/bitcode/opt/tiled/light_records.rs")
                     || file == Path::new("emit/bitcode/opt/tiled/light_rows.rs")
                     || file == Path::new("emit/bitcode/opt/tiled/march.rs")
                     || file == Path::new("emit/bitcode/opt/tiled/deferred.rs")

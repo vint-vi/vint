@@ -419,7 +419,7 @@ mod tests {
     #[ignore = "requires an idle D3D12 adapter, no parallel host tests"]
     fn idle_arenas_go_back_and_numbers_stay() {
         let mut s = Staging::new("idle test", |_, _| {});
-        let mut fill = |s: &mut Staging| {
+        let fill = |s: &mut Staging| {
             let mut last = None;
             for _ in 0..4 {
                 let mut made = None;

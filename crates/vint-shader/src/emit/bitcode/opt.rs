@@ -46,8 +46,6 @@
 pub(crate) mod deferred;
 mod exits;
 pub(crate) mod hustler;
-#[path = "opt/tiled/light_records.rs"]
-pub(crate) mod light_records;
 #[path = "opt/tiled/light_rows.rs"]
 pub(crate) mod light_rows;
 #[path = "opt/tiled/march.rs"]

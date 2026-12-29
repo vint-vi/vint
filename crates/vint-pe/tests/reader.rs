@@ -1,6 +1,5 @@
 //! Synthetic files. Keep the wire offsets independent of the reader's constants.
 
-use vint_pe::implib::{ImportLibrary, LibImportKind};
 use vint_pe::{ImageInfo, ImportSymbol, PeError, layout};
 
 const NT: usize = 0x80;
@@ -285,50 +284,4 @@ fn codeview_key_uses_windows_guid_order_and_hex_age() {
     let cv = ImageInfo::parse(&b).unwrap().codeview.unwrap();
     assert_eq!(cv.pdb_path, "a.pdb");
     assert_eq!(cv.symbol_key(), "0403020106050807000A0B0C0D0E0F102A");
-}
-
-#[test]
-fn archive_deduplicates_imports_and_counts_other_members() {
-    fn member(archive: &mut Vec<u8>, data: &[u8]) {
-        archive.extend_from_slice(format!("{:<48}{:<10}`\n", "x/", data.len()).as_bytes());
-        archive.extend_from_slice(data);
-        if !data.len().is_multiple_of(2) {
-            archive.push(b'\n');
-        }
-    }
-    let mut lib = b"!<arch>\n".to_vec();
-    member(&mut lib, b"other");
-    let mut object = vec![0; 20];
-    put16(&mut object, 2, 0xffff);
-    put16(&mut object, 6, 0x8664);
-    let strings = b"Run\0Example.dll\0";
-    put32(&mut object, 12, strings.len() as u32);
-    put16(&mut object, 16, 17);
-    object.extend_from_slice(strings);
-    for flags in [1, 4, 4, 6] {
-        // Data by ordinal, code twice, constant by name.
-        put16(&mut object, 18, flags);
-        member(&mut lib, &object);
-    }
-    let parsed = ImportLibrary::parse(&lib).unwrap();
-    assert_eq!(parsed.other_members, 1);
-    assert_eq!(parsed.imports.len(), 3);
-    assert_eq!(parsed.imports[0].dll, "Example.dll");
-    assert_eq!(parsed.imports[0].export.to_string(), "Run");
-    assert_eq!(parsed.imports[0].kind, LibImportKind::Code);
-    assert_eq!(parsed.imports[1].kind, LibImportKind::Const);
-    assert_eq!(parsed.imports[2].export, ImportSymbol::Ordinal(17));
-    assert_eq!(parsed.imports[2].kind, LibImportKind::Data);
-    lib.pop();
-    assert!(matches!(
-        ImportLibrary::parse(&lib),
-        Err(PeError::Malformed(_))
-    ));
-    // Here the archive member is complete but its import payload is short.
-    let mut lib = b"!<arch>\n".to_vec();
-    member(&mut lib, &object[..20]);
-    assert!(matches!(
-        ImportLibrary::parse(&lib),
-        Err(PeError::Malformed(_))
-    ));
 }

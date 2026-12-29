@@ -1,8 +1,6 @@
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use vint_pe::implib::ImportLibrary;
 use vint_pe::{ImageInfo, layout};
 
 pub fn run(file: &Path, list_imports: bool, list_exports: bool) -> Result<()> {
@@ -92,34 +90,6 @@ pub fn run(file: &Path, list_imports: bool, list_exports: bool) -> Result<()> {
                 (_, Some(fwd)) => println!("  {:>5}  {name} -> {fwd}", e.ordinal),
                 (Some(rva), _) => println!("  {:>5}  {name}  {rva:#x}", e.ordinal),
                 _ => println!("  {:>5}  {name}", e.ordinal),
-            }
-        }
-    }
-    Ok(())
-}
-
-pub fn lib_exports(lib: &Path, list: bool) -> Result<()> {
-    let data = std::fs::read(lib).with_context(|| format!("reading {}", lib.display()))?;
-    let parsed =
-        ImportLibrary::parse(&data).with_context(|| format!("parsing {}", lib.display()))?;
-    let mut by_dll: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for i in &parsed.imports {
-        by_dll
-            .entry(i.dll.to_ascii_lowercase())
-            .or_default()
-            .push(i.export.to_string());
-    }
-    println!(
-        "{} exports from {} DLLs ({} other members)",
-        parsed.imports.len(),
-        by_dll.len(),
-        parsed.other_members
-    );
-    for (dll, names) in &by_dll {
-        println!("{dll:<60} {:>5}", names.len());
-        if list {
-            for n in names {
-                println!("    {n}");
             }
         }
     }

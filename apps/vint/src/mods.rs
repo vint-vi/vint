@@ -5,19 +5,34 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+/// Loads the DLL at `path`, which must be a full path: Windows would look for a bare name in the
+/// current folder and `PATH`. The DLLs it needs come from its own folder, the program's or System32 only.
 #[cfg(windows)]
 fn load_library(path: &Path) -> Result<(), u32> {
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Foundation::GetLastError;
-    use windows_sys::Win32::System::LibraryLoader::LoadLibraryW;
+    use windows_sys::Win32::Foundation::{ERROR_BAD_PATHNAME, GetLastError};
+    use windows_sys::Win32::System::LibraryLoader::{
+        LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LoadLibraryExW,
+    };
 
+    if !path.is_absolute() {
+        return Err(ERROR_BAD_PATHNAME);
+    }
+    // The search flags do not take forward slashes.
+    let path = std::path::absolute(path).map_err(|_| ERROR_BAD_PATHNAME)?;
     let wide: Vec<u16> = path
         .as_os_str()
         .encode_wide()
         .chain(std::iter::once(0))
         .collect();
     // SAFETY: NUL-terminated UTF-16 path.
-    let handle = unsafe { LoadLibraryW(wide.as_ptr()) };
+    let handle = unsafe {
+        LoadLibraryExW(
+            wide.as_ptr(),
+            std::ptr::null_mut(),
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
+        )
+    };
     if handle.is_null() {
         Err(unsafe { GetLastError() })
     } else {
@@ -114,5 +129,21 @@ pub fn load_mods() {
                 eprintln!("Mod {name} did not load (Windows error {code}): running without it.");
             }
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_full_path_loads() {
+        // Loads by name through the default search, so only the path check refuses it.
+        assert!(load_library(Path::new("version.dll")).is_err());
+        let root = std::env::var("SystemRoot").unwrap().replace('\\', "/");
+        assert_eq!(
+            load_library(Path::new(&format!("{root}/System32/version.dll"))),
+            Ok(())
+        );
     }
 }

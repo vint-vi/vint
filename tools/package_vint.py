@@ -81,7 +81,7 @@ def training_source(src):
             if "target" in path.relative_to(src).parts:
                 continue
             if (path.suffix in suffixes or path.name in {"LICENSE.txt", "NOTICES.txt"}
-                    or name.endswith(".rs.txt") or "/early_pipelines/" in name and path.suffix == ".txt"):
+                    or name.endswith(".rs.txt")):
                 names.add(name)
     out = io.BytesIO()
     with ZipFile(out, "w") as z:

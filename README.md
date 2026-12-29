@@ -1,6 +1,7 @@
 <h1><img src="release/vint-wordmark.svg" width="300" alt="VINT"></h1>
 
-An Xbox Series compatibility layer for Windows, tuned for AMD Radeon cards (RX 6000 and newer).
+An Xbox Series compatibility layer for Windows, for AMD Radeon cards only (RX 6000 and newer).
+It offers FSR upscaling, FSR Frame Generation and FSR Ray Regeneration. XeSS Frame Generation is optional.
 
 See the [engineering guide](docs/engineering/README.md) for the source map, profiling counters and five-step performance investigation.
 

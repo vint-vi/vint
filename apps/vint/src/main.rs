@@ -84,13 +84,6 @@ enum Command {
         #[arg(long)]
         missing: bool,
     },
-    /// List the `dll!export` pairs an import library describes.
-    LibExports {
-        lib: PathBuf,
-        /// List every export, not just per-DLL counts.
-        #[arg(long)]
-        list: bool,
-    },
     /// Find shader containers in files or directories (also inside engine
     /// archives, if uncompressed) and report their layout.
     ShaderInfo {
@@ -208,7 +201,6 @@ fn main() -> Result<()> {
             strict,
             missing,
         } => census::run(paths, strict, missing),
-        Command::LibExports { lib, list } => inspect::lib_exports(&lib, list),
         Command::ShaderInfo {
             paths,
             verbose,
@@ -389,12 +381,6 @@ mod tests {
             assert!(parse(u64::MAX >> 20).is_ok());
             assert!(parse((u64::MAX >> 20) + 1).is_err());
         }
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn driver_install_and_removal_are_mutually_exclusive() {
-        assert!(Cli::try_parse_from(["vint", "nv-profile", "--mb", "1024", "--remove"]).is_err());
     }
 
     #[test]

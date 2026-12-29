@@ -6,7 +6,9 @@
 //! emitter cannot express is `Missing` with a reason, and only fails the
 //! program when something with an effect (an export, a branch) needs it.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+use crate::maps::{HashMap, HashSet};
 
 use super::UserData;
 use super::bitcode::{Attr, Bin, Cast, Rmw, Term, V, pred};
@@ -220,7 +222,7 @@ fn analyze_barrier_uav_fences(
     scalar: &HashMap<Site, Address>,
     native: &NativeProgram,
 ) -> HashSet<Site> {
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     let mut barriers: Vec<Site> = Vec::new();
     let mut writes: Vec<(Site, Vec<ViewId>)> = Vec::new();
     let mut after_ops: Vec<(Site, Vec<ViewId>, bool, bool)> = Vec::new();
@@ -361,10 +363,10 @@ fn barrier_fence_all() -> bool {
 
 pub(crate) fn lower(parts: &Parts) -> Result<Lowered, ShaderError> {
     let _zone = vint_tracy::zone!("shader: lower");
-    let mut bad = HashMap::new();
+    let mut bad = HashMap::default();
     let mut promote = parts.native.stage == HwStage::Cs
         && super::tuning::options() & (super::OPT_TABLE_WORDS | super::OPT_TABLE_SHIFTS) != 0;
-    let (mut ask, mut together, mut wavewise) = (HashSet::new(), HashSet::new(), HashSet::new());
+    let (mut ask, mut together, mut wavewise) = (HashSet::default(), HashSet::default(), HashSet::default());
     loop {
         // The kills are counted for the attempt that stands, not for each one tried.
         LIVE_QUADS.set([0; 2]);
@@ -526,9 +528,9 @@ pub(super) struct Readers {
 impl Readers {
     fn of(p: &Program, res: &Resources) -> Self {
         let mut r = Readers {
-            phis: HashMap::new(),
-            insts: HashMap::new(),
-            taken: HashMap::new(),
+            phis: HashMap::default(),
+            insts: HashMap::default(),
+            taken: HashMap::default(),
         };
         for (b, block) in p.blocks.iter().enumerate() {
             for phi in &block.phis {
@@ -555,9 +557,9 @@ impl Readers {
     #[cfg(test)]
     pub(super) fn from_program(p: &Program) -> Self {
         let mut r = Readers {
-            phis: HashMap::new(),
-            insts: HashMap::new(),
-            taken: HashMap::new(),
+            phis: HashMap::default(),
+            insts: HashMap::default(),
+            taken: HashMap::default(),
         };
         for (b, block) in p.blocks.iter().enumerate() {
             for phi in &block.phis {
@@ -738,14 +740,6 @@ struct Lower<'a> {
     /// With `exchange`: VGPR values every lane holds alike ([`lane_uniform`]); a first-lane
     /// read of one needs nothing from the other host wave.
     uniform: HashSet<Value>,
-    /// With `exchange` and `by_hash::ALIKE`: what every lane of the console wave holds
-    /// alike and where the wave stands together ([`super::alike`]), instead of `uniform`.
-    alike: Option<super::alike::Alike>,
-    /// With `exchange` and `by_hash::BATCHED_LANE_READS`: LDS dwords for the lane reads of one block
-    /// (the first, and how many per console wave), and the reads already fetched with an
-    /// earlier one of their block, by IR block and machine offset ([`Self::lane_reads`]).
-    batch_slots: Option<(u32, u32)>,
-    lane_batch: HashMap<(usize, usize), V>,
     /// With `exchange`: the wave ORs that only steer a loop over each lane's own bits, which
     /// a host wave takes over its own lanes wherever they stand ([`super::own_bits`]).
     own_bits: super::own_bits::OwnBits,
@@ -776,31 +770,6 @@ struct Lower<'a> {
     cur_ir: usize,
     /// The console instruction being lowered: its block and index there.
     cur_site: (usize, usize),
-    /// [`with_console_branches`]: the VGPR values made of scalars ([`scalar_made`]), the number
-    /// each was made as (the same in every lane of the console wave), and the joins of such
-    /// numbers still to fill (the phi, the IR block and its phi).
-    made_of: Made,
-    made: HashMap<Value, V>,
-    made_phis: Vec<(V, usize, usize)>,
-    /// An instruction is being evaluated for every lane, whatever EXEC ([`Self::make`]).
-    unguarded: bool,
-    /// Index of the instruction being lowered in its IR block.
-    cur_inst: usize,
-    /// With `exchange` and [`with_made`]: the values made of scalars alone and the first-lane
-    /// reads they serve ([`super::made`]).
-    scalars: super::made::Made,
-    /// For the values of `scalars`: what the scalars make, computed by every thread whether or
-    /// not its lane is in EXEC (the instruction's result before its guard picks between it
-    /// and the register's old value).
-    free: HashMap<Value, V>,
-    /// The instruction being lowered is one of `scalars`: its VGPR operands are read as what
-    /// the scalars make ([`Self::get`]).
-    free_on: bool,
-    /// The joins of `free` values, filled like the other joins: (phi, IR block, phi index).
-    free_phis: Vec<(V, usize, usize)>,
-    /// Lane masks (low dwords) written by a compare of `scalars.compares` lowered that way:
-    /// `lane_bits` holds the compare's answer for them in every thread.
-    free_bits: HashSet<Value>,
     /// Whole-wave sections by block and start index.
     sections: HashMap<usize, HashMap<usize, super::wave::Section>>,
     /// Values written in a section that code outside it reads.
@@ -1149,65 +1118,14 @@ pub(super) fn branch_regions(st: &Structured, every: bool) -> Option<Vec<(usize,
             continue; // a wave-wide or uniform branch: all lanes go the same way
         }
         // blocks reachable from the lane branch that do not post-dominate it
-        let own = CONSOLE_BRANCHES.get();
         let mut seen = vec![false; n];
         let mut stack: Vec<usize> = succ[d].clone();
         while let Some(b) = stack.pop() {
-            if seen[b] || !(own && b == d) && pdom[d][b / 64] >> (b % 64) & 1 == 1 {
+            if seen[b] || pdom[d][b / 64] >> (b % 64) & 1 == 1 {
                 continue;
             }
             seen[b] = true;
             stack.extend(succ[b].iter().copied());
-        }
-        // [`with_console_branches`]: a branch that is reached again that way closes a loop the
-        // lanes go around on their own, so after the first round its own block holds only the
-        // lanes still going around. What else is not whole depends on the side the console's
-        // wave takes as soon as one lane asks for it ([`Structured::wave_any`]), carrying the
-        // other lanes along masked. If that side stays in the loop (a loop each lane leaves on
-        // its own), the lanes that left wait where the loop ends and the wave arrives there
-        // whole, once. If it is the side that leaves the loop (lanes that step out and come
-        // back: a `continue` with work, a `break` that may yet return), the console runs that
-        // side's blocks once per round with every lane, but here only the lanes that asked
-        // come, each in its own round: those blocks, as far as they lead back to the
-        // branch, are not whole either.
-        if own && seen[d] {
-            seen[d] = true;
-            let reach = |from: usize, inside: Option<&[bool]>, back: bool| {
-                let mut r = vec![false; n];
-                let mut stack = vec![from];
-                while let Some(b) = stack.pop() {
-                    if std::mem::replace(&mut r[b], true) || inside.is_some_and(|i| !i[b]) {
-                        continue;
-                    }
-                    if back {
-                        stack.extend((0..n).filter(|&q| succ[q].contains(&b)));
-                    } else {
-                        stack.extend(succ[b].iter().copied());
-                    }
-                }
-                r
-            };
-            let LaneExit::Branch {
-                taken, not_taken, ..
-            } = *e
-            else {
-                unreachable!()
-            };
-            let sides = match st.wave_any.get(d).copied().flatten() {
-                Some(true) => vec![taken],
-                Some(false) => vec![not_taken],
-                None => vec![taken, not_taken],
-            };
-            let before = reach(d, None, true);
-            for side in sides {
-                if seen[side] && reach(side, Some(&seen), false)[d] {
-                    continue; // the wave's side is the loop itself
-                }
-                let after = reach(side, None, false);
-                for b in 0..n {
-                    seen[b] |= after[b] && before[b];
-                }
-            }
         }
         regions.push((d, seen));
     }
@@ -1349,65 +1267,6 @@ pub(super) fn quad_blocks(st: &Structured) -> Option<Vec<bool>> {
     Some(whole)
 }
 
-/// Scalars (SGPR values that are not lane masks, and SCC) written where only some lanes run
-/// (in the region of a per-lane branch) and read where the others run too: (code offset of
-/// the block that writes, of the block that reads). A thread that was not in the region
-/// holds another value there than one that was, where the console has one value for the
-/// wave; a wave-wide branch, a scalar branch or an exchange that depends on such a value
-/// would not be the same in every thread. None with an indirect exit.
-pub(super) fn scalar_escapes(p: &Program, st: &Structured) -> Option<Vec<(usize, usize)>> {
-    let is_mask = |v: Value| st.masks.contains_key(&v) || st.highs.contains_key(&v);
-    let scalar = |r: Reg, v: Value| match r {
-        Reg::S(c) => c != EXEC && c != EXEC + 1 && !is_mask(v),
-        Reg::Scc => !st.scc_some.contains_key(&v),
-        _ => false,
-    };
-    let mut def: HashMap<Value, usize> = HashMap::new();
-    for (b, block) in p.blocks.iter().enumerate() {
-        for phi in &block.phis {
-            if scalar(phi.reg, phi.value) {
-                def.insert(phi.value, b);
-            }
-        }
-        for inst in &block.insts {
-            for &(r, w) in &inst.writes {
-                if scalar(r, w) {
-                    def.insert(w, b);
-                }
-            }
-        }
-    }
-    let mut out = Vec::new();
-    for (_, region) in lane_regions(st)? {
-        let inside = |b: usize| region.get(b).copied().unwrap_or(false);
-        for (b, block) in p.blocks.iter().enumerate() {
-            if inside(b) {
-                continue;
-            }
-            for phi in &block.phis {
-                // (a join outside the region takes what the region's edges bring)
-                for &q in &block.preds {
-                    if inside(q) && scalar(phi.reg, phi.value) {
-                        out.push((p.blocks[q].offset, p.blocks[b].offset));
-                    }
-                }
-            }
-            for inst in &block.insts {
-                for &(_, v) in &inst.reads {
-                    if let Some(&d) = def.get(&v)
-                        && inside(d)
-                    {
-                        out.push((p.blocks[d].offset, p.blocks[b].offset));
-                    }
-                }
-            }
-        }
-    }
-    out.sort_unstable();
-    out.dedup();
-    Some(out)
-}
-
 /// The per-lane branches (by block) whose regions hold a block of `needs` (blocks where two
 /// host waves must meet, [`take_needs`]): the ones to take wave-wide
 /// ([`crate::structure::structure_wide`]) so that every lane runs those blocks. None if one
@@ -1424,20 +1283,6 @@ pub(super) fn branches_around(st: &Structured, needs: &[usize]) -> Option<Vec<us
         }
     }
     Some(out)
-}
-
-/// [`branches_around`] for the program being emitted: with `by_hash::ALIKE`, the branches
-/// at which lanes may part are those [`super::alike`] finds.
-pub(super) fn branches_around_of(
-    p: &Program,
-    st: &Structured,
-    res: &crate::resource::Resources,
-    needs: &[usize],
-) -> Option<Vec<usize>> {
-    if super::by_hash::current_lowering().alike {
-        return super::alike::find(p, st, &res.waterfall.reads)?.branches_around(st, needs);
-    }
-    branches_around(st, needs)
 }
 
 /// Whether a refusal is of code that needs every lane of the wave where it stands (two host
@@ -1480,7 +1325,7 @@ fn need(block: usize) {
 /// run (no lane branch can have split the arriving lanes); loop-carried values never do.
 pub(super) fn lane_uniform(p: &Program, st: &Structured, all: &[bool]) -> HashSet<Value> {
     let is_mask = |v: Value| st.masks.contains_key(&v) || st.highs.contains_key(&v);
-    let mut same: HashSet<Value> = HashSet::new();
+    let mut same: HashSet<Value> = HashSet::default();
     for b in crate::ir::reverse_postorder(&p.blocks) {
         let block = &p.blocks[b];
         let whole = block
@@ -1532,291 +1377,6 @@ pub(super) fn lane_uniform(p: &Program, st: &Structured, all: &[bool]) -> HashSe
         }
     }
     same
-}
-
-/// VGPR values made of scalars ([`scalar_made`]).
-#[derive(Default)]
-struct Made {
-    /// The instructions and VGPR joins that make such a value.
-    makes: HashSet<Value>,
-    /// The instructions among them, by site: evaluated once more in every lane, whatever EXEC.
-    evals: HashSet<(usize, usize)>,
-    /// `v_readfirstlane_b32` sites that read one where the lanes in EXEC hold it.
-    reads: HashSet<(usize, usize)>,
-}
-
-/// The compiler computes with scalars in VGPRs (a float operation has no scalar form) and
-/// takes the result back with `v_readfirstlane_b32`: every lane in EXEC holds the same number,
-/// a function of scalars. Two host waves need not exchange such a read (two or four group
-/// barriers): each lane computes the number itself, with the operation's operands replaced by
-/// the numbers they were made as, whether it is in EXEC or not (a lane outside EXEC keeps
-/// its register, which the value proper still says).
-///
-/// A value is made of scalars when a plain operation (or a buffer load at such an address)
-/// writes it from constants, scalars the whole console wave shares, and such values; or a
-/// join brings such values over edges the wave takes together (`all`: the blocks every lane
-/// runs). An operand, and the read at the end, must stand where the lanes in EXEC all hold
-/// the made number: the write was not masked (every lane that passed it has it), or it was
-/// masked by an EXEC that holds every lane of the EXEC here and that no block between the
-/// two can have changed (`covers`).
-/// `shared` are the scalars that are not the wave's: a waterfall loop's first-lane reads and
-/// what a loop over a wave OR's own bits keeps per host wave, with all that derives from them.
-// shortcut: with no lane in EXEC the console's first-lane read gives lane 0's register, which
-// such a lane does not hold as made; the made number is given all the same. The compiler reads
-// a first lane only for values it uses under that EXEC.
-fn scalar_made(p: &Program, st: &Structured, all: &[bool], per_lane: &[Value]) -> Made {
-    const PLAIN: &[&str] = &[
-        "v_mov_b32",
-        "v_add_f32",
-        "v_sub_f32",
-        "v_subrev_f32",
-        "v_mul_f32",
-        "v_mul_legacy_f32",
-        "v_rcp_f32",
-        "v_rcp_iflag_f32",
-        "v_rsq_f32",
-        "v_sqrt_f32",
-        "v_max_f32",
-        "v_min_f32",
-        "v_fma_f32",
-        "v_mad_f32",
-        "v_mad_legacy_f32",
-        "v_cvt_f32_u32",
-        "v_cvt_f32_i32",
-        "v_cvt_u32_f32",
-        "v_cvt_i32_f32",
-        "v_add_nc_u32",
-        "v_sub_nc_u32",
-        "v_subrev_nc_u32",
-        "v_mul_lo_u32",
-        "v_mul_hi_u32",
-        "v_lshlrev_b32",
-        "v_lshrrev_b32",
-        "v_ashrrev_i32",
-        "v_and_b32",
-        "v_or_b32",
-        "v_xor_b32",
-        "v_not_b32",
-        "v_lshl_add_u32",
-        "v_add3_u32",
-        "v_min_u32",
-        "v_max_u32",
-        "v_floor_f32",
-        "v_trunc_f32",
-        "v_rndne_f32",
-        "v_ceil_f32",
-        "v_cvt_f32_f16",
-        "v_cvt_f32_ubyte0",
-        "v_cvt_f32_ubyte1",
-        "v_cvt_f32_ubyte2",
-        "v_cvt_f32_ubyte3",
-        "v_fma_mix_f32",
-    ];
-    let n = p.blocks.len();
-    let is_mask = |v: Value| st.masks.contains_key(&v) || st.highs.contains_key(&v);
-    // scalars that derive from a per-lane or per-host-wave scalar (through scalars: what a
-    // VGPR or a lane mask gives back to a scalar is a first lane, a lane or a ballot)
-    let scalar =
-        |r: Reg| matches!(r, Reg::Scc) || matches!(r, Reg::S(c) if c != EXEC && c != EXEC + 1);
-    let mut tainted: HashSet<Value> = per_lane.iter().copied().collect();
-    let mut def: HashMap<Value, usize> = HashMap::new();
-    for (b, block) in p.blocks.iter().enumerate() {
-        def.extend(block.phis.iter().map(|phi| (phi.value, b)));
-        def.extend(
-            block
-                .insts
-                .iter()
-                .flat_map(|i| i.writes.iter().map(move |w| (w.1, b))),
-        );
-    }
-    let mut changed = !tainted.is_empty();
-    while changed {
-        changed = false;
-        for block in &p.blocks {
-            for phi in &block.phis {
-                if scalar(phi.reg) && phi.args.iter().any(|a| tainted.contains(a)) {
-                    changed |= tainted.insert(phi.value);
-                }
-            }
-            for inst in &block.insts {
-                if inst
-                    .reads
-                    .iter()
-                    .any(|r| scalar(r.0) && tainted.contains(&r.1))
-                {
-                    for w in inst.writes.iter().filter(|w| scalar(w.0)) {
-                        changed |= tainted.insert(w.1);
-                    }
-                }
-            }
-        }
-    }
-    // The blocks that can run after block `from` before one of `walls` runs again (the walls
-    // themselves where reached).
-    let onward = |from: usize, walls: &[(usize, usize)]| -> Vec<bool> {
-        let mut seen = vec![false; n];
-        let mut stack = p.blocks[from].exit.successors().to_vec();
-        while let Some(x) = stack.pop() {
-            if !std::mem::replace(&mut seen[x], true) && !walls.iter().any(|w| w.0 == x) {
-                stack.extend(p.blocks[x].exit.successors());
-            }
-        }
-        seen
-    };
-    // Whether the lanes in EXEC at `at` were in EXEC at each of `sites` (the writes a made
-    // value comes from; a lane that holds the value passed the one that wrote it last).
-    let bools = std::cell::RefCell::new(st.bools.clone());
-    let covers = |sites: &[(usize, usize)], at: (usize, usize)| -> bool {
-        let here = st.guards[at.0][at.1];
-        sites.iter().all(|&(b, i)| {
-            let there = st.guards[b][i];
-            let Some(g) = there else {
-                return true; // no lane passed that write outside EXEC
-            };
-            // EXEC here is that EXEC or a part of it (as functions of the lanes' mask bits;
-            // what holds in every lane that enters this block counts for the lanes here)
-            if there != here
-                && !here.is_some_and(|h| bools.borrow_mut().implies(h, g))
-                && !bools.borrow_mut().implies(st.reach[at.0], g)
-            {
-                return false;
-            }
-            if b == at.0 && i < at.1 {
-                return true;
-            }
-            // That function names the same lanes as it did at the write, unless a value it
-            // reads was written anew on the way from that write to here. A way that passes
-            // another of the writes does not count: the value is then that one's.
-            let after = onward(b, sites);
-            st.bools.support(g).iter().all(|a| {
-                a.values().all(|v| {
-                    def.get(&v).is_none_or(|&d| {
-                        !after[d]
-                            || !(d == at.0
-                                || !sites.iter().any(|w| w.0 == d) && onward(d, sites)[at.0])
-                    })
-                })
-            })
-        })
-    };
-    let sections: Vec<_> = (0..n).map(|b| super::wave::sections(p, b)).collect();
-    let mut sites: HashMap<Value, Vec<(usize, usize)>> = HashMap::new();
-    let mut out = Made::default();
-    let order = crate::ir::reverse_postorder(&p.blocks);
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for &b in &order {
-            let block = &p.blocks[b];
-            for phi in &block.phis {
-                if !matches!(phi.reg, Reg::V(_))
-                    || sites.contains_key(&phi.value)
-                    || !block
-                        .preds
-                        .iter()
-                        .all(|&q| all.get(q).copied().unwrap_or(false))
-                    || !phi.args.iter().all(|a| sites.contains_key(a))
-                {
-                    continue;
-                }
-                let mut from: Vec<(usize, usize)> =
-                    phi.args.iter().flat_map(|a| sites[a].clone()).collect();
-                from.sort_unstable();
-                from.dedup();
-                sites.insert(phi.value, from);
-                out.makes.insert(phi.value);
-                changed = true;
-            }
-            for (i, inst) in block.insts.iter().enumerate() {
-                let name = inst.name();
-                if sections[b].iter().any(|(s, sec)| i > *s && i < sec.end) {
-                    continue;
-                }
-                let made_at = |reg: u8, sites: &HashMap<Value, Vec<(usize, usize)>>, covers: &dyn Fn(&[(usize, usize)], (usize, usize)) -> bool| {
-                    inst.read(Reg::V(reg)).is_some_and(|y| sites.get(&y).is_some_and(|s| covers(s, (b, i))))
-                };
-                if name == "v_readfirstlane_b32" {
-                    if let Fields::Valu(v) = &inst.fields
-                        && let Some(&Operand::Vector { reg, .. }) = v.src.first()
-                        && made_at(reg, &sites, &covers)
-                    {
-                        changed |= out.reads.insert((b, i));
-                    }
-                    continue;
-                }
-                if out.evals.contains(&(b, i)) {
-                    continue;
-                }
-                // (scalars: the wave's own, and no lane mask but EXEC)
-                if inst
-                    .reads
-                    .iter()
-                    .any(|&(r, x)| scalar(r) && (tainted.contains(&x) || is_mask(x)))
-                    || inst.writes.iter().any(|w| !matches!(w.0, Reg::V(_)))
-                    || inst.writes.is_empty()
-                {
-                    continue;
-                }
-                let ok = match &inst.fields {
-                    Fields::Valu(v) => {
-                        PLAIN.contains(&name)
-                            && v.dpp.is_none()
-                            && v.sdwa.is_none()
-                            && inst.writes.len() == 1
-                            && matches!(v.dst, Some(Operand::Vector { dwords: 1, .. }))
-                            && v.src.iter().all(|op| match *op {
-                                Operand::Vector { reg, dwords } => {
-                                    dwords == 1 && made_at(reg, &sites, &covers)
-                                }
-                                Operand::Scalar { .. }
-                                | Operand::Const(_)
-                                | Operand::Literal(_) => true,
-                                _ => false,
-                            })
-                    }
-                    Fields::Buffer {
-                        addr,
-                        soffset,
-                        offen,
-                        idxen,
-                        lds,
-                        tfe,
-                        ..
-                    } => {
-                        name.starts_with("buffer_load_")
-                            && !lds
-                            && !tfe
-                            && matches!(soffset, Operand::Scalar { .. } | Operand::Const(_))
-                            && match *addr {
-                                Operand::Vector { reg, dwords } if *offen || *idxen => {
-                                    (0..dwords).all(|k| made_at(reg + k, &sites, &covers))
-                                }
-                                _ => true,
-                            }
-                    }
-                    Fields::Image { addr, .. } => {
-                        matches!(name, "image_load" | "image_load_mip")
-                            && addr.iter().all(|op| match *op {
-                                Operand::Vector { reg, dwords } => {
-                                    (0..dwords).all(|k| made_at(reg + k, &sites, &covers))
-                                }
-                                _ => false,
-                            })
-                    }
-                    _ => false,
-                };
-                if ok {
-                    for w in &inst.writes {
-                        sites.insert(w.1, vec![(b, i)]);
-                        out.makes.insert(w.1);
-                    }
-                    out.evals.insert((b, i));
-                    changed = true;
-                }
-            }
-        }
-    }
-    out
 }
 
 /// What a register value holds, for [`wave_local`].
@@ -2067,7 +1627,7 @@ pub(super) fn wave_local(p: &Program, st: &Structured) -> Result<(), (usize, &'s
      -> Result<(), (usize, Why)> {
         // Values a guarded write made plain in its own lanes only, with the block and the
         // guard: the lanes outside the guard keep a wave-dependent old value.
-        let mut own: HashMap<Value, (usize, Bool)> = HashMap::new();
+        let mut own: HashMap<Value, (usize, Bool)> = HashMap::default();
         for &b in &order {
             let block = &p.blocks[b];
             for phi in &block.phis {
@@ -2211,8 +1771,8 @@ pub(super) fn wave_local(p: &Program, st: &Structured) -> Result<(), (usize, &'s
         }
         Ok(())
     };
-    let mut kind: HashMap<Value, Wave> = HashMap::new();
-    let mut firsts: HashSet<Value> = HashSet::new();
+    let mut kind: HashMap<Value, Wave> = HashMap::default();
+    let mut firsts: HashSet<Value> = HashSet::default();
     // to a fixpoint (values carried around loops), then once more to say what is wrong
     let mut settled = false;
     for _ in 0..16 {
@@ -2247,19 +1807,10 @@ const MEETING_MODE: u32 = 1 | 8;
 /// barrier as before. What that cannot order is a write and a read inside one region (blocks
 /// joined without an all-lane block between them): refused.
 /// shortcut: two writes in one region are taken not to hit the same dword from both halves.
-///
-/// `lane`: the lanes' numbers in a thread group that is one console wave ([`half_lane`]). A
-/// region that only lanes of one half of the console wave enter (lanes 0..31, or 32..63: one
-/// host wave) may then read and write: that host wave runs its lanes in step, as the console
-/// runs the wave, and the other half is not there. Only for a region of one block that an
-/// all-lane block's branch skips to the block the region ends in (`if (lane < 16) { ... }`):
-/// the lanes in it run the same instructions in the same order, and the other half goes
-/// straight from the meeting before the region to the meeting after it.
 fn lds_meetings(
     p: &crate::ir::Program,
     st: &Structured,
     all: &[bool],
-    lane: Option<Value>,
 ) -> Option<Vec<Meetings>> {
     let n = st.exits.len();
     let succ = |b: usize| -> Vec<usize> {
@@ -2311,32 +1862,8 @@ fn lds_meetings(
             }
         }
     }
-    let halves = lane.map(|v| half_atoms(p, v));
-    let mut memo: HashMap<(Bool, Atom), bool> = HashMap::new();
-    for r in (0..n).filter(|&r| reads[r] && writes[r]) {
-        // the region's one block, between a branch of an all-lane block and that branch's
-        // other way
-        let blocks: Vec<usize> = (0..n)
-            .filter(|&b| !all[b] && find(&mut region, b) == r)
-            .collect();
-        let one_half = match (&blocks[..], &halves) {
-            (&[b], Some((lower, upper))) => {
-                let skipped = match (&p.blocks[b].preds[..], st.exits[b]) {
-                    (&[d], LaneExit::Jump(j)) => all[d] && all[j] && succ(d).contains(&j),
-                    _ => false,
-                };
-                let only = |atoms: &[Atom], memo: &mut HashMap<(Bool, Atom), bool>| {
-                    atoms
-                        .iter()
-                        .any(|&a| holds_only_with(st, st.reach[b], a, memo))
-                };
-                skipped && (only(lower, &mut memo) || only(upper, &mut memo))
-            }
-            _ => false,
-        };
-        if !one_half {
-            return None;
-        }
+    if (0..n).any(|r| reads[r] && writes[r]) {
+        return None;
     }
     let mut meet = vec![Meetings::default(); n];
     for b in 0..n {
@@ -2493,7 +2020,7 @@ fn lds_left_out(p: &Program, st: &Structured, all: &[bool], meet: Option<&[Meeti
         }
     }
     let mut left = LdsLeft {
-        reads: HashSet::new(),
+        reads: HashSet::default(),
         start: vec![false; n],
         exit: vec![false; n],
     };
@@ -2501,110 +2028,6 @@ fn lds_left_out(p: &Program, st: &Structured, all: &[bool], meet: Option<&[Meeti
         walk(b, dirty_in[b], Some(&mut left));
     }
     left
-}
-
-/// The value of the lanes' numbers (0..63) in a console wave64 compute program whose thread
-/// group is one console wave in a row (64 x 1 x 1: the thread id's x on entry, `v0`), where
-/// `by_hash` asks for it (`by_hash::HALF_WAVE_LDS`).
-fn half_lane(p: &Program, native: &crate::native::NativeProgram) -> Option<Value> {
-    let StageIo::Cs(cs) = &native.io else {
-        return None;
-    };
-    if !super::by_hash::current_lowering().halves || !native.wave64 || cs.threads != [64, 1, 1] {
-        return None;
-    }
-    p.inputs.iter().find(|i| i.0 == Reg::V(0)).map(|i| i.1)
-}
-
-/// The compares of the lane number `lane` (0..63) with a constant that only lanes of the lower
-/// half of the console wave pass (0..31), and those only lanes of the upper half pass, as the
-/// atoms of their results.
-fn half_atoms(p: &Program, lane: Value) -> (Vec<Atom>, Vec<Atom>) {
-    let (mut lower, mut upper) = (Vec::new(), Vec::new());
-    for inst in p.blocks.iter().flat_map(|b| &b.insts) {
-        let Fields::Valu(v) = &inst.fields else {
-            continue;
-        };
-        let name = inst.name();
-        let Some(rest) = name
-            .strip_prefix("v_cmpx_")
-            .or_else(|| name.strip_prefix("v_cmp_"))
-        else {
-            continue;
-        };
-        let Some(test) = rest
-            .strip_suffix("_u32")
-            .or_else(|| rest.strip_suffix("_i32"))
-        else {
-            continue;
-        };
-        if v.dpp.is_some() || v.sdwa.is_some() {
-            continue;
-        }
-        let k = |o: &Operand| match *o {
-            Operand::Const(c) => crate::resource::inline(c).filter(|&k| k < 64),
-            Operand::Literal(x) if x < 64 => Some(x),
-            _ => None,
-        };
-        let is_lane = |o: &Operand| matches!(*o, Operand::Vector { reg, .. } if inst.read(Reg::V(reg)) == Some(lane));
-        // (the lane's number on the left of the test)
-        let (test, k) = match &v.src[..] {
-            [a, b] if is_lane(b) => match (k(a), test) {
-                (Some(k), "gt") => ("lt", k),
-                (Some(k), "lt") => ("gt", k),
-                (Some(k), "ge") => ("le", k),
-                (Some(k), "le") => ("ge", k),
-                (Some(k), "eq") => ("eq", k),
-                _ => continue,
-            },
-            [a, b] if is_lane(a) => match k(b) {
-                Some(k) => (test, k),
-                None => continue,
-            },
-            _ => continue,
-        };
-        let low = match test {
-            "lt" if k <= 32 => true,
-            "le" if k <= 31 => true,
-            "eq" => k <= 31,
-            "gt" if k >= 31 => false,
-            "ge" if k >= 32 => false,
-            _ => continue,
-        };
-        let atoms = inst
-            .writes
-            .iter()
-            .filter(|w| matches!(w.0, Reg::S(_)))
-            .map(|w| Atom::Lane(w.1));
-        if low {
-            lower.extend(atoms)
-        } else {
-            upper.extend(atoms)
-        }
-    }
-    (lower, upper)
-}
-
-/// Whether `b` holds only in lanes where `a` does.
-fn holds_only_with(
-    st: &Structured,
-    b: Bool,
-    a: Atom,
-    memo: &mut HashMap<(Bool, Atom), bool>,
-) -> bool {
-    if b == Bool::FALSE {
-        return true;
-    }
-    if let Some(&r) = memo.get(&(b, a)) {
-        return r;
-    }
-    let r = match st.bools.node(b) {
-        None => false,
-        Some((x, lo, _)) if x == a => lo == Bool::FALSE,
-        Some((_, lo, hi)) => holds_only_with(st, lo, a, memo) && holds_only_with(st, hi, a, memo),
-    };
-    memo.insert((b, a), r);
-    r
 }
 
 /// Masks held as numbers or constant lane sets in guards or lane branches: the lane tests its
@@ -2626,7 +2049,7 @@ fn lane_constant_masks(st: &Structured) -> bool {
     // the lane's own bit of it.
     // shortcut: masks only selects read (`v_cndmask_b32`, carries in) are not followed; such
     // a program still stops with "a constant lane mask" or "an opaque lane mask".
-    let (mut seen, mut joins) = (HashSet::new(), HashSet::new());
+    let (mut seen, mut joins) = (HashSet::default(), HashSet::default());
     while let Some(g) = work.pop() {
         if !seen.insert(g) {
             continue;
@@ -2646,14 +2069,23 @@ fn lane_constant_masks(st: &Structured) -> bool {
     false
 }
 
+/// A switch that is on (`1`), off (`0`) or left to the host: asked once, as the lowering
+/// consults some of them for every instruction.
+fn on_off(name: &str) -> Option<bool> {
+    match std::env::var(name).ok()?.trim() {
+        "1" => Some(true),
+        "0" => Some(false),
+        _ => None,
+    }
+}
+
 /// The widest wave the host GPU runs (0: not known – no host-specific forms); see
 /// [`set_host_max_wave`].
 static HOST_MAX_WAVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static HOST_IS_AMD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Tells the translator whether the host GPU is AMD (`VendorId == 0x1002`),
-/// enabling AMD-only workarounds (such as BVH builder atomic UAV fences)
-/// without affecting NVIDIA GPUs.
+/// enabling its workarounds (such as BVH builder atomic UAV fences).
 pub fn set_host_amd(on: bool) {
     HOST_IS_AMD.store(on, std::sync::atomic::Ordering::Relaxed);
 }
@@ -2671,13 +2103,9 @@ pub fn host_is_amd() -> bool {
     if let Some(amd) = TEST_HOST_AMD.get() {
         return amd;
     }
-    match std::env::var("VINT_REPEATED_TESTS")
-        .ok()
-        .as_deref()
-        .map(str::trim)
-    {
-        Some("1") => true,
-        Some("0") => false,
+    static ASKED: OnceLock<Option<bool>> = OnceLock::new();
+    match *ASKED.get_or_init(|| on_off("VINT_REPEATED_TESTS")) {
+        Some(on) => on,
         _ => HOST_IS_AMD.load(std::sync::atomic::Ordering::Relaxed),
     }
 }
@@ -2694,17 +2122,12 @@ pub fn host_is_amd_vendor() -> bool {
 }
 
 /// Whether BVH builder (`is_spilled`) atomic instructions emit a UAV device
-/// memory fence (`dx.op.barrier(2)`): on by default on AMD GPUs (port of
-/// ported from GPL-3.0 code), off by default
-/// on NVIDIA, and overrideable via `VINT_BVH_FENCES=0|1`.
+/// memory fence (`dx.op.barrier(2)`): on by default on AMD GPUs (ported from
+/// GPL-3.0 code); `VINT_BVH_FENCES=0|1` overrides it.
 pub fn bvh_fences_enabled() -> bool {
-    match std::env::var("VINT_BVH_FENCES")
-        .ok()
-        .as_deref()
-        .map(str::trim)
-    {
-        Some("1") => true,
-        Some("0") => false,
+    static ASKED: OnceLock<Option<bool>> = OnceLock::new();
+    match *ASKED.get_or_init(|| on_off("VINT_BVH_FENCES")) {
+        Some(on) => on,
         _ => HOST_IS_AMD.load(std::sync::atomic::Ordering::Relaxed),
     }
 }
@@ -2727,21 +2150,12 @@ pub fn set_host_rdna(on: bool) {
 }
 
 /// `VINT_COHERENT_VIEWS`: `1` on, `0` off; unset, on for an AMD host only (a
-/// WGP's two CUs have separate vector caches; NVIDIA's SM does not, and pays
-/// for globally coherent UAVs for nothing).
+/// WGP's two CUs have separate vector caches).
 pub fn coherent_views_enabled() -> bool {
-    static ASKED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
-    let asked = *ASKED.get_or_init(|| {
-        match std::env::var("VINT_COHERENT_VIEWS")
-            .as_deref()
-            .map(str::trim)
-        {
-            Ok("0") => Some(false),
-            Ok("1") => Some(true),
-            _ => None,
-        }
-    });
-    asked.unwrap_or_else(host_is_amd)
+    static ASKED: OnceLock<Option<bool>> = OnceLock::new();
+    ASKED
+        .get_or_init(|| on_off("VINT_COHERENT_VIEWS"))
+        .unwrap_or_else(host_is_amd)
 }
 
 /// The bits of [`super::rdna`] in use on this host: none off RDNA.
@@ -2775,13 +2189,9 @@ pub(super) fn tiled_rdna() -> bool {
 /// An index without the non-uniform mark is the same in every lane by D3D12's rules, so this
 /// changes no result where the rules hold.
 pub fn heap_first_lane() -> bool {
-    match std::env::var("VINT_HEAP_FIRST_LANE")
-        .ok()
-        .as_deref()
-        .map(str::trim)
-    {
-        Some("1") => true,
-        Some("0") => false,
+    static ASKED: OnceLock<Option<bool>> = OnceLock::new();
+    match *ASKED.get_or_init(|| on_off("VINT_HEAP_FIRST_LANE")) {
+        Some(on) => on,
         _ => {
             HOST_IS_AMD.load(std::sync::atomic::Ordering::Relaxed)
                 && HOST_RDNA2.load(std::sync::atomic::Ordering::Relaxed)
@@ -2819,8 +2229,9 @@ pub fn heap_nonuniform_programs() -> Vec<u64> {
             Vec::new()
         }
     };
-    let value = std::env::var("VINT_HEAP_NONUNIFORM").unwrap_or_default();
-    parse_heap_nonuniform(&value, host(), RDNA2)
+    static ASKED: OnceLock<String> = OnceLock::new();
+    let value = ASKED.get_or_init(|| std::env::var("VINT_HEAP_NONUNIFORM").unwrap_or_default());
+    parse_heap_nonuniform(value, host(), RDNA2)
 }
 
 /// [`heap_nonuniform_programs`] of the value `value`, with `host` the host's default list and
@@ -2897,12 +2308,6 @@ pub(super) fn heap_nonuniform_here() -> bool {
     hash != 0 && heap_nonuniform_programs().contains(&hash)
 }
 
-/// Whether the program is being lowered with console lanes in pairs ([`with_lane_pairs`]),
-/// where a wave operation in a lane branch is not expected.
-pub(super) fn in_lane_pairs() -> bool {
-    LANE_PAIRS.get()
-}
-
 /// The host GPU's `WaveLaneCountMax`: 32 lets console wave64 compute programs whose cross-lane
 /// code stays inside 32-lane halves run in waves of 32 instead of being refused.
 pub fn set_host_max_wave(lanes: u32) {
@@ -2912,44 +2317,12 @@ pub fn set_host_max_wave(lanes: u32) {
 thread_local! {
     /// See [`take_needs`].
     static NEEDS: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
-    /// See [`with_console_branches`].
-    static CONSOLE_BRANCHES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// See [`with_local_waves`].
     static LOCAL_WAVES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// See [`with_idle_lds_reads`].
     static IDLE_LDS_READS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// See [`with_local_waves_any`].
     static LOCAL_ANY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// See [`with_made`].
-    static MADE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Runs `f` with console wave64 programs on 32-lane hosts lowered with their first-lane
-/// reads of values made of scalars alone given as what the scalars make ([`super::made`]):
-/// no wave operation and no exchange between the two host waves for those. Exact; asked for
-/// per program (`super::by_hash`), so that every other program's translation stays as it is.
-pub(super) fn with_made<R>(f: impl FnOnce() -> R) -> R {
-    let was = MADE.replace(true);
-    let r = f();
-    MADE.set(was);
-    r
-}
-
-/// Whether [`with_made`] holds on this thread.
-pub(super) fn made_on() -> bool {
-    MADE.get()
-}
-
-/// Runs `f` with the lowering of a program taken as the console runs it
-/// ([`super::by_hash::Rule::ConsoleBranches`]): a console wave as two host waves that exchange,
-/// with the rules that keep the exchanges (two group barriers each) to the values that do
-/// depend on the other half. Those rules are only on here, so every other program is lowered
-/// as before.
-pub(super) fn with_console_branches<R>(f: impl FnOnce() -> R) -> R {
-    let was = CONSOLE_BRANCHES.replace(true);
-    let r = f();
-    CONSOLE_BRANCHES.set(was);
-    r
 }
 
 /// As [`with_local_waves`], with every other use of a lane mask as a number
@@ -3022,8 +2395,6 @@ pub(super) fn with_measured_descriptors<R>(f: impl FnOnce() -> R) -> R {
 }
 
 thread_local! {
-    /// See [`with_lane_pairs`].
-    static LANE_PAIRS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// See [`with_quad_mask`].
     static QUAD_MASK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// See [`with_kills_going_on`].
@@ -3053,18 +2424,6 @@ pub(super) fn with_quad_mask<R>(f: impl FnOnce() -> R) -> R {
     let was = QUAD_MASK.replace(true);
     let r = f();
     QUAD_MASK.set(was);
-    r
-}
-
-/// Runs `f` with console wave64 compute programs lowered as for a host of 64-lane waves and
-/// then rewritten so that every host thread carries console lanes `n` and `n + 32`
-/// ([`super::shader::Shader::pair_lanes`]): a host wave of 32 then is a whole console wave.
-/// For the program as the console runs it (every branch on a lane mask taken by the wave,
-/// [`crate::structure::structure_wide`]); other programs are refused by the rewrite.
-pub(super) fn with_lane_pairs<R>(f: impl FnOnce() -> R) -> R {
-    let was = LANE_PAIRS.replace(true);
-    let r = f();
-    LANE_PAIRS.set(was);
     r
 }
 
@@ -3117,10 +2476,6 @@ pub(super) fn lane_reads(p: &Program, stage: HwStage, wave64: bool) -> [usize; 3
 
 /// Whether lowering uses the forms for an adapter limited to 32 lanes.
 pub fn host_uses_wave32() -> bool {
-    // (lane pairs: lowered for waves of 64, which the pairing then makes of the host's)
-    if LANE_PAIRS.get() {
-        return false;
-    }
     FORCED_WAVE32.get() || HOST_MAX_WAVE.load(std::sync::atomic::Ordering::Relaxed) == 32
 }
 
@@ -3280,7 +2635,7 @@ fn half_outputs(io: &StageIo, outputs: &[SigElement]) -> HashMap<u8, (bool, Opti
     let entries = match io {
         StageIo::Vs { outputs, .. } => outputs,
         StageIo::Ms(ms) => &ms.outputs,
-        _ => return HashMap::new(),
+        _ => return HashMap::default(),
     };
     let per_vertex = || entries.iter().filter(|o| o.param & 0x80 == 0);
     let mut free: Vec<u8> = outputs
@@ -3315,7 +2670,7 @@ fn half_input_partners(io: &StageIo, inputs: &[SigElement]) -> HashMap<u8, u8> {
         inputs: entries, ..
     } = io
     else {
-        return HashMap::new();
+        return HashMap::default();
     };
     let packed = || entries.iter().filter(|i| i.fp16 && i.pack2);
     let mut free: Vec<u8> = inputs
@@ -3329,7 +2684,7 @@ fn half_input_partners(io: &StageIo, inputs: &[SigElement]) -> HashMap<u8, u8> {
     free.dedup();
     let mut missing: Vec<_> = packed().filter(|i| i.row2 == i.row).collect();
     missing.sort_by_key(|i| i.row);
-    let mut partners = HashMap::new();
+    let mut partners = HashMap::default();
     for i in missing {
         if let Some(k) = free.iter().position(|&r| r > i.row) {
             partners.insert(i.row, free.remove(k));
@@ -3426,7 +2781,7 @@ impl<'a> Lower<'a> {
         wavewise: &'a HashSet<usize>,
     ) -> Self {
         let p = x.p;
-        let mut phi_at = HashMap::new();
+        let mut phi_at = HashMap::default();
         for (b, block) in p.blocks.iter().enumerate() {
             for (i, phi) in block.phis.iter().enumerate() {
                 phi_at.insert(phi.value, (b, i));
@@ -3496,9 +2851,6 @@ impl<'a> Lower<'a> {
         let mut exchange: Option<(u32, bool, Vec<bool>)> = None;
         // a console wave64 program in host waves of 32: the LDS dword of `wave_base`'s counter
         let mut halves: Option<u32> = None;
-        // by hash: the blocks every lane runs are those the whole console wave reaches together
-        let mut alike: Option<super::alike::Alike> = None;
-        let mut batch_slots: Option<(u32, u32)> = None;
         let mut gone_slot: Option<u32> = None;
         if let StageIo::Cs(cs) = x.native.io {
             s.threads = Some(cs.threads);
@@ -3559,14 +2911,7 @@ impl<'a> Lower<'a> {
                         matches!(i.fields, Fields::Ds { .. })
                             && !(i.name().starts_with("ds_swizzle") || i.name().contains("permute"))
                     };
-                    if super::by_hash::current_lowering().alike {
-                        alike = super::alike::find(p, x.st, &x.res.waterfall.reads);
-                    }
-                    let every = match &alike {
-                        Some(a) => Some(a.all.clone()),
-                        None => all_lane_blocks(x.st),
-                    };
-                    if let Some(all) = every {
+                    if let Some(all) = all_lane_blocks(x.st) {
                         let within = |blocks: &[bool]| {
                             p.blocks.iter().enumerate().all(|(b, blk)| {
                                 blk.insts.iter().all(|inst| {
@@ -3597,12 +2942,10 @@ impl<'a> Lower<'a> {
                             .map(|(b, &a)| a && !tests.get(b).copied().unwrap_or(false))
                             .collect();
                         if split && !own_barriers && !within(&once) {
-                            let lane = half_lane(p, x.native);
-                            if let Some(meet) = lds_meetings(p, x.st, &once, lane) {
+                            if let Some(meet) = lds_meetings(p, x.st, &once) {
                                 lds_meet = Some((once, meet));
                                 lds_ok = true;
-                            } else if !lds_ok && let Some(meet) = lds_meetings(p, x.st, &all, lane)
-                            {
+                            } else if !lds_ok && let Some(meet) = lds_meetings(p, x.st, &all) {
                                 lds_meet = Some((all.clone(), meet));
                                 lds_ok = true;
                             }
@@ -3639,26 +2982,6 @@ impl<'a> Lower<'a> {
                                 if !own_barriers {
                                     s.lds_dwords += 2 * group.div_ceil(64);
                                 }
-                                // by hash: a dword for each lane read of the block that has
-                                // the most, per console wave
-                                if super::by_hash::current_lowering().batch && group > 32 {
-                                    let most = p
-                                        .blocks
-                                        .iter()
-                                        .map(|blk| {
-                                            blk.insts
-                                                .iter()
-                                                .filter(|i| i.name() == "v_readlane_b32")
-                                                .count()
-                                        })
-                                        .max()
-                                        .unwrap_or(0)
-                                        as u32;
-                                    if most > 1 {
-                                        batch_slots = Some((s.lds_dwords, most));
-                                        s.lds_dwords += most * group.div_ceil(64);
-                                    }
-                                }
                             }
                         }
                     }
@@ -3679,8 +3002,8 @@ impl<'a> Lower<'a> {
                 s.wave_size = Some(wave);
             }
         }
-        let mut no_barrier = HashSet::new();
-        let (mut mesh_counts, mut alloc_region) = (None, HashSet::new());
+        let mut no_barrier = HashSet::default();
+        let (mut mesh_counts, mut alloc_region) = (None, HashSet::default());
         if let StageIo::Ms(ms) = &x.native.io {
             if mesh_wave32() && !x.native.wave64 {
                 s.wave_size = Some(32);
@@ -3783,41 +3106,25 @@ impl<'a> Lower<'a> {
             Some((_, false, _)) if !LOCAL_WAVES.get() => super::own_bits::find(p, x.st),
             _ => Default::default(),
         };
-        let made_of = match &exchange {
-            Some((_, false, all)) if CONSOLE_BRANCHES.get() && !LOCAL_WAVES.get() => {
-                let mut per_lane = x.res.waterfall.reads.clone();
-                per_lane.extend(own_bits.totals.iter().chain(&own_bits.alike).copied());
-                scalar_made(p, x.st, all, &per_lane)
-            }
-            _ => Made::default(),
-        };
-        // a console wave in two host waves that exchange: the first-lane reads that need no
-        // exchange ([`with_made`])
-        let scalars = match &exchange {
-            Some((_, false, all)) if !LOCAL_WAVES.get() && MADE.get() => {
-                super::made::find(p, x.st, all)
-            }
-            _ => Default::default(),
-        };
         Lower {
             s,
             x,
             bad,
-            lane_fail: HashMap::new(),
-            vals: HashMap::new(),
-            floats: HashMap::new(),
+            lane_fail: HashMap::default(),
+            vals: HashMap::default(),
+            floats: HashMap::default(),
             block: vec![None; p.blocks.len()],
             cur: 0,
-            bools: HashMap::new(),
+            bools: HashMap::default(),
             reordered: Reordered::new(&x.st.bools),
-            lane_bits: HashMap::new(),
+            lane_bits: HashMap::default(),
             phi_at,
             readers: Readers::of(p, x.res),
-            mask_phis: HashMap::new(),
+            mask_phis: HashMap::default(),
             pending_masks: Vec::new(),
             data_phis: Vec::new(),
-            read_phis: HashSet::new(),
-            stale: HashSet::new(),
+            read_phis: HashSet::default(),
+            stale: HashSet::default(),
             params: x.res.params.iter().map(|&(v, p, d)| (v, (p, d))).collect(),
             user_data: None,
             user_reads: BTreeMap::new(),
@@ -3854,11 +3161,11 @@ impl<'a> Lower<'a> {
                 }
                 m
             },
-            handles: HashMap::new(),
-            strides: HashMap::new(),
-            shifts: HashMap::new(),
-            constants: HashMap::new(),
-            edges: HashMap::new(),
+            handles: HashMap::default(),
+            strides: HashMap::default(),
+            shifts: HashMap::default(),
+            constants: HashMap::default(),
+            edges: HashMap::default(),
             exported: vec![false; p.blocks.len()],
             rpo: vec![usize::MAX; p.blocks.len()],
             tail: vec![None; p.blocks.len()],
@@ -3884,15 +3191,8 @@ impl<'a> Lower<'a> {
             local_any: LOCAL_ANY.get(),
             uniform: match &exchange {
                 Some((_, false, all)) if !LOCAL_WAVES.get() => lane_uniform(p, x.st, all),
-                _ => HashSet::new(),
+                _ => HashSet::default(),
             },
-            alike: if exchange.as_ref().is_some_and(|e| !e.1) && !LOCAL_WAVES.get() {
-                alike
-            } else {
-                None
-            },
-            batch_slots: if LOCAL_WAVES.get() { None } else { batch_slots },
-            lane_batch: HashMap::new(),
             own_bits,
             exchange,
             clane: None,
@@ -3911,8 +3211,8 @@ impl<'a> Lower<'a> {
                 _ => MaskData::None,
             },
             mask_ok: false,
-            ballots: HashMap::new(),
-            balloting: HashSet::new(),
+            ballots: HashMap::default(),
+            balloting: HashSet::default(),
             def_block: p
                 .blocks
                 .iter()
@@ -3927,22 +3227,12 @@ impl<'a> Lower<'a> {
                 .collect(),
             cur_ir: 0,
             cur_site: (0, 0),
-            made_of,
-            made: HashMap::new(),
-            made_phis: Vec::new(),
-            unguarded: false,
-            cur_inst: 0,
-            scalars,
-            free: HashMap::new(),
-            free_on: false,
-            free_phis: Vec::new(),
-            free_bits: HashSet::new(),
-            sections: HashMap::new(),
-            section_out: HashSet::new(),
+            sections: HashMap::default(),
+            section_out: HashSet::default(),
             code_table: None,
-            counters: HashMap::new(),
+            counters: HashMap::default(),
             abort: None,
-            folded: HashMap::new(),
+            folded: HashMap::default(),
             rules: super::by_hash::current(),
             meets: Vec::new(),
             every: if crate::ir::left(p).is_empty() {
@@ -3950,8 +3240,8 @@ impl<'a> Lower<'a> {
             } else {
                 all_lane_blocks(x.st)
             },
-            quad_live: HashMap::new(),
-            quad_live_on: HashSet::new(),
+            quad_live: HashMap::default(),
+            quad_live_on: HashSet::default(),
             quad_whole: None,
             quad_pos: None,
             quad_every: None,
@@ -3962,17 +3252,17 @@ impl<'a> Lower<'a> {
             },
             inner: vec![None; p.blocks.len()],
             ways: Vec::new(),
-            gone: HashMap::new(),
+            gone: HashMap::default(),
             ask,
             together,
             wavewise,
             gone_slot,
             gone_own: None,
             span: None,
-            live_guards: HashMap::new(),
+            live_guards: HashMap::default(),
             round16: round16(p),
             mode16: Some(0),
-            ray_queries: HashMap::new(),
+            ray_queries: HashMap::default(),
         }
     }
 
@@ -4158,7 +3448,7 @@ impl<'a> Lower<'a> {
     /// Finds the whole-wave sections and the values they leave.
     fn find_sections(&mut self) {
         let p = self.x.p;
-        let mut inside: HashMap<Value, (usize, usize, usize)> = HashMap::new();
+        let mut inside: HashMap<Value, (usize, usize, usize)> = HashMap::default();
         for b in 0..p.blocks.len() {
             let found = super::wave::sections(p, b);
             for (&start, sec) in &found {
@@ -4665,19 +3955,7 @@ impl<'a> Lower<'a> {
                         Val::I32(v)
                     }
                 };
-                if self.made_of.makes.contains(&phi.value) {
-                    // a join of values made of scalars: the join of their numbers
-                    let m = self.s.m.phi(self.cur, self.s.t.i32);
-                    self.made_phis.push((m, b, i));
-                    self.made.insert(phi.value, m);
-                }
                 self.vals.insert(phi.value, val);
-                // a join of values made of scalars: what the scalars made, joined alike
-                if self.scalars.needed.contains(&phi.value) && !self.bad.contains_key(&phi.value) {
-                    let v = self.s.m.phi(self.cur, self.s.t.i32);
-                    self.free_phis.push((v, b, i));
-                    self.free.insert(phi.value, v);
-                }
             }
             if self
                 .lds_meet
@@ -4723,16 +4001,9 @@ impl<'a> Lower<'a> {
         // A join made after the joins were filled would go out with no edge, which the host's
         // converter faults on: the program is refused instead.
         if !(self.pending_masks.is_empty()
-            && self.made_phis.is_empty()
-            && self.data_phis.is_empty()
-            && self.free_phis.is_empty())
+            && self.data_phis.is_empty())
         {
             return Err(unsupported(0, "a join made after the joins were filled"));
-        }
-        if LANE_PAIRS.get() {
-            self.s
-                .pair_lanes(MEETING_MODE)
-                .map_err(|w| unsupported(0, w))?;
         }
         let user_data = self.user_reads.values().copied().collect();
         self.s.samplers = self.samplers.len() as u32;
@@ -5013,13 +4284,6 @@ impl<'a> Lower<'a> {
     fn get(&mut self, v: Value) -> Result<Val, Why> {
         if self.phi_at.contains_key(&v) {
             self.read_phis.insert(v);
-        }
-        // an operand of an instruction that makes a value of scalars: what the scalars made
-        // of it, which is the register's value in every lane that runs the instruction
-        if self.free_on
-            && let Some(&f) = self.free.get(&v)
-        {
-            return Ok(Val::I32(f));
         }
         let is_mask = self.x.st.masks.contains_key(&v) || self.x.st.highs.contains_key(&v);
         match self.vals.get(&v) {
@@ -5973,7 +5237,7 @@ impl<'a> Lower<'a> {
     fn rcp_quantized(&self, inst: &Inst) -> bool {
         let p = self.x.p;
         let r = &self.readers;
-        let mut best: HashMap<Value, u32> = HashMap::new();
+        let mut best: HashMap<Value, u32> = HashMap::default();
         let mut work: Vec<(Value, u32)> = inst
             .writes
             .iter()
@@ -6842,9 +6106,6 @@ impl<'a> Lower<'a> {
     }
 
     fn guard(&mut self, b: usize, i: usize) -> Result<Option<V>, Why> {
-        if self.unguarded {
-            return Ok(None);
-        }
         let g = match self.x.st.guards[b][i] {
             None => None,
             Some(g) => Some(self.boolean(g, self.cur)?),
@@ -7289,11 +6550,6 @@ impl<'a> Lower<'a> {
     /// [`Self::write`] of a dword already placed (SDWA applied).
     fn write_placed(&mut self, inst: &Inst, reg: Reg, x: V, guard: Option<V>) {
         let Some(new) = inst.write(reg) else { return };
-        // (the register's old value is the register's, not what the scalars made)
-        let free = std::mem::replace(&mut self.free_on, false);
-        if free && matches!(reg, Reg::V(_)) {
-            self.free.insert(new, x);
-        }
         let x = match (guard, reg) {
             (Some(g), Reg::V(_)) => {
                 let old = self.kept(inst, reg, false);
@@ -7301,7 +6557,6 @@ impl<'a> Lower<'a> {
             }
             _ => x,
         };
-        self.free_on = free;
         self.vals.insert(new, Val::I32(x));
     }
 
@@ -7402,16 +6657,9 @@ impl<'a> Lower<'a> {
             // bits and a select moves bits without looking at them. Its i32 form goes
             // when nothing reads it (`opt::DEAD`).
             (Some(g), None, Some(new)) => {
-                // (the register's old value is the register's, not what the scalars made)
-                let free = std::mem::replace(&mut self.free_on, false);
-                if free {
-                    let x = self.as_int(f);
-                    self.free.insert(new, x);
-                }
                 let old = self.kept(inst, reg, true);
                 let picked = self.s.m.select(self.cur, g, f, old);
                 let x = self.as_int(picked);
-                self.free_on = free;
                 self.vals.insert(new, Val::I32(x));
                 self.floats.insert(new, picked);
             }
@@ -8054,14 +7302,9 @@ impl<'a> Lower<'a> {
         let any = self.s.m.bin(c, Bin::Or, in_lo, in_hi);
         let lane = self.s.m.select(c, in_lo, flo, fhi);
         // no lane in EXEC: read this lane (one that is here); the read is not used
-        // (lane pairs: lane 0, which is here as every lane is, so that the lane read is one
-        // value for the wave)
-        let me = if LANE_PAIRS.get() {
-            z
-        } else {
-            self.s
-                .op(c, "waveGetLaneIndex", Attr::ReadOnly, i32t, 111, &[])
-        };
+        let me = self
+            .s
+            .op(c, "waveGetLaneIndex", Attr::ReadOnly, i32t, 111, &[]);
         let lane = self.s.m.select(c, any, lane, me);
         let at = self.read_lane(x, lane);
         (self.s.m.select(c, any, at, first), any)
@@ -8076,83 +7319,6 @@ impl<'a> Lower<'a> {
             117,
             &[x, lane],
         )
-    }
-
-    /// `by_hash::BATCHED_LANE_READS`: the lane read `inst` (`x` of console lane `lane`) of a console
-    /// wave run as two host waves, in a block every lane runs. As one read alone: the lane
-    /// that holds the value stores it to LDS, the group meets, every lane loads it, and the
-    /// group meets again before the dword is written anew. The reads that follow it in the
-    /// block, of the same lane and of values that already stand (SSA: the same then as where
-    /// the read is), are fetched with it, each through a dword of its own, between the same
-    /// two barriers; they take their value from here when their turn comes.
-    fn lane_reads(&mut self, inst: &Inst, x: V, lane: V) -> V {
-        let b = self.cur_ir;
-        if let Some(&r) = self.lane_batch.get(&(b, inst.machine.offset)) {
-            return r;
-        }
-        let (first, per) = self.batch_slots.expect("checked by the caller");
-        let insts = &self.x.p.blocks[b].insts;
-        let at = insts
-            .iter()
-            .position(|q| std::ptr::eq(q, inst))
-            .unwrap_or(insts.len());
-        let mut batch: Vec<(usize, V)> = vec![(inst.machine.offset, x)];
-        let src0 = self.src0.take();
-        for (j, q) in insts.iter().enumerate().skip(at + 1) {
-            if batch.len() as u32 == per {
-                break;
-            }
-            let in_section = self
-                .sections
-                .get(&b)
-                .is_some_and(|m| m.iter().any(|(&s, sec)| j >= s && j <= sec.end));
-            if q.name() != "v_readlane_b32" || in_section {
-                continue;
-            }
-            // (a value written between here and the read does not stand yet)
-            if let (Ok(xq), Ok(lq)) = (self.src(q, 0), self.src(q, 1))
-                && lq == lane
-            {
-                batch.push((q.machine.offset, xq));
-            }
-        }
-        self.src0 = src0;
-        // this console wave's dwords
-        let e = self.s.entry;
-        let thread = self.console_thread();
-        let six = self.s.m.i32(6);
-        let wave = self.s.m.bin(e, Bin::LShr, thread, six);
-        let n = self.s.m.i32(per);
-        let skip = self.s.m.bin(e, Bin::Mul, wave, n);
-        let k0 = self.s.m.i32(first);
-        let base = self.s.m.bin(e, Bin::Add, k0, skip);
-        let cl = self.console_lane();
-        let is = self.s.m.cmp(self.cur, pred::EQ, cl, lane);
-        let lds = self.s.lds();
-        let guarded = self.begin_guarded(Some(is));
-        for (k, &(_, v)) in batch.iter().enumerate() {
-            let kk = self.s.m.i32(k as u32);
-            let index = self.s.m.bin(self.cur, Bin::Add, base, kk);
-            let ptr = self.s.m.element(self.cur, lds, index);
-            self.s.m.store(self.cur, ptr, v);
-        }
-        self.end_guarded(guarded, &[]);
-        let c = self.cur;
-        self.group_sync(c);
-        let mut mine = x;
-        for (k, &(offset, _)) in batch.iter().enumerate() {
-            let kk = self.s.m.i32(k as u32);
-            let index = self.s.m.bin(c, Bin::Add, base, kk);
-            let ptr = self.s.m.element(c, lds, index);
-            let r = self.s.m.load(c, ptr);
-            self.lane_batch.insert((b, offset), r);
-            if k == 0 {
-                mine = r;
-            }
-        }
-        // the dwords are written again only after every thread read them
-        self.group_sync(c);
-        mine
     }
 
     /// The float value of a register value.
@@ -8769,12 +7935,10 @@ impl<'a> Lower<'a> {
     }
 
     // ---- instructions ----
-    // ---- instructions ----
 
     fn inst(&mut self, b: usize, i: usize) -> Result<(), Stop> {
         let inst: &'a Inst = &self.x.p.blocks[b].insts[i];
         let offset = inst.machine.offset;
-        self.cur_inst = i;
         let name = inst.name();
         self.cur_site = (b, i);
         self.local_ok = name.starts_with("s_bcnt1_i32_")
@@ -8898,7 +8062,6 @@ impl<'a> Lower<'a> {
                 .position(|i| i.name() == "s_barrier")
                 == Some(i);
         let r = match &inst.fields {
-            _ if self.made_of.evals.contains(&(b, i)) => self.make(inst, b, i),
             Fields::Sop { .. } => self.sop(inst),
             Fields::Sopp { imm } if name == "s_sendmsg" && *imm & 0xF == GS_ALLOC_REQ => {
                 self.mesh_request(inst)
@@ -8961,89 +8124,6 @@ impl<'a> Lower<'a> {
                 Ok(())
             }
         }
-    }
-
-    /// An instruction that makes a value of scalars ([`scalar_made`]): evaluated in every
-    /// lane, whatever EXEC, on the numbers its VGPR operands were made as. The result is the
-    /// same in every lane of the console wave (`made`); the register takes it in the lanes in
-    /// EXEC, which hold exactly those operands, and keeps its value in the others.
-    fn make(&mut self, inst: &'a Inst, b: usize, i: usize) -> Result<(), Why> {
-        let guard = self.guard(b, i)?;
-        let operands: Vec<u8> = match &inst.fields {
-            Fields::Valu(v) => v
-                .src
-                .iter()
-                .filter_map(|op| match *op {
-                    Operand::Vector { reg, .. } => Some(reg),
-                    _ => None,
-                })
-                .collect(),
-            Fields::Buffer {
-                addr: Operand::Vector { reg, dwords },
-                offen,
-                idxen,
-                ..
-            } if *offen || *idxen => (*reg..*reg + *dwords).collect(),
-            Fields::Image { addr, .. } => addr
-                .iter()
-                .flat_map(|op| match *op {
-                    Operand::Vector { reg, dwords } => reg..reg + dwords,
-                    _ => 0..0,
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
-        let mut own = Vec::new();
-        for reg in operands {
-            if let Some(y) = inst.read(Reg::V(reg))
-                && let Some(&m) = self.made.get(&y)
-                && !own
-                    .iter()
-                    .any(|o: &(Value, Option<Val>, Option<V>)| o.0 == y)
-            {
-                own.push((y, self.vals.insert(y, Val::I32(m)), self.floats.remove(&y)));
-            }
-        }
-        self.unguarded = true;
-        let r = match &inst.fields {
-            Fields::Valu(_) => self.valu(inst, b, i),
-            Fields::Image { .. } => self.image(inst, b, i),
-            _ => self.buffer(inst, b, i),
-        };
-        self.unguarded = false;
-        for (y, val, float) in own {
-            match val {
-                Some(val) => self.vals.insert(y, val),
-                None => self.vals.remove(&y),
-            };
-            match float {
-                Some(float) => self.floats.insert(y, float),
-                None => self.floats.remove(&y),
-            };
-        }
-        r?;
-        for &(reg, w) in &inst.writes {
-            let Some(&Val::I32(x)) = self.vals.get(&w) else {
-                return Err("a value made of scalars without a number");
-            };
-            self.made.insert(w, x);
-            if let Some(g) = guard {
-                let o = inst.read(reg);
-                let read = o.is_some_and(|o| self.read_phis.contains(&o));
-                let old = match o.map(|o| self.i32_of(o)) {
-                    Some(Ok(o)) => o,
-                    _ => self.s.m.i32(0),
-                };
-                // (keeping a join does not make it read, as in `write_placed`)
-                if let Some(o) = o.filter(|_| !read) {
-                    self.read_phis.remove(&o);
-                }
-                let v = self.s.m.select(self.cur, g, x, old);
-                self.vals.insert(w, Val::I32(v));
-                self.floats.remove(&w);
-            }
-        }
-        Ok(())
     }
 
     /// The two host waves of a console wave meet (a group barrier with a shared-memory
@@ -9882,7 +8962,7 @@ impl<'a> Lower<'a> {
                 }
                 return Ok(());
             }
-            let mut rows: HashMap<u32, V> = HashMap::new();
+            let mut rows: HashMap<u32, V> = HashMap::default();
             for k in 0..count {
                 let x = match constant {
                     Some(base) => {
@@ -9909,7 +8989,7 @@ impl<'a> Lower<'a> {
             return Ok(());
         }
         let h = self.handle(site, src, false, (13, 0x1_0000))?;
-        let mut rows: HashMap<u32, V> = HashMap::new();
+        let mut rows: HashMap<u32, V> = HashMap::default();
         for k in 0..count {
             let x = match constant {
                 Some(base) => {
@@ -10779,7 +9859,7 @@ impl<'a> Lower<'a> {
                 }
             }
         }
-        let none = HashSet::new();
+        let none = HashSet::default();
         let takes = r.taken.get(&site).unwrap_or(&none);
         values
             .iter()
@@ -11455,28 +10535,11 @@ impl<'a> Lower<'a> {
             return Ok(());
         }
         if let Some(rest) = name.strip_prefix("v_cmp_").or(name.strip_prefix("v_cmpx_")) {
-            // A compare a select among values made of scalars reads ([`super::made`]): from
-            // what the scalars make of its operands, so that every thread has its answer
-            // (the same answer as from the registers in every lane that runs it).
-            let free = self.scalars.compares.contains(&(b, i))
-                && super::made::operands(self.x.p, inst)
-                    .into_iter()
-                    .filter(|r| matches!(r, Reg::V(_)))
-                    .all(|r| inst.read(r).is_some_and(|x| self.free.contains_key(&x)));
-            self.free_on = free;
             let r = if v.dpp.is_some() {
                 Err("a compare with DPP")
             } else {
                 self.compare(inst, rest)
             };
-            self.free_on = false;
-            if free
-                && r.is_ok()
-                && let Some(Operand::Scalar { code, .. }) = v.dst
-                && let Some(lo) = inst.write(Reg::S(code))
-            {
-                self.free_bits.insert(lo);
-            }
             if let Err(why) = r {
                 for &(_, w) in &inst.writes {
                     self.lane_fail.insert(w, why);
@@ -11493,19 +10556,7 @@ impl<'a> Lower<'a> {
             };
             self.src0 = Some(x);
         }
-        // A value made of scalars alone ([`super::made`]): computed from what the scalars
-        // made of its operands, so that every thread has it, not only the lanes of EXEC.
-        self.free_on = match inst.writes.as_slice() {
-            &[(Reg::V(_), w)] if self.scalars.needed.contains(&w) => {
-                super::made::operands(self.x.p, inst)
-                    .into_iter()
-                    .filter(|r| matches!(r, Reg::V(_)))
-                    .all(|r| inst.read(r).is_some_and(|x| self.free.contains_key(&x)))
-            }
-            _ => false,
-        };
         let r = self.valu_op(inst, guard);
-        self.free_on = false;
         self.src0 = None;
         r
     }
@@ -11736,11 +10787,6 @@ impl<'a> Lower<'a> {
                 let zy = self.s.m.cmp(c, pred::OGE, az, ay);
                 let zmaj = self.s.m.bin(c, Bin::And, zx, zy);
                 let ymaj = self.s.m.cmp(c, pred::OGE, ay, ax);
-                if let Some(r) = super::bitcode::opt::shadow_faces::choose(
-                    &mut self.s.m, c, name, [x, y, z], [zmaj, ymaj],
-                ) {
-                    return float(self, r);
-                }
                 let zero = self.s.m.f32(0);
                 let neg = |l: &mut Self, v: V| l.s.m.cmp(c, pred::OLT, v, zero);
                 let minus = |l: &mut Self, v: V| {
@@ -12323,19 +11369,7 @@ impl<'a> Lower<'a> {
                     _ => None,
                 };
                 const UNTRACKED: Why = "a select on an untracked mask";
-                // a select among values made of scalars: on the compare's answer, which every
-                // thread has, not on the lane's bit of the mask (clear outside EXEC)
-                let answer = match mask {
-                    Some(m) if self.free_on && self.free_bits.contains(&m) => {
-                        self.lane_bits.get(&m).copied()
-                    }
-                    _ => None,
-                };
-                if answer.is_none() {
-                    self.free_on = false;
-                }
                 let cond = match mask.and_then(|m| self.x.st.masks.get(&m).copied()) {
-                    _ if answer.is_some() => answer.expect("checked"),
                     Some(m) => self.boolean(m, c)?,
                     // A mask the code holds as a number (a constant bit
                     // pattern: every other lane, every other pair...):
@@ -12437,10 +11471,6 @@ impl<'a> Lower<'a> {
                         need(self.cur_ir);
                         return Err("a lane read where not every lane runs");
                     }
-                    if self.batch_slots.is_some() {
-                        let r = self.lane_reads(inst, a, lane);
-                        return int(self, r);
-                    }
                     let cl = self.console_lane();
                     let is = self.s.m.cmp(self.cur, pred::EQ, cl, lane);
                     let k = self.exchange_pair(slot);
@@ -12497,57 +11527,16 @@ impl<'a> Lower<'a> {
                 let a = s(self, 0)?;
                 int(self, a)
             }
-            "v_readfirstlane_b32"
-                if self.made_of.reads.contains(&self.cur_site)
-                    && matches!(v.src.first(), Some(&Operand::Vector { reg, .. })
-                        if inst.read(Reg::V(reg)).is_some_and(|x| self.made.contains_key(&x))) =>
-            {
-                // A value made of scalars, which the lanes in EXEC hold: the number it was made
-                // as, which every lane of the console wave computed for itself.
-                let Some(&Operand::Vector { reg, .. }) = v.src.first() else {
-                    unreachable!()
-                };
-                let m = inst
-                    .read(Reg::V(reg))
-                    .and_then(|x| self.made.get(&x).copied())
-                    .expect("checked");
-                int(self, m)
-            }
-            "v_readfirstlane_b32"
-                if self.scalars.reads.contains(&(self.cur_ir, self.cur_inst))
-                    && matches!(v.src.first(), Some(&Operand::Vector { reg, .. })
-                        if inst.read(Reg::V(reg)).is_some_and(|x| self.free.contains_key(&x))) =>
-            {
-                // A value made of scalars alone, which every lane of EXEC holds: what this
-                // thread's scalars make of it, with no wave operation ([`super::made`]).
-                let Some(&Operand::Vector { reg, .. }) = v.src.first() else {
-                    unreachable!()
-                };
-                let made = inst
-                    .read(Reg::V(reg))
-                    .and_then(|x| self.free.get(&x).copied())
-                    .expect("checked");
-                int(self, made)
-            }
             "v_readfirstlane_b32" => {
                 let a = s(self, 0)?;
                 // two host waves that exchange: the console's first lane may be in the other
                 // one, unless every lane holds the same value
                 let alike = match v.src.first() {
                     Some(&Operand::Vector { reg, .. }) => {
-                        inst.read(Reg::V(reg)).is_some_and(|x| match &self.alike {
-                            Some(al) => al.holds(x, self.cur_ir),
-                            None => self.uniform.contains(&x),
-                        })
+                        inst.read(Reg::V(reg)).is_some_and(|x| self.uniform.contains(&x))
                     }
                     _ => true,
                 };
-                if alike && self.alike.is_some() {
-                    // Every lane of the console wave holds the same there (`alike`), inside
-                    // EXEC or not: the first lane's value is this lane's own. No other lane
-                    // is asked, so it does not matter which lanes the host runs together.
-                    return int(self, a);
-                }
                 let (mine, any) = self.first_lane(a, guard);
                 let halves = self.exchange.as_ref().is_some_and(|e| !e.1) && !self.local;
                 let r = if halves && !alike {
@@ -15196,7 +14185,7 @@ impl<'a> Lower<'a> {
         }
         let p = self.x.p;
         let r = &self.readers;
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut work = Vec::new();
         for k in 0..count {
             if let Some(v) = inst.write(Reg::V(reg + k))
@@ -16540,8 +15529,8 @@ impl<'a> Lower<'a> {
         let (p, st) = (self.x.p, self.x.st);
         let mut work: Vec<(Value, Vec<(Bool, bool)>)> =
             self.read_phis.iter().map(|&v| (v, Vec::new())).collect();
-        let mut live = HashSet::new();
-        let mut seen = HashMap::<Value, Vec<Vec<(Bool, bool)>>>::new();
+        let mut live = HashSet::default();
+        let mut seen = HashMap::<Value, Vec<Vec<(Bool, bool)>>>::default();
         while let Some((v, known)) = work.pop() {
             let Some(&(b, i)) = self.phi_at.get(&v) else {
                 continue;
@@ -16617,9 +15606,7 @@ impl<'a> Lower<'a> {
         loop {
             self.fill_round(&mut zeroed, &mut marked)?;
             if self.pending_masks.is_empty()
-                && self.made_phis.is_empty()
                 && self.data_phis.is_empty()
-                && self.free_phis.is_empty()
             {
                 break;
             }
@@ -16679,22 +15666,6 @@ impl<'a> Lower<'a> {
                 incoming.push((x, qb));
             }
             self.s.m.set_phi(v, incoming);
-        }
-        for (m, b, i) in std::mem::take(&mut self.made_phis) {
-            let phi = &p.blocks[b].phis[i];
-            let mut incoming = Vec::new();
-            for (n, &q) in p.blocks[b].preds.iter().enumerate() {
-                let Some(qb) = self.tail[q] else { continue };
-                let qb = self.edges.get(&(q, b)).copied().unwrap_or(qb);
-                let x = self.made.get(&phi.args[n]).copied().ok_or_else(|| {
-                    unsupported(
-                        p.blocks[b].offset,
-                        "a join of values made of scalars without a number",
-                    )
-                })?;
-                incoming.push((x, qb));
-            }
-            self.s.m.set_phi(m, incoming);
         }
         // The edges over which a join is read ([`Self::live_edges`]); what the others bring
         // is never read.
@@ -16802,22 +15773,6 @@ impl<'a> Lower<'a> {
                             self.s.m.i32(0)
                         }
                     }
-                };
-                incoming.push((x, qb));
-            }
-            self.s.m.set_phi(v, incoming);
-        }
-        for (v, b, i) in std::mem::take(&mut self.free_phis) {
-            let phi = &p.blocks[b].phis[i];
-            let mut incoming = Vec::new();
-            for (n, &q) in p.blocks[b].preds.iter().enumerate() {
-                let Some(qb) = self.tail[q] else { continue };
-                let qb = self.edges.get(&(q, b)).copied().unwrap_or(qb);
-                let Some(&x) = self.free.get(&phi.args[n]) else {
-                    return Err(unsupported(
-                        p.blocks[b].offset,
-                        "a join of values made of scalars that did not lower",
-                    ));
                 };
                 incoming.push((x, qb));
             }

@@ -13,7 +13,8 @@ pub mod emit;
 pub mod gfx10;
 pub mod io;
 pub mod ir;
-mod key_sources;
+#[doc(hidden)]
+pub mod maps;
 pub mod native;
 pub mod resource;
 pub mod spill;
@@ -47,13 +48,8 @@ pub enum ShaderError {
 /// tables read by the code of `emit::by_hash` and `emit::sites`): each
 /// translation is kept by what of them applies to its program instead
 /// ([`emit::rules_for`]).
-///
-/// Reconstruct the pre-rename bytes only for verified, name-only changes.
-/// Stream the key once, dropping temporary strings as each file is hashed.
 pub fn sources() -> impl Iterator<Item = std::borrow::Cow<'static, str>> {
-    OWN_SOURCES
-        .iter()
-        .map(|&(path, text)| key_sources::keyed(path, text))
+    OWN_SOURCES.iter().map(|&(_, text)| text.into())
 }
 
 /// The translator's own sources ([`sources`]), by path.
@@ -61,7 +57,6 @@ const OWN_SOURCES: &[(&str, &str)] = &[
     ("bvh.rs", include_str!("bvh.rs")),
     ("dxbc.rs", include_str!("dxbc.rs")),
     ("dxil.rs", include_str!("dxil.rs")),
-    ("emit/alike.rs", include_str!("emit/alike.rs")),
     ("emit/bitcode.rs", include_str!("emit/bitcode.rs")),
     ("emit/bitcode/opt.rs", include_str!("emit/bitcode/opt.rs")),
     (
@@ -75,10 +70,6 @@ const OWN_SOURCES: &[(&str, &str)] = &[
     (
         "emit/bitcode/opt/offsets.rs",
         include_str!("emit/bitcode/opt/offsets.rs"),
-    ),
-    (
-        "emit/bitcode/pairs.rs",
-        include_str!("emit/bitcode/pairs.rs"),
     ),
     (
         "emit/bitcode/uniform.rs",
@@ -98,7 +89,6 @@ const OWN_SOURCES: &[(&str, &str)] = &[
     ("emit/host.rs", include_str!("emit/host.rs")),
     ("emit/intersect.rs", include_str!("emit/intersect.rs")),
     ("emit/lower.rs", include_str!("emit/lower.rs")),
-    ("emit/made.rs", include_str!("emit/made.rs")),
     ("emit/mesh_link.rs", include_str!("emit/mesh_link.rs")),
     ("emit/mod.rs", include_str!("emit/mod.rs")),
     ("emit/own_bits.rs", include_str!("emit/own_bits.rs")),
@@ -117,6 +107,7 @@ const OWN_SOURCES: &[(&str, &str)] = &[
     ("io.rs", include_str!("io.rs")),
     ("ir.rs", include_str!("ir.rs")),
     ("lib.rs", include_str!("lib.rs")),
+    ("maps.rs", include_str!("maps.rs")),
     ("native.rs", include_str!("native.rs")),
     ("resource.rs", include_str!("resource.rs")),
     ("spill.rs", include_str!("spill.rs")),
@@ -146,3 +137,77 @@ pub const SWITCHES: &[&str] = &[
     "VINT_UNIFORM_LOADS",
     "VINT_KILLS_GO_ON",
 ];
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, path::Path};
+
+    #[test]
+    fn translator_sources_are_accounted_for() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut dirs = vec![root.clone()];
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(dir).unwrap() {
+                let entry = entry.unwrap();
+                let path = entry.path();
+                if entry.file_type().unwrap().is_dir() {
+                    dirs.push(path);
+                    continue;
+                }
+                if path.extension().is_none_or(|ext| ext != "rs") {
+                    continue;
+                }
+                let file = path.strip_prefix(&root).unwrap();
+                // Rule tables are keyed per program by emit::rules_for.
+                if file == Path::new("emit/bitcode/opt/placement.rs")
+                    || file == Path::new("emit/bitcode/opt/v7.rs")
+                    || file == Path::new("emit/bitcode/opt/v9.rs")
+                    || file == Path::new("emit/bitcode/opt/v8.rs")
+                    || file == Path::new("emit/bitcode/opt/hustler.rs")
+                    || file == Path::new("emit/bitcode/opt/hustler/programs.rs")
+                    || file == Path::new("emit/bitcode/opt/hustler/loads.rs")
+                    || file == Path::new("emit/bitcode/opt/hustler/motion.rs")
+                    || file == Path::new("emit/bitcode/opt/hustler/tests.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/light_records.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/light_rows.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/march.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/deferred.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/march_constants.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/march_depth.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/march_rows.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/march_slices.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/mesh_allocation.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/mesh_constants.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/mesh_exports.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/mesh_indices.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/mesh_grouped.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/mesh_suffix.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/mesh_outdoor.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/mesh_rows.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/products.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/zero_tests.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/zero_chains.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/products_probe.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/checker_rows.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/resolved.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/rows.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/shadows.rs")
+                    || file == Path::new("emit/bitcode/opt/tiled/tests.rs")
+                    || file == Path::new("emit/sites/table.rs")
+                    || file.starts_with("emit/by_hash")
+                {
+                    continue;
+                }
+                let text = fs::read_to_string(&path).unwrap();
+                assert!(
+                    crate::OWN_SOURCES
+                        .iter()
+                        .any(|&(name, source)| file == Path::new(name) && text == source),
+                    "add {} to OWN_SOURCES",
+                    file.display()
+                );
+            }
+        }
+    }
+}

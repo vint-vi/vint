@@ -346,7 +346,7 @@ fn unspill(
     // per instruction the scalar codes it writes.
     let mut stores = [false; 256];
     let mut other = [false; 256];
-    let mut used = [false; 128];
+    let mut used = [false; 256];
     let mut parks: Vec<Option<(bool, u8, u8, u32)>> = Vec::with_capacity(list.len());
     let mut written: Vec<Vec<u8>> = Vec::with_capacity(list.len());
     let mut read: Vec<Vec<u8>> = Vec::with_capacity(list.len());
@@ -1074,12 +1074,12 @@ pub(crate) fn without_skips(p: &Program, deep: bool) -> Option<Program> {
     };
     // Scalars moved from register to register (a scalar the compiler parked in a VGPR lane
     // comes back by such a move, `unspill`) are the value they copy.
-    let mut copy: std::collections::HashMap<Value, Value> = Default::default();
+    let mut copy: crate::maps::HashMap<Value, Value> = Default::default();
     // Values something reads, directly or through joins. A scalar operation none of whose
     // results is read reads nothing either (the compiler restores EXEC from a saved mask
     // and overwrites it at once where two branches end together).
-    let mut live: std::collections::HashSet<Value> = Default::default();
-    let idle = |inst: &Inst, live: &std::collections::HashSet<Value>| {
+    let mut live: crate::maps::HashSet<Value> = Default::default();
+    let idle = |inst: &Inst, live: &crate::maps::HashSet<Value>| {
         let name = inst.name();
         matches!(inst.fields, crate::gfx10::Fields::Sop { .. })
             && !(name.starts_with("s_setpc")
@@ -1135,7 +1135,8 @@ pub(crate) fn without_skips(p: &Program, deep: bool) -> Option<Program> {
     // when EXEC is empty (otherwise the watchdog aborts the tile and leaves dark 8x8
     // mosaic slabs on the water surface, Issue #24).
     let stalls = |b: usize, target: usize, first: usize, inside: &[bool]| -> bool {
-        use std::collections::{BTreeMap, BTreeSet, HashSet};
+        use std::collections::{BTreeMap, BTreeSet};
+        use crate::maps::HashSet;
         type Facts = (BTreeSet<Value>, BTreeMap<Value, bool>);
         type State = (usize, usize, Facts);
         let exec = |r: &(Reg, Value)| matches!(r.0, Reg::S(c) if c == EXEC || c == EXEC + 1);
@@ -1255,7 +1256,7 @@ pub(crate) fn without_skips(p: &Program, deep: bool) -> Option<Program> {
             }
         };
         let decided_cycle = |start: State| -> bool {
-            let mut seen: HashSet<State> = HashSet::new();
+            let mut seen: HashSet<State> = HashSet::default();
             let mut work = vec![start];
             let mut budget = 20_000u32;
             while let Some(start) = work.pop() {
@@ -1290,8 +1291,8 @@ pub(crate) fn without_skips(p: &Program, deep: bool) -> Option<Program> {
             false
         };
         let any_cycle = |start: State| -> bool {
-            let mut visiting = HashSet::new();
-            let mut finished = HashSet::new();
+            let mut visiting = HashSet::default();
+            let mut finished = HashSet::default();
             let mut work = vec![(false, start)];
             let mut budget = 20_000u32;
             while let Some((leaving, state)) = work.pop() {

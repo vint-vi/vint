@@ -24,8 +24,7 @@
 //! lane's condition for leaving is that no lane of its quad is live
 //! ([`Atom::QuadLive`]), not that its own bit is clear.
 
-use std::collections::{HashMap, HashSet};
-use std::hash::{BuildHasherDefault, Hasher};
+use crate::maps::{HashMap, HashSet};
 
 use crate::ShaderError;
 use crate::gfx10::{Fields, NULL, Operand};
@@ -84,13 +83,16 @@ impl Atom {
     }
 }
 
+/// (variable, low, high).
+type Node = (u32, Bool, Bool);
+
 /// Reduced ordered binary decision diagrams over [`Atom`]s.
 #[derive(Debug, Clone)]
 pub struct Bools {
     /// (variable, low, high); nodes 0 and 1 are the constants.
-    nodes: Vec<(u32, Bool, Bool)>,
-    unique: Map<(u32, Bool, Bool), Bool>,
-    memo: Map<(Bool, Bool, Bool), Bool>,
+    nodes: Vec<Node>,
+    unique: Unique,
+    memo: Results,
     atoms: Vec<Atom>,
     /// Reverse-postorder index of the block that defines each atom.
     born: Vec<usize>,
@@ -98,35 +100,89 @@ pub struct Bools {
     overflow: bool,
 }
 
-/// The tables below have small integer keys; SipHash dominated run time.
-type Map<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
-type Set<K> = HashSet<K, BuildHasherDefault<Fx>>;
+type Map<K, V> = HashMap<K, V>;
+type Set<K> = HashSet<K>;
 
-/// FxHash's multiply-rotate step.
-#[derive(Default)]
-struct Fx(u64);
+/// The multiply-rotate mix of a table key of three small numbers.
+fn mix(a: u32, b: u32, c: u32) -> usize {
+    const K: u64 = 0x517c_c1b7_2722_0a95;
+    let mut h = u64::from(a).wrapping_mul(K);
+    h = (h.rotate_left(5) ^ u64::from(b)).wrapping_mul(K);
+    h = (h.rotate_left(5) ^ u64::from(c)).wrapping_mul(K);
+    (h >> 32) as usize
+}
 
-impl Hasher for Fx {
-    fn finish(&self) -> u64 {
-        self.0
-    }
+/// The nodes of a [`Bools`] by what they are: open addressing over node numbers, the
+/// nodes themselves being the keys. 0 (a constant, never in the table) is an empty slot.
+#[derive(Debug, Clone, Default)]
+struct Unique {
+    slots: Vec<u32>,
+}
 
-    fn write(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            self.write_u64(u64::from(b));
+impl Unique {
+    /// The node equal to `key`, or the slot where its number goes.
+    fn find(&self, nodes: &[Node], key: Node) -> Result<Bool, usize> {
+        let mask = self.slots.len() - 1;
+        let mut at = mix(key.0, key.1.0, key.2.0) & mask;
+        loop {
+            match self.slots[at] {
+                0 => return Err(at),
+                n if nodes[n as usize] == key => return Ok(Bool(n)),
+                _ => at = (at + 1) & mask,
+            }
         }
     }
 
-    fn write_u32(&mut self, n: u32) {
-        self.write_u64(u64::from(n));
+    /// Keeps at least half the slots empty for one more node than `nodes` has.
+    fn reserve(&mut self, nodes: &[Node]) {
+        if nodes.len() * 2 < self.slots.len() {
+            return;
+        }
+        self.slots = vec![0; (nodes.len() * 4).next_power_of_two().max(256)];
+        for (n, &key) in nodes.iter().enumerate().skip(2) {
+            if let Err(at) = self.find(nodes, key) {
+                self.slots[at] = n as u32;
+            }
+        }
+    }
+}
+
+/// Results of [`Bools::ite`], each in the one slot its operands choose: a later result
+/// replaces an earlier one there. A lost result is only computed again, from nodes that
+/// all exist, so the nodes made and their numbers are those of a table that keeps all.
+/// It grows with the nodes and is bounded where a full table was not.
+#[derive(Debug, Clone, Default)]
+struct Results {
+    /// (f, g, h, result); f 0 (never looked up) is an empty slot.
+    slots: Vec<[u32; 4]>,
+}
+
+impl Results {
+    const MOST: usize = 1 << 20;
+
+    fn slot(&self, f: Bool, g: Bool, h: Bool) -> usize {
+        mix(f.0, g.0, h.0) & (self.slots.len() - 1)
     }
 
-    fn write_u64(&mut self, n: u64) {
-        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x517c_c1b7_2722_0a95);
+    fn get(&self, f: Bool, g: Bool, h: Bool) -> Option<Bool> {
+        if self.slots.is_empty() {
+            return None;
+        }
+        let s = self.slots[self.slot(f, g, h)];
+        (s[..3] == [f.0, g.0, h.0]).then_some(Bool(s[3]))
     }
 
-    fn write_usize(&mut self, n: usize) {
-        self.write_u64(n as u64);
+    fn insert(&mut self, f: Bool, g: Bool, h: Bool, r: Bool, nodes: usize) {
+        if self.slots.len() < Self::MOST && self.slots.len() < nodes * 2 {
+            let size = (nodes * 4).next_power_of_two().clamp(256, Self::MOST);
+            let old = std::mem::replace(&mut self.slots, vec![[0; 4]; size]);
+            for s in old.into_iter().filter(|s| s[0] != 0) {
+                let at = self.slot(Bool(s[0]), Bool(s[1]), Bool(s[2]));
+                self.slots[at] = s;
+            }
+        }
+        let at = self.slot(f, g, h);
+        self.slots[at] = [f.0, g.0, h.0, r.0];
     }
 }
 
@@ -151,8 +207,8 @@ impl Bools {
                 (TERMINAL, Bool::FALSE, Bool::FALSE),
                 (TERMINAL, Bool::TRUE, Bool::TRUE),
             ],
-            unique: Map::default(),
-            memo: Map::default(),
+            unique: Unique::default(),
+            memo: Results::default(),
             atoms: Vec::new(),
             born: Vec::new(),
             ids: Map::default(),
@@ -180,7 +236,7 @@ impl Bools {
         Bools {
             nodes: self.nodes.clone(),
             unique: self.unique.clone(),
-            memo: Map::default(),
+            memo: Results::default(),
             atoms: self.atoms.clone(),
             born: self.born.clone(),
             ids: self.ids.clone(),
@@ -251,9 +307,11 @@ impl Bools {
         if lo == hi {
             return lo;
         }
-        if let Some(&b) = self.unique.get(&(v, lo, hi)) {
-            return b;
-        }
+        self.unique.reserve(&self.nodes);
+        let at = match self.unique.find(&self.nodes, (v, lo, hi)) {
+            Ok(b) => return b,
+            Err(at) => at,
+        };
         if self.nodes.len() >= MAX_NODES {
             // The caller fails once it sees `overflow`.
             self.overflow = true;
@@ -261,7 +319,7 @@ impl Bools {
         }
         let b = Bool(self.nodes.len() as u32);
         self.nodes.push((v, lo, hi));
-        self.unique.insert((v, lo, hi), b);
+        self.unique.slots[at] = b.0;
         b
     }
 
@@ -283,7 +341,7 @@ impl Bools {
         if (g, h) == (Bool::TRUE, Bool::FALSE) {
             return f;
         }
-        if let Some(&r) = self.memo.get(&(f, g, h)) {
+        if let Some(r) = self.memo.get(f, g, h) {
             return r;
         }
         let top = |b: Bool| self.nodes[b.0 as usize].0;
@@ -292,7 +350,7 @@ impl Bools {
         let lo = self.ite(f0, g0, h0);
         let hi = self.ite(f1, g1, h1);
         let r = self.mk(v, lo, hi);
-        self.memo.insert((f, g, h), r);
+        self.memo.insert(f, g, h, r, self.nodes.len());
         r
     }
 
@@ -664,7 +722,7 @@ impl Structured {
 /// live lane. The quad reads (`ds_swizzle` and DPP quad permutations, derivatives) after
 /// it take those lanes' values.
 pub fn live_quad_sources(program: &Program) -> HashSet<Value> {
-    let mut sources = HashSet::new();
+    let mut sources = HashSet::default();
     for inst in program.blocks.iter().flat_map(|b| &b.insts) {
         if inst.name().starts_with("s_wqm_b") {
             sources.extend(
@@ -695,7 +753,7 @@ pub fn without_live_quads<T>(f: impl FnOnce() -> T) -> T {
 
 /// Builds the per-lane form of `program`.
 pub fn structure(program: &Program) -> Result<Structured, ShaderError> {
-    structure_wide(program, &HashSet::new())
+    structure_wide(program, &HashSet::default())
 }
 
 /// [`structure`], with the branches that close the blocks of `wide` kept as the console has
@@ -846,8 +904,8 @@ impl<'a> Lanes<'a> {
             incoming,
             defs,
             phis,
-            unresolved: HashSet::new(),
-            derived_phis: HashSet::new(),
+            unresolved: HashSet::default(),
+            derived_phis: HashSet::default(),
             b: Bools::new(),
             masks: Map::default(),
             other: Map::default(),
@@ -855,18 +913,18 @@ impl<'a> Lanes<'a> {
             scc_lane: Map::default(),
             joins: Vec::new(),
             phi_joins: Vec::new(),
-            phi_join_ids: HashSet::new(),
+            phi_join_ids: HashSet::default(),
             first: vec![Bool::FALSE; blocks.len()],
             when: vec![None; blocks.len()],
-            active: HashSet::new(),
-            wide: HashSet::new(),
-            scc_every: HashSet::new(),
+            active: HashSet::default(),
+            wide: HashSet::default(),
+            scc_every: HashSet::default(),
             wave_any: vec![None; blocks.len()],
             left: vec![None; blocks.len()],
             quad_sources: if LIVE_QUADS.get() {
                 live_quad_sources(p)
             } else {
-                HashSet::new()
+                HashSet::default()
             },
             scc_quad: Map::default(),
         })
@@ -975,7 +1033,7 @@ impl<'a> Lanes<'a> {
     fn check_joins(&mut self, cond: &[Bool]) -> (Vec<Value>, Vec<Value>) {
         let mut wrong = Vec::new();
         let mut new_derived = Vec::new();
-        let mut seen_derived = HashSet::new();
+        let mut seen_derived = HashSet::default();
         let mut j = 0;
         let mut p = 0;
         // Checking an argument can resolve another join; it is checked too.
@@ -1033,7 +1091,7 @@ impl<'a> Lanes<'a> {
         cond: &[Bool],
     ) -> Result<Structured, ShaderError> {
         let phi_joins = std::mem::take(&mut self.phi_joins);
-        let mut phi_masks = HashMap::with_capacity(phi_joins.len());
+        let mut phi_masks = HashMap::default();
         // (per joined mask: its block, and what each edge brings where the edge is taken;
         // only where a stripped form left a branch out)
         let sites = crate::ir::left(self.p);
@@ -1102,7 +1160,7 @@ impl<'a> Lanes<'a> {
         // lowering refuses what reads it instead of taking the other
         // pair's lanes 32-63. Not where the low dword holds a number: see
         // the shortcut in `mask`.
-        let (mut high, mut split) = (Map::default(), HashSet::new());
+        let (mut high, mut split) = (Map::default(), HashSet::default());
         let keys = self.masks.keys().chain(self.other.keys());
         for &(lo, hi) in keys.chain(&self.seen) {
             if *high.entry(lo).or_insert(hi) != hi {
@@ -1111,9 +1169,9 @@ impl<'a> Lanes<'a> {
         }
         self.masks.retain(|k, _| !split.contains(&k.0));
         self.active.retain(|lo| !split.contains(lo));
-        let mut left = HashMap::new();
-        let mut revived = HashSet::new();
-        let mut leaks = HashSet::new();
+        let mut left = HashMap::default();
+        let mut revived = HashSet::default();
+        let mut leaks = HashSet::default();
         for site in &sites {
             let Some(gone) = self.left[site.block] else {
                 continue;

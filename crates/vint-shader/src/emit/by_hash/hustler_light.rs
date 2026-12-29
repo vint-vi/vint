@@ -46,7 +46,6 @@ pub(super) fn entries() -> &'static [Code] {
             from: p.from,
             to: p.to,
             words: p.words.leak(), // (once)
-            every_host: true,
         };
         let full = full_reflections()
             .into_iter()

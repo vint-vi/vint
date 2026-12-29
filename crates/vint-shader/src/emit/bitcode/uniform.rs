@@ -41,11 +41,10 @@
 //! effect vary, only the known resource reads are uniform where their operands are, and a
 //! module with a loop of two ways in is left as it is.
 
-use std::collections::HashMap;
+use crate::maps::HashMap;
 
 use super::opt::{Effect, effect};
-use super::pairs::idoms;
-use super::{Attr, Module, Op, Term, V, for_each_operand, map_operands, successors};
+use super::{Attr, Module, Op, Term, Ty, V, for_each_operand, map_operands, successors};
 
 /// `dx.op` codes whose result is the lane's own, whatever the operands.
 const SOURCES: &[i64] = &[
@@ -120,7 +119,100 @@ const FIRST_LANE: &[&str] = &[
     "dx.op.textureGather.",
 ];
 
+/// Immediate dominators of the graph `succ` from `root` (Cooper, Harvey and Kennedy;
+/// `usize::MAX` for nodes not reached).
+fn idoms(succ: &[Vec<usize>], root: usize) -> Vec<usize> {
+    let n = succ.len();
+    let mut seen = vec![false; n];
+    let mut post = Vec::new();
+    let mut stack = vec![(root, 0usize)];
+    seen[root] = true;
+    while let Some(top) = stack.last_mut() {
+        let (b, k) = *top;
+        top.1 += 1;
+        match succ[b].get(k) {
+            Some(&s) if !seen[s] => {
+                seen[s] = true;
+                stack.push((s, 0));
+            }
+            Some(_) => {}
+            None => {
+                post.push(b);
+                stack.pop();
+            }
+        }
+    }
+    post.reverse();
+    let rpo = post;
+    let mut order = vec![usize::MAX; n];
+    for (i, &b) in rpo.iter().enumerate() {
+        order[b] = i;
+    }
+    let mut preds = vec![Vec::new(); n];
+    for &b in &rpo {
+        for &s in &succ[b] {
+            preds[s].push(b);
+        }
+    }
+    let mut idom = vec![usize::MAX; n];
+    idom[root] = root;
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for &b in rpo.iter().skip(1) {
+            let mut new = usize::MAX;
+            for &p in &preds[b] {
+                if idom[p] == usize::MAX {
+                    continue;
+                }
+                new = if new == usize::MAX {
+                    p
+                } else {
+                    let (mut x, mut y) = (p, new);
+                    while x != y {
+                        while order[x] > order[y] {
+                            x = idom[x];
+                        }
+                        while order[y] > order[x] {
+                            y = idom[y];
+                        }
+                    }
+                    x
+                };
+            }
+            if new != idom[b] {
+                idom[b] = new;
+                changed = true;
+            }
+        }
+    }
+    idom
+}
+
 impl Module {
+    /// The `dx.op` code of instruction `i`, if it is such a call.
+    pub(super) fn dx_code(&self, i: u32) -> Option<i64> {
+        match &self.insts[i as usize].op {
+            Op::Call(f, args) if self.funcs[*f as usize].name.starts_with("dx.op.") => {
+                args.first().and_then(|&a| self.int_value(a))
+            }
+            _ => None,
+        }
+    }
+
+    /// The declaration of `dx.op.<name>` returning `ret` for `params` after the code.
+    pub(super) fn dx_func(&mut self, name: &str, attr: Attr, ret: Ty, params: &[Ty]) -> u32 {
+        let i32t = self.int(32);
+        let mut all = vec![i32t];
+        all.extend_from_slice(params);
+        let fty = self.func_ty(ret, all);
+        self.ptr(fty);
+        let V::Func(f) = self.function(&format!("dx.op.{name}"), fty, Some(attr), false) else {
+            unreachable!()
+        };
+        f
+    }
+
     /// The global pointer `p` points into (the global, or an element or cast of a pointer
     /// into it); `None` where that cannot be told (a select or join of pointers).
     fn base_global(&self, p: V) -> Option<u32> {
@@ -204,7 +296,7 @@ impl Module {
         };
         // Natural loops, one per header (all its back edges); a back edge to a block that does
         // not dominate it (a loop with two ways in) leaves every value varying.
-        let mut by_header: HashMap<usize, usize> = HashMap::new();
+        let mut by_header: HashMap<usize, usize> = HashMap::default();
         let mut loops: Vec<Vec<bool>> = Vec::new();
         for &b in &rpo {
             for &h in successors(self.blocks[b].term).iter() {
@@ -495,7 +587,7 @@ impl Module {
     pub(crate) fn trim_broadcasts(&mut self, hints: std::ops::Range<usize>) -> usize {
         let (order, _, _) = self.analyze();
         let covered = self.already_broadcast(&order);
-        let mut removed = HashMap::new();
+        let mut removed = HashMap::default();
         for i in hints {
             if covered[i]
                 && let Op::Call(_, args) = &self.insts[i].op
@@ -565,7 +657,7 @@ impl Module {
             return 0;
         }
         let code = self.i32(WAVE_READ_FIRST);
-        let mut repl: HashMap<u32, V> = HashMap::new();
+        let mut repl: HashMap<u32, V> = HashMap::default();
         let mut blocks: Vec<usize> = Vec::new();
         for &(b, i) in &made {
             let ty = self.insts[i as usize].ty;

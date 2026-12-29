@@ -132,7 +132,6 @@ fn a_pixel_just_come_into_view_takes_more_rays() {
                 .iter()
                 .find(|r| r.from == at)
                 .unwrap_or_else(|| panic!("no entry at {at:#x}"));
-            assert!(rule.every_host);
             texts(rule.words);
         }
     }
@@ -158,7 +157,6 @@ fn every_read_of_the_frame_takes_the_whole_number() {
         ]
     );
     for r in rules {
-        assert!(r.every_host);
         assert_eq!((r.to, r.words.len()), (r.from + 4, 1), "{:#x}", r.from);
         // (the decoder reads up to an s_endpgm)
         let code = [r.words[0], 0xBF81_0000].map(u32::to_le_bytes).concat();

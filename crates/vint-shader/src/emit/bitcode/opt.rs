@@ -71,16 +71,12 @@ mod offsets;
 pub(crate) mod placement;
 pub(crate) mod v9;
 pub(crate) mod v8;
-#[path = "opt/tiled/lane_demand.rs"]
-pub(crate) mod lane_demand;
 #[path = "opt/tiled/products.rs"]
 pub(crate) mod products;
 #[path = "opt/tiled/resolved.rs"]
 pub(crate) mod resolved;
 #[path = "opt/tiled/rows.rs"]
 mod rows;
-#[path = "opt/tiled/shadow_faces.rs"]
-pub(crate) mod shadow_faces;
 #[path = "opt/tiled/shadows.rs"]
 pub(crate) mod shadows;
 pub(crate) mod tiled;
@@ -2068,7 +2064,7 @@ impl Module {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use crate::maps::HashMap;
 
     use super::*;
 
@@ -2498,7 +2494,7 @@ mod tests {
         }
 
         let mut set = InstSet::default();
-        let mut ref_map: HashMap<RefKey, V> = HashMap::new();
+        let mut ref_map: HashMap<RefKey, V> = HashMap::default();
         let mut active: Vec<(u64, u32, RefKey)> = Vec::new();
         let mut rng = 0x9e37_79b9_7f4a_7c15u64;
         let mut next = || {

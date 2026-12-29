@@ -342,7 +342,7 @@ pub fn raise(p: &Program, native: &NativeProgram) -> Result<Io, ShaderError> {
         },
         ..Io::default()
     };
-    let defs: std::collections::HashMap<Value, Site> = p
+    let defs: crate::maps::HashMap<Value, Site> = p
         .blocks
         .iter()
         .enumerate()
@@ -354,7 +354,7 @@ pub fn raise(p: &Program, native: &NativeProgram) -> Result<Io, ShaderError> {
                 .flat_map(move |(i, inst)| inst.writes.iter().map(move |w| (w.1, (b, i))))
         })
         .collect();
-    let phis: std::collections::HashMap<Value, (usize, usize)> = p
+    let phis: crate::maps::HashMap<Value, (usize, usize)> = p
         .blocks
         .iter()
         .enumerate()
@@ -521,8 +521,8 @@ fn push_pair(io: &mut Io, site: Site, pair: Pair, attribute: Attribute) {
 /// Finds the first halves of interpolations.
 struct Halves<'a> {
     p: &'a Program,
-    defs: &'a std::collections::HashMap<Value, Site>,
-    phis: &'a std::collections::HashMap<Value, (usize, usize)>,
+    defs: &'a crate::maps::HashMap<Value, Site>,
+    phis: &'a crate::maps::HashMap<Value, (usize, usize)>,
 }
 
 impl Halves<'_> {

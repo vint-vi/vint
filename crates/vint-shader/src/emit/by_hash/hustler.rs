@@ -28,7 +28,6 @@ static FEW: Code = Code {
     fnv: REFLECTIONS.1,
     from: 0xcd4,
     to: 0xcdc,
-    every_host: true,
     words: &[0x5644_4927, 0x7e22_6722],
 };
 
@@ -40,7 +39,6 @@ const fn frame(from: usize, words: &'static [u32]) -> Code {
         fnv: MASKS.1,
         from,
         to: from + 4,
-        every_host: true,
         words,
     }
 }

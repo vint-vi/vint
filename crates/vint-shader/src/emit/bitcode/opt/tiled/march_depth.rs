@@ -336,7 +336,8 @@ impl Shader {
 mod tests {
     use super::*;
     use crate::emit::bitcode::{Term, opt::SLOT_TABLES};
-    use std::collections::{BTreeSet, HashMap};
+    use std::collections::BTreeSet;
+    use crate::maps::HashMap;
 
     fn fixture(change: &str) -> Shader {
         let mut s = Shader::new(false);
@@ -590,7 +591,7 @@ mod tests {
                     };
                     let pixel = |lane: u32| (8 * tile_x + lane % 8, 4 * tile_y + lane / 8);
                     let lanes: [u32; 32] = std::array::from_fn(|n| n as u32);
-                    let mut data = HashMap::from([
+                    let mut data = HashMap::from_iter([
                         (lane, lanes),
                         (cx, lanes.map(|l| pixel(l).0 / 3)),
                         (cy, lanes.map(|l| pixel(l).1 / 3)),

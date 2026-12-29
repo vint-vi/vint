@@ -6,9 +6,8 @@
 //! Three kinds of rule, each with the key available where it is consulted:
 //!
 //! - Replaced code ([`CODE`]): a stretch of the program's GFX10 code is swapped for other
-//!   GFX10 code before the program is decoded (a program may have several such stretches),
-//!   on a host of 32-lane waves or on every host as the rule says ([`replace_code`],
-//!   consulted from [`crate::native::NativeProgram::patched_code`], which every translation
+//!   GFX10 code before the program is decoded (a program may have several such stretches;
+//!   [`replace_code`], consulted from [`crate::native::NativeProgram::patched_code`], which every translation
 //!   path builds its IR from). What follows – IR, structurisation, lowering – then treats the
 //!   program like any other. The key is the length and FNV-1a of the code, the only bytes
 //!   that path holds.
@@ -18,12 +17,10 @@
 //!   data): the 16 hex digits whose first 8 the `translate` tool prints as `~code` beside a
 //!   container's `#hash`.
 //!
-//! - Rules by the program's own hash ([`Rule`], [`WHOLE`], [`IDLE_LDS_READS`], and the
-//!   lowering lists [`ALIKE`], [`HALF_WAVE_LDS`], [`BATCHED_LANE_READS`], [`COUNTED_VIEWS`],
-//!   [`CHOSEN_SAMPLERS`], [`OWN_BARRIERS`], [`ORDERED_VIEWS`], [`EXCHANGED_ADDS`],
-//!   [`BOUNDED_SCALAR_READS`], [`STRIPPED_GONE`]): a
-//!   form chosen for the program in `emit`, or a lowering detail ([`rule`], [`idle_lds_reads`],
-//!   [`lowering`], [`stripped_gone`]: the lists' analyses are general, the lists say for which
+//! - Rules by the program's own hash ([`IDLE_LDS_READS`], and the lowering lists
+//!   [`COUNTED_VIEWS`], [`CHOSEN_SAMPLERS`], [`OWN_BARRIERS`], [`ORDERED_VIEWS`],
+//!   [`EXCHANGED_ADDS`], [`BOUNDED_SCALAR_READS`], [`STRIPPED_GONE`]): a lowering detail
+//!   ([`idle_lds_reads`], [`lowering`], [`stripped_gone`]: the lists' analyses are general, the lists say for which
 //!   programs they are on). The key is the hash a program is known by ([`hash`]): the first 16 hex digits of the BLAKE3 of
 //!   its container, which the saved shaders, the logs and the crash reports name it with.
 //!
@@ -46,32 +43,23 @@ pub(crate) struct Code {
     pub from: usize,
     pub to: usize,
     pub words: &'static [u32],
-    /// Whether the rule holds on every host, or only on one of 32-lane waves (code that has
-    /// no form there; a host with the console's waves runs the title's code as it is).
-    pub every_host: bool,
 }
 
 /// The table.
 pub(crate) const CODE: &[Code] = include!("by_hash/code.rs");
 
-/// The replacement of CS_DefragHeap_ComputeRelocations' scan (0xcc..0x5dc), for the two builds
-/// of the program in [`CODE`]: see the comment of the first.
-const DEFRAG_SCAN: &[u32] = include!("by_hash/defrag_scan.rs");
-
 const S_NOP: u32 = 0xBF80_0000;
 
-/// The rules of [`CODE`] for a program's GFX10 code as stored, on this host, in the table's
+/// The rules of [`CODE`] for a program's GFX10 code as stored, in the table's
 /// order: a program may have several, each a stretch of its own.
 fn code_rules(code: &[u8]) -> impl Iterator<Item = &'static Code> {
     let (len, fnv) = (code.len(), code_key(code));
     CODE.iter()
-        .filter(|r| r.every_host || super::host_uses_wave32())
         .filter(move |r| r.len == len && r.fnv == fnv)
         .chain(hustler::rules(len, fnv))
 }
 
-/// `code` (a program's GFX10 code as stored) with what [`CODE`] replaces in that program on
-/// this host.
+/// `code` (a program's GFX10 code as stored) with what [`CODE`] replaces in that program.
 pub(crate) fn replace_code(code: &mut Vec<u8>) {
     hustler_probe::split(code);
     let rules: Vec<&Code> = code_rules(code).collect();
@@ -189,64 +177,6 @@ pub(super) fn current_hash() -> u64 {
     HASH.get()
 }
 
-/// What is done differently for a program.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Rule {
-    /// A console wave64 compute program whose thread group is one console wave, on a host of
-    /// 32-lane waves: the program as it is, with the per-lane branches around its cross-lane
-    /// code taken by the whole console wave (`widen` in the parent module) and the two host
-    /// waves exchanging through group memory – before the forms that leave skips out and
-    /// before any approximate form. For a program whose wave is its unit of work (a tile, a probe):
-    /// each half-wave on its own would compute half-tile results.
-    WaveWide,
-    /// A console wave64 compute program on a host of 32-lane waves: before any other form
-    /// for such a host, the program as the console runs it with every thread carrying two
-    /// console lanes (`lane_pairs` in the parent module). A host wave then is a whole console
-    /// wave and gives the wave-wide values itself: no group barrier, no group memory but the
-    /// dword the host waves count themselves with. The entry's comment names the wave-wide
-    /// values and why each half-wave's own would be wrong.
-    LanePairs,
-    /// A console wave64 compute program whose thread group is one console wave, on a host of
-    /// 32-lane waves: before any approximate form, the program as the console runs it. The
-    /// per-lane branches around its wave-wide values are taken by the whole console wave
-    /// (`widen` in the parent module, on the program with every skip left in), and the two
-    /// host waves exchange those values through group memory. The entry's comment names the
-    /// wave-wide values and why each half-wave's own would be wrong.
-    ///
-    /// Unlike [`Rule::WaveWide`] it is tried after the exact forms, with the resources
-    /// (waterfall proofs) tracked on the per-lane form of the program and with the lowering's
-    /// rules for console branches (`lower::with_console_branches`: lane loops kept whole in
-    /// their regions, values made of scalars read without an exchange).
-    ConsoleBranches,
-    /// A console wave64 compute program whose thread group is one console wave, on a host of
-    /// 32-lane waves: the program as it is, with the per-lane branches around its cross-lane
-    /// code taken by the whole console wave (`widen` in the parent module) and the two host
-    /// waves exchanging through group memory – before the forms that leave skips out and
-    /// before any approximate form – and its first-lane reads of values made of scalars alone
-    /// given as what each thread's scalars make (`lower::with_made`, `made`), with no
-    /// exchange. For a program whose wave is its unit of work: each half-wave on its own would
-    /// compute half-wave results.
-    ///
-    /// Not `emit`'s own wave-wide form, which starts from the program with its skips left
-    /// out: there a wave with no lane in EXEC walks into loops the console never enters with
-    /// EXEC empty, and a loop left by a VCC test (`s_cbranch_vccz` back while no lane's compare
-    /// holds) never ends, since no lane's compare can hold. It runs to the iteration limit
-    /// with every group barrier inside it, which is what stood on the card in four runs
-    /// (`ptfx_CS_lightAtlas_Sprite`, 0x3898..0x612c, entered with the skip at 0x377c gone).
-    WaveWideMade,
-    /// A console wave64 compute program on a host of 32-lane waves whose only wave-wide values
-    /// are the allocation idiom's (`lower::wave_local` proves it, or the rule does nothing):
-    /// before any other form, each host wave as a wave of its own (`lower::with_local_waves`).
-    /// Each host wave counts its own lanes and reserves its own slots with its own atomic add:
-    /// no group barrier and no group memory but the dword the host waves count themselves with.
-    /// For a program whose first form translates, with the two host waves exchanging lane masks
-    /// and the reservation's base through group memory, and loses one host wave's slots on a
-    /// host: the entry's comment says what was seen.
-    LocalWaves,
-}
-
-const WHOLE: &[(u64, Rule)] = include!("by_hash/whole.rs");
-
 /// Programs whose LDS reads stay inside the group's memory in the lanes outside EXEC
 /// (`lower::with_idle_lds_reads`). Each of them runs on a host of 32-lane waves in a form that
 /// leaves skips or early-outs out, so that every lane walks to the group barriers its LDS
@@ -265,24 +195,6 @@ pub(super) fn idle_lds_reads(c: &Container) -> bool {
 fn idle_lds_reads_of(h: u64) -> bool {
     IDLE_LDS_READS.contains(&h)
 }
-
-/// Programs that are one console wave per group and keep wave-uniform data in VGPRs: the
-/// lowering asks [`super::alike`] what every lane of the console wave holds alike and which
-/// blocks the wave reaches together, instead of the plainer `lower::lane_uniform` and
-/// `lower::all_lane_blocks`. A first-lane read of a value alike in every lane is then the
-/// lane's own value (no exchange), and a branch on such values is one the wave takes
-/// together (the two host waves can meet behind it).
-const ALIKE: &[u64] = include!("by_hash/alike.rs");
-
-/// Programs whose LDS is read and written in one lane-branch region that only lanes of one
-/// half of the console wave enter (`lower::lds_meetings` with the lane's number): one host wave
-/// holds all of them, and the halves meet before and after the region.
-const HALF_WAVE_LDS: &[u64] = include!("by_hash/half_wave_lds.rs");
-
-/// Programs whose lane reads (`v_readlane_b32` at a lane of the other host wave, in a block
-/// every lane runs) that stand together in one block share their two group barriers, one LDS
-/// dword each (`Lower::lane_reads`).
-const BATCHED_LANE_READS: &[u64] = include!("by_hash/batched_lane_reads.rs");
 
 /// Programs that load a 4-dword buffer view from their table only to read its record count
 /// (dword 2) as a number, and use the view for nothing else (`Lower::descriptor_data`): the
@@ -340,12 +252,6 @@ const BOUNDED_SCALAR_READS: &[u64] = include!("by_hash/bounded_scalar_reads.rs")
 /// The lowering details switched on for one program. The default switches nothing on.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Lowering {
-    /// [`ALIKE`].
-    pub alike: bool,
-    /// [`HALF_WAVE_LDS`].
-    pub halves: bool,
-    /// [`BATCHED_LANE_READS`].
-    pub batch: bool,
     /// [`COUNTED_VIEWS`].
     pub counted: bool,
     /// [`CHOSEN_SAMPLERS`].
@@ -369,9 +275,6 @@ pub(super) fn lowering(c: &Container) -> Lowering {
 
 fn lowering_of(h: u64) -> Lowering {
     Lowering {
-        alike: ALIKE.contains(&h),
-        halves: HALF_WAVE_LDS.contains(&h),
-        batch: BATCHED_LANE_READS.contains(&h),
         counted: COUNTED_VIEWS.contains(&h),
         chosen_samplers: CHOSEN_SAMPLERS.contains(&h),
         own_barriers: OWN_BARRIERS.iter().find(|e| e.0 == h).map(|e| e.1),
@@ -391,9 +294,6 @@ thread_local! {
     /// The lowering details of the program being emitted on this thread ([`enter_lowering`]).
     static LOWERING: std::cell::Cell<Lowering> =
         const { std::cell::Cell::new(Lowering {
-            alike: false,
-            halves: false,
-            batch: false,
             counted: false,
             chosen_samplers: false,
             own_barriers: None,
@@ -451,15 +351,6 @@ pub(super) fn hash(c: &Container) -> u64 {
     u64::from_be_bytes(h.as_bytes()[..8].try_into().expect("8 bytes"))
 }
 
-/// The rule for the program in `c`, if it has one.
-pub(super) fn rule(c: &Container) -> Option<Rule> {
-    rule_of(hash(c))
-}
-
-fn rule_of(h: u64) -> Option<Rule> {
-    WHOLE.iter().find(|e| e.0 == h).map(|e| e.1)
-}
-
 /// [`rules_for`] of a program no table names.
 pub const NO_RULES: [u8; 32] = [0; 32];
 
@@ -480,7 +371,7 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
     let mut f = Feed(blake3::Hasher::new());
     let mut any = false;
     // [`CODE`], by the code of the program `translate` builds from
-    // (`NativeProgram::patched_code`), on this host
+    // (`NativeProgram::patched_code`)
     let program = super::translated_program(&c).ok();
     any |= program.as_ref().is_some_and(|p| hustler_probe::feed(&p.code, &mut f));
     for rule in program.iter().flat_map(|p| code_rules(&p.code)) {
@@ -490,7 +381,6 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
             from,
             to,
             words,
-            every_host,
         } = rule;
         f.u64(1);
         f.usize(*len);
@@ -498,7 +388,6 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
         f.usize(*from);
         f.usize(*to);
         f.list(words, |f, &w| f.u32(w));
-        f.bool(*every_host);
         any = true;
     }
     // [`TABLE`], by the code's key
@@ -518,25 +407,10 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
         });
         any = true;
     }
-    // [`WHOLE`]
-    if let Some(rule) = rule_of(h) {
-        f.u64(3);
-        f.u64(match rule {
-            Rule::WaveWide => 0,
-            Rule::LanePairs => 1,
-            Rule::ConsoleBranches => 2,
-            Rule::WaveWideMade => 3,
-            Rule::LocalWaves => 4,
-        });
-        any = true;
-    }
     // the lowering lists
     let l = lowering_of(h);
     if l != Lowering::default() {
         let Lowering {
-            alike,
-            halves,
-            batch,
             counted,
             chosen_samplers,
             own_barriers,
@@ -546,7 +420,7 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
             uint_buffer,
         } = l;
         f.u64(4);
-        for on in [alike, halves, batch, counted, chosen_samplers] {
+        for on in [counted, chosen_samplers] {
             f.bool(on);
         }
         match own_barriers {
@@ -588,7 +462,6 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
     }
     any |= super::bitcode::opt::tiled::feed(h, &mut f);
     any |= super::bitcode::opt::shadows::feed(h, &mut f);
-    any |= super::bitcode::opt::shadow_faces::feed(h, &mut f);
     any |= super::bitcode::opt::march::feed(h, &mut f);
     any |= super::bitcode::opt::march_constants::feed(h, &mut f);
     any |= super::bitcode::opt::march_depth::feed(h, &mut f);
@@ -598,7 +471,6 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
     any |= super::bitcode::opt::mesh_allocation::feed(h, &mut f);
     any |= super::bitcode::opt::v9::feed(h, &mut f);
     any |= super::bitcode::opt::v8::feed(h, &mut f);
-    any |= super::bitcode::opt::lane_demand::feed(h, &mut f);
     any |= super::bitcode::opt::products::feed(h, &mut f);
     any |= super::bitcode::opt::zero_tests::feed(h, &mut f);
     any |= super::bitcode::opt::hustler::feed(h, &mut f);

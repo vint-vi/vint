@@ -57,7 +57,8 @@
 //! The table holds offsets in the program's code and small constants read from it, as
 //! [`crate::emit`]'s rules by hash do; the comments say in words what the code does.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
+use crate::maps::{HashMap, HashSet};
 
 use crate::ShaderError;
 use crate::gfx10::{Encoding, Fields, Instruction, Operand};
@@ -1473,7 +1474,7 @@ fn range_insts<'a>(p: &'a Program, range: &'a Range) -> impl Iterator<Item = &'a
 /// the phis, which join what the body left with what came into E (a
 /// register only the body writes holds what the body left).
 fn walk_defs(p: &Program, w: &[bool], body: Option<&Range>, vcc_kept: bool) -> HashSet<Reg> {
-    let mut defined = HashSet::new();
+    let mut defined = HashSet::default();
     for (b, block) in p.blocks.iter().enumerate().filter(|(b, _)| w[*b]) {
         if body.is_none() {
             defined.extend(block.phis.iter().map(|ph| ph.reg));
@@ -1577,6 +1578,24 @@ fn regs_of(op: &Operand) -> Vec<Reg> {
     }
 }
 
+/// Whether `name` writes 16 bits of its destination and keeps the rest.
+fn partial(name: &str) -> bool {
+    if name.starts_with("v_pk_") || name.starts_with("v_cvt_pk") {
+        return false;
+    }
+    if name.contains("mixlo") || name.contains("mixhi") {
+        return true;
+    }
+    // the first type in the name is the result's (`v_cvt_f32_f16`: 32 bits)
+    name.split('_')
+        .find(|t| {
+            t.len() > 1
+                && t[1..].chars().all(|c| c.is_ascii_digit())
+                && matches!(&t[..1], "f" | "i" | "u" | "b")
+        })
+        .is_some_and(|t| t.ends_with("16") || t.ends_with('8'))
+}
+
 /// The VGPRs whose old value `inst` reads in the lanes it writes, as the lowering reads it:
 /// an accumulator (`v_fmac_f32`, `v_mac_*`, `v_dot*c`), `v_writelane_b32` (the other lanes
 /// keep theirs), and a write of part of a register (a 16-bit result, an SDWA destination
@@ -1590,7 +1609,7 @@ fn old_reads(inst: &Inst) -> Vec<Reg> {
                 || name == "v_writelane_b32"
                 || match v.sdwa {
                     Some(s) => s.dst_sel < 6 && s.dst_unused == 2,
-                    None => super::made::partial(name),
+                    None => partial(name),
                 }
         }
         _ => {
@@ -1942,7 +1961,7 @@ impl<'a> Lanes<'a> {
     ) -> Result<Self, String> {
         let mut b = st.bools.clone();
         let mut proven = Vec::new();
-        let mut own = HashSet::new();
+        let mut own = HashSet::default();
         if let Some(res) = res {
             own.extend(res.waterfall.reads.iter().copied());
             for &(blk, i) in &res.waterfall.compares {
@@ -1983,7 +2002,7 @@ impl<'a> Lanes<'a> {
             })
             .collect();
         let n = p.blocks.len();
-        let mut defs = HashMap::new();
+        let mut defs = HashMap::default();
         for (blk, block) in p.blocks.iter().enumerate() {
             defs.extend(block.phis.iter().map(|ph| (ph.value, blk)));
             defs.extend(
@@ -2017,7 +2036,7 @@ impl<'a> Lanes<'a> {
         }
         // Natural loops: each back edge's header with the blocks that reach the edge's
         // source without passing the header (the graph is reducible: `structure`).
-        let mut loops: HashMap<usize, Vec<bool>> = HashMap::new();
+        let mut loops: HashMap<usize, Vec<bool>> = HashMap::default();
         for &q in &order {
             for s in p.blocks[q].exit.successors() {
                 if index[s] > index[q] {
@@ -2915,7 +2934,7 @@ fn body_value_at_j(p: &Program, range: &Range, r: Reg) -> Option<Value> {
 
 /// The values the part of a walk outside its body writes to the registers `regs`.
 fn walk_values(p: &Program, w: &[bool], body: Option<&Range>, regs: &[u8]) -> HashSet<Value> {
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     let ours = |r: Reg| matches!(r, Reg::V(v) if regs.contains(&v));
     for (b, block) in p.blocks.iter().enumerate().filter(|(b, _)| w[*b]) {
         if body.is_none_or(|r| !r.phis(b)) {
@@ -3017,7 +3036,7 @@ fn memory_check(
         views.push(words);
     }
     // The listed loads, each where and what it must be.
-    let mut at: HashMap<usize, (usize, Listed, usize, usize)> = HashMap::new();
+    let mut at: HashMap<usize, (usize, Listed, usize, usize)> = HashMap::default();
     for (o, k, what) in listed_loads(sites) {
         let (b, i) = unique_inst(p, o)
             .ok_or_else(|| format!("no single instruction at the listed load {o:#x}"))?;
@@ -3196,7 +3215,7 @@ fn pointer_uses(
         .map(|&v| (v, Bool::TRUE))
         .collect();
     let mut inexact: HashMap<Value, Bool> = bases.iter().map(|&v| (v, Bool::TRUE)).collect();
-    let mut chooser: HashMap<Value, Bool> = HashMap::new();
+    let mut chooser: HashMap<Value, Bool> = HashMap::default();
     let compare = |inst: &Inst| {
         inst.name().starts_with("v_cmp")
             || inst.name().starts_with("s_cmp")
@@ -3358,7 +3377,7 @@ fn unknown_bits(
             continue;
         }
         // (the load's own value holds the field where it runs; elsewhere its old value)
-        let mut holds: HashMap<Value, Bool> = HashMap::new();
+        let mut holds: HashMap<Value, Bool> = HashMap::default();
         let mut changed = true;
         while changed && !lanes.b.overflowed() {
             changed = false;

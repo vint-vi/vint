@@ -107,7 +107,7 @@ mod tests {
         }
         assert_eq!(
             hash.finalize().to_hex().as_str(),
-            "32bdba33eec4d839954320c1a6cc7310f2de1bc1f401942f3d9377769d0743fc"
+            "bb6c3f58e29f908ca9186fe9bab629826d3e4691f02fa44fed7a436df6f27e83"
         );
     }
 }

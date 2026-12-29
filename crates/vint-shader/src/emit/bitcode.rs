@@ -580,6 +580,19 @@ impl Module {
         self.blocks[block].term = Some(t);
     }
 
+    /// The opcodes of the `dx.op` calls in `block`, in order.
+    #[cfg(test)]
+    pub fn dx_ops(&self, block: usize) -> Vec<u32> {
+        self.blocks[block]
+            .body
+            .iter()
+            .filter_map(|&i| match &self.insts[i as usize].op {
+                Op::Call(_, args) => self.int_value(*args.first()?).map(|v| v as u32),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// How `block` ends, once it does.
     pub fn term(&self, block: usize) -> Option<Term> {
         self.blocks[block].term

@@ -2,7 +2,7 @@
 use anyhow::{Context, Result, ensure};
 
 pub(super) const ID: &str = "f22a76fcb967ee59";
-const CONTROL: &str = "0c4bf35e821eeb5d79274fd2e5386a1f78044dcd4002a61d1e3ef76890666d22";
+const CONTROL: &str = "ef62bb281711facf0d58397bf18157da7ab31a07943bbc98d05ddb127dd93c24";
 const BEGIN: &str = "bool _1946 = 0u == _1941;";
 const END: &str = "uint _3997;";
 const ENTER: &str = "uint _2128;";

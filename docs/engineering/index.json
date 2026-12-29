@@ -3253,6 +3253,7 @@
         "4K lighting trial",
         "Tiled material shading",
         "Tracing before the scene exists",
+        "Reading a hit only when there is one",
         "Recording structure builds"
       ],
       "switches": [
@@ -3262,7 +3263,6 @@
         "VINT_NATIVE_GATHER",
         "VINT_NATIVE_MASKS",
         "VINT_NATIVE_TEMPORAL",
-        "VINT_RT",
         "VINT_RT_RECORD_BATCH",
         "VINT_SHADER_TUNE"
       ],
@@ -3292,6 +3292,10 @@
         "crates/vint-shader/src/emit/lower.rs": "",
         "crates/vint-shader/src/emit/bitcode/opt.rs": "",
         "crates/vint-gpu/src/rt.rs": "",
+        "shaders/replace/README.md": "",
+        "crates/vint-shader/src/emit/rayquery.rs": "",
+        "tools/test_ray_hits.py": "",
+        "crates/vint-gpu/ray_build.rs": "",
         "crates/vint-gpu/src/rt.rs#L2442": "fn record_batch() -> bool {",
         "crates/vint-gpu/src/rt.rs#L3207": "fn describe(g: Record<14>, stand_in: u64) -> Result<Described, Refusal> {",
         "crates/vint-gpu/src/rt.rs#L3158": "fn header(record: Record<6>) -> Result<Header, Refusal> {",

@@ -150,6 +150,10 @@ samplers from the console's sampler words. One the translation uses for comparis
 
 ## Ray tracing
 
+Read a query's `Committed*` getters, other than `CommittedStatus` and `CommittedRayT`, only inside an `if` on its
+hit. D3D12 leaves them undefined on a miss and the AMD driver can fault the card reading them, even when a select drops
+the value afterwards. `python tools/test_ray_hits.py` checks every shader.
+
 A host ray query traces `t<248+k> space1` (`k` 0 to 3), a root SRV the host binds at each dispatch to the host
 top level of one of the title's structure views (`crate::rt`; a view with no host structure gets an empty top
 level, a miss). The translation declares it only for a program listed in `crates/vint-shader/src/emit/sites.rs`

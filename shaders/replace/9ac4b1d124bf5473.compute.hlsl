@@ -1091,13 +1091,24 @@ void comp_main()
                                     {
                                         uint _1171 = _1116.CommittedStatus();
                                         float _1173 = _1116.CommittedRayT();
-                                        bool _1174 = _1116.CommittedTriangleFrontFace();
-                                        float2 _1175 = _1116.CommittedTriangleBarycentrics();
-                                        float2 _1177 = _1116.CommittedTriangleBarycentrics();
-                                        uint _1179 = _1116.CommittedInstanceContributionToHitGroupIndex();
-                                        uint _1180 = _1116.CommittedInstanceIndex();
-                                        uint _1181 = _1116.CommittedGeometryIndex();
-                                        uint _1183 = _1116.CommittedPrimitiveIndex();
+                                        // Only a hit has these: on a miss D3D12 leaves them undefined, and the driver reads them through a pointer it never set.
+                                        bool _1174 = false;
+                                        float2 _1175 = (float2)0;
+                                        float2 _1177 = (float2)0;
+                                        uint _1179 = (uint)0;
+                                        uint _1180 = (uint)0;
+                                        uint _1181 = (uint)0;
+                                        uint _1183 = (uint)0;
+                                        [branch] if (_1171 == 1u)
+                                        {
+                                            _1174 = _1116.CommittedTriangleFrontFace();
+                                            _1175 = _1116.CommittedTriangleBarycentrics();
+                                            _1177 = _1116.CommittedTriangleBarycentrics();
+                                            _1179 = _1116.CommittedInstanceContributionToHitGroupIndex();
+                                            _1180 = _1116.CommittedInstanceIndex();
+                                            _1181 = _1116.CommittedGeometryIndex();
+                                            _1183 = _1116.CommittedPrimitiveIndex();
+                                        }
                                         _1184 = _1171 == 1u;
                                         _1185 = _1173;
                                         _1186 = _1174;

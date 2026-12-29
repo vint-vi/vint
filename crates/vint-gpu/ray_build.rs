@@ -20,9 +20,9 @@ struct Program {
 const PROGRAMS: &[Program] = &[
     Program {
         id: "f22a76fcb967ee59",
-        source: "0c4bf35e821eeb5d79274fd2e5386a1f78044dcd4002a61d1e3ef76890666d22",
-        control: "0394d251aa003995f12341a365116eb005250d22e4504a878080e9a09e58f088",
-        trial: "140cefa40c59c31f5e1f997eae4cca59e1cc8172c07ee4c94ed8ea1faad3c53c",
+        source: "ef62bb281711facf0d58397bf18157da7ab31a07943bbc98d05ddb127dd93c24",
+        control: "38b5d74318c4ba53eb3f2388c342f5283e5a099cf9be60345f31e208124d2bea",
+        trial: "2d1fe1156f50a017003c96c26d927ebefc9367984a8a8d593d2ed0cb3201608d",
         counts: (9, 9, 12),
         views: &[(8, false), (24, false), (48, false)],
     },
@@ -36,25 +36,25 @@ const PROGRAMS: &[Program] = &[
     },
     Program {
         id: "b58eb3ca6ee46427",
-        source: "95f82b787f58619fcbdd4b70a95c9f4c645a2469945600333bd12decb1bc4848",
-        control: "255b029be3ed1de4fae539d4ff90d8b3509bc00bb7a2a9be77203976e7f567e7",
-        trial: "a6f5d5a30114e69cde030f3b10efeb287097bd55b6c481b8bbee5ae9ad569fbb",
+        source: "d5c3786adfb6ce2f07c7fae375152d48ba5f955dfc5eaf276fb6a7f57864ace0",
+        control: "81f38fd8c59e047f78a60444db14d85c48244c9dc27ee561306e72ac3e9759f9",
+        trial: "c70bf9b0e2bfcc298fcf2bae98c458d02d5b75a2fa8bc2413d7fccbff0a7fcd2",
         counts: (21, 21, 27),
         views: &[(32, false), (16, false), (48, false)],
     },
     Program {
         id: "36f04a4ed0ad1d9b",
-        source: "2430fd8a151d66ad90bd6501cb70a6dc5638bd8fb7d1b92fcf6e4b8d0780eea6",
-        control: "d4efdebfd953618ef8266ad99603fb7a3c76a9c9277bed2c467b415458caeec5",
-        trial: "4b03b18527fbb31b85354b89c09ac934d24eca5ce6f2ad003dc961e3b4523f6c",
+        source: "edc887d7294abe853ad7760029975b8682ccca7bf96f01a504f36ce0bafb0e6c",
+        control: "b753595261f7efe194fbd3aaec479c51565eb3ae8163329763bdd7b7fda56bef",
+        trial: "f05c21c9efe75836e6de7c868022a42ae9c601403e3fcb984e405dfc563d4468",
         counts: (9, 9, 15),
         views: &[(8, false), (24, false)],
     },
     Program {
         id: "3592426e3e9142d8",
-        source: "b962e76bad4696efa8600d3cda3d39bda9d29be56a79e2570a12d9937b83a03e",
-        control: "5c04acc6a71601539ea956921e995e05215dd6d18484499438f959a89a09db29",
-        trial: "802e969a6860afd1f180ce50054512e2e0ecc2e1c8dfd921e7de92bc28424d81",
+        source: "8dff0151afebe1da28e84f540904416a896e77e884c58ad242c0a0bcaf7564dc",
+        control: "9a8d9f63a6546f3dd446a6760d06297826ef9d9267efe00b0f0e59b46eab069f",
+        trial: "bc1808bd45f9b0b85e9c81b2d2555d5f3dc46c660f26728d1c45847a1a37b748",
         counts: (21, 21, 27),
         views: &[(32, false), (16, false), (48, false)],
     },
@@ -121,12 +121,12 @@ fn routes(dxc: &Path, out: &Path, source: &str, program: &Program) -> Option<&'s
         (
             "ray_joined",
             plain,
-            "5fd48fa736fdc2bfcfd37bdd1207376ff1329050921adb7697adaaa999b25e39",
+            "964eb36ac550997f48a6d5bee2adbbd1d2a1e15e99f47a9ea05fc76811916b54",
         ),
         (
             "ray_joined_classes",
             combined,
-            "027f9cfed9135de0cb6f56878f5e0e9bfd4c7eb689a99e948240ccbd726d93f9",
+            "52c0d8eb58b47ba88ada5842a1f5c0a2ff9383244dff654c665dcea84db81f03",
         ),
     ] {
         if !matches(&shader(dxc, out, stem, &text)?, digest) {

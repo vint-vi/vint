@@ -76,7 +76,7 @@ fn offline_ray_routes() -> Result<()> {
     let b = compile(&dir, "joined", &joined)?;
     ensure!(
         blake3::hash(&a).to_hex().as_str()
-            == "0394d251aa003995f12341a365116eb005250d22e4504a878080e9a09e58f088",
+            == "38b5d74318c4ba53eb3f2388c342f5283e5a099cf9be60345f31e208124d2bea",
         "unexpected source/compiler control"
     );
     let ca = super::Container::parse(&a).context("control DXIL")?;

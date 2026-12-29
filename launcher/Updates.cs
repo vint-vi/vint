@@ -39,7 +39,7 @@ namespace Vint.Launcher
                 if (!AutomaticUpdates) CancelRunnerCheck();
                 Changed();
             };
-            Row("Update on startup", "Get stable releases from GTA HUB. Only the runner changes. Saves, mods and caches stay in place.", toggle);
+            Row("Update on startup", "Get stable releases from GitHub. Only the runner changes. Saves, mods and caches stay in place.", toggle);
             checkButton = ButtonFor("Check and update", () => _ = CheckRunnerAsync(false));
             AutomationProperties.SetAutomationId(checkButton, "CheckRunner");
             checkButton.IsEnabled = !Running && runnerCheck == null && EnginePresent;
@@ -75,7 +75,7 @@ namespace Vint.Launcher
             string result = "Update deferred. Check again when the launcher is idle.";
             try
             {
-                using var feed = new ReleaseFeed(handler);
+                using var feed = new GitHubReleases(handler);
                 var update = await Task.Run(() => RunnerUpdate.PrepareAsync(store, feed, cancel.Token, progress, versionReader));
                 if (closed || closing || cancel.IsCancellationRequested || Files != store || Busy || Running ||
                     answer != null || (startup && !AutomaticUpdates)) return;

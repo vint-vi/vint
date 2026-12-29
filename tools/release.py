@@ -209,6 +209,9 @@ def build(args):
         if bool(args.profile) == args.generated_profile:
             raise ValueError("choose either --profile FILE or --generated-profile")
         if args.profile:
+            if '"--profile"' not in (ROOT/"tools/build_vint.py").read_text(encoding="utf-8"):
+                raise ValueError("this checkout's build_vint.py cannot use a recorded profile yet. "
+                                 "Use --generated-profile")
             profile = recorded_profile(args.profile)
     output = args.output.absolute()
     if output == ROOT or ROOT in output.parents:
@@ -343,7 +346,8 @@ def publish(args, opener=None):
     server = Server(token, opener)
     check_target(server, args.version, commit)
     tag = f"v{args.version}"
-    # The launcher takes the runner's digest from these notes, never from the download host.
+    # A launcher that updates from this server takes the runner's digest from these notes,
+    # never from the download host.
     notes = f"{NOTES}\n\nSHA-256:\n\n```\n{files['SHA256SUMS.txt'].decode('ascii')}```\n"
     release = server.json("POST", "releases", {"tag_name": tag, "name": f"VINT {tag}", "body": notes,
                                                 "draft": True, "prerelease": False})["id"]

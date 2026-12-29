@@ -3157,7 +3157,7 @@
       "id": "releases",
       "title": "Windows releases",
       "kind": "runbook",
-      "revision": "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a",
+      "revision": "93fa6b6ea3c3fbb7c706c16df662df5eabbca7f241b73c4cffb01794ea5110e1",
       "tags": [
         "Windows",
         "releases",
@@ -3176,7 +3176,7 @@
         "VENDORED",
         "RunnerAsset",
         "RunnerUpdate",
-        "ReleaseFeed",
+        "GitHubReleases",
         "AutoUpdate",
         "CheckRunnerAsync"
       ],
@@ -3205,7 +3205,7 @@
         "tools/build_vint.py": "",
         "launcher/Shell.xaml.cs": "",
         "launcher/Updates.cs": "",
-        "launcher/ReleaseFeed.cs": "",
+        "launcher/GitHubReleases.cs": "",
         "launcher/RunnerUpdate.cs": "",
         "crates/vint-gpu/src/hdr/tone.rs": "",
         "launcher/Preferences.cs": "",
@@ -3213,7 +3213,8 @@
       },
       "references": [
         "https://git.gtahub.st/user/settings/applications",
-        "https://git.gtahub.st/vint/vint/releases"
+        "https://docs.github.com/en/rest/releases/releases#get-the-latest-release",
+        "https://docs.github.com/en/rest/releases/assets#get-a-release-asset"
       ]
     },
     {

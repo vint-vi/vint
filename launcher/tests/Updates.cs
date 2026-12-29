@@ -15,32 +15,28 @@ namespace Vint.Launcher.Tests
     internal static partial class Program
     {
         const string First = "2026.12.15.9", Second = "2026.12.15.10", Third = "2026.12.16.1";
-        const string Api = "https://git.gtahub.st/api/v1/repos/vint/vint/releases/";
+        const string Api = "https://api.github.com/repos/vint-vi/vint/releases/";
 
         static byte[] Payload(string value) => Encoding.UTF8.GetBytes(value);
         static string Digest(string value) => RunnerAsset.Hash(new MemoryStream(Payload(value)));
 
-        static string Metadata(string version = Second, string data = null, bool duplicate = false, string notes = null)
+        static string Metadata(string version = Second, string data = null, bool duplicate = false)
         {
             data ??= version;
             string name = "vint-v" + version + "-windows-x64.exe";
-            var runner = new { name, size = Payload(data).Length, type = "attachment", browser_download_url = Runner(version) };
+            var asset = new
+            {
+                name, size = Payload(data).Length, digest = "sha256:" + Digest(data), state = "uploaded",
+                browser_download_url = "https://github.com/vint-vi/vint/releases/download/v" + version + "/" + name
+            };
             return new JavaScriptSerializer().Serialize(new
             {
                 tag_name = "v" + version, draft = false, prerelease = false,
-                body = notes ?? "Release notes.\r\n\r\n" + Sums(version, data),
-                assets = duplicate ? new[] { runner, runner } : new[] { runner }
+                assets = duplicate ? new[] { asset, asset } : new[] { asset }
             });
         }
 
-        static string Runner(string version) => "https://git.gtahub.st/vint/vint/releases/download/v" + version +
-            "/vint-v" + version + "-windows-x64.exe";
-        static string Mirror(string version) => "https://lucia.st/git/vint/vint/v" + version + "/7/vint-v" + version + "-windows-x64.exe";
-        static string Sums(string version = Second, string data = null) =>
-            "    " + new string('0', 60) + "  vint-v" + version + ".zip\r\n" +
-            Digest(data ?? version) + "  vint-v" + version + "-windows-x64.exe\r\n";
-
-        sealed class FakeServer : HttpMessageHandler
+        sealed class FakeGitHub : HttpMessageHandler
         {
             internal readonly List<string> Calls = new List<string>();
             internal string Latest = Second, Data, Redirect, Download, Json;
@@ -58,7 +54,7 @@ namespace Vint.Launcher.Tests
                 string content;
                 if (url == Api + "latest") content = Json ?? Metadata(Latest, Data);
                 else if (url == Api + "tags/v" + Second) content = Metadata();
-                else if (url == Runner(Latest) && Redirect != null)
+                else if (url == GitHubReleases.Parse(Payload(Metadata(Latest))).Url && Redirect != null)
                 {
                     var response = new HttpResponseMessage(HttpStatusCode.Found);
                     response.Headers.Location = new Uri(Redirect, UriKind.RelativeOrAbsolute);
@@ -66,7 +62,7 @@ namespace Vint.Launcher.Tests
                 }
                 else
                 {
-                    if (url != (Redirect ?? Runner(Latest)))
+                    if (url != (Redirect ?? GitHubReleases.Parse(Payload(Metadata(Latest))).Url))
                         throw new InvalidOperationException("Unexpected request.");
                     Started.TrySetResult(true);
                     if (Pause != null)
@@ -103,13 +99,13 @@ namespace Vint.Launcher.Tests
             .Where(path => path != store.Engine).OrderBy(path => path).Select(path =>
                 path + " " + File.GetLastWriteTimeUtc(path).Ticks + " " + File.ReadAllText(path)).ToArray();
 
-        static async Task<RunnerUpdate> Prepare(Store store, FakeServer http, Func<string,string> version = null)
+        static async Task<RunnerUpdate> Prepare(Store store, FakeGitHub http, Func<string,string> version = null)
         {
-            using var feed = new ReleaseFeed(http);
+            using var feed = new GitHubReleases(http);
             return await RunnerUpdate.PrepareAsync(store, feed, CancellationToken.None, null, version ?? File.ReadAllText);
         }
 
-        static async Task Reject(Store store, FakeServer http, string message)
+        static async Task Reject(Store store, FakeGitHub http, string message)
         {
             string before = File.ReadAllText(store.Engine);
             var snapshot = OtherFiles(store);
@@ -132,70 +128,63 @@ namespace Vint.Launcher.Tests
 
             string valid = Metadata();
             foreach (string bad in new[] { valid.Replace("\"draft\":false", "\"draft\":true"),
-                valid.Replace("\"prerelease\":false", "\"prerelease\":true"),
-                valid.Replace("git.gtahub.st/", "git.gtahub.st.example/"),
+                valid.Replace("\"prerelease\":false", "\"prerelease\":true"), valid.Replace("uploaded", "open"),
+                valid.Replace("sha256:", "sha1:"), valid.Replace("github.com/", "github.com.example/"),
                 valid.Replace("-windows-x64", "-arm64"), valid.Replace("\"size\":" + Second.Length, "\"size\":200000000"),
                 valid.Replace("\"size\":" + Second.Length, "\"size\":0"), Metadata(Second, null, true), "{}" })
-                Fails<InvalidDataException>(() => ReleaseFeed.Parse(Payload(bad)), "unsafe release");
-            Fails<InvalidDataException>(() => ReleaseFeed.Parse(new byte[1024 * 1024 + 1]), "oversized metadata");
-            Assert(ReleaseFeed.Parse(Payload(valid)).Url == Runner(Second), "Valid release.");
-            foreach (string bad in new[] { "", Sums() + Sums(), Sums(Third), Sums().Replace("  vint", " *vint"),
-                Sums().ToUpperInvariant(),
-                "0" + Digest(Second) + "  vint-v" + Second + "-windows-x64.exe" })
-                Fails<InvalidDataException>(() => ReleaseFeed.Parse(Payload(Metadata(notes: bad))), "unsafe checksums");
+                Fails<InvalidDataException>(() => GitHubReleases.Parse(Payload(bad)), "unsafe release");
+            Fails<InvalidDataException>(() => GitHubReleases.Parse(new byte[1024 * 1024 + 1]), "oversized metadata");
 
             var store = InstallFixture();
             Assert(RunnerUpdate.ReadVersion(store.Engine) == null, "Unstamped development runner.");
             var snapshot = OtherFiles(store);
-            var noNetwork = new FakeServer();
-            using (var feed = new ReleaseFeed(noNetwork))
+            var noNetwork = new FakeGitHub();
+            using (var feed = new GitHubReleases(noNetwork))
             {
                 try { await RunnerUpdate.PrepareAsync(store, feed, CancellationToken.None); }
                 catch (InvalidDataException) { checks++; }
-                Assert(noNetwork.Calls.Count == 0, "Unstamped builds never contact the server.");
+                Assert(noNetwork.Calls.Count == 0, "Unstamped builds never contact GitHub.");
             }
             foreach (string tag in new[] { First, "2026.12.15.8" })
             {
-                var stable = new FakeServer { Latest = tag };
+                var stable = new FakeGitHub { Latest = tag };
                 Assert(await Prepare(store, stable) == null && stable.Calls.SequenceEqual(new[] { Api + "latest" }),
                     "No runner download on same or older tag.");
             }
-            foreach (string redirect in new[] { "http://git.gtahub.st/x", "https://git.gtahub.st/x",
-                "https://lucia.st.evil.invalid/git/vint/vint/x",
-                "https://lucia.st:444/git/vint/vint/x", "https://user@lucia.st/git/vint/vint/x", "https://lucia.st/git/other/vint/x",
-                "https://lucia.st/git/vint/vint/../../x", "/relative", "file:///C:/test" })
-                await Reject(store, new FakeServer { Redirect = redirect }, "Disallowed asset redirect.");
-            await Reject(store, new FakeServer { Download = First }, "Short runner.");
-            await Reject(store, new FakeServer { Download = Third + "00" }, "Long runner.");
-            await Reject(store, new FakeServer { Download = "2026.12.15.11" }, "Wrong SHA-256.");
-            await Reject(store, new FakeServer { Json = Metadata(notes: Sums(Second, Third)) }, "Wrong published checksum.");
-            await Reject(store, new FakeServer { Data = Third }, "Wrong embedded version.");
-            var changed = await Prepare(store, new FakeServer());
+            foreach (string redirect in new[] { "http://release-assets.githubusercontent.com/x",
+                "https://release-assets.githubusercontent.com.evil.invalid", "https://objects.githubusercontent.com:444/x",
+                "/relative", "https://user@objects.githubusercontent.com/x", "file:///C:/test" })
+                await Reject(store, new FakeGitHub { Redirect = redirect }, "Disallowed asset redirect.");
+            await Reject(store, new FakeGitHub { Download = First }, "Short runner.");
+            await Reject(store, new FakeGitHub { Download = Third + "00" }, "Long runner.");
+            await Reject(store, new FakeGitHub { Download = "2026.12.15.11" }, "Wrong SHA-256.");
+            await Reject(store, new FakeGitHub { Data = Third }, "Wrong embedded version.");
+            var changed = await Prepare(store, new FakeGitHub());
             File.WriteAllText(store.Engine, "2026.12.15.7");
             Fails<InvalidDataException>(changed.Install, "installed file changed during download");
             Assert(File.ReadAllText(store.Engine) == "2026.12.15.7", "Concurrent changes retained.");
-            await Reject(store, new FakeServer(), "Modified original runner.");
+            await Reject(store, new FakeGitHub(), "Modified original runner.");
             File.WriteAllText(store.Engine, First);
 
-            var rollback = await Prepare(store, new FakeServer(), path =>
+            var rollback = await Prepare(store, new FakeGitHub(), path =>
                 path == store.Engine && File.ReadAllText(path) == Second ? null : File.ReadAllText(path));
             Fails<InvalidDataException>(rollback.Install, "post-replacement identity check");
             Assert(File.ReadAllText(store.Engine) == First && OtherFiles(store).SequenceEqual(snapshot), "Failed validation restores original.");
 
-            var good = new FakeServer { Redirect = Mirror(Second) };
+            var good = new FakeGitHub { Redirect = "https://release-assets.githubusercontent.com/download?signature=fixture" };
             var update = await Prepare(store, good);
-            Assert(good.Calls.SequenceEqual(new[] { Api + "latest", Runner(Second), Mirror(Second) }), "Approved download host.");
+            Assert(good.Calls.Count == 3 && good.Calls[2] == good.Redirect, "Approved CDN redirect.");
             update.Install();
             Assert(File.ReadAllText(store.Engine) == Second && OtherFiles(store).SequenceEqual(snapshot),
                 "Only bin/vint.exe changes. No staging files remain.");
-            var repeat = new FakeServer { Latest = Third };
+            var repeat = new FakeGitHub { Latest = Third };
             (await Prepare(store, repeat)).Install();
             Assert(File.ReadAllText(store.Engine) == Third && repeat.Calls[1] == Api + "tags/v" + Second &&
                 OtherFiles(store).SequenceEqual(snapshot), "Second upgrade verifies the installed release without rewriting the manifest.");
 
             var guarded = InstallFixture();
             File.WriteAllText(Path.Combine(guarded.Root, ".vint-root"), "");
-            var offline = new FakeServer();
+            var offline = new FakeGitHub();
             try { await Prepare(guarded, offline); throw new Exception("Source checkout permitted."); }
             catch (IOException) { Assert(offline.Calls.Count == 0, "No source tree updates."); }
 
@@ -205,10 +194,10 @@ namespace Vint.Launcher.Tests
             options["AutoUpdate"] = "Off";
             await ui.LoadState(player, options, Radeon());
             ui.Navigate(Section.Tools);
-            var muted = new FakeServer();
+            var muted = new FakeGitHub();
             await ui.CheckRunnerAsync(true, muted, File.ReadAllText);
             Assert(muted.Calls.Count == 0, "No startup request after opt-out.");
-            var pending = new FakeServer { Pause = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously) };
+            var pending = new FakeGitHub { Pause = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously) };
             var job = ui.CheckRunnerAsync(false, pending, File.ReadAllText);
             Assert(await Task.WhenAny(pending.Started.Task, Task.Delay(5000)) == pending.Started.Task &&
                 !ui.Busy && ui.RailPlay.IsEnabled && !Find<Button>(ui, "CheckRunner").IsEnabled,
@@ -218,7 +207,7 @@ namespace Vint.Launcher.Tests
             Assert(File.ReadAllText(player.Engine) == First && !ui.Busy && Find<Button>(ui, "CheckRunner").IsEnabled,
                 "Beginning Play cancels an in-flight download.");
             options["AutoUpdate"] = "On";
-            var racing = new FakeServer { Pause = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously) };
+            var racing = new FakeGitHub { Pause = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously) };
             job = ui.CheckRunnerAsync(true, racing, File.ReadAllText);
             Assert(await Task.WhenAny(racing.Started.Task, Task.Delay(5000)) == racing.Started.Task, "Startup downloads when enabled.");
             ui.Running = true;
@@ -226,9 +215,9 @@ namespace Vint.Launcher.Tests
             await job;
             Assert(File.ReadAllText(player.Engine) == First, "No replacement during a session.");
             ui.Running = false;
-            await ui.CheckRunnerAsync(true, new FakeServer { Json = "{}" }, File.ReadAllText);
+            await ui.CheckRunnerAsync(true, new FakeGitHub { Json = "{}" }, File.ReadAllText);
             Assert(File.ReadAllText(player.Engine) == First && !ui.Busy && ui.RailPlay.IsEnabled, "Feed errors leave Play available.");
-            await ui.CheckRunnerAsync(true, new FakeServer(), File.ReadAllText);
+            await ui.CheckRunnerAsync(true, new FakeGitHub(), File.ReadAllText);
             Assert(File.ReadAllText(player.Engine) == Second && !ui.Busy, "Automatic update installs after a successful check.");
             ui.Close();
         }

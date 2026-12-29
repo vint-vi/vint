@@ -21,7 +21,7 @@ namespace Vint.Launcher
         internal readonly string Version, Digest;
         internal readonly int Length;
         internal string Name => "vint-v" + Version + "-windows-x64.exe";
-        internal string Url => ReleaseFeed.Download(Version, Name);
+        internal string Url => "https://github.com/vint-vi/vint/releases/download/v" + Version + "/" + Name;
 
         internal RunnerAsset(string version, string digest, long length)
         {
@@ -56,18 +56,13 @@ namespace Vint.Launcher
         }
     }
 
-    internal sealed class ReleaseFeed : IDisposable
+    internal sealed class GitHubReleases : IDisposable
     {
-        const string Host = "https://git.gtahub.st/";
-        const string Api = Host + "api/v1/repos/vint/vint/releases/";
+        const string Api = "https://api.github.com/repos/vint-vi/vint/releases/";
         const int MaxJson = 1024 * 1024;
-
-        internal static string Download(string version, string name) =>
-            Host + "vint/vint/releases/download/v" + version + "/" + name;
-
         readonly HttpClient client;
 
-        internal ReleaseFeed(HttpMessageHandler handler = null)
+        internal GitHubReleases(HttpMessageHandler handler = null)
         {
             client = new HttpClient(handler ?? new HttpClientHandler
             {
@@ -81,7 +76,6 @@ namespace Vint.Launcher
         sealed class Release
         {
             public string tag_name { get; set; }
-            public string body { get; set; }
             public bool? draft { get; set; }
             public bool? prerelease { get; set; }
             public Asset[] assets { get; set; }
@@ -90,12 +84,12 @@ namespace Vint.Launcher
         sealed class Asset
         {
             public string name { get; set; }
+            public string state { get; set; }
             public string browser_download_url { get; set; }
+            public string digest { get; set; }
             public long size { get; set; }
         }
 
-        // The server lists sizes but no hashes. The release notes carry the digest,
-        // so the hosts that deliver the files are not trusted with it.
         internal static RunnerAsset Parse(byte[] json)
         {
             if (json.Length > MaxJson) throw new InvalidDataException("Release metadata is too large.");
@@ -106,13 +100,11 @@ namespace Vint.Launcher
                 throw new InvalidDataException("Expected a stable VINT release.");
             string version = release.tag_name.Substring(1);
             RunnerAsset.ParseVersion(version);
-            string name = "vint-v" + version + "-windows-x64.exe";
-            var matches = release.assets.Where(a => a?.name == name).ToArray();
-            var lines = (release.body ?? "").Split('\n').Select(line => line.TrimEnd('\r'))
-                .Where(line => line.EndsWith("  " + name, StringComparison.Ordinal)).ToArray();
-            if (matches.Length != 1 || lines.Length != 1 || lines[0].Length != 64 + 2 + name.Length)
+            var matches = release.assets.Where(a => a?.name == "vint-v" + version + "-windows-x64.exe").ToArray();
+            if (matches.Length != 1 || matches[0].state != "uploaded" ||
+                matches[0].digest?.StartsWith("sha256:", StringComparison.Ordinal) != true)
                 throw new InvalidDataException("No verified Windows x64 runner is available for this release.");
-            var asset = new RunnerAsset(version, lines[0].Substring(0, 64), matches[0].size);
+            var asset = new RunnerAsset(version, matches[0].digest.Substring(7), matches[0].size);
             if (matches[0].browser_download_url != asset.Url)
                 throw new InvalidDataException("Unexpected runner download location.");
             return asset;
@@ -140,29 +132,28 @@ namespace Vint.Launcher
             return data;
         }
 
-        // The server hands release files to one download host.
         static bool AllowedRedirect(Uri uri) => uri != null && uri.IsAbsoluteUri &&
             uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo == "" && uri.Fragment == "" &&
-            uri.Host == "lucia.st" && uri.AbsolutePath.StartsWith("/git/vint/vint/", StringComparison.Ordinal);
+            (uri.Host == "release-assets.githubusercontent.com" || uri.Host == "objects.githubusercontent.com");
 
         async Task<byte[]> ReadAsync(string url, int? expected, CancellationToken token)
         {
             for (int hop = 0; ; hop++)
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
-                request.Headers.Accept.ParseAdd(expected.HasValue ? "application/octet-stream" : "application/json");
+                request.Headers.Accept.ParseAdd(expected.HasValue ? "application/octet-stream" : "application/vnd.github+json");
                 using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
                     .ConfigureAwait(false);
                 if (response.StatusCode == HttpStatusCode.Found || response.StatusCode == HttpStatusCode.TemporaryRedirect)
                 {
                     var next = response.Headers.Location;
-                    if (!expected.HasValue || hop >= 1 || !AllowedRedirect(next))
+                    if (!expected.HasValue || hop >= 2 || !AllowedRedirect(next))
                         throw new InvalidDataException("Unexpected release redirect.");
                     url = next.AbsoluteUri;
                     continue;
                 }
                 if (response.StatusCode != HttpStatusCode.OK)
-                    throw new HttpRequestException("The release server returned HTTP " + (int)response.StatusCode + ".");
+                    throw new HttpRequestException("GitHub returned HTTP " + (int)response.StatusCode + ".");
                 int limit = expected ?? MaxJson;
                 long? length = response.Content.Headers.ContentLength;
                 if (length > limit || (expected.HasValue && length.HasValue && length != expected))

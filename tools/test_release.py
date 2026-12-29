@@ -157,6 +157,9 @@ class Build(unittest.TestCase):
     def build(self, folder, profile=None, content=b"clean"):
         output, steps = folder/"release", []
 
+        read = Path.read_text
+        builder = lambda path, *a, **k: '"--profile"' if path.name == "build_vint.py" else read(path, *a, **k)
+
         def step(name, *command, **kwargs):
             steps.append((name, command))
             if name == "Package":
@@ -166,7 +169,8 @@ class Build(unittest.TestCase):
 
         with patch.object(release, "git", side_effect=lambda *a: "" if a[0] == "status" else COMMIT), \
                 patch.multiple(release, side_by_side=lambda *a: None, rust_checks=lambda *a: None,
-                               stamp=lambda *a: None, check_stamp=lambda *a: None, step=step), patch("builtins.print"):
+                               stamp=lambda *a: None, check_stamp=lambda *a: None, step=step), patch("builtins.print"), \
+                patch.object(Path, "read_text", builder):
             release.build(SimpleNamespace(version=VERSION, checks_only=False, output=output, profile=profile,
                                           generated_profile=not profile))
         return output, dict(steps)["PGO runner"]
@@ -185,6 +189,15 @@ class Build(unittest.TestCase):
             self.assertEqual(runner[-2:], ("--cache", release.generated_cache()))
             self.assertNotIn("--profile", runner)
             self.assertEqual((output/"profile.txt").read_text(), "generated\n")
+
+    def test_recorded_profile_needs_a_builder_that_takes_it(self):
+        with tempfile.TemporaryDirectory(prefix="profile tests ") as tmp:
+            root = Path(tmp)
+            (root/"tools").mkdir()
+            (root/"tools/build_vint.py").write_text("no such option")
+            args = SimpleNamespace(version=VERSION, checks_only=False, profile=root/"x", generated_profile=False)
+            with patch.object(release, "ROOT", root), self.assertRaisesRegex(ValueError, "cannot use a recorded profile yet"):
+                release.build(args)
 
     def test_failed_step_stops(self):
         with patch("builtins.print"), self.assertRaisesRegex(ValueError, "exit code 1"):

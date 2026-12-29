@@ -324,6 +324,17 @@ def check_target(server, version, commit):
         raise ValueError(f"{latest['tag_name']} is not older than v{version}")
 
 
+def release_notes(path, version):
+    try:
+        text = path.read_text(encoding="utf-8-sig").strip()
+    except (OSError, UnicodeDecodeError):
+        raise ValueError("cannot read the release notes") from None
+    # The launcher needs exactly one checksum line for the runner.
+    if not text or f"vint-v{version}" in text:
+        raise ValueError("release notes must have text and must not name the release files")
+    return text.replace("\r\n", "\n") + "\n\n"
+
+
 def publish(args, opener=None):
     package_vint.release_date(args.version)
     folder = args.output.absolute()
@@ -346,9 +357,10 @@ def publish(args, opener=None):
     server = Server(token, opener)
     check_target(server, args.version, commit)
     tag = f"v{args.version}"
+    extra = release_notes(args.notes, args.version) if args.notes else ""
     # A launcher that updates from this server takes the runner's digest from these notes,
     # never from the download host.
-    notes = f"{NOTES}\n\nSHA-256:\n\n```\n{files['SHA256SUMS.txt'].decode('ascii')}```\n"
+    notes = f"{NOTES}\n\n{extra}SHA-256:\n\n```\n{files['SHA256SUMS.txt'].decode('ascii')}```\n"
     release = server.json("POST", "releases", {"tag_name": tag, "name": f"VINT {tag}", "body": notes,
                                                 "draft": True, "prerelease": False})["id"]
     try:
@@ -373,6 +385,7 @@ def main():
     b.add_argument("--profile", type=Path, help="private recorded profile named SHA256.profdata")
     b.add_argument("--generated-profile", action="store_true", help="train on the generated offline workload")
     p = actions.add_parser("publish", help="upload release files with the token in VINT_RELEASE_TOKEN_FILE")
+    p.add_argument("--notes", type=Path, help="Markdown file with changes and known issues for the release page")
     for sub in (b, p):
         sub.add_argument("--version", required=True, help="release number YYYY.MM.DD.N")
         sub.add_argument("--output", type=Path, required=True, help="release folder outside the repository")

@@ -63,7 +63,7 @@ class Publish(unittest.TestCase):
         (self.folder/"source.txt").write_text(COMMIT + "\n")
         (self.folder/"profile.txt").write_text("generated\n")
         (root/"token").write_text(TOKEN + "\n")
-        self.args = SimpleNamespace(version=VERSION, output=self.folder)
+        self.args = SimpleNamespace(version=VERSION, output=self.folder, notes=None)
         env = patch.dict("os.environ", VINT_RELEASE_TOKEN_FILE=str(root/"token"))
         env.start()
         self.addCleanup(env.stop)
@@ -108,6 +108,20 @@ class Publish(unittest.TestCase):
         fake = self.refuse("public download", corrupt="SHA256SUMS.txt")
         self.assertNotIn("DELETE", [m for m, _, _ in fake.calls])
         self.refuse("HTTP 302", mirror="https://example.invalid/")
+
+    def test_release_notes_come_before_the_checksums(self):
+        self.args.notes = self.folder.parent/"notes.md"
+        self.args.notes.write_text("## Known issues\n\nOne thing.\n", encoding="utf-8")
+        fake = FakeOpener()
+        with patch("builtins.print"):
+            release.publish(self.args, fake)
+        self.assertLess(fake.notes.index("One thing."), fake.notes.index("SHA-256:"))
+        self.assertEqual(fake.notes.count(self.runner), 1)
+        for text in ("", "x  " + self.runner):
+            self.args.notes.write_text(text)
+            self.assertEqual({m for m, _, _ in self.refuse("release notes must").calls}, {"GET"})
+        self.args.notes = self.folder/"absent.md"
+        self.refuse("cannot read the release notes$")
 
     def test_token_problems_do_not_name_the_file(self):
         for path, message in (("", "set VINT_RELEASE"), (str(self.folder/"private-name"), "cannot read the token file$")):

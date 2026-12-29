@@ -12165,6 +12165,9 @@ impl Host {
         fence: &ID3D12Fence,
         value: u64,
     ) -> windows::core::Result<()> {
+        if let Some(own) = crate::present_queue::current() {
+            own.before_graphics()?;
+        }
         // SAFETY: our direct queue and a live fence from the same device.
         unsafe { self.queues[crate::queues::GRAPHICS].Signal(fence, value) }
     }
@@ -17666,6 +17669,7 @@ impl Host {
             if let Some(proxy) = &mut p.fsr {
                 proxy.wait();
             }
+            crate::present_queue::idle();
             // SAFETY: no back buffer is held; every submission was waited for.
             let resized = unsafe {
                 p.swap_chain
@@ -17706,6 +17710,7 @@ impl Host {
             if let Some(proxy) = &mut p.fsr {
                 proxy.wait();
             }
+            crate::present_queue::idle();
             crate::hdr::set_swap_chain(&p.swap_chain, hdr10, p.format);
         }
         // What the plane pass writes. The swap chain's own answer decides,
@@ -17774,8 +17779,14 @@ impl Host {
         // SAFETY: our swap chain, list and a live source texture.
         unsafe {
             let index = p.swap_chain.GetCurrentBackBufferIndex();
-            let Ok(back) = p.swap_chain.GetBuffer::<ID3D12Resource>(index) else {
+            let Ok(buffer) = p.swap_chain.GetBuffer::<ID3D12Resource>(index) else {
                 return None;
+            };
+            // With a present queue: a picture of ours, copied there.
+            let path = crate::present_queue::current();
+            let back = match &path {
+                Some(own) => own.picture(&self.device, &buffer).ok()?,
+                None => buffer.clone(),
             };
             // Sent ahead ([`late`]) unless the frame is to be
             // read back at once (a saved or listed frame): then a list of
@@ -18106,6 +18117,13 @@ impl Host {
                     0
                 }
             };
+            let copied = match &path {
+                Some(own) => match own.send(&buffer) {
+                    Ok(value) => Some((own.clone(), value)),
+                    Err(error) => fail(format_args!("Smooth+: the picture's copy failed ({error})")),
+                },
+                None => None,
+            };
             #[cfg(feature = "diagnostics")]
             crate::passrec::rows_sent(rows, flown);
             if let Some(panel) = overlay {
@@ -18127,7 +18145,7 @@ impl Host {
                 && !read_now
                 && !crate::xefg::can_run()
                 && crate::framegen::generated_each() == 0
-                && p.native.queue(&p.swap_chain, frame, flown, air);
+                && p.native.queue(&p.swap_chain, copied, frame, flown, air);
             if !queued {
                 crate::pacing::active(false);
                 p.native.reset();
@@ -18195,6 +18213,10 @@ impl Host {
             };
             let queue = &self.queues[crate::queues::GRAPHICS];
             let xess = crate::xefg::swap_chain(&factory, &self.device, queue, hwnd, &desc);
+            let own = (xess.is_none())
+                .then(|| crate::present_queue::choose(&self.device, queue))
+                .flatten();
+            let queue = own.as_ref().map_or(queue, |own| &own.queue);
             let amd = if xess.is_none() && self.is_amd() && TEARING.load(Ordering::Relaxed) {
                 crate::framegen::smooth_fsr_launch().and_then(|version| {
                     crate::fsrfg::swapchain::Proxy::create(&factory, queue, hwnd, &desc, version)

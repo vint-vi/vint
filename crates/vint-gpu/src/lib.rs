@@ -33,6 +33,7 @@ mod copystat;
 pub mod framegen;
 pub mod motion;
 pub mod pacing;
+mod present_queue;
 pub mod ffx;
 pub mod framewaits;
 pub mod fsr;

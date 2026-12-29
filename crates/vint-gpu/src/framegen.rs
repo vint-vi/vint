@@ -869,9 +869,16 @@ struct Timed {
     start: crate::motion::Start,
     ready: Instant,
     blocked: Duration,
+    /// Composed and copied on the present queue: the time is settled once
+    /// the card has finished that.
+    copied: Option<Copied>,
+    /// Its lists have been sent, so only the present is left.
+    composed: bool,
     /// What the frame reads, until the fence behind its present.
     keep: retirement::Hold,
 }
+
+type Copied = (Arc<crate::present_queue::PresentQueue>, u64);
 
 /// Everything the presenting side has, under one lock: the thread that
 /// presents the title's frames and [`pacer`] take turns.
@@ -1048,6 +1055,10 @@ impl Presenting {
     /// and spaces the pair. False: it did not, and generation starts anew.
     fn show_proxy(&mut self, host: &Host, pending: Pending, keep: retirement::Hold) -> bool {
         let receipt = self.show(host, pending);
+        self.shown_proxy(host, receipt, keep)
+    }
+
+    fn shown_proxy(&mut self, host: &Host, receipt: Receipt, keep: retirement::Hold) -> bool {
         // The SDK dispatched on the game queue while presenting. The
         // earlier composition fence alone does not cover this work.
         if let Err(error) = host.signal_after_present(&self.fence, self.sent + 1) {
@@ -1087,13 +1098,33 @@ impl Presenting {
 
     /// Shows the frame Smooth+ holds, at its time.
     fn show_timed(&mut self, host: &Host) {
+        if let Some((queue, value)) = self.timed.as_ref().and_then(|t| t.copied.clone()) {
+            queue.wait(value);
+            self.settle_timed();
+        }
         let Some(timed) = self.timed.take() else {
             return;
         };
         let due = timed.pending.due;
         crate::frame::pace_sleep(due.saturating_duration_since(Instant::now()));
-        self.show_proxy(host, timed.pending, timed.keep);
+        if timed.composed {
+            let receipt = self.flip(timed.pending);
+            self.shown_proxy(host, receipt, timed.keep);
+        } else {
+            self.show_proxy(host, timed.pending, timed.keep);
+        }
         crate::motion::record(timed.start, timed.ready, due, timed.blocked);
+    }
+
+    /// The card has finished the held picture: when to show it.
+    fn settle_timed(&mut self) {
+        if let Some(timed) = &mut self.timed
+            && timed.copied.take().is_some()
+        {
+            timed.ready = Instant::now();
+            timed.pending.due = (self.motion.due(timed.start, timed.ready, timed.blocked))
+                .map_or(timed.ready, |(due, _)| due);
+        }
     }
 
     /// Keeps `thing` until the list of ours run last has finished.
@@ -1104,9 +1135,19 @@ impl Presenting {
     /// Shows one of our pictures: put into the swap chain's buffer on a
     /// list of ours, with the planes over it, then presented.
     fn show(&mut self, host: &Host, pending: Pending) -> Receipt {
+        if self.compose(host, &pending).is_none() {
+            return Receipt::default();
+        }
+        self.flip(pending)
+    }
+
+    /// The first half of [`Self::show`]: the lists. None: they did not run.
+    /// Else the copy on the present queue, where there is one.
+    fn compose(&mut self, host: &Host, pending: &Pending) -> Option<Option<Copied>> {
         let Pending {
             pictures, shown, ..
         } = pending;
+        let shown = *shown;
         // The FSR swap chain reports both types at the actual flips.
         if !self.feature.as_ref().is_some_and(|f| f.made_for.proxy) {
             crate::antilag::frame_type(matches!(shown, Shown::Generated(_)));
@@ -1120,8 +1161,11 @@ impl Presenting {
             let index = self.swap_chain.GetCurrentBackBufferIndex();
             self.swap_chain.GetBuffer::<ID3D12Resource>(index)
         };
-        let Ok(back) = back else {
-            return Receipt::default();
+        let buffer = back.ok()?;
+        let own = crate::present_queue::current();
+        let back = match &own {
+            Some(own) => own.picture(&host.device, &buffer).ok()?,
+            None => buffer.clone(),
         };
         let (size, format) = self.window;
         let hdr = pictures.out == Some(crate::hdr::Out::Pq);
@@ -1219,8 +1263,21 @@ impl Presenting {
             shot.finish_after_fence(self.fence.clone(), self.sent);
         }
         if !ran {
-            return Receipt::default();
+            return None;
         }
+        Some(own.map(|own| match own.send(&buffer) {
+            Ok(value) => (own, value),
+            Err(error) => crate::host::fail(format_args!(
+                "Smooth+: the picture's copy failed ({error})"
+            )),
+        }))
+    }
+
+    /// The second half: presents what [`Self::compose`] put in the buffer.
+    fn flip(&mut self, pending: Pending) -> Receipt {
+        let Pending {
+            pictures, shown, ..
+        } = &pending;
         // Only the AMD proxy has zero manual outputs. The scene and UI
         // have already been queued. Spend any remaining reserve once,
         // before the SDK schedules both flips, never on an individual flip.
@@ -1246,7 +1303,7 @@ impl Presenting {
         if scheduled {
             crate::pacing::deadline(pending.due);
         }
-        let receipt = self.present(matches!(shown, Shown::Generated(_)), pending.arrival, hold);
+        let receipt = self.present(matches!(*shown, Shown::Generated(_)), pending.arrival, hold);
         if scheduled {
             crate::pacing::display(&self.swap_chain);
         }
@@ -1984,16 +2041,26 @@ pub(crate) fn present(
         };
         if let Some(start) = start {
             let ready = Instant::now();
-            pending.due = p
-                .motion
-                .due(start, ready, blocked)
-                .map_or(ready, |(due, _)| due);
+            pending.due = ready;
+            // Composed now, ahead of the next frame's work. Only the present
+            // waits.
+            let copied = if crate::present_queue::current().is_some() {
+                p.compose(host, &pending)
+            } else {
+                None
+            };
+            let composed = copied.is_some();
+            if !composed {
+                pending.due = (p.motion.due(start, ready, blocked)).map_or(ready, |(due, _)| due);
+            }
             // Shown by the pacer, so the title can go on with its next frame.
             p.timed = Some(Timed {
                 pending,
                 start,
                 ready,
                 blocked,
+                copied: copied.flatten(),
+                composed,
                 keep,
             });
             timed = true;
@@ -2143,6 +2210,21 @@ fn pacer() {
     };
     let mut presenting = held(&PRESENTING);
     loop {
+        if let Some((queue, value)) = (presenting.as_ref())
+            .and_then(|p| p.timed.as_ref())
+            .and_then(|t| t.copied.clone())
+        {
+            // Without the lock: the title may come with its next frame.
+            drop(presenting);
+            queue.wait(value);
+            presenting = held(&PRESENTING);
+            if let Some(p) = presenting.as_mut()
+                && p.timed.as_ref().and_then(|t| t.copied.as_ref()).is_some_and(|c| c.1 == value)
+            {
+                p.settle_timed();
+            }
+            continue;
+        }
         let due = presenting
             .as_ref()
             .and_then(|p| {

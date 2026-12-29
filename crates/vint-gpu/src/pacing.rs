@@ -162,8 +162,16 @@ pub fn status() -> &'static str {
     }
 }
 
+/// The picture's copy on the present queue, and the value behind it.
+type Copied = (std::sync::Arc<crate::present_queue::PresentQueue>, u64);
+
 struct Job {
     chain: IDXGISwapChain3,
+    /// Smooth+: timed here, once the card has finished the picture.
+    copied: Option<(
+        Copied,
+        std::sync::Arc<std::sync::Mutex<crate::motion::Clock>>,
+    )>,
     due: Instant,
     /// Smooth+ or a trace: the frame's start, when it was ready and how long our own
     /// queue had held it up by then.
@@ -185,7 +193,16 @@ impl Worker {
         std::thread::Builder::new()
             .name("native-present".into())
             .spawn(move || {
-                while let Ok(job) = jobs.recv() {
+                while let Ok(mut job) = jobs.recv() {
+                    if let (Some(((queue, value), clock)), Some((start, ready, blocked))) =
+                        (&job.copied, &mut job.timed)
+                    {
+                        queue.wait(*value);
+                        *ready = Instant::now();
+                        job.due = (clock.lock().unwrap_or_else(|e| e.into_inner()))
+                            .due(*start, *ready, *blocked)
+                            .map_or(*ready, |(due, _)| due);
+                    }
                     crate::frame::pace_sleep(job.due.saturating_duration_since(Instant::now()));
                     deadline(job.due);
                     crate::host::present_original(&job.chain, job.frame, job.flown, job.air, false);
@@ -209,7 +226,7 @@ pub(crate) struct Native {
     pending: bool,
     last: Option<Instant>,
     clock: Clock,
-    motion: crate::motion::Clock,
+    motion: std::sync::Arc<std::sync::Mutex<crate::motion::Clock>>,
     drained: Duration,
     failed: bool,
 }
@@ -246,13 +263,14 @@ impl Native {
     pub(crate) fn reset(&mut self) {
         self.last = None;
         self.clock = Clock::default();
-        self.motion = crate::motion::Clock::default();
+        self.motion = Default::default();
         self.drained = Duration::ZERO;
     }
 
     pub(crate) fn queue(
         &mut self,
         chain: &IDXGISwapChain3,
+        copied: Option<Copied>,
         frame: u64,
         flown: u64,
         air: u64,
@@ -279,19 +297,23 @@ impl Native {
             .unwrap_or(Duration::from_micros(16667));
         if interval > Duration::from_millis(250) {
             self.clock = Clock::default();
-            self.motion = crate::motion::Clock::default();
+            self.motion = Default::default();
             return false;
         }
         let drained = std::mem::take(&mut self.drained);
         let start = plus().then(crate::motion::shown).flatten();
         let due = if let Some(start) = start {
             self.clock = Clock::default();
-            self.motion
-                .due(start, now, drained)
-                .map_or(now, |(due, _)| due)
+            if copied.is_some() {
+                now
+            } else {
+                (self.motion.lock().unwrap_or_else(|e| e.into_inner()))
+                    .due(start, now, drained)
+                    .map_or(now, |(due, _)| due)
+            }
         } else {
             // Smooth, or a picture the game did not simulate (menus).
-            self.motion = crate::motion::Clock::default();
+            self.motion = Default::default();
             self.clock.playback(
                 now,
                 interval,
@@ -302,6 +324,8 @@ impl Native {
         };
         let job = Job {
             chain: chain.clone(),
+            copied: (copied.filter(|_| start.is_some()))
+                .map(|copied| (copied, self.motion.clone())),
             due,
             timed: start
                 .or_else(crate::motion::traced)

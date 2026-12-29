@@ -4,7 +4,7 @@ title: "VINT command recording and queue readiness"
 kind: "runbook"
 revision: "3b97bc37fdca6be84b7e2a239c64eaed615ffdb5cedb55a688f199f4e58b2e28"
 tags: ["producer","scheduling","command lists","gpu","wait","queue","timeline","bench","flight"]
-symbols: ["VINT_PRODUCER_PROFILE","QueryThreadCycleTime","producer_profile","queue::execute","list::close","release_held","framewaits::reached","VINT_RECORD_PRIORITY","VINT_SUBRENDER_WORKERS","peer_tail","VINT_CPU_PROFILE"]
+symbols: ["VINT_PRODUCER_PROFILE","QueryThreadCycleTime","producer_profile","queue::execute","list::close","release_held","framewaits::reached","VINT_SUBRENDER_WORKERS","peer_tail","VINT_CPU_PROFILE"]
 ---
 
 # VINT command recording and queue readiness
@@ -35,7 +35,7 @@ After the `vint-producer-v1` header, each row contains an end or point time in U
 | H | Cumulative drops | 0 | 0 |
 | J | Per-process hash of the [main-thread join site](../../crates/vint-hle/src/joinwake.rs#L228) | [Worker pools and world flag](../../crates/vint-gpu/src/producer.rs#L187) | Unfinished work and node count |
 | j | Join site | [Cycles](../../crates/vint-gpu/src/producer.rs#L214) during the join, zero if unavailable | 0 |
-| I | [Queue ending the idle period](../../crates/vint-gpu/src/host.rs#L9881) | Submission work in µs | [Elapsed idle time](../../crates/vint-gpu/src/producer.rs#L229) in µs |
+| I | [Queue ending the idle period](../../crates/vint-gpu/src/host.rs#L9856) | Submission work in µs | [Elapsed idle time](../../crates/vint-gpu/src/producer.rs#L229) in µs |
 
 Single-object waits are visible only with the existing nonzero spin option that installs the imports. W excludes polls with zero timeout. W and P include only calls lasting at least 20 µs on a thread that has recorded or submitted work. W also covers the main thread inside a tracked join. Other system calls, worker code, thread preemption and time outside these APIs are unobserved. The wait window includes existing spin and wake-up delay. Cycles per wall microsecond provide a relative activity check over the enclosing CPU intervals. Avoid interpreting them as a clock speed or exact running duration.
 
@@ -107,7 +107,7 @@ With `VINT_CPU_PROFILE=1` as well as the producer trace, the [writer](../../crat
 
 ## Does higher recorder priority help?
 
-Two complete timing-off comparisons used `4e2335d7e81649d7…` after the [device reset](gpupasses.md). The only setting changed was `VINT_RECORD_PRIORITY=1`. Check the log for successful elevation of **both** frame and recording threads. All four flights kept strict waits, eight recording workers, the same trained profile, adaptive caching, 1440p FSR 4 Quality and generation off. No one-second bucket indicated dropped or indirect work.
+Two complete timing-off comparisons used `4e2335d7e81649d7…` after the [device reset](gpupasses.md). The only setting changed was `VINT_RECORD_PRIORITY=1`, which raised the priority of the frame and recording threads. The switch was removed on 28 December 2026 because of this result. All four flights kept strict waits, eight recording workers, the same trained profile, adaptive caching, 1440p FSR 4 Quality and generation off. No one-second bucket indicated dropped or indirect work.
 
 | Order of measurement | Default FPS | Elevated FPS | Default idle ms | Elevated idle ms | Sectors faster with elevation |
 |---|---:|---:|---:|---:|---:|

@@ -4,7 +4,7 @@ title: "Sustained FPS and the cost of late command lists"
 kind: "observation"
 revision: "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a"
 tags: ["frame time","throughput","idle","recording","critical path","flight","worker","scheduling","budget"]
-symbols: ["idle_budget","producer_profile","peer_tail","with_state","card_sent","VINT_CPU_PROFILE","VINT_PRODUCER_PROFILE","QueryThreadCycleTime","VINT_PIPELINED_PICKS","pick_worker","pick_total_us","VINT_PICK_DELTAS","update_holds","VINT_RECORDER_SIBLINGS","graphics_reset","pre_reset","job_siblings","VINT_EARLY_PICKS","VINT_PICK_CHECK"]
+symbols: ["idle_budget","producer_profile","peer_tail","with_state","card_sent","VINT_CPU_PROFILE","VINT_PRODUCER_PROFILE","QueryThreadCycleTime","VINT_PIPELINED_PICKS","pick_worker","pick_total_us","VINT_PICK_DELTAS","update_holds","VINT_RECORDER_SIBLINGS","graphics_reset","pre_reset","job_siblings"]
 ---
 
 # Sustained FPS and the cost of late command lists
@@ -30,7 +30,7 @@ The `pre15hotclean` reference came after an excluded compilation-overlap flight.
 
 ## Check the clock alignment
 
-For a graphics-only walk use `python -B tools/idle_budget.py <folder> --bound-unpaired --clock-sensitivity` after checking orphaned windows. The raw result remains available. A small calibration residual allows a constant difference between the clocks. The [bounds](../../tools/idle_budget.py#L198) require that a list starts after submission and its final timestamp precedes observed completion at the start of a matched idle period. The [reader](../../tools/producer_profile.py#L503) replays both endpoints by shifting list timestamps together. The sensitivity check rejects conflicting bounds, missing pairs and mixed host queues.
+For a graphics-only walk use `python -B tools/idle_budget.py <folder> --bound-unpaired --clock-sensitivity` after checking orphaned windows. The raw result remains available. A small calibration residual allows a constant difference between the clocks. The [bounds](../../tools/idle_budget.py#L198) require that a list starts after submission and its final timestamp precedes observed completion at the start of a matched idle period. The [reader](../../tools/producer_profile.py#L482) replays both endpoints by shifting list timestamps together. The sensitivity check rejects conflicting bounds, missing pairs and mixed host queues.
 
 For the [539-present Mixed walk](indoor.md), 10,478 sends and 597 matched idle intervals constrained a possible offset to 13,838.5–13,916.5 µs. At those endpoints the unsent portion of the graphics gaps measured 2.300–2.395 ms per present. The independent clock saw 2.269 ms of idle. About 1.050 ms overlapped the last peer, 0.608 ms fell elsewhere before the sender's first stage and 0.518 ms overlapped subsequent preparation. Reducing measured callbacks by 20% could cover about 0.417 ms of that idle, assuming the next submission could advance accordingly. This is a sensitivity estimate. The absolute cause of the clock discrepancy remains unknown. List durations and gaps between consecutive GPU timestamps are unchanged.
 
@@ -75,11 +75,11 @@ Six rows immediately precede the close's D row on that thread. Check the same ti
 
 | Row | Value | Detail |
 |---|---|---|
-| D0 | Reset timestamp in Unix microseconds | [Recorded phase](../../crates/vint-gpu/src/cardzones.rs#L523) of the final host part, 256 if unknown and 257 if mixed |
+| D0 | Reset timestamp in Unix microseconds | [Recorded phase](../../crates/vint-gpu/src/cardzones.rs#L522) of the final host part, 256 if unknown and 257 if mixed |
 | D1 | State callback count | Elapsed time acquiring state locks |
-| D2 | [Bind count](../../crates/vint-gpu/src/draw.rs#L4648) | Time in binds excluding table list calls |
+| D2 | [Bind count](../../crates/vint-gpu/src/draw.rs#L4647) | Time in binds excluding table list calls |
 | D3 | Bind header time | Root processing time |
-| D4 | Stage [table list](../../crates/vint-gpu/src/draw.rs#L7369) calls | Time in these calls |
+| D4 | Stage [table list](../../crates/vint-gpu/src/draw.rs#L7324) calls | Time in these calls |
 | D5 | Table build time | Table work time |
 
 The header and root scopes overlap D2. The build and work scopes describe parts of D4. Count state callback time only once. A cut may split the title list into multiple host lists. Phase labels describe only the final part with markers. A named phase provides context for CPU recording and says nothing about the cost or quality of the GPU shading itself.
@@ -94,9 +94,9 @@ For each qualifying delayed list with one named phase, select the nearest unused
 
 `pre19detailcpureadytimed` used the same setup with the breakdown enabled, build `8d87324bfb495f71…`. It had 2,830 presents and evaluations, unchanged dimensions, no frame generation, zero observed misses, 13.5 µs p99 calibration error and one replaced join in the lap with zero observed idle before replacement. Focus distance averaged 2.2 m, maximum 17.4 m. The 27.096 FPS diagnostic includes the instrumentation. Queue idle was 3.945 ms per present. The last peer accounts for 1.667 ms, including 0.156 ms excluded by the pipeline screen and 0.027 ms without detail.
 
-Of 1.484 ms with detail, **1.267 ms fell on phase 65**, the G-buffer depth prepass. The 894 delayed final lists from that phase had a median of 665 binds and 10.886 ms inside the [root loop](../../crates/vint-gpu/src/draw.rs#L4978). In the 1,042 pairs across all named phases, the median paired difference was 3.524 ms in total duration, 2.433 ms in roots, 0.077 ms in table lists and 0.001 ms acquiring state locks. A 20% cut in the root window alone intersects 0.697 ms of current queue idle in the sensitivity model. The same estimate is 0.101 ms for tables and 0.005 ms for locks. These are alternative experiments.
+Of 1.484 ms with detail, **1.267 ms fell on phase 65**, the G-buffer depth prepass. The 894 delayed final lists from that phase had a median of 665 binds and 10.886 ms inside the [root loop](../../crates/vint-gpu/src/draw.rs#L4977). In the 1,042 pairs across all named phases, the median paired difference was 3.524 ms in total duration, 2.433 ms in roots, 0.077 ms in table lists and 0.001 ms acquiring state locks. A 20% cut in the root window alone intersects 0.697 ms of current queue idle in the sensitivity model. The same estimate is 0.101 ms for tables and 0.005 ms for locks. These are alternative experiments.
 
-Across the lap, 2,819 of 133,292 complete measured windows had over 2 ms of root time, including 2,366 in phase 65, 127 in phase 84 and 112 in phase 58. No two of those complete measured windows overlapped on the same thread. The [buffer view pass](../../crates/vint-gpu/src/draw.rs#L5405) runs on the first eligible bind each frame and can therefore fall on different phases. Check its cost and placement directly before changing any root setters or validity checks. Refreshing less often has previously produced stale streaming data. Preserve the pass frequency, every dynamic lookup, the covered memory, ordering and all required lifetime holds.
+Across the lap, 2,819 of 133,292 complete measured windows had over 2 ms of root time, including 2,366 in phase 65, 127 in phase 84 and 112 in phase 58. No two of those complete measured windows overlapped on the same thread. The [buffer view pass](../../crates/vint-gpu/src/draw.rs#L5404) runs on the first eligible bind each frame and can therefore fall on different phases. Check its cost and placement directly before changing any root setters or validity checks. Refreshing less often has previously produced stale streaming data. Preserve the pass frequency, every dynamic lookup, the covered memory, ordering and all required lifetime holds.
 
 ## Indexed buffer views
 
@@ -106,7 +106,7 @@ The [bench-only pass timer](../../crates/vint-gpu/src/producer/heap.rs) runs wit
 |---|---|---|
 | K0 | Whole pass, µs | Setup and logs, µs |
 | K1 | Collection through unique slots, µs | Joining changes and [watch intersection](../../crates/vint-gpu/src/draw.rs#L2903) within collection, µs |
-| K2 | Resolving slots, µs | [Publishing](../../crates/vint-gpu/src/draw.rs#L2837) and holding the batch, µs |
+| K2 | Resolving slots, µs | [Publishing](../../crates/vint-gpu/src/draw.rs#L2836) and holding the batch, µs |
 | K3 | Entry log length | Change log length |
 | K4 | Written slots | Added for ended entries |
 | K5 | Added for memory changes | Count after full invalidation |
@@ -135,13 +135,13 @@ The [pass comparison](../../tools/heap_budget.py) requires exactly one complete 
 
 The 3.950 ms of observed queue idle included 1.552 ms in final peer delays. Of 1.372 ms with unambiguous detail and no pipeline overlap, 1.255 ms were on lists containing a pass. The pass itself overlapped 0.560 ms. The sensitivity estimate for shortening the pass by 20% was 0.650 ms. For the 915 matched delayed windows, the median pass took 10.807 ms, the median slot count was 1,597 and the sampled ticks split 30.3% removal, 50.3% mirroring, 5.7% lookup and 13.7% reinsertion including probe comparisons. The last peer is usually in phase 65. This evidence raises indexed buffer maintenance above ordinary binding and descriptor table work on this specific CPU path.
 
-Across all complete passes, 1,526,495 of 5,094,851 visited slots retained identical nonempty records and 917,615 were empty before and after. The pass rebuilt its shared data 2,704 times. It held a median 6,218 copies as a batch, with zero individual refresh requests at the 99th percentile of span counts. The [hold path](../../crates/vint-gpu/src/host.rs#L15114) only needs object identity and lifetime. The [other path](../../crates/vint-gpu/src/shadow.rs#L2041) needs exact refreshed ranges. Preserve the distinction and require matched tests with each kind of copy.
+Across all complete passes, 1,526,495 of 5,094,851 visited slots retained identical nonempty records and 917,615 were empty before and after. The pass rebuilt its shared data 2,704 times. It held a median 6,218 copies as a batch, with zero individual refresh requests at the 99th percentile of span counts. The [hold path](../../crates/vint-gpu/src/host.rs#L15080) only needs object identity and lifetime. The [other path](../../crates/vint-gpu/src/shadow.rs#L2039) needs exact refreshed ranges. Preserve the distinction and require matched tests with each kind of copy.
 
 ### Counted lifetime holds, retired after validation
 
-The experimental 8i binary had a switch `VINT_INDEXED_HOLDS=1` to replace two ordered endpoint maps with a live view count for immutable [held copies](../../crates/vint-gpu/src/shadow.rs#L2075). Every slot still retained the range, watch and table entry. The candidate kept maps for all other copies, preserving individual refresh ranges. Synthetic mixed-copy tests used duplicate endpoints, changing slots, different allocations with equal contents and an older batch still alive.
+The experimental 8i binary had a switch `VINT_INDEXED_HOLDS=1` to replace two ordered endpoint maps with a live view count for immutable [held copies](../../crates/vint-gpu/src/shadow.rs#L2073). Every slot still retained the range, watch and table entry. The candidate kept maps for all other copies, preserving individual refresh ranges. Synthetic mixed-copy tests used duplicate endpoints, changing slots, different allocations with equal contents and an older batch still alive.
 
-Both arms of that binary had simplified publication. They collected just the references the batch needs for lifetime and sorted pointer membership, without the diagnostic sum of bytes. They also changed the decrement of the diagnostic view count. The cross-build control below tests that shared change. The current [publication path](../../crates/vint-gpu/src/draw.rs#L2837) and [batch](../../crates/vint-gpu/src/host.rs#L4373) are back to the pre-experiment implementation. The switch and experimental code were removed from the checkout. The private 8i archive includes the code and tests.
+Both arms of that binary had simplified publication. They collected just the references the batch needs for lifetime and sorted pointer membership, without the diagnostic sum of bytes. They also changed the decrement of the diagnostic view count. The cross-build control below tests that shared change. The current [publication path](../../crates/vint-gpu/src/draw.rs#L2836) and [batch](../../crates/vint-gpu/src/host.rs#L4349) are back to the pre-experiment implementation. The switch and experimental code were removed from the checkout. The private 8i archive includes the code and tests.
 
 ### CPU time saved versus time to present
 
@@ -203,11 +203,11 @@ The [local replay](../../crates/vint-gpu/src/draw/pick_worker.rs#L283) uses a D3
 
 ### Incremental view indexes
 
-Reviewed against `970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a`. `VINT_PICK_DELTAS=1` is independent of the worker switch and off by default. The recorder still resolves every selected slot against the current mirror in order. Both the serial and worker paths [compare each resolved record](../../crates/vint-gpu/src/draw.rs#L2410) by watched range, entry, shadow identity and copied span. An exact match leaves the indexes in place. A changed record takes the usual update path. Count each live view once, even when several share a copy.
+Reviewed against `970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a`. `VINT_PICK_DELTAS=1` is independent of the worker switch and off by default. The recorder still resolves every selected slot against the current mirror in order. Both the serial and worker paths [compare each resolved record](../../crates/vint-gpu/src/draw.rs) by watched range, entry, shadow identity and copied span. An exact match leaves the indexes in place. A changed record takes the usual update path. Count each live view once, even when several share a copy.
 
-The first changed extent of each copy is kept until [publication](../../crates/vint-gpu/src/draw.rs#L2654). Unchanged identities and outer extents allow the entire publication to be reused. The old publication keeps its objects alive throughout this comparison. Inner range counts and reverse indexes still reflect all updates. The device replay moves the last view between slots without changing the extent, retires it, then checks both batch replacement and old-batch lifetime. Compare `index_ms` and `join_ms_per_worker_pass` alongside frame times and work in the [indoor measurements](indoor.md).
+The first changed extent of each copy is kept until [publication](../../crates/vint-gpu/src/draw.rs#L2653). Unchanged identities and outer extents allow the entire publication to be reused. The old publication keeps its objects alive throughout this comparison. Inner range counts and reverse indexes still reflect all updates. The device replay moves the last view between slots without changing the extent, retires it, then checks both batch replacement and old-batch lifetime. Compare `index_ms` and `join_ms_per_worker_pass` alongside frame times and work in the [indoor measurements](indoor.md).
 
-For a heap containing only layer-owned copies, a list retains each copy by identity. With deltas enabled, [publication](../../crates/vint-gpu/src/draw.rs#L2657) can reuse that ownership even when a view's bounds change. The pass still updates the span endpoints. A change in membership updates the sorted hazard keys and copies only the affected [groups of references](../../crates/vint-gpu/src/host/holds.rs). Older lists keep their own references until reset. More than 64 membership edits or any individually refreshed copy on either side takes the full publication path. The threshold limits work on a large edit. It has no effect on which buffers are retained.
+For a heap containing only layer-owned copies, a list retains each copy by identity. With deltas enabled, [publication](../../crates/vint-gpu/src/draw.rs#L2656) can reuse that ownership even when a view's bounds change. The pass still updates the span endpoints. A change in membership updates the sorted hazard keys and copies only the affected [groups of references](../../crates/vint-gpu/src/host/holds.rs). Older lists keep their own references until reset. More than 64 membership edits or any individually refreshed copy on either side takes the full publication path. The threshold limits work on a large edit. It has no effect on which buffers are retained.
 
 Run `pick_worker_device_replay` with an isolated adapter and cache as above. It checks sparse replacements, the transition to and from individually refreshed copies, dense retirement and a full comparison against serial publication. The CPU test `sparse_holds_preserve_old_lists_and_exact_sorted_keys` verifies key order, reference sharing and release after the old list goes away.
 
@@ -222,9 +222,9 @@ The worker ran first indoors and second outdoors. Indoors it handled 470 passes 
 
 ## Looking at buffer views before the recorder needs them
 
-Reviewed at base `970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a` with local changes. `VINT_EARLY_PICKS=1` starts a [helper](../../crates/vint-gpu/src/draw/early_picks.rs) at each present. It takes the slots named so far from the same logs, under the same lock, and repeats about every millisecond until the recorder's pass. It stops at the next slot when a recorder wants the lock and leaves the rest for it. The [recorder's pass](../../crates/vint-gpu/src/draw.rs) still runs at its original place, looks at everything named since, and alone holds and refreshes copies. Off by default and absent from diagnostics builds.
+`VINT_EARLY_PICKS` started a helper at each present that looked at the named slots ahead of the [recorder's pass](../../crates/vint-gpu/src/draw.rs). The recorder still looked at everything named since and alone held and refreshed copies. The helper and its `VINT_PICK_CHECK` comparison were removed on 28 December 2026 for lack of a repeatable gain. The results below remain for reference.
 
-`VINT_PICK_CHECK=1` on a bench build compares every kept slot with a fresh look after each 256th pass and logs an error for a difference nothing named. It is slow and unsuitable for timing. One city flight and its loading gave 23 comparisons of 33,898 to 105,157 slots with no unexplained difference. No images were compared.
+The check found no unexplained difference in 23 comparisons of 33,898 to 105,157 slots over one city flight and its loading. No images were compared.
 
 Release bench SHA-256 `ba34d287f4b933ecc313da2c5c8523ae5cb99016cd600c3bf7c125ac7aa2aa6e`, RX 9070 XT, 1440p Quality, PS5 Pro profile, 60 FPS cap, no generated frames. The flights are the 4,698.6 m route at 45 m/s. Order off, on, on, off, then walks, then off, on.
 

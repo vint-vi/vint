@@ -4,7 +4,7 @@ title: "FSR Ray Regeneration for reflected light"
 kind: "source"
 revision: "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a"
 tags: ["image quality","AMD","FidelityFX","Ray Regeneration","reflections","water","glass","shadows","denoising","packaging","F10"]
-symbols: ["VINT_RAY_REGENERATION","VINT_RAY_SCOPE","VINT_RAY_RAW","VINT_RAY_VIEW","VINT_RAY_CHECK","VINT_RAY_STABILITY","VINT_FSR_PATH","Denoiser::create","frame_boundary","defer_glass","Surface::in_scope","State::publish","compatible","history_blend","detailAxis","detailMatch","detailResolve","dlss::sizes","FFX_API_EFFECT_ID_DENOISER","RADIANCE_UNIT","ffxDispatchDescDenoiserIndirectSpecular"]
+symbols: ["VINT_RAY_REGENERATION","VINT_RAY_SCOPE","VINT_RAY_RAW","VINT_RAY_VIEW","VINT_RAY_CHECK","VINT_RAY_STABILITY","VINT_FSR_PATH","Denoiser::create","frame_boundary","defer_glass","Surface::in_scope","State::publish","compatible","history_blend","detailAxis","detailMatch","detailResolve","upscale::sizes","FFX_API_EFFECT_ID_DENOISER","RADIANCE_UNIT","ffxDispatchDescDenoiserIndirectSpecular"]
 ---
 
 # FSR Ray Regeneration for reflected light

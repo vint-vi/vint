@@ -42,7 +42,7 @@ The [display transforms](../../crates/vint-gpu/src/hdr/mapping.hlsl) receive the
 | `aces` | RenoDX's [ACES 1](../../crates/vint-gpu/src/hdr/renodx/tonemap/aces.hlsl) gamut compression, reference rendering and output transforms. |
 | `neutral` | VINT's ratio-preserving shoulder above 75% of peak. Lower levels stay linear. |
 
-The [GPU build](../../crates/vint-gpu/build.rs) uses the [Windows SDK compiler](../../crates/vint-gpu/dxc.rs) to embed native and mapped variants separately. [Packaging](../../tools/package_vint.py) includes the [MIT notice](../../crates/vint-gpu/src/hdr/renodx/LICENSE.txt). The [frame generator](../../crates/vint-gpu/src/dlssfg.rs) receives a mapped PQ scene. Its final composition skips scene mapping and exposure. XeSS receives the same calibration on its HUD-free copy.
+The [GPU build](../../crates/vint-gpu/build.rs) uses the [Windows SDK compiler](../../crates/vint-gpu/dxc.rs) to embed native and mapped variants separately. [Packaging](../../tools/package_vint.py) includes the [MIT notice](../../crates/vint-gpu/src/hdr/renodx/LICENSE.txt). The [frame generator](../../crates/vint-gpu/src/framegen.rs) receives a mapped PQ scene. Its final composition skips scene mapping and exposure. XeSS receives the same calibration on its HUD-free copy.
 
 ## Verification
 

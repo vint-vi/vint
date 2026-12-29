@@ -26,11 +26,11 @@ All 17 valid launches through profile 4 had identical `settings.ini` contents, F
 
 ## How the evidence was obtained
 
-Read the title's named [SGD5 records](../../crates/vint-game/src/sgd5.rs#L74) in memory. Check the unpacked DXBC signature and declared length. Match [Vint's original container hash](../../crates/vint-gpu/src/pipeline.rs#L101) to the program IDs in the [GPU profile](../../tools/gpu_profile.py#L307). The scan found 26,503 named records with 25,889 distinct full BLAKE3 digests. No two different digests shared the first 16 hex digits in this scan. Six digests had multiple names. Keep aliases together and leave unknown IDs unresolved. Repeat the collision check on each title update.
+Read the title's named [SGD5 records](../../crates/vint-game/src/sgd5.rs#L74) in memory. Check the unpacked DXBC signature and declared length. Match [Vint's original container hash](../../crates/vint-gpu/src/pipeline.rs#L101) to the program IDs in the [GPU profile](../../tools/gpu_profile.py#L299). The scan found 26,503 named records with 25,889 distinct full BLAKE3 digests. No two different digests shared the first 16 hex digits in this scan. Six digests had multiple names. Keep aliases together and leave unknown IDs unresolved. Repeat the collision check on each title update.
 
-Profile 4 matched 2,059 of 2,062 distinct stage IDs. Use the pixel or compute program for the effect counts. A [GPU marker](../../crates/vint-gpu/src/cardzones.rs#L412) can group commands, and an indirect command can cover no pixels. A replacement retains the original ID, so check the loaded variant separately. Keep title-derived names, tables and captures [outside Git](../../crates/vint-core/src/policy.rs).
+Profile 4 matched 2,059 of 2,062 distinct stage IDs. Use the pixel or compute program for the effect counts. A [GPU marker](../../crates/vint-gpu/src/cardzones.rs#L411) can group commands, and an indirect command can cover no pixels. A replacement retains the original ID, so check the loaded variant separately. Keep title-derived names, tables and captures [outside Git](../../crates/vint-core/src/policy.rs).
 
-Of 522 presents, 521 [FSR markers](../../crates/vint-gpu/src/fsr.rs#L675) lay fully inside the GPU window. All 520 complete intervals between them had the same order of selected graphics-queue post-processing markers. Reading around the FSR boundary gives this sequence.
+Of 522 presents, 521 [FSR markers](../../crates/vint-gpu/src/fsr.rs#L714) lay fully inside the GPU window. All 520 complete intervals between them had the same order of selected graphics-queue post-processing markers. Reading around the FSR boundary gives this sequence.
 
 1. Surface reconstruction, disocclusion detection, autofocus depth reductions, lens parameters and a dual-output temporal resolve aware of DoF.
 2. Heat haze and dilation, DoF tile classification, diffusion downsampling and upsampling, then scattering with heat haze.
@@ -80,7 +80,7 @@ The [Picture settings](../../crates/vint-game/src/settings.rs) include the title
 
 In the 1440p Quality captures, the active DoF-aware resolve read 1712×960 scene colour and a previous 856×480 history. Its two 856×480 outputs matched byte for byte in all 27 central crops. The first matched the diffusion downsample input and the next frame's history. The second was bound again as an output in the later scattering dispatch. This identifies **half-resolution scene history**. It does not demonstrate a second full-screen AA pass.
 
-The [upscaler selection](../../crates/vint-gpu/src/dlss.rs#L64), camera jitter and mirror AA remain independent. With FSR enabled, FSR still performs temporal reconstruction. The legacy integer `taa` controls a separate renderer mode. Leave it at `default` with FSR. The launcher's previous persistent 0 caused black or blurred frames. The [transient reset](../../crates/vint-hle/src/settings/menu.rs) still uses a temporary 0 followed by restoration. Do not use that reset to disable scene history.
+The [upscaler selection](../../crates/vint-gpu/src/upscale.rs#L55), camera jitter and mirror AA remain independent. With FSR enabled, FSR still performs temporal reconstruction. The legacy integer `taa` controls a separate renderer mode. Leave it at `default` with FSR. The launcher's previous persistent 0 caused black or blurred frames. The [transient reset](../../crates/vint-hle/src/settings/menu.rs) still uses a temporary 0 followed by restoration. Do not use that reset to disable scene history.
 
 ## Heat haze
 
@@ -129,7 +129,7 @@ During the original trace, two spatial filters and a bilateral tile clear preced
 
 ## Front door floor reflection
 
-An isolated diagnostic walk on the working tree above the reviewed base used full Beer RR, Ray Regeneration and FSR 4.1.2 Quality (1712×960 to 2560×1440, sharpening 0.2, frame generation off). Temporary readbacks sampled the packed title history and resolved opaque colour before lighting, then input colour, motion and output at the [FSR dispatch](../../crates/vint-gpu/src/fsr.rs#L662). All nine sampled log records showed neither mask requested or bound. [AMD's FSR 4 guide](https://gpuopen.com/manuals/fsr_sdk/techniques/super-resolution-ml/) makes both optional. The walk flagged missing or refused pipeline blobs at startup. Use these observations for image analysis only.
+An isolated diagnostic walk on the working tree above the reviewed base used full Beer RR, Ray Regeneration and FSR 4.1.2 Quality (1712×960 to 2560×1440, sharpening 0.2, frame generation off). Temporary readbacks sampled the packed title history and resolved opaque colour before lighting, then input colour, motion and output at the [FSR dispatch](../../crates/vint-gpu/src/fsr.rs#L701). All nine sampled log records showed neither mask requested or bound. [AMD's FSR 4 guide](https://gpuopen.com/manuals/fsr_sdk/techniques/super-resolution-ml/) makes both optional. The walk flagged missing or refused pipeline blobs at startup. Use these observations for image analysis only.
 
 Frames 3395 and 4136 sampled 64×110 render pixels starting at (742,623) and (809,623) under the sunlit panes. Compare decoded RGB9E5 with the FP16 resolve. Exactly 89.0% and 85.3% of RGB triples were unchanged. Median roughness was 0.247 and 0.243. The [guided resolve](../../crates/vint-gpu/src/ray_regeneration/opaque.hlsl#L568) excludes roughness at or above 0.20, covering 80.7% and 76.6% of these samples.
 

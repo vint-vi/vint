@@ -1,26 +1,13 @@
-//! Cache identity for the name-only migration and translation settings
-//! whose raw switch text alone cannot identify the generated DXIL.
+//! Cache identity for translation settings whose raw switch text alone
+//! cannot identify the generated DXIL.
 
 use std::borrow::Cow;
 
-fn codec(current: &'static str) -> &'static str {
-    // A codec change must always invalidate translations. Retire this
-    // exception and the frozen text at the next codec revision.
-    if blake3::hash(current.as_bytes()).to_hex().as_str()
-        == "119963288304b3f139f6b93d198e76b5f93fed9791fe17e7a18855b410f2dd70"
-    {
-        include_str!("../../key-sources/shader_cache.rs.txt")
-    } else {
-        current
-    }
-}
-
 /// This length-prefixed part of the build key normally stays borrowed.
-/// Keep existing Windows entries for the original translation defaults.
 /// Some other settings depend on the build or host, and the forced
 /// barrier mode is absent from the original list of switch names.
 pub(super) fn source(current: &'static str) -> impl Into<Cow<'static, str>> {
-    let mut key = Cow::Borrowed(codec(current));
+    let mut key = Cow::Borrowed(current);
     if std::env::var("VINT_BARRIER_FENCE").is_ok_and(|v| v.trim() == "all") {
         key.to_mut().push_str("\0barrier-fence=all");
     }
@@ -93,8 +80,8 @@ mod tests {
                         .split_once(' ')
                         .unwrap();
                     if (fences, loads, report) == ("", "1", "0") {
-                        let frozen = include_bytes!("../../key-sources/shader_cache.rs.txt");
-                        assert_eq!(key, blake3::hash(frozen).to_hex().as_str());
+                        let plain = include_bytes!("../shader_cache.rs");
+                        assert_eq!(key, blake3::hash(plain).to_hex().as_str());
                     }
                     assert_eq!(
                         keys.insert(key.to_owned()),
@@ -107,10 +94,9 @@ mod tests {
     }
 
     #[test]
-    fn current_translator_with_original_codec_and_field_bytes() {
+    fn current_translator_and_field_bytes() {
         let mut hash = blake3::Hasher::new();
-        let original = codec(include_str!("../shader_cache.rs"));
-        for text in vint_shader::sources().chain([original.into()]) {
+        for text in vint_shader::sources().chain([include_str!("../shader_cache.rs").into()]) {
             hash.update(&(text.len() as u64).to_le_bytes());
             hash.update(text.as_bytes());
         }
@@ -121,8 +107,7 @@ mod tests {
         }
         assert_eq!(
             hash.finalize().to_hex().as_str(),
-            "4d0d0eb4f404b1a540460d9ce5e563027298dd04ac2df2e30864fcafaec2bdf3"
+            "32bdba33eec4d839954320c1a6cc7310f2de1bc1f401942f3d9377769d0743fc"
         );
-        assert_eq!(codec("some future codec"), "some future codec");
     }
 }

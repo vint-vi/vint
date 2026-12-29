@@ -216,7 +216,7 @@ When comparing a subsequent candidate, leave every other variable unchanged. The
 
 ## Matched sections from the original control to baseline 4
 
-In each of the three retained runs, all eight [fixed-distance sections](../../tools/house_match.py#L28) had shorter mean intervals than their corresponding section in the original walk. Taking the median of the three results in each section, the reduction ranged from 3.04 to 6.50 ms. This comparison excludes the big entry hitch from the original control by position. The sections share a launch, so they are correlated observations.
+In each of the three retained runs, all eight [fixed-distance sections](../../tools/house_match.py#L29) had shorter mean intervals than their corresponding section in the original walk. Taking the median of the three results in each section, the reduction ranged from 3.04 to 6.50 ms. This comparison excludes the big entry hitch from the original control by position. The sections share a launch, so they are correlated observations.
 
 Give each section the same weight, first within each run. The three runs saw 2.20%, 0.90% and 2.74% fewer draws than the original. Average GPU frequencies were 3.02%, 0.75% and 1.15% higher. Draws come from one-second reports weighted by estimated presents within the section. Clock samples come from half-second device polling. These differences, the camera and a single starting control limit causal attribution. No FPS was adjusted for these differences.
 
@@ -242,7 +242,7 @@ Idle fell to 3.61 and 3.74 ms. The first loop was faster in seven of eight match
 
 ## Offline check of half precision conversion
 
-The [optional widening path](../../crates/vint-shader/src/emit/shader.rs#L479) lets the host compiler see native half values by using a floating point extension for the half-to-float conversion. An offline replay reproduced the measured DXIL exactly for 20 compute programs without replacements from an earlier capture. The [AMD mask](../../crates/vint-shader/src/emit/mod.rs#L353) cleared bit 4096 in both arms. Adding bit 32768 alone changed 13 containers while keeping translation metadata unchanged.
+The [optional widening path](../../crates/vint-shader/src/emit/shader.rs#L446) lets the host compiler see native half values by using a floating point extension for the half-to-float conversion. An offline replay reproduced the measured DXIL exactly for 20 compute programs without replacements from an earlier capture. The [AMD mask](../../crates/vint-shader/src/emit/mod.rs#L350) cleared bit 4096 in both arms. Adding bit 32768 alone changed 13 containers while keeping translation metadata unchanged.
 
 Compile those 13 with the installed driver through Radeon GPU Analyzer and compare the same root signatures. Associate costs from baseline 4 by the original program ID. Five produced identical ISA and covered 1.413 ms per profile interval, including the largest compute label. The other eight covered 0.880 ms combined, with one absent from the indoor profile. The largest changed label had 6,371 static instructions instead of 6,373 and the same hardware register allocation. None of the eight reduced the allocation or scratch requirement. One increased the reported allocation from 168 to 180 vector registers.
 
@@ -252,7 +252,7 @@ There is little evidence here for a broad improvement. Static instructions do no
 
 The clean gap to 60 FPS is 8.86 ms. Separately, the instrumented profile has 20.105 ms of graphics coverage. Even removing every gap from that particular trace leaves 3.438 ms above 16.667 ms. These two measures have different overhead. This is a bound on queue-only changes at the recorded work cost, not a hardware limit.
 
-Group the [GPU detail](../../tools/gpu_profile.py#L307) by program within phase, then sum across phases only for whole-stage totals. Ranges cover the original and each of the four promoted profiles. Draw groups include rasterisation and pixel work. Counts are labels and can include multiple stages or variants.
+Group the [GPU detail](../../tools/gpu_profile.py#L299) by program within phase, then sum across phases only for whole-stage totals. Ranges cover the original and each of the four promoted profiles. Draw groups include rasterisation and pixel work. Counts are labels and can include multiple stages or variants.
 
 | Area | Profile 4 ms | Range across five profiles, ms | What a 10% cut in this area would save in profile 4, ms |
 |---|---:|---:|---:|
@@ -570,7 +570,7 @@ Private raw evidence SHA-256 `47a9daab9bb3c03aebb9f58582d5fde2259cdcfd65f31947bf
 
 ## 26 December CPU targets, submission and buffer retention
 
-Reviewed against `970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a` with local changes. The Ryzen 9 5950X and RX 9070 XT used the [indoor preset](../../tools/house_run.py#L53) and a fresh copy of the same indoor save for each scored walk. FSR 4.1.2 Quality, 1712×960 to 2560×1440, frame generation off, eight recording workers, continuous polling, adaptive mips, partial uploads and heap packing. Settings SHA-256 `c8ccfb6acf5597ec8658affc7cd41f7125483ed6ce479e77688ce10a84f1d70d`. The personal launcher settings were left alone.
+Reviewed against `970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a` with local changes. The Ryzen 9 5950X and RX 9070 XT used the [indoor preset](../../tools/house_run.py#L54) and a fresh copy of the same indoor save for each scored walk. FSR 4.1.2 Quality, 1712×960 to 2560×1440, frame generation off, eight recording workers, continuous polling, adaptive mips, partial uploads and heap packing. Settings SHA-256 `c8ccfb6acf5597ec8658affc7cd41f7125483ed6ce479e77688ce10a84f1d70d`. The personal launcher settings were left alone.
 
 Two private precompiles with the previous release `ec10b95e8abef960fc061912da1165013251d88e50acf312b6638c75870181b7` warmed the mixed and regular shaders. With release bench `53e119212a4e11f795850577a2a66db171aac38cb1f69814ed4eea5dbb539e59`, a first attempt spawned away from the house and stopped without a scored marker. Switched to the earlier indoor backup. The next control completed 573 intervals at 41.04 FPS with a 0.3 ms probe and 5,776 blob hits. The first mixed walk completed 537 at 38.50 FPS with a 0.4 ms probe, 5,780 hits and 294 creations without blobs. Exclude this pair from the warm comparison.
 
@@ -599,7 +599,7 @@ The following table keeps the launch order. Times are milliseconds. The route co
 
 All six had warm probes and no missing or refused blobs. Mixed loaded 5,783 blobs, the others 5,776. All had zero flagged telemetry rows. The two endpoint images per walk retained the doorways, lamp, floor reflections, shadows and HUD. The framing and character poses varied. Visual inspection cannot establish pixel equivalence. Source saves and independent seeds verified unchanged on every attempt.
 
-Two [reversed comparisons](../../tools/house_match.py#L101) against the outer controls gave the following unweighted means. All 3,324 intervals exceeded 16,667 µs.
+Two [reversed comparisons](../../tools/house_match.py#L99) against the outer controls gave the following unweighted means. All 3,324 intervals exceeded 16,667 µs.
 
 | Build | FPS | Mean ms | p95 ms | 1% low | Over 33.33 ms | Matched sections faster |
 |---|---:|---:|---:|---:|---:|---:|
@@ -613,9 +613,9 @@ Private evidence through the final portable control, including both precompiles 
 
 ### Mixed GPU profile
 
-A separate [diagnostic walk](../../tools/gpu_profile.py#L27) with the same Mixed switches and release completed 539 presents in 13.874 s. The 0.5 ms probe was warm. All 5,783 pipelines had blobs and none were refused. The 131,263 graphics lists had no missing sends or starts more than 50 µs early. Clock residual p99 was 10.25 µs. The save and seed checks passed. Evidence SHA-256 `88c6d03917ff084c8ac60669700933c9ab2a56b73f8f708e934607996478e779`.
+A separate [diagnostic walk](../../tools/gpu_profile.py#L26) with the same Mixed switches and release completed 539 presents in 13.874 s. The 0.5 ms probe was warm. All 5,783 pipelines had blobs and none were refused. The 131,263 graphics lists had no missing sends or starts more than 50 µs early. Clock residual p99 was 10.25 µs. The save and seed checks passed. Evidence SHA-256 `88c6d03917ff084c8ac60669700933c9ab2a56b73f8f708e934607996478e779`.
 
-The [render audit](../../tools/copy_profile.py#L23) saw 538 FSR evaluations within the recorder markers. The evaluation for the first timed present preceded the start marker by 7.755 ms. Checking the original 539 present intervals individually found exactly one evaluation in each, consecutive frame IDs 3826–4364, all 1712×960 to 2560×1440 with zero resets or generated frames. No missed commands. The room, reflections and HUD remained visible at both endpoints. The trace recorded 86.47 direct table bindings per present with no fallback. GPU-local uploads averaged 17.91 MB and 2.55 ms of CPU staging per present.
+The [render audit](../../tools/copy_profile.py#L24) saw 538 FSR evaluations within the recorder markers. The evaluation for the first timed present preceded the start marker by 7.755 ms. Checking the original 539 present intervals individually found exactly one evaluation in each, consecutive frame IDs 3826–4364, all 1712×960 to 2560×1440 with zero resets or generated frames. No missed commands. The room, reflections and HUD remained visible at both endpoints. The trace recorded 86.47 direct table bindings per present with no fallback. GPU-local uploads averaged 17.91 MB and 2.55 ms of CPU staging per present.
 
 Active graphics work averaged 20.226 ms including compute dispatches at 9.301 ms and draws at 8.248 ms. Lighting accounted for 5.945 ms across those and other categories. Gaps took 5.430 ms, including 4.145 ms after a send with no named wait, 0.992 ms within submissions and 0.294 ms with copy waits. Do not add the CPU staging or lighting figures to the active total. At these diagnostic costs even removing every gap leaves 3.56 ms over budget. The next GPU experiment should target operations shared by lighting and other translated programs and check scratch traffic and occupancy against unchanged resource access, ray counts and precision. This trace measures an instrumented workload and does not establish a hardware limit.
 
@@ -633,7 +633,7 @@ The release bench executable SHA-256 is `dac278a83a419a9cde51b9e3f19dd692da2a60a
 
 ### Diagnostic pair
 
-The [GPU trace](../../tools/gpu_profile.py#L27) and [render audit](../../tools/copy_profile.py#L23) used separate walks before scoring. The two driver probes took 0.3 and 0.4 ms. All 5,776 and 5,785 pipeline blobs respectively loaded with no refusals. The controls on the private seed and source saves passed. Each original present interval contained one FSR evaluation at 1712×960 to 2560×1440. Both walks had zero resets, generated frames, missed commands, missing sends and time waiting on non-ready pipelines. The endpoint images retained the character, wood grain, shadows, lamp glow, floor reflections and HUD with some camera and pose variation.
+The [GPU trace](../../tools/gpu_profile.py#L26) and [render audit](../../tools/copy_profile.py#L24) used separate walks before scoring. The two driver probes took 0.3 and 0.4 ms. All 5,776 and 5,785 pipeline blobs respectively loaded with no refusals. The controls on the private seed and source saves passed. Each original present interval contained one FSR evaluation at 1712×960 to 2560×1440. Both walks had zero resets, generated frames, missed commands, missing sends and time waiting on non-ready pipelines. The endpoint images retained the character, wood grain, shadows, lamp glow, floor reflections and HUD with some camera and pose variation.
 
 | Per present unless noted | Control | Trial |
 |---|---:|---:|
@@ -667,7 +667,7 @@ The first control attempt did not clear the sofa during setup. The runner stoppe
 | Combined 2 | 571 | 40.76 / 40.71 | 32.48 | 28.59 / 30.13 / 32.04 | 8482 | 2.454 |
 | Control 2 | 537 | 38.94 / 38.93 | 32.74 | 29.07 / 30.16 / 31.14 | 8407 | 2.706 |
 
-The [reversed comparison](../../tools/house_match.py#L101) averaged 39.995 and 41.028 FPS. Mean frame times were 25.021 and 24.374 ms, p95 28.252 and 27.891 ms, p99 29.532 and 29.602 ms. All eight matched sections were faster on average with the combined changes. Both trials had more draws than either control. Idle averaged 2.283 and 2.398 ms. The difference of 1.034 FPS was smaller than the control spread of 2.118 FPS. Every one of the 2,248 intervals exceeded 16,667 µs. Evidence SHA-256 `93be73776384631e4e8a3dcfdfc9dcd7712e80864b8ad335479772329e503c88` includes the three precompiles and the failed setup, excluding the separately digested profiles.
+The [reversed comparison](../../tools/house_match.py#L99) averaged 39.995 and 41.028 FPS. Mean frame times were 25.021 and 24.374 ms, p95 28.252 and 27.891 ms, p99 29.532 and 29.602 ms. All eight matched sections were faster on average with the combined changes. Both trials had more draws than either control. Idle averaged 2.283 and 2.398 ms. The difference of 1.034 FPS was smaller than the control spread of 2.118 FPS. Every one of the 2,248 intervals exceeded 16,667 µs. Evidence SHA-256 `93be73776384631e4e8a3dcfdfc9dcd7712e80864b8ad335479772329e503c88` includes the three precompiles and the failed setup, excluding the separately digested profiles.
 
 ### Shader changes alone
 
@@ -746,7 +746,7 @@ Both trial runs promoted exactly eight workers. Each of the four walks loaded al
 | Trial 2 | 573 | 41.20 / 41.28 | 32.59 | 27.46 / 29.35 / 31.50 | 8405 | 1.814 |
 | Control 2 | 559 | 40.12 / 39.94 | 31.76 | 28.27 / 30.34 / 35.06 | 8507 | 2.172 |
 
-The [reversed comparison](../../tools/house_match.py#L101) averaged 40.592 and 41.846 FPS (+3.09%), 24.639 and 23.903 ms per frame, 27.801 and 26.984 ms p95, 30.013 and 28.790 ms p99. Idle fell from 2.013 to 1.541 ms. Mean draws rose 0.14%. Both trials beat both controls and all eight sections improved on average. The gain of 1.254 FPS exceeds the 0.947 FPS control spread but is close to the 1.288 FPS trial spread. Keep the [launcher trial](launcher.md) optional pending a second independent comparison. All 2,285 intervals exceeded 16.67 ms. Even eliminating the 1.541 ms of idle would leave most of the 7.236 ms shortfall. Next isolate the largest lighting program at matched ray counts and measure the phase 78 interval outside callbacks before changing more table code.
+The [reversed comparison](../../tools/house_match.py#L99) averaged 40.592 and 41.846 FPS (+3.09%), 24.639 and 23.903 ms per frame, 27.801 and 26.984 ms p95, 30.013 and 28.790 ms p99. Idle fell from 2.013 to 1.541 ms. Mean draws rose 0.14%. Both trials beat both controls and all eight sections improved on average. The gain of 1.254 FPS exceeds the 0.947 FPS control spread but is close to the 1.288 FPS trial spread. Keep the [launcher trial](launcher.md) optional pending a second independent comparison. All 2,285 intervals exceeded 16.67 ms. Even eliminating the 1.541 ms of idle would leave most of the 7.236 ms shortfall. Next isolate the largest lighting program at matched ray counts and measure the phase 78 interval outside callbacks before changing more table code.
 
 The exact selection changed eight compute programs in the full replay with no validation status changes. Only the table-shifted program changed bindings. The precompile and four score captures in order have combined evidence digest `1ede5afece8416ca8a0bdc9734875a0a909ed8a14344ef80fb9ed9c87333bed3`.
 
@@ -790,7 +790,7 @@ Clock sensitivity spans were 13,837.00–13,922.25 µs and 13,834.25–13,935.25
 | Trial 2 | 608 | 43.50 | 43.59 | 34.81 | 26.01 | 28.38 | 29.36 | 8,195 | 0.669 |
 | Previous 2 | 565 | 40.65 | 40.64 | 29.95 | 28.62 | 31.25 | 37.73 | 8,426 | 2.104 |
 
-The [reversed comparison](../../tools/house_match.py#L101) averaged 41.10 → 43.74 FPS (+6.43%), 24.336 → 22.865 ms, 32.20 → 34.66 FPS for the 1% low, 27.749 → 25.910 ms p95 and 29.968 → 28.094 ms p99. Independent idle fell from 1.872 to 0.419 ms. Both trials exceeded both controls. All eight matched sections improved on average. No scoring flags or obvious missing work in the start and end references. Mean draws fell 1.19% and animated scenes differed, so keep the [trial](launcher.md) optional. All 2,356 presents exceeded 16.67 ms. The trial still needs 6.20 ms per frame. Combined precompile and score evidence digest `4a5142354f96b5389f940de2d39387e5df966ed5f2d768d01f61b6fbe2e01d20`.
+The [reversed comparison](../../tools/house_match.py#L99) averaged 41.10 → 43.74 FPS (+6.43%), 24.336 → 22.865 ms, 32.20 → 34.66 FPS for the 1% low, 27.749 → 25.910 ms p95 and 29.968 → 28.094 ms p99. Independent idle fell from 1.872 to 0.419 ms. Both trials exceeded both controls. All eight matched sections improved on average. No scoring flags or obvious missing work in the start and end references. Mean draws fell 1.19% and animated scenes differed, so keep the [trial](launcher.md) optional. All 2,356 presents exceeded 16.67 ms. The trial still needs 6.20 ms per frame. Combined precompile and score evidence digest `4a5142354f96b5389f940de2d39387e5df966ed5f2d768d01f61b6fbe2e01d20`.
 
 ## 4K Native AA and Smooth pacing
 
@@ -835,7 +835,7 @@ On 26 December 2026, using base `970d42826b445c3487abeba96c4555d4874e74938a97013
 | Shared | 338 | 23.09 | 23.21 | 18.11 | 48.64 | 7,916 | 11,530 |
 | Separate | 250 | 17.06 | 17.08 | 13.70 | 64.01 | 8,406 | 13,636 |
 
-The [reversed comparison](../../tools/house_match.py#L101) reported 16.82 → 23.02 FPS (+36.9%), 59.48 → 43.44 ms mean, 65.10 → 48.55 ms p95 and 68.63 → 52.97 ms p99. All eight matched sections improved. Mean local memory fell 2,182 MiB, from above the 12,130 MiB budget to below the observed 12,040–12,104 MiB budgets. All four runs loaded 5,782 blobs with no unowned frames or flagged rows. The second shared run deviated by up to 0.50 m and drew fewer objects. The first pair differed by just ten draws per frame. One other shared attempt left the route and one separate attempt timed out in setup at about 6.6 FPS. Neither contributed a score. Digest for the four completed walks in table order `63f3871a95a11b4053a313e529e7df816c78002716eea485e842cd24f712404c`.
+The [reversed comparison](../../tools/house_match.py#L99) reported 16.82 → 23.02 FPS (+36.9%), 59.48 → 43.44 ms mean, 65.10 → 48.55 ms p95 and 68.63 → 52.97 ms p99. All eight matched sections improved. Mean local memory fell 2,182 MiB, from above the 12,130 MiB budget to below the observed 12,040–12,104 MiB budgets. All four runs loaded 5,782 blobs with no unowned frames or flagged rows. The second shared run deviated by up to 0.50 m and drew fewer objects. The first pair differed by just ten draws per frame. One other shared attempt left the route and one separate attempt timed out in setup at about 6.6 FPS. Neither contributed a score. Digest for the four completed walks in table order `63f3871a95a11b4053a313e529e7df816c78002716eea485e842cd24f712404c`.
 
 The indoor captures show no obvious missing geometry. They cannot rule out the reported grass and water tint at night. The [16 GB default and override](launcher.md) let users choose separate allocations in those scenes. All intervals exceeded 16.67 ms. The shared runs still require about 26.77 ms less work per frame on average to sustain 60 FPS.
 
@@ -892,7 +892,7 @@ The settled pair used a single release `6f337eb30619e3d6968dd815168048988c207567
 | Control | 317 | 22.66 | 16.83 | 51.39 | 8,299 | 11,940 |
 | Trial | 321 | 22.82 | 18.61 | 49.89 | 8,394 | 12,031 |
 
-Three periodic [host copy reports](../../crates/vint-gpu/src/host.rs#L17296) ending in the scored window averaged 22.93 MiB per frame for the control and 14.45 for the trial (−37%). These samples include the host's other copy runs and can straddle the window. Both retained 112 MiB of local staging arenas. The trial logged at least 11 GiB skipped before pruning over the whole session, with no late mip hits. None of these counts measures total VRAM bandwidth. Four walk captures showed the expected room, character and lighting at different camera poses. They cannot establish pixel equivalence.
+Three periodic [host copy reports](../../crates/vint-gpu/src/host.rs#L17259) ending in the scored window averaged 22.93 MiB per frame for the control and 14.45 for the trial (−37%). These samples include the host's other copy runs and can straddle the window. Both retained 112 MiB of local staging arenas. The trial logged at least 11 GiB skipped before pruning over the whole session, with no late mip hits. None of these counts measures total VRAM bandwidth. Four walk captures showed the expected room, character and lighting at different camera poses. They cannot establish pixel equivalence.
 
 All intervals exceeded 16.67 ms. The +0.69% FPS difference with +1.16% draws and about 91 MiB more local usage does not warrant a default change. Before reconsidering, isolate exact matching against the same fine journal and arena settings in reversed pairs with a streaming-heavy route as a second check.
 
@@ -973,7 +973,7 @@ The ordinary profile measured 41.798 ms active on the graphics queue, 19.004 ms 
 
 The work profile sampled 69,161 of 1,106,797 complete eligible stretches on 14,431 sampled lists. Its measured draw and compute stretches outside phase 1 occupied 21.200 ms per present, versus 18.139 ms in the independent reference. Their rates were 3,629 and 3,754 stretches per present. Clock calibration p99 was 7.50 and 6.75 µs. Exact phase and program combinations unique to each walk accounted for 0.279 and 0.151 ms respectively. Use the ordinary profile for costs. These are diagnostic timings only.
 
-Group by the [private shader names](../../crates/vint-gpu/src/pipeline/created/audit.rs#L264) with `--names`. Each table row below is a different producer and pixel family combination. Both percentages weight the sampled batches by their MS invocations. Clip output means primitives from the clipper.
+Group by the [private shader names](../../crates/vint-gpu/src/pipeline/created/audit.rs#L203) with `--names`. Each table row below is a different producer and pixel family combination. Both percentages weight the sampled batches by their MS invocations. Clip output means primitives from the clipper.
 
 | Pipeline families | Reference ms/present | Samples | Zero PS | Zero PS and zero clip output |
 |---|---:|---:|---:|---:|
@@ -998,7 +998,7 @@ For the visibility experiment, a batch with no PS invocations is insufficient ev
 
 Release bench SHA-256 `ea9ca3e6fec1bfd58c2449618caeb580e582470280651375209e33937a5c5d89`. The 4K PS5 Pro walks used FSR 4.1 Native AA, Smooth 60, FG off, expanded F9 and sharing on the 16 GB RX 9070 XT. Keep ordinary uploads, `VINT_RT_RECORD_BATCH=1`, `VINT_RECORDER_SIBLINGS=2`, `VINT_TABLE_RECORDS=1` and `VINT_ROOT_SPANS=1`. Keep the 16-program lighting selection with `39f0e9aeb156a61c=2443182080` on both sides. Control `VINT_SHADER_TUNE` SHA-256 `22a4240255d6b5ded8937d93798dc430a6a0bf1791fc142e954f4c4036eb1e20`. For the trial append `=8192` selections for the 147 mesh producer IDs at or above 0.005 reference ms per present in the preceding report, in report order. Trial selector SHA-256 `034a394ddc70645f2775304cde31420c326e77b89b16f79a96956a89aeb0486f`. Their reference draws cover 7.500 of 7.799 ms including downstream work. Both precompiles completed 93,566 jobs.
 
-The [shader audit](../../crates/vint-gpu/src/pipeline/created/audit.rs#L126) validated all 147 programs in each configuration, with unchanged bindings. Total signed bytes fell from 4,259,020 to 4,203,220. Across the 12 highest-cost producers the disassemblies showed 3,506 to 3,496 raw loads, 622 to 603 conditional branches, 24 to zero population counts and 255 to 250 first-lane reads. Seven moved a load inside the vertex limit. Both sides had 24 index exports, 12 output-count calls, 409 vertex stores and 12 barriers. These are static counts. All eight CPU and offscreen workload checks passed.
+The [shader audit](../../crates/vint-gpu/src/pipeline/created/audit.rs) validated all 147 programs in each configuration, with unchanged bindings. Total signed bytes fell from 4,259,020 to 4,203,220. Across the 12 highest-cost producers the disassemblies showed 3,506 to 3,496 raw loads, 622 to 603 conditional branches, 24 to zero population counts and 255 to 250 first-lane reads. Seven moved a load inside the vertex limit. Both sides had 24 index exports, 12 output-count calls, 409 vertex stores and 12 barriers. These are static counts. All eight CPU and offscreen workload checks passed.
 
 First circuit, control then trial, gave 23.538 to 23.280 FPS, 19.894 to 18.809 FPS for the 1% low, p95 47.394 to 48.498 ms and 8,393 to 8,480 draws per present (+1.04%). Neither run reached the cap or flagged work. A low-priority CPU test may have overlapped the end of the trial. An additional launch during build activity failed the start check and was excluded.
 

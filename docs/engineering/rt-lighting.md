@@ -59,7 +59,7 @@ The largest individual label was `39f0e9aeb156a61c`, preparing screen probes at 
 
 The [shader](../../crates/vint-gpu/src/pipeline.rs#L150) holds its translated metadata as well as DXIL. Test a specialized translation after ordinary cache lookup and explicit replacements, guard the input and output, and keep all host binding metadata. A change in DXIL must affect the corresponding PSO identity. Replacing a file in the override directory can broaden the descriptor set. Use the same executable and same overrides in both arms. Preserve native sampling, wave semantics, memory ordering and the complete warm history.
 
-Other disjoint lighting groups include indirect diffuse work outside the activation shader (1.223 ms), tiled PBR draws (0.941 ms), probe caching and shading (0.764 ms), material resolve (0.633 ms), and the shadow mask and filtering (0.504 ms). These totals describe coverage. Measure actual recoverable time per optimization. Avoid enabling a global [control-flow change](../../crates/vint-shader/src/emit/shader.rs#L1300) that caused long stalls in earlier tests.
+Other disjoint lighting groups include indirect diffuse work outside the activation shader (1.223 ms), tiled PBR draws (0.941 ms), probe caching and shading (0.764 ms), material resolve (0.633 ms), and the shadow mask and filtering (0.504 ms). These totals describe coverage. Measure actual recoverable time per optimization. Avoid enabling a global [control-flow change](../../crates/vint-shader/src/emit/shader.rs#L1264) that caused long stalls in earlier tests.
 
 ## 4K lighting trial
 

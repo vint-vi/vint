@@ -85,3 +85,5 @@ pub(crate) fn exercise_uploads() {
 fn offline_exercise_preserves_every_image() {
     exercise();
 }
+
+pub mod virage;

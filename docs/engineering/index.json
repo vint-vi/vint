@@ -1923,7 +1923,7 @@
         "launcher/PersonalBuild.cs": "",
         "tools/build_vint.py": "",
         "launcher/ChildProcess.cs": "",
-        "tools/build_vint.py#L147": "def personal_profile(tool, trainer, session):",
+        "tools/build_vint.py#L239": "def personal_profile(tool, trainer, session):",
         "release/launch-variables.txt": "",
         "launcher/Shell.xaml.cs#L149": "internal async Task LoadState(Store store, Values settings, Hardware hardware)",
         "launcher/Platform.cs#L112": "internal static Hardware Detect()",
@@ -3436,7 +3436,7 @@
         "apps/vint/src/run.rs#L28": "crate::open_shaders(&cfg)?;",
         "crates/vint-hle/src/modules/d3d12x.rs#L53": "vint_gpu::pipeline::use_pipeline_cache(dir.with_file_name(\"pipelines\"));",
         "launcher/LaunchPlan.cs": "",
-        "tools/build_vint.py#L67": "result.append(\"-Ctarget-cpu=native\")",
+        "tools/build_vint.py#L71": "result.append(\"-Ctarget-cpu=native\")",
         "crates/vint-gpu/src/shadow.rs#L1526": "fn changed_runs(now: &[u8], was: &[u8]) -> Vec<(usize, usize)> {",
         "crates/vint-formats/src/bcpack/avx2.rs#L12": "pub(super) fn enabled() -> bool {",
         "crates/vint-loader/src/callhook.rs": "",
@@ -3928,7 +3928,8 @@
         "abba",
         "walk_build",
         "VINT_ALIAS_SHARE",
-        "vram_saved_mb"
+        "vram_saved_mb",
+        "VINT_PGO_VIRAGE"
       ],
       "path": "docs/engineering/walking.md",
       "sections": [
@@ -3939,6 +3940,7 @@
         "Score",
         "Setup and reference frames",
         "Profile-guided CPU builds",
+        "Train on the VIrage track",
         "Archived worker comparison",
         "Compare like positions",
         "Capture GI and reflection comparisons"
@@ -3963,6 +3965,7 @@
         "VINT_INPUT_LIVE",
         "VINT_NAME",
         "VINT_PGO_DIR",
+        "VINT_PGO_VIRAGE",
         "VINT_PICTURE_CAPTURES",
         "VINT_PIPELINE_SMOOTH",
         "VINT_PRECOMPILE_IDLE_SECONDS",
@@ -4029,10 +4032,16 @@
         "crates/vint-hle/src/benchfly.rs#L483": "pub(super) fn tick(&mut self, dir: &Path, after: &Path) -> Result<(), String> {",
         "crates/vint-core/src/policy.rs": "",
         "apps/vint/src/main.rs#L244": "Command::Precompile => {",
+        "crates/vint-gpu/src/pgo/virage.rs": "",
+        "apps/vint/src/mods.rs": "",
+        "tools/build_vint.py": "",
         "tools/house_match.py": "",
         "tools/house_pictures.py": "",
         "tools/house_pictures.html": ""
-      }
+      },
+      "references": [
+        "https://github.com/VIrage-bench/VIrage"
+      ]
     },
     {
       "id": "workload",

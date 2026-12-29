@@ -123,6 +123,8 @@ pub fn load_mods() {
             Ok(()) => {
                 tracing::info!(mod_name = %name, path = %dll.display(), "mod loaded");
                 eprintln!("Mod {name} loaded ({}).", dll.display());
+                #[cfg(vint_pgo_train)]
+                vint_gpu::pgo::virage::mod_loaded(&dll);
             }
             Err(code) => {
                 tracing::warn!(mod_name = %name, path = %dll.display(), error = code, "mod failed to load");

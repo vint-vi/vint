@@ -4,7 +4,7 @@ title: "Indoor walk and matched comparisons"
 kind: "runbook"
 revision: "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a"
 tags: ["walking","house","normal speed","route","benchmark","save isolation","input","frame time"]
-symbols: ["VINT_HOUSE_WALK","VINT_DRIVE_BENCH","VINT_INPUT_LIVE","VINT_DATA_DIR","track_walk","Pad","route_metrics","VINT_PIPELINED_PICKS","Pad::find_start","abba","walk_build","VINT_ALIAS_SHARE","vram_saved_mb"]
+symbols: ["VINT_HOUSE_WALK","VINT_DRIVE_BENCH","VINT_INPUT_LIVE","VINT_DATA_DIR","track_walk","Pad","route_metrics","VINT_PIPELINED_PICKS","Pad::find_start","abba","walk_build","VINT_ALIAS_SHARE","vram_saved_mb","VINT_PGO_VIRAGE"]
 ---
 
 # Indoor walk and matched comparisons
@@ -143,6 +143,34 @@ cargo run --offline --locked -p vint-core --example walk_build -- use
 The merge checks for a nonempty walk report and raw profile, shows the merged counters and refuses to overwrite an existing `walk.profdata`. Verify the route separately. The `use` command consumes that snapshot on subsequent iterations. Preserve each binary before rebuilding the same mode. Retrain after substantial path changes and record stale counter warnings.
 
 Use only the timed snapshot as input. An exit profile includes setup and shutdown. Before drawing a throughput conclusion, check the [indoor results](indoor.md) and use a fresh timing series.
+
+## Train on the VIrage track
+
+**Status on 29 December 2026:** one full track was recorded at 1440p with FSR Quality on the PS5 Pro preset, with Smooth+ and frame generation off. All seven passes completed and the merged profile covers 3,288 functions. Its effect on frame rate has not been measured.
+
+[VIrage](https://github.com/VIrage-bench/VIrage) ends the title with `TerminateProcess`, which skips LLVM's exit dump. The [training hook](../../crates/vint-gpu/src/pgo/virage.rs) registers VIrage's pre-exit callback after the [mod loader](../../apps/vint/src/mods.rs) loads its DLL. It resets the counters at the first present with 500 draws, so start-up is left out, and saves them in the callback. VIrage allows five seconds for this. Only exit code 0 leaves a `virage.complete` marker. Settling and moves between the seven passes are included. Ordinary builds contain none of this.
+
+1. Set `CARGO_PROFILE_RELEASE_DEBUG=0` and build the trainer with `python -B tools/build_vint.py --prepare`. Warm the cache with an ordinary build of the same commit first, because the instrumented translator is slow.
+2. Create a fresh folder outside the checkout. Run VIrage's full `virage-reference` track with that trainer, `--env-prefix VINT_`, `--runs <folder>/runs` and `VINT_PGO_VIRAGE=<folder>`. The track has 10 min 23 s of flight and takes about 13 minutes on an ordinary build. The trainer's streaming waits were longer. Two tracks were rejected about 133 s into the 150 km/h drive for passing VIrage's limit of 2 s. For the recording only, put a `virage.ini` with `[VIrage]` and `max_streaming_pause_ms = 0` in the mods folder. The launcher ignored the matching environment variable. Never lift the limit for a scored run.
+3. Run `python -B tools/build_vint.py --learn <folder>` on the same commit with the same build options. The [import](../../tools/build_vint.py) requires the exact trainer digest and all seven passes. It accepts VIrage's `contaminated` state, because background load does not change execution counts. The sparse merge leaves functions the track never reached, such as most shader translation, without a profile instead of marking them cold.
+
+A learned profile is tied to its trainer, so a new commit or version stamp returns to the generated training. Compare the learned build with the generated one from the same commit, in separate output folders, in the order generated, learned, learned, generated. Use it for releases only if both learned runs beat both generated runs with intact pacing.
+
+### Reuse a profile for release builds
+
+`--learn` prints the merged file's path. Copy it to a private folder under the same name, which is its SHA-256. Then build any later commit with:
+
+```powershell
+python -B tools/build_vint.py --profile C:/private/<sha256>.profdata
+```
+
+This skips the trainer. It stops if the file is missing, lies inside the repository or no longer matches its name. It never falls back to the generated training.
+
+LLVM discards the counts of functions whose control flow changed and reports each one. The helper adds up those counts and stops before replacing the runner when they exceed 5% of the profile. That limit is provisional. Renamed functions are dropped without a report, and the profile file does not name its LLVM version, so record again after large renderer changes or a compiler update.
+
+Cargo profile settings are part of the crate ids in function names. A trainer and a build with different `CARGO_PROFILE_RELEASE_DEBUG` values share no names, and LLVM then ignores the profile silently. Release builds set it to `0`, so set it for `--prepare` too. The helper compares the ids and refuses a mismatch. On 29 December 2026 the ids did not depend on the checkout folder, path remapping or the version stamp.
+
+Keep profiles out of commits and releases. Others cannot reproduce the exact release executable without the private file. Building from source keeps using the generated training.
 
 ## Archived worker comparison
 

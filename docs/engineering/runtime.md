@@ -124,7 +124,7 @@ For a change, first run the relevant tests, for example `cargo test --locked -p 
 
 ### Local CPU target
 
-The [build helper](../../tools/build_vint.py#L67) accepts `--native` for a local build. Use separate build caches and output directories for the portable and native runs. For an unguided comparison, give both builds `--bench --no-pgo` and add `--native` only to the second. With PGO, use matching training executables for each target. Keep the native executable private to its CPU. The setting applies to compiled Rust code, leaving the title executable and GPU shader code alone.
+The [build helper](../../tools/build_vint.py#L71) accepts `--native` for a local build. Use separate build caches and output directories for the portable and native runs. For an unguided comparison, give both builds `--bench --no-pgo` and add `--native` only to the second. With PGO, use matching training executables for each target. Keep the native executable private to its CPU. The setting applies to compiled Rust code, leaving the title executable and GPU shader code alone.
 
 Check `rustc --print target-cpus` for the native CPU name. Compare `rustc --print cfg` against `rustc --print cfg -C target-cpu=native`. The portable build already detects AVX2 for [changed byte runs](../../crates/vint-gpu/src/shadow.rs#L1526). The [BCPack decoder](../../crates/vint-formats/src/bcpack/avx2.rs#L12) also requires `VINT_BCPACK_AVX2=1` and respects the scalar override. Leave both decoder switches unchanged when testing the compiler target. Compare frame intervals and work with the [indoor route](walking.md).
 

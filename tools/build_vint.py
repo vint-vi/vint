@@ -1,6 +1,6 @@
 """Build the Windows runner used by the launcher, with CPU PGO by default.
 
-The training image and LLVM data stay in the build cache. A local indoor
+The training image and LLVM data stay in the build cache. A local gameplay
 profile is usable only with the exact instrumented executable that wrote it.
 Otherwise train on generated VINT workloads without loading a title.
 """
@@ -18,6 +18,10 @@ import tempfile
 # Keep this file self-contained. The launcher runs a packaged copy with python -I.
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = "x86_64-pc-windows-msvc"
+# Share of a saved profile's counts that LLVM may discard before the build stops.
+# Provisional until measured on a real build.
+STALE_LIMIT = 0.05
+UNPROFILED = "no profile data available for function "
 
 
 def run(cmd, **kwargs):
@@ -68,7 +72,21 @@ def flags(env, native):
     return result
 
 
-def compile_runner(work, name, extra, args):
+def run_logged(cmd, env):
+    """Show Cargo's messages as they arrive and return them. Cargo repeats those of cached crates."""
+    log = []
+    with subprocess.Popen(cmd, cwd=ROOT, env=env, stderr=subprocess.PIPE, text=True,
+                          encoding="utf-8", errors="replace") as process:
+        for line in process.stderr:
+            log.append(line)
+            if UNPROFILED not in line and line.strip():
+                sys.stderr.write(line)
+    if process.returncode:
+        raise subprocess.CalledProcessError(process.returncode, cmd)
+    return "".join(log)
+
+
+def compile_runner(work, name, extra, args, runner=None):
     env = os.environ.copy()
     opts = flags(env, args.native) + extra
     env.pop("RUSTFLAGS", None)
@@ -79,7 +97,7 @@ def compile_runner(work, name, extra, args):
                "--target", TARGET, "--target-dir", work/name]
     if args.bench:
         command.extend(["--features", "bench"])
-    run(command, env=env)
+    (runner or run)(command, env=env)
     return work/name/TARGET/"release/vint.exe"
 
 
@@ -95,6 +113,24 @@ def walk_input(folder, fingerprint):
     return raw
 
 
+def virage_input(folder, fingerprint):
+    # The trainer writes the profile and marker, VIrage writes runs/<id>/run.json.
+    raw = folder/"virage.profraw"
+    if not (folder/"virage.complete").is_file() or not raw.is_file() or not raw.stat().st_size:
+        raise ValueError("VIrage ended before the trainer saved a profile")
+    reports = list(folder.glob("runs/*/run.json"))
+    if len(reports) != 1:
+        raise ValueError("training needs one VIrage run per folder")
+    run = json.loads(reports[0].read_text(encoding="utf-8"))
+    if run["build"]["executable_sha256"] != fingerprint:
+        raise ValueError("training track needs the exact instrumented runner built with --prepare")
+    # Background load spoils a score, never the execution counts.
+    states = [run["status"], *(p["status"] for p in run["passes"])]
+    if run["track"]["name"] != "virage-reference" or len(states) < 2 or not set(states) <= {"complete", "contaminated"}:
+        raise ValueError("training needs every pass of the full virage-reference track")
+    return raw
+
+
 def verify_profile(tool, path):
     report = output([tool, "show", path])
     if "Instrumentation level: IR" not in report or not re.search(
@@ -106,7 +142,13 @@ def training_profile(work, tool, exe, folders):
     key = digest(exe)
     cache = work/"profiles"/key
     cache.mkdir(parents=True, exist_ok=True)
-    source = "indoor" if folders or (cache/"indoor.txt").is_file() else "offline"
+    if folders:
+        kinds = {"virage" if (p/"runs").is_dir() else "indoor" for p in folders}
+        if len(kinds) != 1:
+            raise ValueError("train on VIrage tracks or indoor walks, not both")
+        source = kinds.pop()
+    else:
+        source = next((s for s in ("virage", "indoor") if (cache/(s+".txt")).is_file()), "offline")
     selected = cache/(source+".txt")
     if not folders and selected.is_file():
         saved = selected.read_text(encoding="ascii").strip()
@@ -123,14 +165,14 @@ def training_profile(work, tool, exe, folders):
     with tempfile.TemporaryDirectory(dir=cache) as tmp:
         tmp = Path(tmp)
         if folders:
-            inputs = [walk_input(p, key) for p in folders]
+            inputs = [(virage_input if source == "virage" else walk_input)(p, key) for p in folders]
         else:
             raw = tmp/"offline.profraw"
             env = {k: v for k, v in os.environ.items() if not k.upper().startswith("VINT_")}
             run([exe, "--pgo-exercise"], cwd=tmp, env=dict(env, LLVM_PROFILE_FILE=str(raw)))
             inputs = [raw]
         merged = tmp/"merged.profdata"
-        run([tool, "merge", *([] if folders else ["--sparse"]), *inputs, "-o", merged])
+        run([tool, "merge", *([] if source == "indoor" else ["--sparse"]), *inputs, "-o", merged])
         verify_profile(tool, merged)
         # A changed profile must change rustc's arguments so Cargo rebuilds.
         sha = digest(merged)
@@ -142,6 +184,56 @@ def training_profile(work, tool, exe, folders):
         (tmp/"select").write_text(sha, encoding="ascii")
         (tmp/"select").replace(selected)
     return source, profile
+
+
+def saved_profile(tool, path):
+    # A merged profile from an earlier commit, named after its own digest.
+    if not path.is_absolute() or "%" in str(path):
+        raise ValueError("give the saved profile's full path, without percent signs")
+    path = path.resolve()
+    if ROOT in path.parents:
+        raise ValueError("keep saved profiles outside the repository")
+    if not path.is_file():
+        raise ValueError("the saved profile is missing")
+    if path.name != digest(path) + ".profdata":
+        raise ValueError("the saved profile does not match the SHA-256 in its name")
+    verify_profile(tool, path)
+    return "saved", path
+
+
+def crate_ids(names):
+    found = {}
+    for symbol, crate in re.findall(r"Cs([0-9A-Za-z]*)_\d+(vint(?:_[a-z]+)?)(?![a-z_])", " ".join(names)):
+        found.setdefault(crate, set()).add(symbol)
+    return found
+
+
+def check_names(tool, profile, log):
+    # Build settings such as CARGO_PROFILE_RELEASE_DEBUG change the crate ids in
+    # function names. LLVM then ignores the whole profile without a warning.
+    functions = output([tool, "show", "--all-functions", profile])
+    recorded = crate_ids(re.findall(r"(?m)^  (\S+):$", functions))
+    built = crate_ids(re.findall(UNPROFILED + r"(\S+)", log))
+    if not recorded or any(not ids & built.get(crate, set()) for crate, ids in recorded.items()):
+        raise ValueError("the saved profile's function names do not match this build. "
+                         "Record and build with the same compiler and Cargo profile settings")
+
+
+def check_stale(tool, profile, log):
+    # LLVM drops the counts of functions whose control flow changed and reports
+    # each one. It says nothing about functions that were renamed or removed.
+    dropped = {}
+    for name, count in re.findall(r"\(hash mismatch\) (\S+) Hash = \d+ up to (\d+) count discarded", log):
+        dropped[name] = max(int(count), dropped.get(name, 0))
+    if log.count("(hash mismatch)") and not dropped:
+        raise ValueError("cannot read LLVM's reports of stale functions")
+    total = re.search(r"(?m)^Total count: ([1-9]\d*)", output([tool, "show", "--detailed-summary", profile]))
+    if not total:
+        raise ValueError("cannot read the saved profile's total count")
+    share = sum(dropped.values())/int(total[1])
+    print(f"Saved profile: {len(dropped)} stale functions held {share:.2%} of its counts", flush=True)
+    if share > STALE_LIMIT:
+        raise ValueError("the saved profile is out of date. Record a new one or use the generated training")
 
 
 def personal_profile(tool, trainer, session):
@@ -186,6 +278,9 @@ def build(args):
     run(["cargo", "run", "--quiet", "--locked", "-p", "vint-core", "--example", "walk_build",
          "--", "guard", work, work/"profiles", work/"discard", work/"train", work/"use", work/"plain"])
     session = getattr(args, "session", None)
+    saved = getattr(args, "profile", None)
+    if saved and (session or args.no_pgo or args.prepare or args.learn):
+        raise ValueError("--profile replaces every other kind of training")
     if session:
         session = session.absolute()
         if args.no_pgo or args.learn or args.bench or "%" in str(session):
@@ -197,6 +292,16 @@ def build(args):
         if args.prepare or args.learn:
             raise ValueError("--no-pgo cannot train or use profiles")
         exe = compile_runner(work, "plain", [], args)
+    elif saved:
+        tool = profdata()
+        source, profile = saved_profile(tool, saved)
+        print(f"Using {source} CPU profile {profile.stem}", flush=True)
+        log = []
+        exe = compile_runner(work, "use", [f"-Cprofile-use={profile}",
+                                           "-Cllvm-args=-pgo-warn-missing-function"], args,
+                             lambda cmd, env: log.append(run_logged(cmd, env)))
+        check_names(tool, profile, "".join(log))
+        check_stale(tool, profile, "".join(log))
     else:
         tool = profdata()
         discard = work/"discard"
@@ -218,6 +323,8 @@ def build(args):
         source, profile = (personal_profile(tool, trainer, session) if session
                            else training_profile(work, tool, trainer, args.learn))
         print(f"Using {source} CPU profile {profile.stem}", flush=True)
+        if args.learn:
+            print(f"Merged profile {profile}", flush=True)
         exe = compile_runner(work, "use", [f"-Cprofile-use={profile}"], args)
     version = output([exe, "--version"])
     if not version.endswith("(standard)" if args.no_pgo else "(PGO)"):
@@ -235,8 +342,9 @@ def main():
     p.add_argument("--no-pgo", action="store_true", help="build an ordinary release for comparison")
     p.add_argument("--session", type=Path, help="private launcher capture directory, use --prepare first")
     train = p.add_mutually_exclusive_group()
-    train.add_argument("--prepare", action="store_true", help="only build the indoor training runner")
-    train.add_argument("--learn", type=Path, nargs="+", help="remember these completed house_run.py training walks")
+    train.add_argument("--prepare", action="store_true", help="only build the training runner")
+    train.add_argument("--learn", type=Path, nargs="+", help="remember these completed VIrage tracks or house_run.py training walks")
+    train.add_argument("--profile", type=Path, help="use this merged <sha256>.profdata from an earlier commit")
     p.add_argument("--bench", action="store_true", help="include benchmark counters for local comparisons")
     p.add_argument("--native", action="store_true", help="target this CPU only (never distribute)")
     p.add_argument("--thin", action="store_true", help="measure ThinLTO instead of full LTO")

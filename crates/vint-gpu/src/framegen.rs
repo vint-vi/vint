@@ -862,6 +862,17 @@ struct Pending {
     pictures: Arc<Pictures>,
 }
 
+/// A prepared frame that waits for its time before AMD's swap chain presents
+/// it. Shown by [`pacer`], or by the title's next present if that is sooner.
+struct Timed {
+    pending: Pending,
+    start: crate::motion::Start,
+    ready: Instant,
+    blocked: Duration,
+    /// What the frame reads, until the fence behind its present.
+    keep: retirement::Hold,
+}
+
 /// Everything the presenting side has, under one lock: the thread that
 /// presents the title's frames and [`pacer`] take turns.
 struct Presenting {
@@ -882,6 +893,9 @@ struct Presenting {
     waiting: VecDeque<Pending>,
     spare: Option<Arc<Pictures>>,
     clock: Option<smooth::Clock>,
+    /// Smooth+'s times, and the frame the AMD swap chain is yet to present.
+    motion: crate::motion::Clock,
+    timed: Option<Timed>,
     reserve: reserve::Clock,
     /// The title's last present, and the time between its presents.
     last: Option<Instant>,
@@ -932,6 +946,8 @@ impl Presenting {
             waiting: VecDeque::new(),
             spare: None,
             clock: None,
+            motion: crate::motion::Clock::default(),
+            timed: None,
             reserve: reserve::Clock::default(),
             last: None,
             interval: Duration::from_micros(33_333),
@@ -1026,6 +1042,58 @@ impl Presenting {
         {
             feature.context.pause();
         }
+    }
+
+    /// Presents a prepared frame through AMD's swap chain, which generates
+    /// and spaces the pair. False: it did not, and generation starts anew.
+    fn show_proxy(&mut self, host: &Host, pending: Pending, keep: retirement::Hold) -> bool {
+        let receipt = self.show(host, pending);
+        // The SDK dispatched on the game queue while presenting. The
+        // earlier composition fence alone does not cover this work.
+        if let Err(error) = host.signal_after_present(&self.fence, self.sent + 1) {
+            // The old fence covers composition only. A fallback using it
+            // could release resources the SDK still reads.
+            crate::host::fail(format_args!(
+                "FSR swap chain: post-present signal failed ({error})"
+            ));
+        }
+        self.sent += 1;
+        self.retire(keep);
+        if receipt.proxy_generated {
+            return true;
+        }
+        self.pause_proxy();
+        if receipt.accepted {
+            self.proxy_failed = true;
+            tracing::warn!("FSR swap chain: no successful dispatch, resuming manual generation");
+        }
+        self.anew = true;
+        self.earlier = false;
+        PRODUCED_EACH.store(0, Relaxed);
+        FAILED.fetch_add(1, Relaxed);
+        false
+    }
+
+    /// Lets go of the frame Smooth+ holds, where the AMD swap chain is
+    /// paused: presenting it then would count as a failed generation.
+    fn drop_timed(&mut self) {
+        self.motion = crate::motion::Clock::default();
+        if let Some(timed) = self.timed.take() {
+            // Prepared but never presented. Its lists may still run.
+            self.retire(timed.keep);
+            DROPPED.fetch_add(1, Relaxed);
+        }
+    }
+
+    /// Shows the frame Smooth+ holds, at its time.
+    fn show_timed(&mut self, host: &Host) {
+        let Some(timed) = self.timed.take() else {
+            return;
+        };
+        let due = timed.pending.due;
+        crate::frame::pace_sleep(due.saturating_duration_since(Instant::now()));
+        self.show_proxy(host, timed.pending, timed.keep);
+        crate::motion::record(timed.start, timed.ready, due, timed.blocked);
     }
 
     /// Keeps `thing` until the list of ours run last has finished.
@@ -1449,6 +1517,7 @@ pub(crate) fn render_reset() {
     p.anew = true;
     p.earlier = false;
     p.pause_proxy();
+    p.drop_timed();
     p.wait();
     forget_inputs();
     tracing::debug!("frame generation: reset inputs for a live upscaler change");
@@ -1547,12 +1616,20 @@ pub(crate) fn present(
         // Off, and nothing of ours is left.
         return false;
     }
+    let mut presenting = held(&PRESENTING);
+    let _zone = vint_tracy::zone!("frame generation: present");
+    // The frame before this one, before anything below can pause or replace
+    // what it was prepared for. Its wait is ours, not the game's.
+    let blocked = if let Some(p) = presenting.as_mut() {
+        p.show_timed(host);
+        arrival.elapsed()
+    } else {
+        Duration::ZERO
+    };
     // The title's frame is rendered: Anti-Lag 2's end-of-frame mark (AMD's SDK for frame generation).
     if generated_each() != 0 {
         crate::antilag::end_of_rendering();
     }
-    let mut presenting = held(&PRESENTING);
-    let _zone = vint_tracy::zone!("frame generation: present");
     let each = switch(&mut presenting, host, swap_chain, (window, format), target);
     if each == 0 {
         return false;
@@ -1667,7 +1744,8 @@ pub(crate) fn present(
     if buffered {
         crate::pacing::occupancy(p.waiting.len());
         let start = (p.waiting.len() > 2
-            && (crate::runtime_v2::pacing()
+            && (crate::pacing::plus()
+                || crate::runtime_v2::pacing()
                 || crate::runtime_v2::profile()
                 || crate::runtime_v3::pacing()
                 || crate::runtime_v3::profile()))
@@ -1890,43 +1968,41 @@ pub(crate) fn present(
         Some(None) => p.refused = Some(wanted),
         None => {}
     }
+    let start = (smooth && crate::pacing::plus())
+        .then(crate::motion::shown)
+        .flatten();
+    if start.is_none() {
+        p.motion = crate::motion::Clock::default();
+    }
+    let mut timed = false;
     if proxy && ran && !convert_failed && failure.is_none() && feature.is_some() {
-        let receipt = p.show(
-            host,
-            Pending {
-                pictures: pictures.clone(),
-                shown: Shown::Kept,
-                due: now,
-                arrival,
-            },
-        );
-        // The SDK dispatched on the game queue while presenting. The
-        // earlier composition fence alone does not cover this work.
-        if let Err(error) = host.signal_after_present(&p.fence, p.sent + 1) {
-            // The old fence covers composition only. A fallback using it
-            // could release resources the SDK still reads.
-            crate::host::fail(format_args!(
-                "FSR swap chain: post-present signal failed ({error})"
-            ));
-        }
-        p.sent += 1;
-        if !receipt.proxy_generated {
-            p.retire(keep);
-            p.pause_proxy();
-            if receipt.accepted {
-                p.proxy_failed = true;
-                tracing::warn!(
-                    "FSR swap chain: no successful dispatch, resuming manual generation"
-                );
-            }
-            p.anew = true;
-            p.earlier = false;
-            PRODUCED_EACH.store(0, Relaxed);
-            FAILED.fetch_add(1, Relaxed);
+        let mut pending = Pending {
+            pictures: pictures.clone(),
+            shown: Shown::Kept,
+            due: now,
+            arrival,
+        };
+        if let Some(start) = start {
+            let ready = Instant::now();
+            pending.due = p
+                .motion
+                .due(start, ready, blocked)
+                .map_or(ready, |(due, _)| due);
+            // Shown by the pacer, so the title can go on with its next frame.
+            p.timed = Some(Timed {
+                pending,
+                start,
+                ready,
+                blocked,
+                keep,
+            });
+            timed = true;
+        } else if !p.show_proxy(host, pending, keep) {
             return true;
         }
+    } else {
+        p.retire(keep);
     }
-    p.retire(keep);
     if !ran {
         // Nothing of ours ran: the caller's copy shows the frame.
         give_up(format_args!("a list of ours did not run"));
@@ -1981,7 +2057,13 @@ pub(crate) fn present(
     GENERATED.fetch_add(u64::from(each), Relaxed);
     crate::upscale::generated_frame();
     if proxy {
-        crate::pacing::active(true);
+        if timed {
+            crate::pacing::active_plus();
+            drop(presenting);
+            WAITING.notify_one();
+        } else {
+            crate::pacing::active(true);
+        }
         return true;
     }
     // The first generated frame now; the others and the title's own at
@@ -2004,10 +2086,18 @@ pub(crate) fn present(
             } else {
                 now
             };
-        let [a, b] = p
-            .clock
-            .get_or_insert_with(Default::default)
-            .playback(ready, p.interval, false, output, drained);
+        let clock = p.clock.get_or_insert_with(Default::default);
+        let [a, b] = if let Some(start) = start {
+            crate::pacing::active_plus();
+            *clock = smooth::Clock::default();
+            // The generated picture lies halfway back to the frame before.
+            let ready = Instant::now();
+            p.motion
+                .due(start, ready, blocked + drained)
+                .map_or([ready; 2], |(due, step)| [due, due + step / 2])
+        } else {
+            clock.playback(ready, p.interval, false, output, drained)
+        };
         p.waiting.push_back(picture(a, Shown::Generated(0)));
         p.waiting.push_back(picture(b, Shown::Kept));
     } else {
@@ -2030,6 +2120,7 @@ pub(crate) fn before_resize() {
     let mut presenting = held(&PRESENTING);
     let Some(p) = presenting.as_mut() else { return };
     p.pause_proxy();
+    p.drop_timed();
     DROPPED.fetch_add(p.waiting.len() as u64, Relaxed);
     p.waiting.clear();
     p.clock = None;
@@ -2048,12 +2139,15 @@ fn pacer() {
     loop {
         let due = presenting
             .as_ref()
-            .and_then(|p| p.waiting.front().map(|item| item.due));
+            .and_then(|p| {
+                let timed = p.timed.as_ref().map(|t| t.pending.due);
+                timed.or_else(|| p.waiting.front().map(|item| item.due))
+            });
         presenting = match due {
             None => WAITING.wait(presenting).unwrap_or_else(|e| e.into_inner()),
             Some(at) => {
                 let now = Instant::now();
-                if at > now && presenting.as_ref().is_some_and(|p| p.clock.is_some()) {
+                if at > now && presenting.as_ref().is_some_and(|p| p.clock.is_some() || p.timed.is_some()) {
                     // Do not keep the presentation lock during the precise wait.
                     drop(presenting);
                     crate::frame::pace_sleep((at - now).min(Duration::from_millis(8)));
@@ -2065,6 +2159,10 @@ fn pacer() {
                         .0
                 } else {
                     if let Some(p) = presenting.as_mut()
+                        && p.timed.is_some()
+                    {
+                        p.show_timed(host);
+                    } else if let Some(p) = presenting.as_mut()
                         && let Some(shown) = p.waiting.pop_front()
                     {
                         let _zone = vint_tracy::zone!("frame generation: show a waiting picture");

@@ -445,6 +445,9 @@ namespace Vint.Launcher.Tests
                 Assert(!plan.Env.ContainsKey("VINT_FG_SCHEDULER"), "Immediate scheduler by default.");
                 selected["FgScheduler"] = "Smooth";
                 Assert(new LaunchPlan(store, selected, Radeon()).Env["VINT_FG_SCHEDULER"] == "smooth", "Smooth FSR scheduler.");
+                selected["FgScheduler"] = "Smooth+";
+                var plus = new LaunchPlan(store, selected, Radeon());
+                Assert(plus.Env["VINT_FG_SCHEDULER"] == "smooth+" && plus.Game["frame_pacing"] == "smooth+", "Smooth+ reaches the runner and F10.");
                 Assert(plan.Game["frame_gen"] == generation.ToLowerInvariant() && plan.Env["VINT_FSR_FG_VERSION"] == "" &&
                     plan.Env["VINT_FRAME_GENERATOR"] == "fsr" && plan.Env["VINT_FRAME_GENERATION"] == "2x" &&
                     plan.Game["fsr_version"] == (superResolution.StartsWith("3.") ? "3.1" : "4.1") &&

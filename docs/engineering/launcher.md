@@ -17,7 +17,7 @@ symbols: ["Vint.Launcher.Shell","LaunchPlan","GameSettings","Runtime","ChildProc
 
 [Overview, Display and Search](../../launcher/Pages.cs) share a slider and editable FPS cap. The slider starts at 0–240. Typing a higher rate extends it. Whole numbers through 1000 match the runtime range. Zero is Uncapped. Auto resolves to 60. The old combined 30/60 preset imports as 60 displayed FPS and respects the explicit generation choice. Existing numeric caps are now output targets. To retain a previous 60 rendered FPS at 2×, select 120.
 
-[LaunchPlan](../../launcher/LaunchPlan.cs) previews the requested split and interval per displayed picture. [GameSettings](../../launcher/GameSettings.cs) syncs the full cap through F10. The [runtime](frame-generation.md) accounts for generation once. F10 → Picture changes the cap and pacing live. Display → Frame pacing defaults to Immediate. Smooth sets `VINT_FG_SCHEDULER=smooth` and buffers original frames or FSR 2× pairs. Smooth pipeline compilation is a separate option.
+[LaunchPlan](../../launcher/LaunchPlan.cs) previews the requested split and interval per displayed picture. [GameSettings](../../launcher/GameSettings.cs) syncs the full cap through F10. The [runtime](frame-generation.md) accounts for generation once. F10 → Picture changes the cap and pacing live. Display → Frame pacing defaults to Immediate. Smooth sets `VINT_FG_SCHEDULER=smooth` and buffers original frames or FSR 2× pairs. Smooth+ sets `VINT_FG_SCHEDULER=smooth+` and times them by [when the game began each frame](frame-generation.md#smooth-scheduling-by-game-time). Smooth pipeline compilation is a separate option.
 
 ## Experiments
 
@@ -31,7 +31,7 @@ symbols: ["Vint.Launcher.Shell","LaunchPlan","GameSettings","Runtime","ChildProc
 
 **Experiments → FSR pacing reserve** is a separate [launcher option](../../launcher/Options.cs#L199) and [F10 tab](../../crates/vint-hle/src/settings/menu.rs#L188) in 2026.12.27.4. Existing installs and new profiles start with the experiment off unless explicitly enabled. The [launcher](../../launcher/LaunchPlan.cs#L93) maps `FgReserve=On` to `VINT_FG_RESERVE=1` and [shares](../../launcher/GameSettings.cs#L30) `fg_reserve=on` with the game. Changing it in F10 takes effect during play and uses the normal save and launcher reconciliation path. From Picture, move back one tab to Experiments or two to Pad.
 
-The [F10 status](../../crates/vint-hle/src/settings.rs#L554) shows **Active** when the last successful generated pair used the reserve, even if the pair arrived too late to wait. **Idle** means the request is on but no eligible pair is active. This requires a cap, Smooth pacing and the AMD FSR 2× swap chain. Changing this option alone never enables generation or rebuilds the swap chain. The [pacing reserve](frame-generation.md#experimental-pacing-reserve) may add up to 4 ms of planned delay.
+The [F10 status](../../crates/vint-hle/src/settings.rs#L555) shows **Active** when the last successful generated pair used the reserve, even if the pair arrived too late to wait. **Idle** means the request is on but no eligible pair is active. This requires a cap, Smooth pacing and the AMD FSR 2× swap chain. Changing this option alone never enables generation or rebuilds the swap chain. The [pacing reserve](frame-generation.md#experimental-pacing-reserve) may add up to 4 ms of planned delay.
 
 ## PS5 Pro and PlayStation controls
 

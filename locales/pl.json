@@ -231,7 +231,7 @@
     "setting.exposure.label": "Ekspozycja (EV)",
     "setting.frame_gen.about": "Auto stosuje wybór programu lub AMD. FSR 4 wymaga zgodnej karty. XeSS włącz przy starcie.",
     "setting.frame_gen.label": "Generowanie klatek",
-    "setting.frame_pacing.about": "Bez generowania klatek lub z FSR 2x tryb „Smooth” wyrównuje odstępy klatek. „Immediate” zmniejsza opóźnienie sterowania.",
+    "setting.frame_pacing.about": "Bez generowania klatek lub z FSR 2x tryb „Smooth” wyrównuje odstępy klatek. „Smooth+” wyświetla klatki według chwili ich rozpoczęcia w grze i nie wymaga limitu FPS. „Immediate” zmniejsza opóźnienie sterowania.",
     "setting.frame_pacing.label": "Rytm wyświetlania klatek",
     "setting.frame_rate.about": "FPS z wygenerowanymi klatkami. Przy 2×, 60 = 30 + 30. Lewo/prawo wybiera ustawienie, góra/dół zmienia o 1.",
     "setting.frame_rate.label": "Limit klatek",

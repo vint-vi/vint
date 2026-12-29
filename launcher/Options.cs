@@ -124,7 +124,7 @@ namespace Vint.Launcher
             group = "Frame pacing";
             Add("FrameRate", "FPS cap", "Includes generated frames. Type 1–1000 FPS, 0 for uncapped or Auto for 60.", "Profile|60|Uncapped");
             Add("FrameGen", "Frame generation", "FSR Auto selects FSR 4 on supported RX 9000 cards and FSR 3.1 on older cards. Check F10 for the active version.", "Off|FSR 2x|FSR 4 2x|FSR 3.1 2x|XeSS 2x|XeSS 3x|XeSS 4x|XeSS 3x (OptiScaler)|XeSS 4x (OptiScaler)");
-            Add("FgScheduler", "Frame pacing", "Smooth buffers frames for steadier timing with generation off or FSR 2x. This adds input delay. Switch live in F10.", "Immediate|Smooth");
+            Add("FgScheduler", "Frame pacing", "Smooth buffers frames for steadier timing with generation off or FSR 2x. Smooth+ times each frame by when the game started it and needs no FPS cap. Both add input delay. Switch live in F10.", "Immediate|Smooth|Smooth+");
             Add("AntiLag", "AMD Anti-Lag 2", "Available with frame generation off or set to FSR 2×.");
 
             group = "Reconstruction";

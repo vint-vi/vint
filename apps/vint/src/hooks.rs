@@ -1276,8 +1276,12 @@ extern "system" fn ingame_ticking(state: usize) -> usize {
         unsafe { std::mem::transmute(INGAME_TICK.load(Ordering::Acquire)) };
     // AMD Anti-Lag 2 (VINT_ANTILAG2=1): the driver's hold, before the frame's simulation reads input.
     vint_hle::antilag::frame_start();
+    // After any hold: Smooth+ times pictures by when the game began them.
+    vint_hle::motion::tick_begins();
     vint_hle::modules::gameinput::before_tick();
-    original(state)
+    let next = original(state);
+    vint_hle::motion::tick_returned();
+    next
 }
 
 /// `frame_post_frame_token` as it was.
@@ -1292,6 +1296,7 @@ extern "system" fn frame_token_posting(token: u64) -> u64 {
     let original: extern "system" fn(u64) -> u64 =
         unsafe { std::mem::transmute(POST_FRAME_TOKEN.load(Ordering::Acquire)) };
     vint_hle::upscale::render_frame_begins();
+    vint_hle::motion::render_begins(token);
     original(token)
 }
 
@@ -1320,6 +1325,10 @@ pub fn frame_starts(blake3_hex: &str, base: usize) {
             NO_POST,
         ),
     ];
+    if hooks.is_some() && vint_hle::motion::tracing() {
+        // SAFETY: the title's timer data in this exact, mapped image.
+        unsafe { vint_hle::motion::watch_step(base + vint_loader::frame_rate::TIMERS[0] + 0xc) };
+    }
     for (name, function, replacement, original, without) in places {
         let Some(f) = function else {
             tracing::warn!("hook: none for this build ({name}): {without}");

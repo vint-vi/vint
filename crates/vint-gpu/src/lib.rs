@@ -31,6 +31,7 @@ mod copyheaps;
 #[cfg(feature = "diagnostics")]
 mod copystat;
 pub mod framegen;
+pub mod motion;
 pub mod pacing;
 pub mod ffx;
 pub mod framewaits;

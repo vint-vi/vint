@@ -1115,6 +1115,7 @@ extern "system" fn present(
                 crate::hdr::UNKNOWN_SPACE
             },
         ];
+        crate::motion::presents(plane.token);
         let shown = host.present(&texture, &over, spaces, frame, profile);
         #[cfg(feature = "diagnostics")]
         blinks(frame, resource, shown);

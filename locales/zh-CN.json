@@ -231,7 +231,7 @@
     "setting.exposure.label": "曝光 (EV)",
     "setting.frame_gen.about": "自动模式使用启动器设置或 AMD 的选择。FSR 4 需要兼容的显卡。请在启动时启用 XeSS。",
     "setting.frame_gen.label": "帧生成",
-    "setting.frame_pacing.about": "关闭帧生成或使用 FSR 2x 时，Smooth 会稍微延迟显示，使帧间隔更均匀。Immediate 可将输入延迟降至最低。",
+    "setting.frame_pacing.about": "关闭帧生成或使用 FSR 2x 时，Smooth 会稍微延迟显示，使帧间隔更均匀。Smooth+ 按游戏开始处理每帧的时间安排显示，无需限制 FPS。Immediate 可将输入延迟降至最低。",
     "setting.frame_pacing.label": "帧间隔控制",
     "setting.frame_rate.about": "显示帧率包含生成帧。开启 2× 时，60 FPS 对应每秒渲染 30 帧。左右选择预设，上下微调 1 FPS。",
     "setting.frame_rate.label": "帧率上限",

@@ -231,7 +231,7 @@
     "setting.exposure.label": "Exposure (EV)",
     "setting.frame_gen.about": "Auto follows the launcher or AMD. FSR 4 needs a compatible GPU. Enable XeSS at launch to use it here.",
     "setting.frame_gen.label": "Frame generation",
-    "setting.frame_pacing.about": "Smooth delays presentation for steadier timing with frame generation off or FSR 2x. Immediate minimizes input delay.",
+    "setting.frame_pacing.about": "Smooth delays presentation for steadier timing with frame generation off or FSR 2x. Smooth+ times each frame by when the game started it and needs no FPS cap. Immediate minimizes input delay.",
     "setting.frame_pacing.label": "Frame pacing",
     "setting.frame_rate.about": "Displayed FPS including generated frames. For 60 FPS at 2×, the game renders 30. Left/right selects presets, up/down adjusts by 1.",
     "setting.frame_rate.label": "Frame-rate cap",

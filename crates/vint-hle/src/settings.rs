@@ -425,7 +425,7 @@ fn ours(def: &Setting, value: Option<f64>) {
         }
         // The default leaves frame generation as the launcher started it (its own switches).
         Target::FrameGen => vint_gpu::framegen::ask_line(value.map(|v| v.round() as u32)),
-        Target::FramePacing => vint_gpu::pacing::ask(value.map(|v| v >= 0.5)),
+        Target::FramePacing => vint_gpu::pacing::ask(value.map(|v| v.round() as u8)),
         Target::FgReserve => vint_gpu::framegen::ask_reserve(value.map(|v| v >= 0.5)),
         // The launcher gives the mod its size at the next start (from the file).
         Target::Ultrawide => {}
@@ -494,6 +494,7 @@ fn display_choice(target: Target, text: &str) -> String {
         (Target::HdrMapper, "vanilla plus") => return "Vanilla+".to_owned(),
         (Target::HdrMapper, "psychov") => return "PsychoV".to_owned(),
         (Target::FramePacing, "smooth") => return "Smooth".to_owned(),
+        (Target::FramePacing, "smooth+") => return "Smooth+".to_owned(),
         (Target::FrameGen, "fsr 3.1 2x") => return "FSR 3.1 2x".to_owned(),
         (Target::FrameGen, "fsr 4 2x") => return "FSR 4 2x".to_owned(),
         (Target::FrameGen, "fsr 2x") => return "FSR 2x (Auto)".to_owned(),

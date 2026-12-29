@@ -1,12 +1,12 @@
 //! Live frame pacing preference and the single outstanding native present.
 use crate::framegen::smooth::Clock;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 use std::sync::{OnceLock, mpsc};
 use std::time::{Duration, Instant};
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain3;
 
 static OVERRIDE: AtomicU8 = AtomicU8::new(0);
-static ACTIVE: AtomicBool = AtomicBool::new(false);
+static ACTIVE: AtomicU8 = AtomicU8::new(0);
 
 fn profiling() -> bool {
     crate::runtime_v3::profile() && crate::play_profile::active()
@@ -111,37 +111,63 @@ pub(crate) fn display(chain: &IDXGISwapChain3) {
     }
 }
 
-/// None restores the launcher preference.
-pub fn ask(smooth: Option<bool>) {
-    OVERRIDE.store(smooth.map_or(0, |v| 1 + u8::from(v)), Relaxed);
+const SMOOTH: u8 = 1;
+const PLUS: u8 = 2;
+
+/// 0 Immediate, 1 Smooth, 2 Smooth+. None restores the launcher preference.
+pub fn ask(mode: Option<u8>) {
+    OVERRIDE.store(mode.map_or(0, |v| 1 + v.min(PLUS)), Relaxed);
 }
 
-pub(crate) fn requested() -> bool {
-    static LAUNCH: OnceLock<bool> = OnceLock::new();
+fn mode() -> u8 {
+    static LAUNCH: OnceLock<u8> = OnceLock::new();
     match OVERRIDE.load(Relaxed) {
-        1 => false,
-        2 => true,
-        _ => *LAUNCH
-            .get_or_init(|| std::env::var_os("VINT_FG_SCHEDULER").is_some_and(|s| s == "smooth")),
+        0 => *LAUNCH.get_or_init(|| launch(std::env::var("VINT_FG_SCHEDULER").ok().as_deref())),
+        asked => asked - 1,
     }
 }
 
+fn launch(value: Option<&str>) -> u8 {
+    match value {
+        Some("smooth") => SMOOTH,
+        Some("smooth+") => PLUS,
+        _ => 0,
+    }
+}
+
+/// Smooth or Smooth+.
+pub(crate) fn requested() -> bool {
+    mode() != 0
+}
+
+/// Smooth+: pictures are timed by when the game began them ([`crate::motion`]).
+pub(crate) fn plus() -> bool {
+    mode() == PLUS
+}
+
 pub(crate) fn active(smooth: bool) {
-    ACTIVE.store(smooth, Relaxed);
+    ACTIVE.store(if smooth { SMOOTH } else { 0 }, Relaxed);
+}
+
+pub(crate) fn active_plus() {
+    ACTIVE.store(PLUS, Relaxed);
 }
 
 /// Last actual presentation path, including unsupported generators and fallbacks.
 pub fn status() -> &'static str {
-    if ACTIVE.load(Relaxed) {
-        "Smooth"
-    } else {
-        "Immediate"
+    match ACTIVE.load(Relaxed) {
+        PLUS => "Smooth+",
+        SMOOTH => "Smooth",
+        _ => "Immediate",
     }
 }
 
 struct Job {
     chain: IDXGISwapChain3,
     due: Instant,
+    /// Smooth+: the frame's start, when it was ready and how long our own
+    /// queue had held it up by then.
+    timed: Option<(crate::motion::Start, Instant, Duration)>,
     frame: u64,
     flown: u64,
     air: u64,
@@ -164,6 +190,9 @@ impl Worker {
                     deadline(job.due);
                     crate::host::present_original(&job.chain, job.frame, job.flown, job.air, false);
                     display(&job.chain);
+                    if let Some((start, ready, blocked)) = job.timed {
+                        crate::motion::record(start, ready, job.due, blocked);
+                    }
                     drop(job);
                     if finish.send(()).is_err() {
                         break;
@@ -180,6 +209,7 @@ pub(crate) struct Native {
     pending: bool,
     last: Option<Instant>,
     clock: Clock,
+    motion: crate::motion::Clock,
     drained: Duration,
     failed: bool,
 }
@@ -192,6 +222,7 @@ impl Native {
             let start = (crate::runtime_v2::pacing()
                 || crate::runtime_v2::profile()
                 || crate::runtime_v3::pacing()
+                || plus()
                 || profiling())
             .then(Instant::now);
             let done = &self.worker.as_ref().unwrap().done;
@@ -215,6 +246,7 @@ impl Native {
     pub(crate) fn reset(&mut self) {
         self.last = None;
         self.clock = Clock::default();
+        self.motion = crate::motion::Clock::default();
         self.drained = Duration::ZERO;
     }
 
@@ -247,24 +279,42 @@ impl Native {
             .unwrap_or(Duration::from_micros(16667));
         if interval > Duration::from_millis(250) {
             self.clock = Clock::default();
+            self.motion = crate::motion::Clock::default();
             return false;
         }
-        let due = self.clock.playback(
-            now,
-            interval,
-            true,
-            crate::frame::output_interval(),
-            std::mem::take(&mut self.drained),
-        )[0];
+        let drained = std::mem::take(&mut self.drained);
+        let start = plus().then(crate::motion::shown).flatten();
+        let due = if let Some(start) = start {
+            self.clock = Clock::default();
+            self.motion
+                .due(start, now, drained)
+                .map_or(now, |(due, _)| due)
+        } else {
+            // Smooth, or a picture the game did not simulate (menus).
+            self.motion = crate::motion::Clock::default();
+            self.clock.playback(
+                now,
+                interval,
+                true,
+                crate::frame::output_interval(),
+                drained,
+            )[0]
+        };
         let job = Job {
             chain: chain.clone(),
             due,
+            timed: start.map(|start| (start, now, drained)),
             frame,
             flown,
             air,
         };
         self.pending = self.worker.as_ref().unwrap().send.send(job).is_ok();
         self.failed = !self.pending;
+        if self.pending && start.is_some() {
+            active_plus();
+        } else {
+            active(self.pending);
+        }
         self.pending
     }
 }
@@ -272,6 +322,18 @@ impl Native {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launch_modes() {
+        for (value, expected) in [
+            (None, 0),
+            (Some("immediate"), 0),
+            (Some("smooth"), SMOOTH),
+            (Some("smooth+"), PLUS),
+        ] {
+            assert_eq!(launch(value), expected);
+        }
+    }
 
     #[test]
     fn runtime_v3_display_requires_consecutive_samples() {

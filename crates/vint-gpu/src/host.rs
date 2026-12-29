@@ -18128,8 +18128,8 @@ impl Host {
                 && !crate::xefg::can_run()
                 && crate::framegen::generated_each() == 0
                 && p.native.queue(&p.swap_chain, frame, flown, air);
-            crate::pacing::active(queued);
             if !queued {
+                crate::pacing::active(false);
                 p.native.reset();
                 present_original(&p.swap_chain, frame, flown, air, true);
             }

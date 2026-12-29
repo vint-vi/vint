@@ -1901,7 +1901,7 @@
         "launcher/VintLauncher.csproj": "",
         "tools/package_vint.py": "",
         "release/Vint Launcher.cmd": "",
-        "tools/package_vint.py#L63": "def training_source(src):",
+        "tools/package_vint.py#L63": "# Reproducible, source-only companion for local profile-guided builds.",
         "launcher/PersonalBuild.cs": "",
         "tools/build_vint.py": "",
         "launcher/ChildProcess.cs": "",

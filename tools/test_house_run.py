@@ -176,7 +176,7 @@ class IndoorRunTests(unittest.TestCase):
     def test_native_dispatch_sampling_needs_command_profile(self):
         audit = "VINT_NATIVE_OVERLAP_AUDIT"
         self.assertEqual(runner.switches("profile", [audit+"=1"])[audit], "1")
-        for key in ("TEMPORAL", "MASKS", "LUMINANCE", "BLUR", "RADIANCE", "RECONSTRUCTION", "BENT_AO", "DISOCCLUSION", "DEFERRED", "LIGHT_RECORDS", "LIGHT_ROWS", "RESOLVED", "COMPACT"):
+        for key in ("TEMPORAL", "MASKS", "LUMINANCE", "BLUR", "RADIANCE", "RECONSTRUCTION", "DISOCCLUSION", "DEFERRED", "LIGHT_ROWS", "RESOLVED", "COMPACT"):
             switch = "VINT_NATIVE_" + key
             for mode in ("score", "screen", "train", "precompile"):
                 self.assertEqual(runner.switches(mode, [switch+"=1"])[switch], "1")

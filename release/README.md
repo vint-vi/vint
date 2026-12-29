@@ -48,7 +48,7 @@ Only `bin\vint.exe` is replaced after verification. Your saves, settings, add-on
 
 ## Train VINT for your gameplay
 
-In the desktop launcher open **Tools → Train VINT**. This is optional. The package includes the source for the CPU build. Use Python 3.11 or newer on PATH, Rust via rustup with the pinned LLVM tools, Visual Studio C++ Build Tools and the Windows SDK. Allow several GB of disk space and time for two builds. The first build may download dependencies.
+In the desktop launcher open **Tools → Train VINT**. This is optional. Download the `cpu-training` ZIP for your version from [VINT releases](https://git.gtahub.st/vint/vint/releases) and extract it into the VINT folder first. Use Python 3.11 or newer on PATH, Rust via rustup with the pinned LLVM tools, Visual Studio C++ Build Tools and the Windows SDK. Allow several GB of disk space and time for two builds. The first build may download dependencies.
 
 1. Choose **Build and play**. The trainer uses a separate copy of your saves with mods off. Changes in that session do not carry over.
 2. Reach the area you want to optimize. Press **Shift+F9**, play a typical route for a few minutes, press **Shift+F9** again and wait for the save message. Exit normally. Only the first recording is used.

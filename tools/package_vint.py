@@ -6,8 +6,12 @@ import argparse
 from datetime import datetime
 import hashlib
 import io
+import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
+import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,6 +43,11 @@ RUNTIME = {
     'D3D12/D3D12Core.dll': '156098a8827828f378fc62d1a148b44cd062429e7dec14f109540f7b5b2048df',
     'D3D12/d3d12SDKLayers.dll': 'c88965578df1e99c12beb178c77aee0c0359c85f0f50e506cb08afe12ec10cdd',
 }
+# Only VINT_D3D12_DEBUG loads the debug layer. Developers get it from fetch_runtime.py.
+NOT_PACKAGED = {'D3D12/d3d12SDKLayers.dll'}
+# The release server's proxy refuses larger uploads.
+MAX_UPLOAD = 100_000_000
+TRAINING = 'tools/pgo-source.zip'
 LAUNCHER = (
     'Vint Launcher.cmd', 'launch-variables.txt', 'bench-watch.ps1', 'vint.ico',
     'vint-wordmark.svg',
@@ -100,12 +109,12 @@ def release_files(src, runtime):
     for name, digest in VENDORED.items():
         yield name, read_file(release, name, digest)
     for name, digest in RUNTIME.items():
-        yield 'bin/' + name, read_file(runtime, name, digest)
+        if name not in NOT_PACKAGED:
+            yield 'bin/' + name, read_file(runtime, name, digest)
     for name in LAUNCHER:
         yield name, read_file(release, name)
     yield 'LICENSE', read_file(src, 'LICENSE')
     yield 'README.md', read_file(release, 'README.md')
-    yield 'tools/pgo-source.zip', training_source(src)
     yield 'tools/play_profile.py', read_file(src, 'tools/play_profile.py')
     yield 'bin/vint.exe', read_file(src, 'target/release/vint.exe')
     yield 'vint-launcher.exe', read_file(src, 'target/release/vint-launcher.exe')
@@ -153,41 +162,80 @@ def release_date(version):
     return date
 
 
-def package(src, runtime, output, version):
+def seven_zip():
+    found = shutil.which('7z') or Path(os.environ.get('ProgramFiles', ''), '7-Zip', '7z.exe')
+    if not Path(found).is_file():
+        raise FileNotFoundError('Install 7-Zip to package a release')
+    return str(found)
+
+
+def compress(files, date):
+    """An ordinary Deflate ZIP. 7-Zip makes it a few percent smaller than Python can."""
+    if len({name.lower() for name in files}) != len(files):
+        raise ValueError('Duplicate release path')
+    with tempfile.TemporaryDirectory(prefix='vint-package-') as tmp:
+        tree, names, out = Path(tmp, 'tree'), Path(tmp, 'names.txt'), Path(tmp, 'out.zip')
+        for name, data in files.items():
+            path = tree / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            # Fixed dates and order keep repeat packages byte-identical in the same environment.
+            os.utime(path, (date.timestamp(),) * 2)
+        names.write_text('\n'.join(files), encoding='utf-8')
+        subprocess.run([seven_zip(), 'a', '-tzip', '-mm=Deflate', '-mx=9', '-mpass=5', '-mtc=off', '-scsUTF-8',
+                        str(out), '@' + str(names)], cwd=tree, check=True, stdout=subprocess.DEVNULL)
+        return out.read_bytes()
+
+
+def write_release(files, training, output, version):
+    """Write the full ZIP and the separate CPU training sources for the launcher's Train VINT."""
     date = release_date(version)
     dest = output / f'vint-v{version}.zip'
-    if dest.exists():
+    extra = output / f'vint-v{version}-cpu-training.zip'
+    if dest.exists() or extra.exists():
         raise FileExistsError(dest)
+    files = dict(files, **{'version.txt': (version + '\r\n').encode('ascii')})
+    checksums = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
+    # The launcher checks the sources against this line after a player adds them.
+    listed = dict(checksums, **{TRAINING: hashlib.sha256(training).hexdigest()})
+    files['SHA256SUMS.txt'] = ''.join(f'{digest}  {name}\n' for name, digest in sorted(listed.items())).encode()
+    checksums['SHA256SUMS.txt'] = hashlib.sha256(files['SHA256SUMS.txt']).hexdigest()
 
-    # Verify inputs and round-trip the archive before creating a release file.
-    # Fixed dates and order keep repeat packages byte-identical in the same environment.
-    buffer = io.BytesIO()
-    checksums = {}
-    with ZipFile(buffer, 'w') as archive:
-        def add(name, data):
-            info = ZipInfo(name, date.timetuple()[:6])
-            archive.writestr(info, data, compress_type=ZIP_DEFLATED)
-            checksums[name] = hashlib.sha256(data).hexdigest()
-
-        for name, data in release_files(src.resolve(), runtime.resolve()):
-            add(name, data)
-        add('version.txt', (version + '\r\n').encode('ascii'))
-        add('SHA256SUMS.txt', ''.join(f'{digest}  {name}\n' for name, digest in sorted(checksums.items())).encode())
-    with ZipFile(buffer) as check:
-        if len({n.lower() for n in check.namelist()}) != len(check.infolist()):
-            raise ValueError('Duplicate release path')
+    # Round-trip the archive before creating a release file.
+    data = compress(files, date)
+    with ZipFile(io.BytesIO(data)) as check:
+        if sorted(check.namelist()) != sorted(checksums):
+            raise ValueError('Unexpected archive entries')
         for name, digest in checksums.items():
             if hashlib.sha256(check.read(name)).hexdigest() != digest:
                 raise ValueError(f'Corrupt archive entry: {name}')
+    sources = io.BytesIO()
+    with ZipFile(sources, 'w') as archive:
+        archive.writestr(ZipInfo(TRAINING, date.timetuple()[:6]), training)
+    for path, payload in ((dest, data), (extra, sources.getvalue())):
+        if len(payload) > MAX_UPLOAD:
+            raise ValueError(f'{path.name} has {len(payload):,} bytes. The release server takes {MAX_UPLOAD:,}')
     output.mkdir(parents=True, exist_ok=True)
-    with dest.open('xb') as stream:
-        stream.write(buffer.getbuffer())
+    for path, payload in ((dest, data), (extra, sources.getvalue())):
+        with path.open('xb') as stream:
+            stream.write(payload)
     return dest
+
+
+def package(src, runtime, output, version):
+    release_date(version)
+    files = {}
+    for name, data in release_files(src.resolve(), runtime.resolve()):
+        if name in files:
+            raise ValueError('Duplicate release path')
+        files[name] = data
+    return write_release(files, training_source(src.resolve()), output, version)
 
 
 def release_assets(zip_path):
     """Publish the exact runner in the checked ZIP. Never read a second build."""
     runner = zip_path.with_name(zip_path.stem + '-windows-x64.exe')
+    training = zip_path.with_name(zip_path.stem + '-cpu-training.zip')
     sums = zip_path.with_name('SHA256SUMS.txt')
     if runner.exists() or sums.exists():
         raise FileExistsError('Use a clean release directory')
@@ -199,8 +247,8 @@ def release_assets(zip_path):
     with runner.open('xb') as stream:
         stream.write(data)
     with sums.open('x', encoding='ascii', newline='\n') as stream:
-        stream.write(f'{hashlib.sha256(zip_path.read_bytes()).hexdigest()}  {zip_path.name}\n')
-        stream.write(f'{runner_hash}  {runner.name}\n')
+        for path in (zip_path, runner, training):
+            stream.write(f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n')
 
 
 if __name__ == '__main__':

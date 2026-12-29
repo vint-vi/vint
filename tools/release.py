@@ -254,11 +254,14 @@ def build(args):
 
 
 def release_files(folder, version):
-    names = [f"vint-v{version}.zip", f"vint-v{version}-windows-x64.exe"]
+    names = [f"vint-v{version}{end}" for end in (".zip", "-windows-x64.exe", "-cpu-training.zip")]
     files = {name: (folder/name).read_bytes() for name in names}
     sums = (folder/"SHA256SUMS.txt").read_bytes()
     if sums.decode("ascii") != "".join(f"{digest(files[n])}  {n}\n" for n in names):
         raise ValueError("release files do not match SHA256SUMS.txt")
+    for name, data in files.items():
+        if len(data) > package_vint.MAX_UPLOAD:
+            raise ValueError(f"{name} is too large for the release server")
     return dict(files, **{"SHA256SUMS.txt": sums})
 
 

@@ -54,7 +54,7 @@ class Publish(unittest.TestCase):
         root = Path(temp.name)
         self.folder = root/"files"
         self.folder.mkdir()
-        names = [f"vint-v{VERSION}.zip", f"vint-v{VERSION}-windows-x64.exe"]
+        names = [f"vint-v{VERSION}.zip", f"vint-v{VERSION}-windows-x64.exe", f"vint-v{VERSION}-cpu-training.zip"]
         self.runner = names[1]
         for name in names:
             (self.folder/name).write_bytes(name.encode() + b"\r\n--\r\n")
@@ -87,7 +87,7 @@ class Publish(unittest.TestCase):
             self.assertEqual(fake.files, {p.name: p.read_bytes() for p in self.folder.iterdir()
                                           if p.name not in ("source.txt", "profile.txt")})
             self.assertEqual([m for m, _, _ in fake.calls],
-                             ["GET"] * 4 + ["POST"] * 4 + ["PATCH"] + ["GET"] * 6)
+                             ["GET"] * 4 + ["POST"] * 5 + ["PATCH"] + ["GET"] * 8)
             self.assertIn(f"\n{release.digest(fake.files[self.runner])}  {self.runner}\n", fake.notes)
             for _, url, token in fake.calls:
                 self.assertEqual(token, None if url.startswith((release.FILES, release.MIRROR)) else "token " + TOKEN)
@@ -102,6 +102,10 @@ class Publish(unittest.TestCase):
         self.assertEqual({m for m, _, _ in self.refuse("not on the server's main").calls}, {"GET"})
         (self.folder/f"vint-v{VERSION}.zip").write_bytes(b"other")
         self.assertEqual(self.refuse("do not match").calls, [])
+
+    def test_oversized_file_stops_before_any_request(self):
+        with patch.object(release.package_vint, "MAX_UPLOAD", 10):
+            self.assertEqual(self.refuse("too large for the release server").calls, [])
 
     def test_removes_its_draft_after_a_failed_upload_only(self):
         self.assertEqual(self.refuse("HTTP 500", fail="/assets?").calls[-1][0], "DELETE")

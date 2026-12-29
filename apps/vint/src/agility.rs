@@ -9,7 +9,7 @@
 //! Windows 11 24H2 has no `ID3D12Device15`.
 //!
 //! With the exports and no such folder the loader makes no device, so the
-//! two files (the package `Microsoft.Direct3D.D3D12` on nuget.org, its
+//! two files (release packages leave out the debug layer; the package `Microsoft.Direct3D.D3D12` on nuget.org, its
 //! `build/native/bin/x64`; both redistributable) go into `D3D12\` beside
 //! `vint.exe`. vkd3d-proton reads neither export.
 

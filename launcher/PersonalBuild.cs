@@ -28,7 +28,7 @@ namespace Vint.Launcher
             Runtime.CheckReady(store);
             original = Hash(store.Engine);
             string zip = Path.Combine(store.Root, "tools", "pgo-source.zip");
-            if (!File.Exists(zip)) throw new FileNotFoundException("Install the full VINT package with CPU training sources.");
+            if (!File.Exists(zip)) throw new FileNotFoundException("Get the CPU training ZIP for this version from the VINT releases page and extract it into the VINT folder.");
             string key = Hash(zip);
             if (!File.ReadLines(Path.Combine(store.Root, "SHA256SUMS.txt")).Contains(key + "  tools/pgo-source.zip"))
                 throw new InvalidDataException("The training sources do not match the package.");

@@ -1919,7 +1919,7 @@
         "launcher/VintLauncher.csproj": "",
         "tools/package_vint.py": "",
         "release/Vint Launcher.cmd": "",
-        "tools/package_vint.py#L63": "# Reproducible, source-only companion for local profile-guided builds.",
+        "tools/package_vint.py#L71": "def training_source(src):",
         "launcher/PersonalBuild.cs": "",
         "tools/build_vint.py": "",
         "launcher/ChildProcess.cs": "",
@@ -3188,6 +3188,7 @@
       ],
       "switches": [
         "VINT_BUILD_VERSION",
+        "VINT_D3D12_DEBUG",
         "VINT_RELEASE",
         "VINT_RELEASE_TOKEN_FILE"
       ],

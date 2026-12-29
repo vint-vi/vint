@@ -120,9 +120,18 @@ class Release(unittest.TestCase):
             self.assertIn('bin/licenses/NoFilter-GPL-3.0.txt', names)
             self.assertFalse(any(n.startswith(('bin/plugins/', 'bin/scripts/', 'vise/')) for n in names))
             self.assertNotIn(b'private', [z.read(n) for n in names])
+            self.assertNotIn('bin/D3D12/d3d12SDKLayers.dll', names)
+            self.assertNotIn(pack.TRAINING, names)
+            self.assertTrue(all(i.compress_type in (0, 8) for i in z.infolist()))
+            # The launcher checks the separately downloaded sources against the package.
+            with ZipFile(result.with_name('vint-v2026.12.14.1-cpu-training.zip')) as extra:
+                self.assertEqual(extra.namelist(), [pack.TRAINING])
+                training = extra.read(pack.TRAINING)
+            self.assertEqual(training, pack.training_source(self.src))
             sums = z.read('SHA256SUMS.txt').decode().splitlines()
             self.assertEqual(set(sums), {hashlib.sha256(z.read(n)).hexdigest() + '  ' + n
-                                        for n in names if n != 'SHA256SUMS.txt'})
+                                        for n in names if n != 'SHA256SUMS.txt'}
+                             | {hashlib.sha256(training).hexdigest() + '  ' + pack.TRAINING})
         with self.assertRaises(FileExistsError):
             self.build()
         self.out = self.out.parent / 'second'
@@ -170,6 +179,11 @@ class Release(unittest.TestCase):
             self.build()
         self.assertEqual(list(self.out.glob('*.zip')), [])
 
+    def test_oversized_package_is_never_written(self):
+        with patch.object(pack, 'MAX_UPLOAD', 1000), self.assertRaisesRegex(ValueError, 'release server takes'):
+            self.build()
+        self.assertEqual(list(self.out.glob('*')), [])
+
     def test_missing_compiled_replacement_is_fatal(self):
         (self.src / 'target/shader-replace/vignette/0000000000000002.pixel.dxil').unlink()
         with self.assertRaises(FileNotFoundError):
@@ -190,6 +204,7 @@ class Release(unittest.TestCase):
         runner = self.out / 'vint-v2026.12.14.1-windows-x64.exe'
         self.assertEqual(runner.read_bytes(), b'target/release/vint.exe')
         self.assertEqual((self.out / 'SHA256SUMS.txt').read_text().splitlines(), [
-            f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}' for p in [package, runner]])
+            f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}' for p in [
+                package, runner, self.out / 'vint-v2026.12.14.1-cpu-training.zip']])
         with self.assertRaises(FileExistsError):
             pack.release_assets(package)

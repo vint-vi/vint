@@ -116,7 +116,7 @@ For indoor pairs the [comparison](../../tools/draw_work.py#L304) requires verifi
 
 ## Repeated mesh programs within a GPU interval
 
-Reviewed on `970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a` with local edits. The [mesh recurrence report](../../tools/draw_work.py#L132) runs on the same profiles. Use `reference_mesh_recurrence` for ordinary timings and `mesh_recurrence` for the counter run. Sort landed graphics lists by start tick. Keep complete intervals between two [present copy marks](../../crates/vint-gpu/src/host.rs#L17728) inside the window. Missing boundaries give a null result. Check the interval count against the walk's present count.
+Reviewed on `970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a` with local edits. The [mesh recurrence report](../../tools/draw_work.py#L132) runs on the same profiles. Use `reference_mesh_recurrence` for ordinary timings and `mesh_recurrence` for the counter run. Sort landed graphics lists by start tick. Keep complete intervals between two [present copy marks](../../crates/vint-gpu/src/host.rs#L17733) inside the window. Missing boundaries give a null result. Check the interval count against the walk's present count.
 
 Each measured mesh stretch outside lighting contributes once. The first use of a program ID starts its history. A later use with only the current phase in its history counts toward `same_phase`. If another phase has used it, charge the later stretch to `other_phase` and group by the most recent distinct phase and the current one. Pixel variants share the same mesh key. Keep different mesh IDs separate even when their family labels match.
 

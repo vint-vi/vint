@@ -140,9 +140,16 @@ pub(crate) fn requested() -> bool {
     mode() != 0
 }
 
-/// Smooth+: pictures are timed by when the game began them ([`crate::motion`]).
-pub(crate) fn plus() -> bool {
+/// Smooth+ is asked for. The swap chain made now gets its present queue.
+pub(crate) fn plus_asked() -> bool {
     mode() == PLUS
+}
+
+/// Smooth+: pictures are timed by when the game began them ([`crate::motion`]).
+/// It needs the queue made with the swap chain. Chosen in play without one,
+/// it is Smooth until the next start.
+pub(crate) fn plus() -> bool {
+    plus_asked() && crate::present_queue::current().is_some()
 }
 
 pub(crate) fn active(smooth: bool) {
@@ -201,7 +208,7 @@ impl Worker {
                         *ready = Instant::now();
                         job.due = (clock.lock().unwrap_or_else(|e| e.into_inner()))
                             .due(*start, *ready, *blocked)
-                            .map_or(*ready, |(due, _)| due);
+                            .unwrap_or(*ready);
                     }
                     crate::frame::pace_sleep(job.due.saturating_duration_since(Instant::now()));
                     deadline(job.due);
@@ -302,15 +309,9 @@ impl Native {
         }
         let drained = std::mem::take(&mut self.drained);
         let start = plus().then(crate::motion::shown).flatten();
-        let due = if let Some(start) = start {
+        let due = if start.is_some() {
             self.clock = Clock::default();
-            if copied.is_some() {
-                now
-            } else {
-                (self.motion.lock().unwrap_or_else(|e| e.into_inner()))
-                    .due(start, now, drained)
-                    .map_or(now, |(due, _)| due)
-            }
+            now
         } else {
             // Smooth, or a picture the game did not simulate (menus).
             self.motion = Default::default();

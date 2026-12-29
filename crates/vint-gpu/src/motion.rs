@@ -177,7 +177,7 @@ const HOLD: Duration = Duration::from_millis(20);
 /// The reserve: how long after its start a frame is shown.
 #[derive(Default)]
 pub(crate) struct Clock {
-    /// Recent times from a frame's start to its present.
+    /// Recent times from a frame's start to the card finishing it.
     work: VecDeque<Duration>,
     reserve: Option<Duration>,
     period: Duration,
@@ -185,16 +185,16 @@ pub(crate) struct Clock {
 }
 
 impl Clock {
-    /// When to show a picture that is ready at `ready`, and the time since
-    /// the picture before it. `blocked` is what our own queue held this
-    /// frame up by: it is not the game's work and must not feed back into
-    /// the reserve. None after a stall: show it now.
+    /// When to show a picture that the card finished at `ready`. `blocked` is
+    /// what our own queue held this frame up by: it is not the game's work
+    /// and must not feed back into the reserve. None after a stall: show it
+    /// now.
     pub(crate) fn due(
         &mut self,
         start: Start,
         ready: Instant,
         blocked: Duration,
-    ) -> Option<(Instant, Duration)> {
+    ) -> Option<Instant> {
         let work = ready.saturating_duration_since(start.at);
         let Some(last) = self.last.replace(start) else {
             self.learn(work.saturating_sub(blocked));
@@ -217,7 +217,7 @@ impl Clock {
         let reserve = self.reserve();
         self.learn(work.saturating_sub(blocked));
         let latest = ready + (self.period * 3 / 4).min(HOLD);
-        Some(((start.at + reserve).clamp(ready, latest), step))
+        Some((start.at + reserve).clamp(ready, latest))
     }
 
     fn learn(&mut self, work: Duration) {
@@ -326,7 +326,7 @@ mod tests {
         for (i, w) in work.enumerate() {
             let ready = at + ms(w);
             let due = clock.due(start(i as u64 + 1, at), ready, Duration::ZERO);
-            out.push((at, ready, due.map_or(ready, |d| d.0)));
+            out.push((at, ready, due.unwrap_or(ready)));
             at = ready;
         }
         out
@@ -356,10 +356,7 @@ mod tests {
         let shown = play(&mut clock, (0..60).map(|_| 20));
         let at = shown.last().unwrap().1;
         let ready = at + ms(45);
-        assert_eq!(
-            clock.due(start(61, at), ready, Duration::ZERO).unwrap().0,
-            ready
-        );
+        assert_eq!(clock.due(start(61, at), ready, Duration::ZERO), Some(ready));
     }
 
     #[test]

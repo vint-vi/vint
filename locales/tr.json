@@ -231,7 +231,7 @@
     "setting.exposure.label": "Pozlama (EV)",
     "setting.frame_gen.about": "Otomatik, başlatıcıyı veya AMD’yi izler. FSR 4 uyumlu GPU gerektirir. XeSS’i başlangıçta açın.",
     "setting.frame_gen.label": "Kare üretimi",
-    "setting.frame_pacing.about": "Kare üretimi kapalıyken veya FSR 2x ile Smooth kare aralıklarını dengeler. Smooth+ her kareyi oyunun onu başlattığı ana göre zamanlar ve FPS sınırı gerektirmez. Immediate giriş gecikmesini azaltır.",
+    "setting.frame_pacing.about": "Kare üretimi kapalıyken veya FSR 2x ile Smooth kare aralıklarını dengeler. Smooth+ her kareyi oyunun onu başlattığı ana göre zamanlar ve FPS sınırı gerektirmez. Oyun yeniden başlatılınca etkin olur. Immediate giriş gecikmesini azaltır.",
     "setting.frame_pacing.label": "Kare zamanlaması",
     "setting.frame_rate.about": "Üretilen kareler dahil FPS. 2× ile 60 = 30 + 30. Sol/sağ hazır değerleri seçer, yukarı/aşağı 1 değiştirir.",
     "setting.frame_rate.label": "FPS sınırı",

@@ -892,7 +892,7 @@ The settled pair used a single release `6f337eb30619e3d6968dd815168048988c207567
 | Control | 317 | 22.66 | 16.83 | 51.39 | 8,299 | 11,940 |
 | Trial | 321 | 22.82 | 18.61 | 49.89 | 8,394 | 12,031 |
 
-Three periodic [host copy reports](../../crates/vint-gpu/src/host.rs#L17259) ending in the scored window averaged 22.93 MiB per frame for the control and 14.45 for the trial (−37%). These samples include the host's other copy runs and can straddle the window. Both retained 112 MiB of local staging arenas. The trial logged at least 11 GiB skipped before pruning over the whole session, with no late mip hits. None of these counts measures total VRAM bandwidth. Four walk captures showed the expected room, character and lighting at different camera poses. They cannot establish pixel equivalence.
+Three periodic [host copy reports](../../crates/vint-gpu/src/host.rs#L17262) ending in the scored window averaged 22.93 MiB per frame for the control and 14.45 for the trial (−37%). These samples include the host's other copy runs and can straddle the window. Both retained 112 MiB of local staging arenas. The trial logged at least 11 GiB skipped before pruning over the whole session, with no late mip hits. None of these counts measures total VRAM bandwidth. Four walk captures showed the expected room, character and lighting at different camera poses. They cannot establish pixel equivalence.
 
 All intervals exceeded 16.67 ms. The +0.69% FPS difference with +1.16% draws and about 91 MiB more local usage does not warrant a default change. Before reconsidering, isolate exact matching against the same fine journal and arena settings in reversed pairs with a streaming-heavy route as a second check.
 

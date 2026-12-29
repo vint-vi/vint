@@ -872,8 +872,6 @@ struct Timed {
     /// Composed and copied on the present queue: the time is settled once
     /// the card has finished that.
     copied: Option<Copied>,
-    /// Its lists have been sent, so only the present is left.
-    composed: bool,
     /// What the frame reads, until the fence behind its present.
     keep: retirement::Hold,
 }
@@ -1107,12 +1105,8 @@ impl Presenting {
         };
         let due = timed.pending.due;
         crate::frame::pace_sleep(due.saturating_duration_since(Instant::now()));
-        if timed.composed {
-            let receipt = self.flip(timed.pending);
-            self.shown_proxy(host, receipt, timed.keep);
-        } else {
-            self.show_proxy(host, timed.pending, timed.keep);
-        }
+        let receipt = self.flip(timed.pending);
+        self.shown_proxy(host, receipt, timed.keep);
         crate::motion::record(timed.start, timed.ready, due, timed.blocked);
     }
 
@@ -1123,7 +1117,7 @@ impl Presenting {
         {
             timed.ready = Instant::now();
             timed.pending.due = (self.motion.due(timed.start, timed.ready, timed.blocked))
-                .map_or(timed.ready, |(due, _)| due);
+                .unwrap_or(timed.ready);
         }
     }
 
@@ -1801,8 +1795,7 @@ pub(crate) fn present(
     if buffered {
         crate::pacing::occupancy(p.waiting.len());
         let start = (p.waiting.len() > 2
-            && (crate::pacing::plus()
-                || crate::runtime_v2::pacing()
+            && (crate::runtime_v2::pacing()
                 || crate::runtime_v2::profile()
                 || crate::runtime_v3::pacing()
                 || crate::runtime_v3::profile()))
@@ -2025,7 +2018,7 @@ pub(crate) fn present(
         Some(None) => p.refused = Some(wanted),
         None => {}
     }
-    let start = (smooth && crate::pacing::plus())
+    let start = (proxy && smooth && crate::pacing::plus())
         .then(crate::motion::shown)
         .flatten();
     if start.is_none() {
@@ -2033,34 +2026,23 @@ pub(crate) fn present(
     }
     let mut timed = false;
     if proxy && ran && !convert_failed && failure.is_none() && feature.is_some() {
-        let mut pending = Pending {
+        let pending = Pending {
             pictures: pictures.clone(),
             shown: Shown::Kept,
             due: now,
             arrival,
         };
-        if let Some(start) = start {
-            let ready = Instant::now();
-            pending.due = ready;
-            // Composed now, ahead of the next frame's work. Only the present
-            // waits.
-            let copied = if crate::present_queue::current().is_some() {
-                p.compose(host, &pending)
-            } else {
-                None
-            };
-            let composed = copied.is_some();
-            if !composed {
-                pending.due = (p.motion.due(start, ready, blocked)).map_or(ready, |(due, _)| due);
-            }
+        // Composed now, ahead of the next frame's work. Only the present waits.
+        if let Some(start) = start
+            && let Some(copied @ Some(_)) = p.compose(host, &pending)
+        {
             // Shown by the pacer, so the title can go on with its next frame.
             p.timed = Some(Timed {
                 pending,
                 start,
-                ready,
+                ready: now,
                 blocked,
-                copied: copied.flatten(),
-                composed,
+                copied,
                 keep,
             });
             timed = true;
@@ -2160,17 +2142,7 @@ pub(crate) fn present(
                 now
             };
         let clock = p.clock.get_or_insert_with(Default::default);
-        let [a, b] = if let Some(start) = start {
-            crate::pacing::active_plus();
-            *clock = smooth::Clock::default();
-            // The generated picture lies halfway back to the frame before.
-            let ready = Instant::now();
-            p.motion
-                .due(start, ready, blocked + drained)
-                .map_or([ready; 2], |(due, step)| [due, due + step / 2])
-        } else {
-            clock.playback(ready, p.interval, false, output, drained)
-        };
+        let [a, b] = clock.playback(ready, p.interval, false, output, drained);
         p.waiting.push_back(picture(a, Shown::Generated(0)));
         p.waiting.push_back(picture(b, Shown::Kept));
     } else {

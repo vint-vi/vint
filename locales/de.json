@@ -231,7 +231,7 @@
     "setting.exposure.label": "Belichtung (EV)",
     "setting.frame_gen.about": "Auto folgt Launcher oder AMD. FSR 4 braucht eine kompatible GPU. XeSS beim Start aktivieren.",
     "setting.frame_gen.label": "Bildgenerierung",
-    "setting.frame_pacing.about": "Ohne Frame Generation oder mit FSR 2x glättet „Smooth“ die Bildabstände. „Smooth+“ richtet jedes Bild nach seinem Startzeitpunkt im Spiel und braucht kein FPS-Limit. „Immediate“ minimiert die Eingabeverzögerung.",
+    "setting.frame_pacing.about": "Ohne Frame Generation oder mit FSR 2x glättet „Smooth“ die Bildabstände. „Smooth+“ richtet jedes Bild nach seinem Startzeitpunkt im Spiel und braucht kein FPS-Limit, wirkt aber erst nach einem Neustart. „Immediate“ minimiert die Eingabeverzögerung.",
     "setting.frame_pacing.label": "Bildausgabe",
     "setting.frame_rate.about": "FPS inklusive generierter Bilder. Bei 2× gilt 60 = 30 + 30. Links/rechts für Vorgaben, hoch/runter für ±1.",
     "setting.frame_rate.label": "FPS-Limit",

@@ -29,7 +29,7 @@ Trace [storage submit](../../crates/vint-hle/src/modules/dstorage.rs#L1409), [re
 
 Two attribution traps matter for the [observed slowdown](observations.md).
 
-- `cpu profile` field `tex` covers [TextureSend through the next stage](../../crates/vint-gpu/src/host.rs#L12648), including open buffer use processing. A wider `tex` stage can originate outside texture uploads.
+- `cpu profile` field `tex` covers [TextureSend through the next stage](../../crates/vint-gpu/src/host.rs#L12651), including open buffer use processing. A wider `tex` stage can originate outside texture uploads.
 - `cpu profile2` field `mips` includes taking operations plus an [estimated share of the common tail](../../crates/vint-gpu/src/host.rs#L9691). Mixed work splits the tail in half. Compare `cpu profile3` operations, find, recording, execution and post times with direct tracing before assigning a cost. CPU execution time around `ExecuteCommandLists` does not time GPU completion.
 
 ## Indoor descriptor lookup experiment
@@ -53,7 +53,7 @@ Submit is the mean shared tail. All texture sums the four frame CSV texture colu
 
 ## Memory pressure
 
-[video_memory](../../crates/vint-gpu/src/host.rs#L18391) queries local and nonlocal usage and budgets. [Figures::target](../../crates/vint-gpu/src/cardmem.rs#L121) leaves the larger of 256 MiB and 1/16 of the effective budget free. Placement has [additional limits](../../crates/vint-gpu/src/cardmem.rs#L408). The raw CSV budget can differ from the effective budget under `--card-budget`. This is separate from the title's `--stream-budget`.
+[video_memory](../../crates/vint-gpu/src/host.rs#L18413) queries local and nonlocal usage and budgets. [Figures::target](../../crates/vint-gpu/src/cardmem.rs#L121) leaves the larger of 256 MiB and 1/16 of the effective budget free. Placement has [additional limits](../../crates/vint-gpu/src/cardmem.rs#L408). The raw CSV budget can differ from the effective budget under `--card-budget`. This is separate from the title's `--stream-budget`.
 
 [Store::trim](../../crates/vint-gpu/src/mips.rs#L2865) removes the oldest kept textures under pressure and considers pending releases. The [default kept ceiling](../../crates/vint-gpu/src/mips.rs#L4152) is target/24 clamped to 128–512 MiB. `VINT_KEPT_MIPS_MB=0` removes this ceiling only. It does not disable caching. Correlate free space, nonlocal growth, evictions, re-creations, reuse distance and visible mip changes. Shared usage alone is insufficient to establish paging. Validate paging with a residency trace. Check the [kept texture diagnostic](../../crates/vint-gpu/src/mips.rs#L3035) in a separate diagnostics build when changing reuse.
 

@@ -50,7 +50,7 @@ pub(crate) fn choose(
     device: &ID3D12Device,
     graphics: &ID3D12CommandQueue,
 ) -> Option<Arc<PresentQueue>> {
-    let made = crate::pacing::plus()
+    let made = crate::pacing::plus_asked()
         .then(|| PresentQueue::new(device, graphics))
         .and_then(|made| {
             made.inspect_err(|error| {

@@ -153,7 +153,7 @@ For the [indoor comparison](indoor.md), keep the previous 27262976 mask on `39f0
 
 ## Resizable BAR
 
-The host [checks D3D12 options 16](../../crates/vint-gpu/src/host.rs#L18635). When supported, [GPU upload heaps](https://microsoft.github.io/DirectX-Specs/d3d/D3D12GPUUploadHeaps.html) allow CPU writes directly into GPU-local memory. This choice is independent of shader compilation. [Scratch storage](../../crates/vint-gpu/src/host.rs#L3702), [direct heap updates](../../crates/vint-gpu/src/heapfeed.rs#L1982) and [local staging](../../crates/vint-gpu/src/staging/local.rs#L35) have distinct paths and limits. Retain the fallback for unsupported adapters and failed allocations. Avoid CPU reads from write-combined GPU memory.
+The host [checks D3D12 options 16](../../crates/vint-gpu/src/host.rs#L18657). When supported, [GPU upload heaps](https://microsoft.github.io/DirectX-Specs/d3d/D3D12GPUUploadHeaps.html) allow CPU writes directly into GPU-local memory. This choice is independent of shader compilation. [Scratch storage](../../crates/vint-gpu/src/host.rs#L3702), [direct heap updates](../../crates/vint-gpu/src/heapfeed.rs#L1982) and [local staging](../../crates/vint-gpu/src/staging/local.rs#L35) have distinct paths and limits. Retain the fallback for unsupported adapters and failed allocations. Avoid CPU reads from write-combined GPU memory.
 
 The RX 9070 XT indoor control reported support, a 174 MiB direct graphics heap with `VINT_FEED_DIRECT=1`, and 96 MiB of local staging allocated under `VINT_LOCAL_UPLOAD_MIB=128`. A requested limit does not imply that all arenas were allocated, that every upload used them, or that the PCIe link was saturated. Check the [copy measurements](copy.md) and actual logged placements.
 

@@ -701,7 +701,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_pacing",
         page: Page::Picture,
         label: "Frame pacing",
-        about: "Smooth delays presentation for steadier timing with frame generation off or FSR 2x. Smooth+ times each frame by when the game started it and needs no FPS cap. Immediate minimizes input delay.",
+        about: "Smooth delays presentation for steadier timing with frame generation off or FSR 2x. Smooth+ times each frame by when the game started it and needs no FPS cap. It starts working after a restart. Immediate minimizes input delay.",
         target: Target::FramePacing,
         choices: &[c("immediate", 0.0), c("smooth", 1.0), c("smooth+", 2.0)],
         when: When::Now,

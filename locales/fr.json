@@ -231,7 +231,7 @@
     "setting.exposure.label": "Exposition (EV)",
     "setting.frame_gen.about": "Auto suit le lanceur ou AMD. FSR 4 exige un GPU compatible. Activez XeSS au lancement.",
     "setting.frame_gen.label": "Génération d'images",
-    "setting.frame_pacing.about": "Sans génération d’images ou avec FSR 2x, « Smooth » stabilise la cadence. « Smooth+ » cale chaque image sur le moment où le jeu l’a commencée, sans limite de FPS, après un redémarrage du jeu. « Immediate » réduit la latence des commandes.",
+    "setting.frame_pacing.about": "Sans génération d’images ou avec FSR 2x, « Smooth » stabilise la cadence. « Smooth+ » suit le rythme du jeu sans limite de FPS, après un redémarrage. « Immediate » réduit la latence des commandes.",
     "setting.frame_pacing.label": "Cadence d’affichage",
     "setting.frame_rate.about": "IPS avec génération. En 2×, 60 = 30 + 30. Gauche/droite pour les préréglages, haut/bas par pas de 1.",
     "setting.frame_rate.label": "Limite d'IPS",

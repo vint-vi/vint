@@ -1280,3 +1280,18 @@ Separate [diagnostic profiles](../../tools/gpu_profile.py) tested the two paths 
 | Restore after draw | 339 | 38.556 | 15.892 | 0.708 | 0.438 | 1.349 | 0.932 | 1.705 |
 
 The [retained selection](hybrid.md#direct-mesh-constants) resolved the earlier high cost at `ff2a` and `9b33`. Restoring the PSO after every draw cost 0.446 and 0.245 ms respectively, retaining it 0.230 and 0.125 ms, and the expanded control 0.238 and 0.127 ms. Total active graphics in the retention profile exceeded the control. Tiling and ray class checks showed little movement in this combination. Leave the opt-in preset unchanged.
+
+## 29 December 2026, old and new builds around the cleanup
+
+The cleanup removed the Nvidia and XeSS upscaling paths and several failed native passes, and changed the FSR and Ray Regeneration inputs. These runs only check that nothing regressed. They used 1440p FSR Quality on a PS5 Pro console with a 60 FPS cap and frame generation off, and shared one warm cache. The Ray Regeneration rows are single walks. Private memory is the mean over about the last 15 seconds.
+
+| Settled walk | FPS | 1% low | p95 ms | Private MB |
+|---|---:|---:|---:|---:|
+| Before, first | 44.77 | 36.05 | 25.21 | 9114 |
+| Before, second | 44.07 | 36.10 | 25.28 | 9194 |
+| After, first | 44.45 | 36.42 | 25.21 | 9047 |
+| After, second | 43.84 | 36.38 | 25.61 | 9005 |
+| After, Ray Regeneration | 42.57 | 35.41 | 25.86 | |
+| After, Ray Regeneration with the previous guides | 42.07 | 34.36 | 26.45 | |
+
+The means of 44.42 and 44.14 FPS differ by 0.6%, less than the spread within either build. [House match](../../tools/house_match.py) refused the four folders as a reversed set because their settings or launch arguments differed, so this is a direct comparison of scores. One city flight per setting completed without a crash. Traffic and camera differ between flights, so their frame rates are not compared.

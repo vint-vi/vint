@@ -176,7 +176,19 @@ fn adapter_supplies_true_normals_and_glass_object_motion() {
     // surface just behind it and the left half one far away.
     let list = h.new_list().unwrap();
     let pane = texture(full, DXGI_FORMAT_R32G32_UINT);
-    let behind = texture(full, DXGI_FORMAT_R32_FLOAT);
+    // The title keeps this depth in a texture with a stencil plane.
+    let mut behind: Option<ID3D12Resource> = None;
+    // SAFETY: a valid one-mip depth texture description and output slot.
+    unsafe {
+        let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
+        let mut desc = velocity.GetDesc();
+        desc.Format = DXGI_FORMAT_R32G8X24_TYPELESS;
+        desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+        h.device
+            .CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, READ, None, &mut behind)
+            .unwrap();
+    }
+    let behind = behind.unwrap();
     fill(h, &list, &metadata, |x, y| {
         let code = if (x | y) & 1 == 0 { 0x8000_0000 | straight } else { u32::MAX };
         code.to_le_bytes().to_vec()

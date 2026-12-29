@@ -326,11 +326,16 @@ impl Bindings {
             };
             for (i, &r) in srvs.iter().enumerate() {
                 let i = if resolve { 5 } else { i };
-                if !resolve && r.GetDesc().Format == DXGI_FORMAT_R32_TYPELESS {
-                    // Water depth has a typeless allocation with a single
-                    // float plane. Never infer a view from a typeless resource.
+                // Depth has a typeless allocation, with a stencil plane behind
+                // glass. Never infer a view from a typeless resource.
+                let depth = match r.GetDesc().Format {
+                    DXGI_FORMAT_R32_TYPELESS => Some(DXGI_FORMAT_R32_FLOAT),
+                    DXGI_FORMAT_R32G8X24_TYPELESS => Some(DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS),
+                    _ => None,
+                };
+                if let Some(format) = depth.filter(|_| !resolve) {
                     let desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
-                        Format: DXGI_FORMAT_R32_FLOAT,
+                        Format: format,
                         ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
                         Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
                         Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {

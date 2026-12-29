@@ -916,7 +916,11 @@ impl Tables {
         let texture = crate::resource::host_copy_made(id as This)?;
         // SAFETY: held by the shared host resource.
         let d = unsafe { texture.texture.GetDesc() };
-        let depth = format == DXGI_FORMAT_R32_FLOAT && d.Format == DXGI_FORMAT_R32_TYPELESS;
+        let depth = matches!(
+            (format, d.Format),
+            (DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_TYPELESS)
+                | (DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS, DXGI_FORMAT_R32G8X24_TYPELESS)
+        );
         if (!depth && d.Format != format)
             || d.MipLevels != 1
             || d.DepthOrArraySize != 1
@@ -931,6 +935,34 @@ impl Tables {
             texture,
             extent: [d.Width.try_into().ok()?, d.Height],
         })
+    }
+    /// What a table entry holds, for the log.
+    fn describe(self, table: usize, entry: u64) -> String {
+        let Some(view) = self.view(table, entry) else {
+            return "no view".into();
+        };
+        let resolved = crate::descriptor::host::placed_texture(&view);
+        let (id, words) = match resolved.as_ref().unwrap_or(&view) {
+            View::Shader(id, Some(d)) => (*id, d),
+            View::Shader(_, None) => return "view without a description".into(),
+            _ => return "not a shader view".into(),
+        };
+        let Some(texture) = crate::resource::host_copy_made(id as This) else {
+            return format!("view {:?}, no host texture", &words[..2]);
+        };
+        // SAFETY: held by the shared host resource.
+        let d = unsafe { texture.texture.GetDesc() };
+        format!(
+            "view {:?}, texture format {} {}x{} mips {} slices {} samples {} flags {:#x}",
+            &words[..2],
+            d.Format.0,
+            d.Width,
+            d.Height,
+            d.MipLevels,
+            d.DepthOrArraySize,
+            d.SampleDesc.Count,
+            d.Flags.0
+        )
     }
     fn inputs(self) -> Option<[Input; 8]> {
         let s = [
@@ -983,9 +1015,22 @@ impl Tables {
         }
         let mut moving = false;
         if channel == Surface::Glass {
-            let behind = [(66, DXGI_FORMAT_R16G16_FLOAT), (94, DXGI_FORMAT_R32_FLOAT)]
-                .map(|(entry, format)| self.image(0, entry, false, format));
+            // This depth shares its texture with stencil, unlike water's.
+            let behind =
+                [(66, DXGI_FORMAT_R16G16_FLOAT), (94, DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS)]
+                    .map(|(entry, format)| self.image(0, entry, false, format));
             moving = behind.iter().all(|v| v.as_ref().is_some_and(|v| v.extent == full));
+            if !moving {
+                static SEEN: std::sync::Once = std::sync::Once::new();
+                SEEN.call_once(|| {
+                    tracing::info!(
+                        ?full,
+                        velocity = self.describe(0, 66),
+                        depth = self.describe(0, 94),
+                        "Ray Regeneration glass follows the camera only"
+                    );
+                });
+            }
             for found in behind {
                 // Keep every declared slot valid. The shader reads neither
                 // substitute, as the flag keeps it to camera motion.

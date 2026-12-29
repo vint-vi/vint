@@ -36,7 +36,9 @@ namespace Vint.Launcher.Tests
             if (args.Length == 1 && args[0] == "--launcher-pad-sdl" && Console.IsInputRedirected &&
                 !File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", "SDL3.dll")))
             {
-                Console.OpenStandardInput().ReadByte();
+                // A UTF-8 console sends a byte order mark first. Only EOF means exit.
+                using var input = Console.OpenStandardInput();
+                while (input.ReadByte() >= 0) { }
                 return 0;
             }
             if (PadReader.RunChild(args)) return 0;
@@ -121,7 +123,8 @@ namespace Vint.Launcher.Tests
                     }
                     Assert(reader.Ready, "Packaged controller reader or XInput fallback delivered a sample.");
                     Assert(packaged || (!reader.UsesSdl && started.ElapsedMilliseconds >= 2500),
-                        "A stalled reader times out and switches to XInput without blocking the dispatcher.");
+                        "A stalled reader times out and switches to XInput without blocking the dispatcher. "
+                        + "Took " + started.ElapsedMilliseconds + " ms, SDL " + reader.UsesSdl + ".");
                     Console.WriteLine(reader.UsesSdl ? "Packaged SDL3 initialized." : "XInput fallback initialized.");
                 }
                 Assert(!PadReader.Stalled(100, 0) && PadReader.Stalled(2500, 0)

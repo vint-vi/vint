@@ -3176,7 +3176,7 @@
         "VENDORED",
         "RunnerAsset",
         "RunnerUpdate",
-        "GitHubReleases",
+        "ReleaseFeed",
         "AutoUpdate",
         "CheckRunnerAsync"
       ],
@@ -3205,7 +3205,7 @@
         "tools/build_vint.py": "",
         "launcher/Shell.xaml.cs": "",
         "launcher/Updates.cs": "",
-        "launcher/GitHubReleases.cs": "",
+        "launcher/ReleaseFeed.cs": "",
         "launcher/RunnerUpdate.cs": "",
         "crates/vint-gpu/src/hdr/tone.rs": "",
         "launcher/Preferences.cs": "",
@@ -3213,8 +3213,7 @@
       },
       "references": [
         "https://git.gtahub.st/user/settings/applications",
-        "https://docs.github.com/en/rest/releases/releases#get-the-latest-release",
-        "https://docs.github.com/en/rest/releases/assets#get-a-release-asset"
+        "https://git.gtahub.st/vint/vint/releases"
       ]
     },
     {

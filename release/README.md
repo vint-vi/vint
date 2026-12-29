@@ -42,7 +42,7 @@ The runner defaults to bounded graphics uploads, local upload staging on support
 
 ## Updates
 
-The desktop launcher checks [public GitHub releases](https://github.com/vint-vi/vint/releases/latest) in the background on startup. No sign-in is needed. **Tools → Runner updates** shows the result, turns automatic updates off and offers **Check and update**. To opt out before first launch, set `AutoUpdate=Off` in `vint.ini`. Play works offline. Starting a session during a download cancels the update.
+The desktop launcher checks [public GTA HUB releases](https://git.gtahub.st/vint/vint/releases/latest) in the background on startup. No sign-in is needed. **Tools → Runner updates** shows the result, turns automatic updates off and offers **Check and update**. To opt out before first launch, set `AutoUpdate=Off` in `vint.ini`. Play works offline. Starting a session during a download cancels the update.
 
 Only `bin\vint.exe` is replaced after verification. Your saves, settings, add-ons and pipeline cache stay in place. The launcher shows the current runner version. The original `version.txt` and `SHA256SUMS.txt` still describe the extracted package. Download the complete ZIP for launcher, shader or runtime changes. Keep your existing cache folder selected.
 

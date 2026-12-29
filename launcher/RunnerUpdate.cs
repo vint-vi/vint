@@ -73,7 +73,7 @@ namespace Vint.Launcher
             return new RunnerAsset(package, lines[0].Substring(0, 64), new FileInfo(files.Engine).Length);
         }
 
-        internal static async Task<RunnerUpdate> PrepareAsync(Store files, GitHubReleases feed,
+        internal static async Task<RunnerUpdate> PrepareAsync(Store files, ReleaseFeed feed,
             CancellationToken token, IProgress<string> progress = null, Func<string,string> versionReader = null)
         {
             token.ThrowIfCancellationRequested();

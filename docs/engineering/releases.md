@@ -4,7 +4,7 @@ title: "Windows releases"
 kind: "runbook"
 revision: "93fa6b6ea3c3fbb7c706c16df662df5eabbca7f241b73c4cffb01794ea5110e1"
 tags: ["Windows","releases","packaging","SHA-256","automatic updates","launcher","rollback"]
-symbols: ["VINT_BUILD_VERSION","release_date","release_assets","version_resource","RUNTIME","VENDORED","RunnerAsset","RunnerUpdate","GitHubReleases","AutoUpdate","CheckRunnerAsync"]
+symbols: ["VINT_BUILD_VERSION","release_date","release_assets","version_resource","RUNTIME","VENDORED","RunnerAsset","RunnerUpdate","ReleaseFeed","AutoUpdate","CheckRunnerAsync"]
 ---
 
 # Windows releases
@@ -52,9 +52,7 @@ The repository uses SHA-256 objects, so the server's copy must have been created
 
 [Desktop startup](../../launcher/Shell.xaml.cs) loads settings first. [Tools](../../launcher/Updates.cs) offers an automatic toggle, status and **Check and update**. Set `AutoUpdate=Off` in `vint.ini` to opt out before opening the launcher. Profile imports cannot change that local preference. The direct runner does not initiate this check. Play cancels an ongoing download. Only the short local install blocks new sessions. A network outage, a quota error or a missing release leaves the installed runner playable.
 
-The [anonymous client](../../launcher/GitHubReleases.cs) reads [the latest stable release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) and compares calendar versions numerically. It requires one uploaded Windows x64 asset with the expected GitHub URL and a [SHA-256 asset digest](https://docs.github.com/en/rest/releases/assets#get-a-release-asset). Bounded HTTPS requests accept only GitHub release asset hosts for redirects. No credentials, game information or local paths are sent. The feed and asset digest depend on GitHub and the repository publisher. There is no independent code-signing key.
-
-Release files and update metadata stay on GitHub until the first release on GTA HUB.
+The [anonymous client](../../launcher/ReleaseFeed.cs) reads the latest stable release from the [release list](https://git.gtahub.st/vint/vint/releases) and compares calendar versions numerically. It requires one Windows x64 runner at the expected address and takes its SHA-256 from the release notes, because the server lists no digests. On 29 December 2026 the server redirected release downloads to `lucia.st`. The client accepts one HTTPS redirect to `https://lucia.st/git/vint/vint/` and no other host. The digest comes from `git.gtahub.st`, so a changed file on the download host is rejected. No credentials, game information or local paths are sent. The feed and digest depend on that server and the repository publisher. There is no independent code-signing key. Launchers from before the move still ask GitHub and need one new full ZIP.
 
 The [installer](../../launcher/RunnerUpdate.cs) checks the original runner against its package checksum. For subsequent upgrades it checks the installed release tag's digest. After download it verifies length and SHA-256, stages a new file beside the runner, verifies the x64 PE header, compatibility ID and version, then checks again for concurrent changes and running processes. It uses `File.Replace` with a temporary backup, verifies the replacement and restores on a failed verification. Only `bin\vint.exe` changes persistently. No archive extraction, elevation or external installer is involved. Source trees, linked paths, modified runners, unstamped builds and the test stamp `2000.01.01.1` are excluded. A different compatibility ID requires a full package and a coordinated launcher change. Keep the ID when a new runner still works with the files of the older package. The [scene tone mappers](../../crates/vint-gpu/src/hdr/tone.rs) do this: without their shader files they fall back to the title's own tone map and log a warning.
 

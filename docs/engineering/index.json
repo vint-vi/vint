@@ -3252,14 +3252,17 @@
         "Screen probe preparation",
         "4K lighting trial",
         "Tiled material shading",
+        "Tracing before the scene exists",
         "Recording structure builds"
       ],
       "switches": [
         "VINT_ANALYSE_PIXEL",
+        "VINT_D3D12_DRED",
         "VINT_LIGHTING_PROFILE",
         "VINT_NATIVE_GATHER",
         "VINT_NATIVE_MASKS",
         "VINT_NATIVE_TEMPORAL",
+        "VINT_RT",
         "VINT_RT_RECORD_BATCH",
         "VINT_SHADER_TUNE"
       ],
@@ -3274,7 +3277,7 @@
         "shader-translation"
       ],
       "sources": {
-        "crates/vint-gpu/src/rt.rs#L3930": "fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool) -> bool {",
+        "crates/vint-gpu/src/rt.rs#L4038": "fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool) -> bool {",
         "crates/vint-gpu/src/bvh.rs#L280": "pub(crate) const WALKERS: [(&str, &str); 13] = [",
         "crates/vint-gpu/src/pipeline.rs#L189": "crate::shader_replace::apply_primary(&self.hash, self.stage, &mut t.host);",
         "crates/vint-gpu/src/cardzones/draw_work.rs": "",
@@ -3288,11 +3291,12 @@
         "crates/vint-shader/src/emit/tuning.rs": "",
         "crates/vint-shader/src/emit/lower.rs": "",
         "crates/vint-shader/src/emit/bitcode/opt.rs": "",
-        "crates/vint-gpu/src/rt.rs#L2360": "fn record_batch() -> bool {",
-        "crates/vint-gpu/src/rt.rs#L3125": "fn describe(g: Record<14>, stand_in: u64) -> Result<Described, Refusal> {",
-        "crates/vint-gpu/src/rt.rs#L3076": "fn header(record: Record<6>) -> Result<Header, Refusal> {",
-        "crates/vint-gpu/src/rt.rs#L4086": "let Some((table_gpu, offsets_gpu)) = live.instance_addresses(l) else {",
-        "crates/vint-gpu/src/rt.rs#L1165": "fn upload_instances(&self) -> Option<InstanceUpload> {"
+        "crates/vint-gpu/src/rt.rs": "",
+        "crates/vint-gpu/src/rt.rs#L2442": "fn record_batch() -> bool {",
+        "crates/vint-gpu/src/rt.rs#L3207": "fn describe(g: Record<14>, stand_in: u64) -> Result<Described, Refusal> {",
+        "crates/vint-gpu/src/rt.rs#L3158": "fn header(record: Record<6>) -> Result<Header, Refusal> {",
+        "crates/vint-gpu/src/rt.rs#L4194": "let Some((table_gpu, offsets_gpu)) = live.instance_addresses(l) else {",
+        "crates/vint-gpu/src/rt.rs#L1247": "fn upload_instances(&self) -> Option<InstanceUpload> {"
       },
       "references": [
         "https://gpuopen.com/download/rdna4-instruction-set-architecture.pdf#page=140",

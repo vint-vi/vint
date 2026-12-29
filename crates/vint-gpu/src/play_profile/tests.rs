@@ -125,31 +125,3 @@ fn play_profile_limit_and_failed_open() {
     std::fs::remove_file(path).unwrap();
     let _ = std::fs::remove_dir(folder);
 }
-
-#[test]
-#[ignore = "isolated D3D12 device and profile state, VINT_V2_PROFILE=1"]
-fn runtime_v2_timestamps_survive_reset_and_stop() {
-    use crate::{cardzones, runtime_v2};
-    assert!(runtime_v2::profile());
-    let host = crate::host::host().expect("adapter");
-    let list = host.new_list().unwrap();
-    let before = runtime_v2::GPU_LISTS.load(Relaxed);
-    for (i, active) in [1, 0, 2].into_iter().enumerate() {
-        if i != 0 {
-            list.reset();
-        }
-        ACTIVE.store(active, Release);
-        cardzones::own(&list, cardzones::START);
-        cardzones::own(&list, "second");
-        list.close();
-        host.execute(&[&list]);
-        cardzones::landed(crate::queues::GRAPHICS, &list, Default::default());
-    }
-    if crate::runtime_v4::profile() {
-        let spans = crate::runtime_v4::snapshot();
-        assert!(spans.contains("\"second\""), "{spans}");
-        assert!(!crate::runtime_v4::snapshot().contains("second"));
-    }
-    ACTIVE.store(0, Release);
-    assert_eq!(runtime_v2::GPU_LISTS.load(Relaxed) - before, 2);
-}

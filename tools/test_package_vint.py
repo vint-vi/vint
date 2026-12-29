@@ -49,7 +49,7 @@ class Release(unittest.TestCase):
     def setUp(self):
         storage = tempfile.TemporaryDirectory()
         self.addCleanup(storage.cleanup)
-        base = Path(storage.name)
+        base = Path(storage.name).resolve()
         self.src = base / 'source'
         self.runtime = base / 'runtime [test]'
         self.out = base / 'out'

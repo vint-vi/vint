@@ -67,7 +67,7 @@ static CONTROL: RwLock<Control> = RwLock::new(Control {
     reason: "stop",
 });
 static NEXT: AtomicU64 = AtomicU64::new(1);
-static ACTIVE: AtomicU64 = AtomicU64::new(0);
+pub(crate) static ACTIVE: AtomicU64 = AtomicU64::new(0);
 static MENU: AtomicBool = AtomicBool::new(false);
 
 struct Stream {

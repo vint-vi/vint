@@ -25,7 +25,7 @@ class CaptureTests(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
-        self.folder = Path(d.name)
+        self.folder = Path(d.name).resolve()
 
     def test_coloured_startup_log_is_not_a_missing_probe(self):
         stamp = "\x1b[2m1970-01-01T00:00:01Z\x1b[0m \x1b[32m INFO\x1b[0m "

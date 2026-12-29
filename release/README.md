@@ -8,7 +8,7 @@ On the RX 9070 XT, the tested settings were **2560 × 1440**, **FSR 4.1 Quality*
 
 **Overview → Quick settings**, **Display** and search all edit the same choices. Auto follows the active profile. The summary explains when frame generation requires FSR. Custom window controls use the native Windows frame, corners and shadow.
 
-**FPS cap** counts all displayed frames. Drag the slider or type a whole number from 1 to 1000. Enter 0 for Uncapped or Auto for the default 60. At 60 FPS with 2× generation, VINT targets 30 rendered frames and 30 generated frames per second, one picture every 16.67 ms. At 3× the same cap targets 20 rendered frames and 40 generated frames. Actual rates depend on the hardware and scene.
+**FPS cap** counts all displayed frames. Drag the slider or type a whole number from 1 to 1000. The default is 60. Enter 0 for Uncapped. Auto also uses 60. At 60 FPS with 2× generation, VINT targets 30 rendered frames and 30 generated frames per second, one picture every 16.67 ms. At 3× the same cap targets 20 rendered frames and 40 generated frames. Actual rates depend on the hardware and scene.
 
 In **Borderless** mode, VINT fits larger same-aspect interface layers to the selected output. At 1440p the scene and interface are presented at 2560 × 1440 even when the game draws its interface at 4K. On supported AMD systems, select **Borderless**, **Smooth** and **FSR 4 2×** before starting the game to use AMD's frame pacing. If you enable **AMD Anti-Lag 2**, the FSR swap chain tells the driver which pictures are generated. The desktop can stay at 240 Hz. Check the monitor's live refresh counter during play. Slow frames can cause repeated refreshes.
 

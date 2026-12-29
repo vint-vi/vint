@@ -105,7 +105,7 @@ namespace Vint.Launcher
         {
             var result = new Values
             {
-                ["GameDir"] = "", ["Profile"] = "Auto", ["FrameGen"] = "Off", ["FgScheduler"] = "Smooth", ["AntiLag"] = "On",
+                ["GameDir"] = "", ["Profile"] = "Auto", ["FrameGen"] = "Off", ["FrameRate"] = "60", ["FgScheduler"] = "Smooth", ["AntiLag"] = "On",
                 ["CrashFix"] = "Auto", ["Compile"] = "Smooth", ["ModMenu"] = "Off", ["Window"] = "Borderless",
                 ["CrashReports"] = "Ask", ["TesterKey"] = "", ["AutoHideHelp"] = "Off",
                 ["ShowUltraPill"] = "Off", ["Controls"] = "Auto", ["Overlay"] = "Off",

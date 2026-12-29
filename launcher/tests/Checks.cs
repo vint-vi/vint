@@ -733,6 +733,8 @@ namespace Vint.Launcher.Tests
                 Assert(Preferences.Import(Preferences.Export(cfg).Serialize())["FrameRate"] == "75", "Portable cap.");
                 if (mode.Contains("3x")) Assert(plan.Timing().Contains("25 rendered + 50 generated"), "3x split.");
             }
+            Assert(Preferences.Load("")["FrameRate"] == "60" && Preferences.Load("FrameRate=Profile")["FrameRate"] == "Profile"
+                && Preferences.Load("FrameRate=80")["FrameRate"] == "80", "New installs start at 60. Saved caps stay.");
             Assert(Preferences.Load("FrameRate=30 game, 60 shown")["FrameRate"] == "60", "Migrate old display preset.");
             var forced = new LaunchPlan(store, Preferences.Load("FrameRate=90\nFrameGen=FSR 2x\nExtra=VINT_FRAME_RATE=60"), machines[0]);
             Assert(forced.Timing().Contains("60 FPS · 30 rendered + 30 generated")

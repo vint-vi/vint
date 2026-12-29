@@ -8,6 +8,92 @@ See the [engineering guide](docs/engineering/README.md) for the source map, prof
 Releases are checked, built and published from a Windows PC with [release.py](tools/release.py).
 See [release instructions](docs/engineering/releases.md) for pinned dependencies and release tags.
 
+## Performance
+
+Average results over [VIrage](https://github.com/VIrage-bench/VIrage)'s full reference track, about 10 minutes
+of measured flight. One complete run for each configuration, on the build named under its table.
+
+### 1440p, FSR Quality
+
+| Section | Average FPS | Frame time variance (ms²) | Average VRAM (GiB) |
+|---|---:|---:|---:|
+| Abismo Key road | 60.3 | 2.2 | 7.7 |
+| Vice City downtown | 44.2 | 3.7 | 9.5 |
+| Atlantic coast | 50.6 | 2.8 | 9.7 |
+| Port Gellhorn road | 43.6 | 3.1 | 9.6 |
+| Jason's house | 45.0 | 6.8 | 9.9 |
+| Fast drive, 150 km/h | 35.9 | 20.9 | 10.2 |
+| Fast drive, 220 km/h | 34.2 | 28.2 | 10.6 |
+| **Whole track** | **41.4** | **32.9** | **9.9** |
+
+Measured on 2026.12.29.3, before the ray tracing fix in 2026.12.29.4, on 29 December 2026.
+
+### 1080p, FSR Native AA
+
+| Section | Average FPS | Frame time variance (ms²) | Average VRAM (GiB) |
+|---|---:|---:|---:|
+| Abismo Key road | 61.4 | 2.5 | 7.7 |
+| Vice City downtown | 44.9 | 4.5 | 9.6 |
+| Atlantic coast | 51.0 | 3.1 | 9.9 |
+| Port Gellhorn road | 44.1 | 3.3 | 9.8 |
+| Jason's house | 45.3 | 7.0 | 10.0 |
+| Fast drive, 150 km/h | 37.3 | 14.9 | 10.3 |
+| Fast drive, 220 km/h | 36.4 | 23.2 | 10.7 |
+| **Whole track** | **42.6** | **26.3** | **10.0** |
+
+Measured on 2026.12.29.3, before the ray tracing fix in 2026.12.29.4, on 29 December 2026.
+
+### 4K, FSR Balanced
+
+| Section | Average FPS | Frame time variance (ms²) | Average VRAM (GiB) |
+|---|---:|---:|---:|
+| Abismo Key road | 45.5 | 0.7 | 8.5 |
+| Vice City downtown | 35.6 | 4.2 | 10.5 |
+| Atlantic coast | 38.7 | 2.8 | 10.8 |
+| Port Gellhorn road | 39.5 | 1.5 | 10.6 |
+| Jason's house | 37.8 | 4.1 | 10.9 |
+| Fast drive, 150 km/h | 31.9 | 26.7 | 11.1 |
+| Fast drive, 220 km/h | 30.9 | 34.2 | 11.6 |
+| **Whole track** | **35.0** | **28.8** | **10.8** |
+
+Measured on 2026.12.29.4, on 29 December 2026.
+
+### How this was measured
+
+- **Whole track:** calculated from every frame and memory sample of the track, not by averaging the rows. Its variance also includes the differences between sections.
+- **Variance:** the mean squared difference from the average frame time. VIrage times the game's own frames, not when they reach the screen.
+- **VRAM:** the graphics memory used by the game and VINT, sampled every 0.5 seconds.
+- **Settings:** PS5 Pro profile, no FPS cap, Smooth+ frame pacing, frame generation off, Smooth pipeline compilation, SDR and the game's own denoisers. New installs start with a 60 FPS cap and Smooth pacing instead.
+- **Changes from the profile:** the FSR preset (the profile uses Balanced) and vignette on. The AMD compatibility fix was on. By default it applies only to RDNA 2 cards. VIrage turns depth of field off while it measures.
+- **Render size:** 1712 × 960 at 1440p, 1920 × 1072 at 1080p and 2256 × 1264 at 4K, after the game's own rounding.
+- **Build:** the release is compiled with a profile recorded on this same track.
+
+| Test PC | |
+|---|---|
+| CPU | AMD Ryzen 9 5950X, PBO Enhanced Mode 4, Noctua NH-D15 G2 |
+| GPU | PowerColor Hellhound Radeon RX 9070 XT 16 GB, stock clocks, voltage and fan curve |
+| Memory | 2 × 16 GB DDR4-3600, dual channel |
+| Motherboard | B450, so the GPU and SSD run at PCIe Gen3 |
+| Storage | SiliconPower 2 TB NVMe SSD |
+| Firmware | Resizable BAR and Above 4G Decoding on |
+| Software | Windows 11 IoT Enterprise LTSC (26100), AMD driver 26.12.1 (32.0.32031.5009) |
+
+### Recommended starting point
+
+Start with the defaults: **Smooth** pacing and the **60 FPS cap**. The cap counts generated frames, so 2×
+frame generation gives 30 real frames per second. At 3× and 4× it leaves 20 and 15, so raise the cap for those.
+The launcher's recommended settings use a 40 FPS cap on CPUs with fewer than 12 threads. Starting `vint.exe`
+directly does not set the cap. Try Smooth+ if you prefer to play without one.
+
+### Known issues
+
+We have seen occasional graphics card hangs in ordinary play on earlier builds. They may share the cause fixed in
+this release, but we have not confirmed that.
+
+The graphics card can also reset while the game is still loading, which closes the game. This happened in one of our
+three benchmark starts of 2026.12.29.4, all at 4K with FSR Balanced, and we have seen it on earlier builds too. We do
+not know the cause. Starting the game again worked.
+
 ## Playing a packaged build
 
 Download the full ZIP from [VINT releases](https://git.gtahub.st/vint/vint/releases/latest).

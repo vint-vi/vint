@@ -210,5 +210,8 @@ fn shared_profile_uses_connected_storage_and_excludes_a_second_writer() {
     assert_eq!(title.saves(), root);
     assert_eq!(title.screenshots(), dir.path().join("native/screenshots"));
     drop(held);
+    let lock = root.with_file_name("vint-saves.lock");
+    assert_eq!(std::fs::metadata(&lock).unwrap().len(), 0);
     assert!(share(&root, title.id, &game).is_ok());
+    assert_eq!(std::fs::metadata(lock).unwrap().len(), 0);
 }

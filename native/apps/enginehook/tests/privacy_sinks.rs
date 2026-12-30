@@ -350,6 +350,7 @@ const UNFILTERED: &[(&str, &str)] = &[
     ("loader/src/save_capture.rs", "diagnostics build: the save itself, on request"),
     // Settings and saves: they hold the real values because they are read back.
     ("host/src/data_folder.rs", "an empty file that tests the folder"),
+    ("app/src/saves.rs", "exclusive handle on vint-saves.lock during shared Play, no data written"),
     ("settings/src/file.rs", "the settings, read back"),
     ("host/src/config_file.rs", "enginehook.toml: the folders the player chose, read back"),
     ("app/src/launcher/pads.rs", "the controller options, read back"),

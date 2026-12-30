@@ -1,0 +1,70 @@
+# Site table of the seam policy/profile-override.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "policy/profile-override"
+name = "settings_apply"
+rva = 0x1d70c40
+bytes = "415741564155"
+blake3 = "3d55bbeaa91b99fa1f77dc3760e16341f2c05e8b8fa53ad4b9eae157f11b439a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "apply-detour"
+root = 0x10
+wrapper_len = 0x6f8
+
+[[site]]
+seam = "policy/profile-override"
+name = "root_record"
+rva = 0x6c38e08
+bytes = "48391c8c400400008005100000006000000040010000a8020000f0030000"
+blake3 = "221e97fde97c98f21340063eeff5ac2342b1d763d2830aaa95c4242cbbe72daf"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["reviewed"]
+
+[site.fields]
+form = "root-record"
+record_hash = 0x8c1c3948
+general_member = 4
+
+[[site]]
+seam = "policy/profile-override"
+name = "general_record"
+rva = 0x6c36850
+bytes = "afd63763500000008005100000001100000014000000180000001c0000002000000024000000"
+blake3 = "0806306325490de78f167e1cb96c3e5f1f95c3bcfb7492adab00d6906034e0a8"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["reviewed"]
+
+[site.fields]
+form = "general-record"
+record_hash = 0x6337d6af
+language_member = 6
+
+[[site]]
+seam = "policy/profile-override"
+name = "subtitles_default"
+rva = 0x1d6fec4
+bytes = "b802000000898660030000"
+blake3 = "ed27a965bc90f5e0b3928e48e97853ba6b840888c13b705b42eedb5652d349ad"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "subtitles-default"

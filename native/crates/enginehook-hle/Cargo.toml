@@ -1,0 +1,84 @@
+[package]
+name = "enginehook-hle"
+description = "Our implementation of the console system API surface the title imports."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+enginehook-host.workspace = true
+enginehook-keys.workspace = true
+enginehook-pads.workspace = true
+enginehook-saves.workspace = true
+enginehook-seam.workspace = true
+enginehook-contract.workspace = true
+enginehook-settings.workspace = true
+enginehook-telemetry.workspace = true
+enginehook-loader.workspace = true
+enginehook-pe.workspace = true
+enginehook-formats.workspace = true
+enginehook-simd.workspace = true
+opus-pure.workspace = true
+tracing.workspace = true
+xxhash-rust.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Media",
+    "Win32_Security",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Power",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Input_XboxController",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D12",
+    "Win32_Graphics_Imaging",
+    "Win32_Media_Audio",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+] }
+# `implement` (the audio capture's completion handler) names this crate in what it writes.
+windows-core = { workspace = true }
+
+[dev-dependencies]
+# The barrier in front of the card, in every test program.
+enginehook-contract = { workspace = true, features = ["test-card"] }
+# The store's steps can be stopped at: the game save's kill test.
+enginehook-saves = { workspace = true, features = ["crash-points"] }
+tempfile.workspace = true
+tracing-subscriber.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { workspace = true, features = ["Win32_UI_Shell"] }
+
+[features]
+diagnostics = ["enginehook-loader/diagnostics"]
+
+[lints]
+workspace = true
+

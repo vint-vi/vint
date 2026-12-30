@@ -1,0 +1,96 @@
+# Site table of the seam rt/packed-bvh-facts.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "rt/packed-bvh-facts"
+name = "usable_call_37ce0"
+rva = 0x37ce0
+bytes = "e8bb074300"
+blake3 = "936f12975cb4c5ab247aa16ea2c128321493a78d13d1f6aeef588690a7ff4876"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "usable-call"
+target_rva = 0x4684a0
+
+[[site]]
+seam = "rt/packed-bvh-facts"
+name = "asks_rehydrate_call_29301d"
+rva = 0x29301d
+bytes = "e8ce5e0700"
+blake3 = "97e1cf07481eebfbdae7ca5c7810583e8388a07aa2b4931f71348a7f7829f3c4"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "asks-rehydrate-call"
+target_rva = 0x308ef0
+
+[[site]]
+seam = "rt/packed-bvh-facts"
+name = "header_call_29326b"
+rva = 0x29326b
+bytes = "e8506b2600"
+blake3 = "c4aa0f06a848babdf3567103379e2816c114c417e1a4b6db246b6e1011f6b48c"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "header-call"
+target_rva = 0x4f9dc0
+
+[[site]]
+seam = "rt/packed-bvh-facts"
+name = "asks_rehydrate_call_2932f9"
+rva = 0x2932f9
+bytes = "e8f25b0700"
+blake3 = "1cf9b9b6f58ee36b69414a3c625fe7f7efa2250c8fb596c35bb8c5d9ba93c42f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "asks-rehydrate-call"
+target_rva = 0x308ef0
+
+[[site]]
+seam = "rt/packed-bvh-facts"
+name = "rehydrate_reads_2490ae1"
+rva = 0x2490ae1
+bytes = "488b7b20482b7b28490f42faf6443b0301"
+blake3 = "4f958c47ce0e1f5080b55ef6a6f5f0373fb1e2e2ad7a463140145aaf9f27ed08"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "rehydrate-reads"
+
+[[site]]
+seam = "rt/packed-bvh-facts"
+name = "rehydrate_reads_ea6d21"
+rva = 0xea6d21
+bytes = "488b7b20482b7b28490f42faf6443b0301"
+blake3 = "4f958c47ce0e1f5080b55ef6a6f5f0373fb1e2e2ad7a463140145aaf9f27ed08"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "rehydrate-reads"

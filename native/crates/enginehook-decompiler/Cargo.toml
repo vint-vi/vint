@@ -1,0 +1,34 @@
+[package]
+name = "enginehook-decompiler"
+description = "Console shader programs to a clean program, and that to HLSL or DXIL."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# The files of the tool are here, beside the tests they share pieces with.
+# `enginehook-shader-tool` builds them: it also needs what comes behind this crate.
+autobins = false
+
+# No crate of the workspace, none of Windows or D3D12, and few others.
+# `tests/borders.rs`
+# holds the list.
+[dependencies]
+thiserror.workspace = true
+zlib-rs.workspace = true
+
+# Only for the tests that run a program on the software adapter: the device, and
+# the barrier in front of the card. No build of the library has them.
+[target.'cfg(windows)'.dev-dependencies]
+enginehook-contract = { workspace = true, features = ["test-card"] }
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D12",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Security",
+    "Win32_System_Threading",
+] }
+
+[lints]
+workspace = true

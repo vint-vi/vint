@@ -1,0 +1,111 @@
+# Site table of the seams create/page-pool, policy/placement-route, policy/streaming-budget and create/dstorage-arena.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "create/page-pool"
+name = "page_pool_boot_skip"
+rva = 0x19f51a7
+bytes = "0f85d7000000"
+blake3 = "7b3d873f0de52df4af6e1a270a58e35d9893be3952b736163059e2bacf94185f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "never-taken"
+
+[[site]]
+seam = "create/page-pool"
+name = "tripwire_page_pool_init"
+rva = 0x1e6c110
+bytes = "4157415641554154"
+blake3 = "e1eb1ca684404cc7b0f3385d7725c2675f6f0af8917f757a7fdd72b02d6777b5"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "entry-tripwire"
+tripwire = 0
+
+[[site]]
+seam = "policy/placement-route"
+name = "placement_route_thunk"
+rva = 0x127e8c0
+bytes = "e94b11eafe"
+blake3 = "61c1da55ea4a7348511f6f65929fb071e73be243083a7b64529ae06502b1f8c6"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "answer-zero"
+
+[[site]]
+seam = "policy/placement-route"
+name = "tripwire_page_in_enqueue"
+rva = 0x2496d00
+bytes = "4157415641554154"
+blake3 = "e1eb1ca684404cc7b0f3385d7725c2675f6f0af8917f757a7fdd72b02d6777b5"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "entry-tripwire"
+tripwire = 1
+
+[[site]]
+seam = "policy/streaming-budget"
+name = "budget_size_getter"
+rva = 0x67e510
+bytes = "488b0549fb5b09c3"
+blake3 = "0e9676f24cab951916bcd7ab77c528b19936ff19e771167fa79a458f67b56d71"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "getter-redirect"
+getter = 0
+
+[[site]]
+seam = "policy/streaming-budget"
+name = "budget_used_getter"
+rva = 0x67e520
+bytes = "488b05b1412509c3"
+blake3 = "a8e2cdae69ffd029fcba66cd3cccf7ddf0eda9f246fa46c322dd1dcf3fc58dc6"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "getter-redirect"
+getter = 1
+
+[[site]]
+seam = "create/dstorage-arena"
+name = "tripwire_dstorage_arena_table_alloc"
+rva = 0x14c640
+bytes = "41565657534883ec28"
+blake3 = "41a222f6d70abc6d821d4c52a6e180d8614c49d58d480612e20e625edfab102e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "entry-tripwire"
+tripwire = 2

@@ -1,0 +1,57 @@
+# Site table of the seam policy/water-queue.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "policy/water-queue"
+name = "async_mask"
+rva = 0x1ca31f0
+bytes = "b84fde00008905e55da1058905e35da105c3"
+blake3 = "59c50e1f956267c70ce222dd0d4a8936e5ee33d8cd19820b57a09457e1cfe689"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "mask"
+mask = 0xde4f
+low_rva = 0x76b8fe0
+high_rva = 0x76b8fe4
+
+[[site]]
+seam = "policy/water-queue"
+name = "water_pass"
+rva = 0xe5ebe0
+bytes = "b900040000e9b6f13c04"
+blake3 = "4c3a6a4926aa052d66bc6090d5f40b513d2c7cb19e524186178807a163b8744a"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "pass"
+pass = 0x400
+gate_rva = 0x522dda0
+
+[[site]]
+seam = "policy/water-queue"
+name = "particle_pass"
+rva = 0x15de0e0
+bytes = "b908000000e9b6fcc403"
+blake3 = "55b3cf3f6ae1dce4e622cfaba903ad80484d0bae4683c00955d9e7e7a4ac45ca"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "pass"
+pass = 0x8
+gate_rva = 0x522dda0

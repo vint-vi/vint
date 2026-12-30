@@ -1,0 +1,52 @@
+# Site table of the seam policy/sound-flags.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "policy/sound-flags"
+name = "whole"
+rva = 0x43d440e
+bytes = "f20f78c00808c5f9db0dd490da01c5f96e470a"
+blake3 = "35166b81c97b07697da354f4534b28dd2ac56c95fa867242b4ccf9210b8c29f9"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "flags"
+mask_rva = 0x617d4f0
+
+[[site]]
+seam = "policy/sound-flags"
+name = "part"
+rva = 0x43d491b
+bytes = "f20f78c00808c5f9db0dc78bda01c5f96e4707"
+blake3 = "f255d240d6cf1fcebbe1e67245cd47f3c8d3baa3f7a64283020ff35b38f8754a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "flags"
+mask_rva = 0x617d4f0
+
+[[site]]
+seam = "policy/sound-flags"
+name = "mask"
+rva = 0x617d4f0
+bytes = "02040000000000000000000000000000"
+blake3 = "86d53cd3c6b68042285b94ce87616447789314246ca8514d51166b913185b230"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = []
+
+[site.fields]
+form = "mask"

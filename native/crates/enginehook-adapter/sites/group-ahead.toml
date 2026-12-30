@@ -1,0 +1,121 @@
+# Site table of the seam frame/group-ahead.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "frame/group-ahead"
+name = "context"
+rva = 0x1f6491
+bytes = "488d05008e3e07"
+blake3 = "63c2b9323409ad604374e9362f884391bc88823de9f6cc51a5823230e213d75e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions"]
+
+[site.fields]
+form = "context"
+context_rva = 0x75df298
+
+[[site]]
+seam = "frame/group-ahead"
+name = "records"
+rva = 0x2481f06
+bytes = "488d41104889842488000000"
+blake3 = "0ddec4db29ae1b135b218127c82875ed850def0a73117db3a39a99809144fe02"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions"]
+
+[site.fields]
+form = "records"
+records_at = 0x10
+
+[[site]]
+seam = "frame/group-ahead"
+name = "index"
+rva = 0x2481f9d
+bytes = "8b832c1b0000ffc089832c1b000083f8600f84730600008b832c1b0000488b8c24880000004898"
+blake3 = "ca1d4d4d84e40a9594792b89ee09ef6c6ad6c7b707c7b14ad90aabebe159ae38"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions"]
+
+[site.fields]
+form = "index"
+read_at = 0x1b2c
+places = 0x60
+
+[[site]]
+seam = "frame/group-ahead"
+name = "record"
+rva = 0x2481fc4
+bytes = "488d04c08a54c1084c8b44c1104c8b4cc1284c8b3cc18b74c1188b7cc11c488b6cc138885424374c894424608b54c120"
+blake3 = "de35762fbe17d028a99a3f3f0b778d31f06ee69ce172f97d21bc8aff0399fa48"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions"]
+
+[site.fields]
+form = "record"
+record_size = 0x48
+queue_at = 0
+entries_at = 0x10
+room_at = 0x18
+first_at = 0x1c
+entry_count_at = 0x20
+
+[[site]]
+seam = "frame/group-ahead"
+name = "count"
+rva = 0x248201b
+bytes = "ff8b301b0000"
+blake3 = "91e62ed3ad4e6e9701ee92a9db8dfbbf917de0f8515abed5ea0404ff9753b431"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions"]
+
+[site.fields]
+form = "count"
+count_at = 0x1b30
+
+[[site]]
+seam = "frame/group-ahead"
+name = "walk"
+rva = 0x24820de
+bytes = "4989ec488d4550488b6c24604839f0418a3c24480f44e8483b8424a8000000480f42e84080ff01772d418a442428"
+blake3 = "6fa01d317b1f8c0aeccbf6f5285b426bdb81278abd0bd252078b1afb19087e09"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions"]
+
+[site.fields]
+form = "walk"
+entry_size = 0x50
+kind_at = 0
+flag_at = 0x28
+
+[[site]]
+seam = "frame/group-ahead"
+name = "list"
+rva = 0x248215e
+bytes = "498b4c2408"
+blake3 = "76fecbeba4be75806fcdaca3e1816cdaf72862285d0a35447a887a16beb02c53"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions"]
+
+[site.fields]
+form = "list"
+list_at = 8

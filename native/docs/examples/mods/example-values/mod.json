@@ -1,0 +1,9 @@
+{
+  "schema": "openrage-mod/1",
+  "id": "example-values",
+  "name": "Example Values",
+  "version": "1.0.0",
+  "author": "example-author",
+  "description": "A made-up mod that shows the form: one data file under the name the title would read it by.",
+  "enginehook": { "min_version": "3.0" }
+}

@@ -1,0 +1,37 @@
+# Site table of the seam measure/mesh-bounds.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "measure/mesh-bounds"
+name = "mesh_word_call"
+rva = 0x6b335
+bytes = "e856f6fcff"
+blake3 = "e624aa1a7b947c7776d7026fbf215a7d028bc7f45d674f493269b63420dc3a35"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "mesh-word-call"
+target_rva = 0x3a990
+
+[[site]]
+seam = "measure/mesh-bounds"
+name = "mesh_word_load"
+rva = 0x6b327
+bytes = "488b4740035e14035e18488b4808"
+blake3 = "bcd476a0de026a4fadb5ded6a62498d7565d1e2cd60121bd6e94398828cba144"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "mesh-word-load"

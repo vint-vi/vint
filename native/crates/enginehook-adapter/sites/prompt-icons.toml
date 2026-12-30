@@ -1,0 +1,52 @@
+# Site table of the seam policy/prompt-icons.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "policy/prompt-icons"
+name = "class_lookup"
+rva = 0x58f2b90
+bytes = "5657534883ec608b8424a0000000"
+blake3 = "890d514ea42f0da6c7636e04c90656a68216084cacf5d2dc6e81e335ecdd3d34"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "detour"
+
+[[site]]
+seam = "policy/prompt-icons"
+name = "text_picture"
+rva = 0x2a52fbc
+bytes = "e87f7bb4fd"
+blake3 = "f222bfe93f071f141ccd95492088ea83b77b0131b0bc9ae6571f31174339abb6"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+create_rva = 0x59ab40
+
+[[site]]
+seam = "policy/prompt-icons"
+name = "text_mark"
+rva = 0x1be3e06
+bytes = "e8f58af803"
+blake3 = "62af36bea154c043e3dbcb1b29a7c128bdda821282cd46ce670f3e478bca9beb"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+read_rva = 0x5b6c900

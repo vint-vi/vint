@@ -1,0 +1,291 @@
+# Site table of the seam list/indirect-mesh.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "list/indirect-mesh"
+name = "host_records_execute_call"
+rva = 0x325b44c
+bytes = "e8bf89bd01"
+blake3 = "4f605b57154ebcc1b6360dfa0c12f4c47d90e1c42124afdc62bfd1e8eccfc71e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "host-records-execute-call"
+execute_rva = 0x4e33e10
+buffer_rva = 0x84062a0
+
+[[site]]
+seam = "list/indirect-mesh"
+name = "record_buffer_load"
+rva = 0x325b434
+bytes = "488b1565ae1a05"
+blake3 = "cb4360f58d3bd1bec66eff987649ff0da223ce477af0e72f76ff892a28557661"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "record-buffer-load"
+buffer_rva = 0x84062a0
+
+[[site]]
+seam = "list/indirect-mesh"
+name = "ring_execute_call"
+rva = 0x325c070
+bytes = "e89b7dbd01"
+blake3 = "4c58b2e412c41a26c5fbf63dbb022b37905aca95744421a62f0a4b4337aed11a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "ring-execute-call"
+execute_rva = 0x4e33e10
+ring_rva = 0x84062f0
+
+[[site]]
+seam = "list/indirect-mesh"
+name = "ring_base_load"
+rva = 0x325c04d
+bytes = "488d159ca21a05"
+blake3 = "4c349e8bdfbe2bef633c0b19d00ba0f2373a73ec241f6d2ba50878adf890bd06"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "ring-base-load"
+ring_rva = 0x84062f0
+
+[[site]]
+seam = "list/indirect-mesh"
+name = "batch_load"
+rva = 0x6b2e4
+bytes = "4c8b2e4c8db8a8120000"
+blake3 = "90192b1457284276c1d53638ab006678e877d01f2ff585a858cc632a970c6920"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "batch-load"
+
+[[site]]
+seam = "list/indirect-mesh"
+name = "arena_direct_call"
+rva = 0x6b3ea
+bytes = "e851324f05"
+blake3 = "6cee568babdedc49a72bdf8c1d4791c8bf3175de8bf54a6c2cb88a95b7634249"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "arena-direct-call"
+direct_rva = 0x555e640
+
+[[site]]
+seam = "list/indirect-mesh"
+name = "batch_flag_test"
+rva = 0x6b779
+bytes = "f680a400000004"
+blake3 = "b9ed125635af74a3835419dc9f31bf23c9103a38a787cb11d477c45dc58755c7"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "batch-flag-test"
+
+[[site]]
+seam = "list/indirect-mesh"
+name = "arena_execute_6b7d6"
+rva = 0x6b7d6
+bytes = "e825304f05"
+blake3 = "9e044dc96fda57ca288d783476a4275f2c59a317690d6ad7892e039a63faf5f0"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "arena-batch-execute-call"
+execute_rva = 0x555e800
+
+[[site]]
+seam = "list/indirect-mesh"
+name = "arena_execute_13f0ec"
+rva = 0x13f0ec
+bytes = "e80ff74105"
+blake3 = "c161a1c778d34127b77a1b844abe628336057cea6a7323d9585a668ff852cb7a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "arena-execute-call"
+execute_rva = 0x555e800
+
+[[site]]
+seam = "list/indirect-mesh"
+name = "ring_create_0"
+rva = 0x5b04015
+bytes = "e8867abefa"
+blake3 = "ebc4836083ad32e40120207d7a549797422c0b479fd06c1cb6575424e5c73d56"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "ring-create-call"
+create_rva = 0x6ebaa0
+
+[[site]]
+seam = "list/indirect-mesh"
+name = "ring_store_0"
+rva = 0x5b0402c
+bytes = "488905bd229002"
+blake3 = "f954c2950a93af2537d201ef27ad4529964e92c5dfe9b63b775dc01c8fb78eab"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "ring-create-store"
+slot_rva = 0x84062f0
+
+[[site]]
+seam = "list/indirect-mesh"
+name = "ring_create_1"
+rva = 0x5b04073
+bytes = "e8287abefa"
+blake3 = "5318a7911cb933fe19abbdad27c91650096cb5e14dba4e91723fe7180e01c8dc"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "ring-create-call"
+create_rva = 0x6ebaa0
+
+[[site]]
+seam = "list/indirect-mesh"
+name = "ring_store_1"
+rva = 0x5b04088
+bytes = "48890569229002"
+blake3 = "fc6b9c6ca84aed09027ddeeb37aa7fd66832187b8770b4ec6a4826161c42fd38"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "ring-create-store"
+slot_rva = 0x84062f8
+
+[[site]]
+seam = "list/indirect-mesh"
+name = "ring_create_2"
+rva = 0x5b040cc
+bytes = "e8cf79befa"
+blake3 = "f60b32158e64da00bdc8da21bf31d99d542d62ce88313b0c5f33e1dc16ee53a3"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "ring-create-call"
+create_rva = 0x6ebaa0
+
+[[site]]
+seam = "list/indirect-mesh"
+name = "ring_store_2"
+rva = 0x5b040e1
+bytes = "48890518229002"
+blake3 = "752642e905e8d2dd2fc09dbe4bc4c8e7ac2109e86793bc6b7932131ddf509bd4"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "ring-create-store"
+slot_rva = 0x8406300
+
+[[site]]
+seam = "list/indirect-mesh"
+name = "batch_tasks_capacity"
+rva = 0x5574f77
+bytes = "48ba0000000000040000"
+blake3 = "8e5c78ce97e7b1a9645227d61030476503e2810444284489db97958db7939d03"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "batch-tasks-load"
+tasks = 1024
+
+[[site]]
+seam = "list/indirect-mesh"
+name = "batch_tasks_split"
+rva = 0x325b9cb
+bytes = "66b8000431d2"
+blake3 = "85f9ab10c75d318de566f5bb5e86bcb321eb25d82c0039cf305f276318f857ad"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "batch-tasks-load"
+tasks = 1024
+
+[[site]]
+seam = "list/indirect-mesh"
+name = "ring_product"
+rva = 0x325bf6c
+bytes = "4c8bbc2490000000"
+blake3 = "c87df17cc70f61f0a60f3d919a0df6b5ab241c4179ba6a4a9936aef0124ecd3c"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "ring-product"
+
+[[site]]
+seam = "list/indirect-mesh"
+name = "ring_product_use"
+rva = 0x325bfb9
+bytes = "418d44070f"
+blake3 = "8a968658a2d043092675cdcd9658847b6b06d9f49bb13ee80e5d781a71b69f3f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "ring-product"

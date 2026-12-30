@@ -1,0 +1,38 @@
+# Site table of the seam texture/depth-copy.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "texture/depth-copy"
+name = "direct_1065252"
+rva = 0x1065252
+bytes = "e8c9c62102"
+blake3 = "2fd80231985f239e2a7804eebc677c6fe1e3394f908b9468351211c203576884"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "direct-copy-call"
+target_rva = 0x3281920
+
+[[site]]
+seam = "texture/depth-copy"
+name = "deferred_3281907"
+rva = 0x3281907
+bytes = "e804bcd8fe"
+blake3 = "64160cdf1e9da7cbd59b444cc2823b70a10f9109cf022f49dcc3ad8331b745c9"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "deferred-copy-call"
+target_rva = 0x200d510

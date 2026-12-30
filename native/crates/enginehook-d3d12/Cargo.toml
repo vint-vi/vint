@@ -1,0 +1,109 @@
+[package]
+name = "enginehook-d3d12"
+description = "Native D3D12 host backend for EngineHook: device, queues, fence and the host operations a portable resource contract plans. No engine or HLE types."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# Not a library to link: it makes cargo run the app's build script after this
+# crate's, with the list of the files that go beside the exe (`build.rs`).
+links = "enginehook-vendor"
+
+[features]
+# The device through AMD GPU Services and its shader intrinsics; without it
+# the standard flavour (docs/building.md, "Build flavours", `gpu_build.rs`).
+amd = []
+# The NVIDIA flavour (experimental): `gpu_build.rs`. Never with `amd`.
+nvidia = []
+# The Intel flavour (experimental): `gpu_build.rs`. Never with `amd` or `nvidia`.
+intel = []
+# Device-removed diagnostics: DRED breadcrumbs and page-fault data in the stop report.
+diagnostics = ["enginehook-core/diagnostics"]
+# GPU timestamp measurement (`gpu_time`): the app's `telemetry` feature.
+telemetry = ["enginehook-telemetry/enabled", "windows/Win32_Graphics_Dwm", "windows/Win32_System_Performance"]
+# The full measuring tier: also the per-draw, per-execute and per-bind
+# instruments (pass and program cursors, mesh runs, bind counts). The
+# partial `telemetry` has none of them; its draw, dispatch and pipeline slots
+# only note the kind of work a list part holds (`gpu_time::unmarked`).
+telemetry-full = ["telemetry", "enginehook-telemetry/full"]
+# Diagnostic build: every variant built with its base (`pipeline::variant::variants`), to compare with the product. Only
+# in a measuring build.
+eager-variants = ["telemetry"]
+# Test builds of dependent crates: devices load the vendored AGS runtime
+# (`AGS_TEST_DIR`) instead of the one beside the test binary. Enabled only
+# through dev-dependencies, so the product never has it.
+# Our own device opening then refuses the card by name, `device::open`.
+test-vendor-ags = ["enginehook-contract/test-card"]
+# Software-device tests run under the D3D12 debug layer. By hand, never in a product.
+test-debug-layer = []
+# Shader capture: records the inputs of chosen
+# programs from the running title. In no
+# default, ship or telemetry build; every hook line is behind it.
+shader-capture = ["windows/Win32_Graphics_Direct3D_Dxc", "windows/Win32_System_Com"]
+
+# The backend executes a plan it never inspects: it implements the portable
+# book's `Backend` for the host resources and reads the plan types from the
+# contract. It depends on no crate of the inherited layer.
+[dependencies]
+enginehook-contract.workspace = true
+enginehook-core.workspace = true
+enginehook-telemetry.workspace = true
+# The host's processor order: our pool threads' ideal processors
+# (`workers::place_current`), the same order the title's masks are given.
+enginehook-host.workspace = true
+enginehook-pads.workspace = true
+# The stop path's title call chain (`stack::title_chain_here`).
+enginehook-seam.workspace = true
+# The disk tier of the PSO create: translated stages (a keyed pack store), the
+# list of what the title created and the marks of a finished preparation.
+enginehook-cache.workspace = true
+windows-core.workspace = true
+xxhash-rust.workspace = true
+# The mesh build memo and the linked stages' store keys (`pipeline::stage::mesh_memo`).
+blake3.workspace = true
+# The hot pipeline maps' hasher: their keys are already hash outputs, so
+# SipHash's flood resistance buys nothing (`pipeline::make::book`).
+foldhash.workspace = true
+# The translator of the title's shaders (`pipeline::stage::translator`).
+enginehook-decompiler.workspace = true
+# What tunes a few of its programs before they are written.
+enginehook-shader-tuning.workspace = true
+# Packs the list of pipelines a release brings (`pipeline::prepare::precreate::shipped`).
+zlib-rs.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# The software device of the tests, and the barrier in front of the card.
+enginehook-contract = { workspace = true, features = ["test-card"] }
+tempfile.workspace = true
+memchr.workspace = true
+
+
+
+[lints]
+workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Wdk_Graphics_Direct3D",
+    "Wdk_System_SystemServices",
+    "Win32_Devices_Display",
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D12",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }

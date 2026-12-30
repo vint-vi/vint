@@ -1,0 +1,42 @@
+# Site table of the seam create/file-handle-block.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "create/file-handle-block"
+name = "file_handle_block_take"
+rva = 0x15dbed3
+bytes = "e808b9b5fe"
+blake3 = "60fe802f5586ce1301028a91bfff9f08d49a687443f6426112d832e171fcb1ca"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "take-call"
+list_rva = 0x78f6a10
+list_lea_rva = 0x15dbec7
+size_rva = 0x15dbece
+element_size = 0x10030
+
+[[site]]
+seam = "create/file-handle-block"
+name = "file_handle_block_give"
+rva = 0x9df7c3
+bytes = "e8b8634c04"
+blake3 = "bd40f55f897538624473c0c3e8baf21a04af1b5f0195b2e045e78e7ff6832a8f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "give-call"
+list_rva = 0x78f6a10
+list_lea_rva = 0x9df7b9

@@ -1,0 +1,121 @@
+# Site table of the seam create/texture-view.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "create/texture-view"
+name = "texture_update_state_slot"
+rva = 0x501f67b
+bytes = "0f82d2000000"
+blake3 = "6a190d5b109c57a1410beacbdde80f7609750bd073ce417b6c545a4e6c03c77b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "branch-always"
+
+[[site]]
+seam = "create/texture-view"
+name = "view_update_state_slot"
+rva = 0x4ecc5e6
+bytes = "0f82e9010000"
+blake3 = "f8a569207f86274ae08e4fbe93210c5a61ccda03f6dd3652e374389375cb713f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "branch-always"
+
+[[site]]
+seam = "create/texture-view"
+name = "view_update_cube_mip_state_slot"
+rva = 0x4ecc6b6
+bytes = "0f821dffffff"
+blake3 = "b94e287525f4a2821b78bf5009a7de8b169c135ad84eb22bda1d78d93ff7d8f2"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "branch-always"
+
+[[site]]
+seam = "create/texture-view"
+name = "view_record_write_state_slot"
+rva = 0x15e6ce3
+bytes = "0f8297000000"
+blake3 = "771f797cf032bf7b1b120212e479feb2eb729df2fb8d9bc8c77af1dd1ba344e0"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "branch-always"
+
+[[site]]
+seam = "create/texture-view"
+name = "view_record_write_b_state_slot"
+rva = 0x5bdb9e3
+bytes = "0f82ac000000"
+blake3 = "6025f51a1304e55010ca2a204eca7f0ab6b674d9a16e2439843ebac9dd546f94"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "branch-always"
+
+[[site]]
+seam = "create/texture-view"
+name = "buffer_view_raw_state_slot"
+rva = 0x4ec5afd
+bytes = "0f8297000000"
+blake3 = "771f797cf032bf7b1b120212e479feb2eb729df2fb8d9bc8c77af1dd1ba344e0"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "branch-always"
+
+[[site]]
+seam = "create/texture-view"
+name = "buffer_view_typed_state_slot"
+rva = 0x4ec5c73
+bytes = "0f82a1000000"
+blake3 = "6acf6b1587f132076c1530bc4d4cdebde35cc5c62995dfab96909d350940050d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "branch-always"
+
+[[site]]
+seam = "create/texture-view"
+name = "texture_update_format_override"
+rva = 0x501f82d
+bytes = "e954feffff"
+blake3 = "a4d1aa7894e30effe01b966239ce02b9e1c2a36f76643b0e9235745d0f6df09a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "jump-retarget"
+target = 0x501f753

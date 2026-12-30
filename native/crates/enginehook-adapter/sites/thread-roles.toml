@@ -1,0 +1,152 @@
+# Site table of the seam measure/thread-roles.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "measure/thread-roles"
+name = "render"
+rva = 0x23cefe0
+bytes = "415741565657534883ec20"
+blake3 = "506598cccab4837c70cfc426f3e41a7094c21938c54c9f98664ca42b50ea6624"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "thread-entry"
+role = "render"
+end_rva = 0x23cf20a
+
+[[site]]
+seam = "measure/thread-roles"
+name = "submit"
+rva = 0x2481e90
+bytes = "415741564155415456575553"
+blake3 = "8fe52c87864b237cf47f2e11697db6ab381c38d6ada94e602efd3be6726081bf"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "thread-entry"
+role = "submit"
+end_rva = 0x2482653
+
+[[site]]
+seam = "measure/thread-roles"
+name = "recording_worker"
+rva = 0x43c4140
+bytes = "415741564155415456575553"
+blake3 = "8fe52c87864b237cf47f2e11697db6ab381c38d6ada94e602efd3be6726081bf"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "thread-entry"
+role = "record"
+end_rva = 0x43c4368
+
+[[site]]
+seam = "measure/thread-roles"
+name = "placement"
+rva = 0x2592c50
+bytes = "415741564155415456575553"
+blake3 = "8fe52c87864b237cf47f2e11697db6ab381c38d6ada94e602efd3be6726081bf"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "thread-entry"
+role = "placement"
+end_rva = 0x259344e
+
+[[site]]
+seam = "measure/thread-roles"
+name = "job_worker"
+rva = 0x221c1f0
+bytes = "415741564155415456575553"
+blake3 = "8fe52c87864b237cf47f2e11697db6ab381c38d6ada94e602efd3be6726081bf"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "thread-entry"
+role = "jobs0"
+end_rva = 0x221c3ea
+
+[[site]]
+seam = "measure/thread-roles"
+name = "audio_update"
+rva = 0x1e95040
+bytes = "415741564155415456575553"
+blake3 = "8fe52c87864b237cf47f2e11697db6ab381c38d6ada94e602efd3be6726081bf"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "thread-entry"
+role = "audio"
+end_rva = 0x1e95659
+
+[[site]]
+seam = "measure/thread-roles"
+name = "audio_mix"
+rva = 0x43adc40
+bytes = "41574156415456575553"
+blake3 = "2eda8384672ff59f5668efba0ce5a8619df846d70f398bb23868409f17272657"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "thread-entry"
+role = "audio"
+end_rva = 0x43ade30
+
+[[site]]
+seam = "measure/thread-roles"
+name = "audio_wait"
+rva = 0x25a56f0
+bytes = "564883ec20"
+blake3 = "688a4227070969424c75f0a25532a498f39eb0365a47f67325c97781706004ad"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "thread-entry"
+role = "audio"
+end_rva = 0x25a57a7
+
+[[site]]
+seam = "measure/thread-roles"
+name = "queue_id"
+rva = 0x221c22c
+bytes = "898134050000"
+blake3 = "9d5b258cbecf90763a4bd15bf0a1d3d14aa66e59f7c662a62dd3fa14ea99c812"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "queue-id-store"
+tls_slot = 0
+tls_offset = 0x534

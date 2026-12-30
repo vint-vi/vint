@@ -1,0 +1,83 @@
+# Site table of the seam submit/map-instance-refresh.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "submit/map-instance-refresh"
+name = "mark_4fcba90"
+rva = 0x4fcba90
+bytes = "4c8b05b10ea205"
+blake3 = "e3dfdd09f1967c9eb8114a716620bb25073de65e15b36aa1e7a41dafe093bc03"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "mark"
+target_rva = 0xa9ec948
+
+[[site]]
+seam = "submit/map-instance-refresh"
+name = "shift_a124e0"
+rva = 0xa124e0
+bytes = "488b8180000000"
+blake3 = "59983ccf149aeb410ac1a8a5b9b970eb0069102a9efd2f545af2012be13dd0be"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "shift"
+target_rva = 0x0
+
+[[site]]
+seam = "submit/map-instance-refresh"
+name = "shift_conditions_a124f0"
+rva = 0xa124f0
+bytes = "f6819400000001747af68094000000027471488b8910010000440fb789880000004139d1765d488b898000000089d2480fbf0c514885c9784a"
+blake3 = "cf5519fe9ba7b583f7f2b6d06e75c01a1ad63ea74403ca78ac6ef44b4b58c30b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "shift-conditions"
+target_rva = 0x0
+
+[[site]]
+seam = "submit/map-instance-refresh"
+name = "draw_dd8445"
+rva = 0xdd8445
+bytes = "e8a6200000"
+blake3 = "70034a3dd092e709e4a1bc7d97c005c68ed07b0b7d8a128b490816a463d5316e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "draw-call"
+target_rva = 0xdda4f0
+
+[[site]]
+seam = "submit/map-instance-refresh"
+name = "object_dda51c"
+rva = 0xdda51c
+bytes = "e81f0e3204"
+blake3 = "52c02ea9b71f4d2a42f9ea9514369931d8fcfb286cc6afbe3e942279ba6e771e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "object-call"
+target_rva = 0x50fb340

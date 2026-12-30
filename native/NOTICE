@@ -1,0 +1,142 @@
+EngineHook
+==========
+
+EngineHook is a project of its own: a native PC host for console titles,
+free software under the GNU General Public License, version 3 or later (see
+LICENSE).
+
+Lineage. Parts of EngineHook were originally based on Leila (published in
+the Darner repository), which descends from larp and VIctory:
+
+    VIctory -> larp -> Leila -> EngineHook
+
+Code and ideas were also adopted from ReVIctory. All of these upstream projects
+are licensed GPL-3.0-or-later.
+
+Statement of changes (GPL version 3, section 5): EngineHook began on
+2026-12-18 from the source of Leila. The files listed in docs/provenance.tsv
+as `derived` or `rewritten` have been modified by the EngineHook project since
+that date; this copy carries the changes made up to 2026-12-29.
+
+Those parts keep their authors' copyright. docs/provenance.tsv lists, per
+source file, the upstream project and path it was derived from (status
+`derived`) or that it was rewritten from (`rewritten`). A file written for
+EngineHook has no row. The attribution shrinks as derived files are rewritten: some
+files without a row replaced upstream files, and too little of the upstream text
+remains in them to match it.
+
+What EngineHook adds is the native platform backend described in
+docs/architecture.md: the portable `enginehook-core` resource book, the
+D3D12 backend, the shader decompiler, the engine adapter and the per-build
+site table. The decompiler's GFX10 instruction tables and decoding
+(crates/enginehook-decompiler/src/read/gfx10) and its writer of the DXIL file
+format (src/write/dxil/format) are derived from VIctory; the rest of it is new.
+
+The rules of the experimental NVIDIA build for single title programs, for
+reciprocals and for root-constant rows come from VODKA 0.8.1 (GPL-3.0-or-later).
+Up to version 2.1 they were ported code; since then the root-constant rows in
+crates/enginehook-d3d12/src/console/list/quad_mask.rs still are, and the others are
+written anew. The reciprocal correction and the root-constant rows were found by
+LarpCity. With thanks to both.
+
+The BCPack decoder (crates/enginehook-formats/src/bcpack.rs and bcpack/) is
+derived from Leila and ReVIctory. Its lane scheduler and BC2 reconstruction
+come through the port in Mandy (ProjectLeonida/mandy, pull request 2567,
+GPL-3.0-or-later).
+
+The XMA decoder (crates/enginehook-formats/src/xma.rs and xma/) follows
+FFmpeg's wmaprodec.c, and its tables are converted from wmaprodata.h
+(LGPL-2.1-or-later, used here under GPL-3.0-or-later).
+
+Title fixes (crates/enginehook-adapter/src/title_fixes, each switchable in the
+settings file) correct faults of the title that others found. They are adapted
+from these GPL-3.0 projects, with thanks to:
+
+    sound mixer lock      VODKA; SlyWater, LarpCity
+    fast camera turns     SASKOMANDO (SAS CNF launcher), LarpCity
+    fog in rain           VODKA
+    vehicle buffers       deebsy, vMohammad24, Kal0s-design, rinsrevenge
+    full element pool     larp-more-better, leonida
+    slow frames,
+    early start           Darner
+    menu idle             Kestrel Next
+    reflections reset     sov87, Legend, larp-more-better
+    stuck weather         lowbit (ps5-gta6-weather, GPL-3.0-only), boludoz,
+                          FIocker, sov87 (larp-weather-fix), maxdoorman,
+                          LarpRTX, larp-more-better; the story flags were
+                          found by VI-Patch (ZiZc3, TaPiOn-, idarius), whose
+                          code is not used
+    dry rain              kGierek, Enlil, VODKA; KetcappDev (MIT, see
+                          THIRD-PARTY-NOTICES.txt)
+
+Faults and ideas that others named, checked in the title and written here
+without their code, with thanks to:
+
+    the type menu idle answers with             Polka, by way of Suspect 2.3.0 and
+                                                Visix (GPL-3.0)
+    event pool, draw search, exposure wait,
+    detail points, record sets, broken halves,
+    missing part, reset pass, script end,
+    late unsubscribe                            Shiraz (GPL-3.0)
+    save wait                                   Beer (GPL-3.0), by way of Visix
+    probe grid, probe queues,
+    shadow effect, empty request                Darner, the Hustler project, by
+                                                way of Visix (GPL-3.0)
+    underwater glass                            Coroq, Victory Fidelity, by way
+                                                of Visix (GPL-3.0)
+    hair sun shadow                             LARPing Man Bad 0.8.1, by way of
+                                                Visix (GPL-3.0)
+    no model key                                Kelvaroq, Suspect 2.3.0, by way of
+                                                Visix (GPL-3.0)
+    full reflections                            sov87, by way of Visix and Bandaid
+                                                (GPL-3.0)
+    one writer for a shared descriptor table    qfv (GPL-3.0)
+    a list of pipelines with a release          Shiraz, mothercore (GPL-3.0)
+
+Screen effects that can be left out (crates/enginehook-decompiler/src/effects
+and crates/enginehook-adapter/src/screen_effects) are ported from VODKA 0.9.2
+(GPL-3.0-or-later). By its notes the program changes for the vignette, depth of
+field and heat haze are Darner's (TrustNo1, GPL-3.0), who ported them from VIda
+and from a build of VIctory-MTrv0-Ultra; the dark screen edges follow "No Dark
+Edges" of ZiZc3's VI-Patch, and the vignette while aiming follows Darner and
+VI-Patch. With thanks to all of them.
+
+AMD Anti-Lag 2 (crates/enginehook-d3d12/src/antilag.rs) follows the interface of
+AMD's Anti-Lag 2 SDK (MIT); its place in the game's tick follows VODKA 0.9.2.
+
+The stuck-weather files (weather.rs, weather_tables.rs) contain work that came
+to LarpRTX under GPL-3.0-only: those two files are under version 3 only.
+
+Third-party components and their licences are listed in
+THIRD-PARTY-NOTICES.txt.
+
+Repairs of our own code that other projects' fixes led us to, written anew here:
+
+    no barrier on the copy queue      Kestrel Next, leonida
+    a damaged save version, a held
+    save file, saves at the exit      Darner, LarpRTX, leonida, ReVIctory, VODKA
+    async results before the wait     larp
+    job batch contexts                Clancy, leonida
+    cable pipelines on RDNA 3         VIctory Bogdy, Theseus Studio
+    first bind of a pipeline, NVIDIA  Clancy, leonida, ViVIen
+    triggers by degrees, mouse        larp, dodka, jaxe, PengVIn
+    goods of a shop turned by mouse   larp, PengVIn
+    rays that were not traced         VODKA; TibixDev, iceboerg00 (larp-amd)
+    jobs of a tile's rays             PengVIn (the idea)
+    occlusion sixteen samples wide    larp-more-better (the idea)
+
+The check of the NVIDIA driver's program heap
+(crates/enginehook-d3d12/src/card_probe/shader_heap.rs) uses the setting's number,
+the interface ids and the structure sizes found by Darner and larp
+(GPL-3.0-or-later).
+
+The FSR 4 model selection (provider support checks) follows the idea of
+Hookshot and OptiScaler; no code of theirs is used.
+
+The camera flight (feature camera-bench, apps/enginehook/src/camera_bench.rs)
+speaks the port interface of VIrage (GPL-3.0-or-later), which comes from
+BenchFlight. The library itself is not part of this repository. With thanks.
+
+This repository contains source code and the data tables it needs, and no
+prebuilt program. It ships no game files; see docs/asset-policy.md. The title and its engine belong to
+their owners, and this project is not affiliated with or endorsed by them.

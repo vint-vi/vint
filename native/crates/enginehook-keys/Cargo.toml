@@ -1,0 +1,17 @@
+[package]
+name = "enginehook-keys"
+description = "Keyboard and mouse in place of the title's pad: the pad's controls by name, which key does what, the names of the keys and the keys file. No input is read here and nothing of the title is known."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+enginehook-contract.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

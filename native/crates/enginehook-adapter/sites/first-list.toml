@@ -1,0 +1,172 @@
+# Site table of the seam policy/first-list.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "policy/first-list"
+name = "queue_set_up"
+rva = 0x43c4207
+bytes = "488d1d227c8705488d2d1b788705"
+blake3 = "589b81a191cb39c3a5c110a671544f08fb96fb30ae6fba624ed7e1290a9b2e6f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions"]
+
+[site.fields]
+form = "queue-set-up"
+lock_rva = 0x9c3be30
+places_rva = 0x9c3ba30
+
+[[site]]
+seam = "policy/first-list"
+name = "take"
+rva = 0x43c42ac
+bytes = "e88f73ad00"
+blake3 = "cec2f371ba35310c8c6e31bf84bed4b891f6204778e8056765113a3a91b53c7d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "take"
+target_rva = 0x4e9b640
+recorders_rva = 0x9c3d660
+entry_kind_at = 8
+kind = 0x4e
+
+[[site]]
+seam = "policy/first-list"
+name = "take_body"
+rva = 0x43c42b1
+bytes = "8b05957b8705ffc089058d7b87053d80000000745c8b05807b87054889d948984c8b74c500ff0d747b8705e84f73ad00"
+blake3 = "d5b94a1b7398a60a10117dbfcd317414d1e6dea607ce2134f5328411f83a4412"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions"]
+
+[site.fields]
+form = "take-body"
+read_rva = 0x9c3be4c
+count_rva = 0x9c3be50
+places = 0x80
+
+[[site]]
+seam = "policy/first-list"
+name = "queue_wrap"
+rva = 0x43c4322
+bytes = "c705207b870500000000eb98"
+blake3 = "4feceab749c4dcf85238a71b4a95e60efe05dc0ac5b2d5390b4d1f50985ca8e7"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions"]
+
+[site.fields]
+form = "queue-wrap"
+read_rva = 0x9c3be4c
+
+[[site]]
+seam = "policy/first-list"
+name = "parts_wait_4a14"
+rva = 0x4a14
+bytes = "e837300300"
+blake3 = "5d24601bf2d5aa5f2e9f2c0f6681159406ed7c575686b57df38b3f12644160f7"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "parts-wait"
+target_rva = 0x37a50
+
+[[site]]
+seam = "policy/first-list"
+name = "parts_wait_4ad2"
+rva = 0x4ad2
+bytes = "e8792f0300"
+blake3 = "57ed9aac4623bb8e3f8dc571ecb5ba70bfd7122f3236f6802cace3ca6fed3fd8"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "parts-wait"
+target_rva = 0x37a50
+
+[[site]]
+seam = "policy/first-list"
+name = "parts_wait_31bf4"
+rva = 0x31bf4
+bytes = "e8575e0000"
+blake3 = "9dc1b6c8289ce9039e473d34ee7c3f8307a2a2310c305fc4964e67c311328790"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "parts-wait"
+target_rva = 0x37a50
+
+[[site]]
+seam = "policy/first-list"
+name = "parts_wait_31cb9"
+rva = 0x31cb9
+bytes = "e8925d0000"
+blake3 = "4e6d549fe39dd1335c743c28b90fed22c28eba4b9cabddda46217b4656ac06a5"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "parts-wait"
+target_rva = 0x37a50
+
+[[site]]
+seam = "policy/first-list"
+name = "inputs"
+rva = 0x43c42a7
+bytes = "75c34889d9"
+blake3 = "c33c54d79d84ab6d4b416d4329affa0a432ecc5ba4732bfb945b1005653489f8"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions"]
+
+[site.fields]
+form = "inputs"
+entries_rva = 0x9c3be60
+entry_stride = 0x30
+entry_event_at = 0x18
+globals_rva = 0x8406340
+globals_len = 0x1a4e0
+scenes_rva = 0x840a500
+scene_count_rva = 0x840a4f4
+scene_stride = 0x460
+list_a_count_at = 0x9c
+list_a_at = 0xa0
+list_b_count_at = 0xac
+list_b_at = 0xb0
+list_record = 0x18
+entity_kind_at = 0x138
+faces_rva = 0x7bdf008
+camera_rva = 0xa210d10
+buffer_0_rva = 0x8406368
+buffer_1_rva = 0x8406370
+buffer_2_rva = 0x8406410
+buffer_3_rva = 0x8406418
+buffer_4_rva = 0x8406420
+buffer_5_rva = 0x8406428
+buffer_6_rva = 0x840dcb8
+buffer_7_rva = 0x840dcc0

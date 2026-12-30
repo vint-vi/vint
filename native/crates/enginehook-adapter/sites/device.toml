@@ -1,0 +1,178 @@
+# Site table: device.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "create/device"
+name = "device_create"
+rva = 0x24785b7
+bytes = "e8c477ac03"
+blake3 = "e7fd091d95129667b40f331f4d5f5646d621c020ae9b8e685c29092257a15e99"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+role = "device"
+
+[[site]]
+seam = "create/device-staging"
+name = "device_staging"
+rva = 0x24786b9
+bytes = "e80276ac03"
+blake3 = "ead41c892d208470456c3f77ad1156bf643be3598f31f1d9197e4c0ac732c4e9"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+role = "staging"
+
+[[site]]
+seam = "create/window"
+name = "device_window_show"
+rva = 0x2478553
+bytes = "ff150fb73104"
+blake3 = "f3c8d7ab83c8da1fda4311a41aec08f740211b8775e9589829371be90704a903"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "indirect-call-trampoline"
+role = "window"
+
+[[site]]
+seam = "create/marker-block"
+name = "device_marker_block"
+rva = 0x5cabb5e
+bytes = "e8adaabdff"
+blake3 = "0f565828eff162f89d17c8587c907b106328f786caef44ada9051996e6d34105"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+role = "marker"
+
+[[site]]
+seam = "create/timestamp-array"
+name = "timer_timestamp_array"
+rva = 0x2481ac4
+bytes = "e86756b102"
+blake3 = "33a9c8b01876f0fe8d9df93dc60f7e1fb23f8d26a937e8f129f4649268d15d9f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+role = "timestamps"
+
+[[site]]
+seam = "create/update-cell"
+name = "device_update_cell"
+rva = 0x247931c
+bytes = "e8efd24003"
+blake3 = "b08e84e3da24aa43608a9664f9095f4cefdd46552eb5b2a5d79a400b4faaa0ff"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+role = "update-cell"
+
+[[site]]
+seam = "frame/update-ready"
+name = "update_ready_store"
+rva = 0x267829d
+bytes = "e8fe33ddfd"
+blake3 = "dbb369c7e36cf6adb304e1f9bdef691e15de36a0ead312e3e6b215aed8b86225"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+role = "update-ready"
+
+[[site]]
+seam = "frame/fence-wait"
+name = "fence_wait_call"
+rva = 0x4fb0abf
+bytes = "e80c000000"
+blake3 = "9e0f0a13ac408cfacf9bdb4ba516fa48f1ac13ebeba1c163991e5dcd73830311"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+role = "fence-wait"
+
+[[site]]
+seam = "create/update-initial"
+name = "device_update_initial"
+rva = 0x2479345
+bytes = "e8a63b1aff"
+blake3 = "249e1e50cd2189802c86066fe1c0fdbba77feef87de00a4938bc1024379fb36b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+role = "update-initial"
+
+[[site]]
+seam = "create/label-array"
+name = "device_label_array"
+rva = 0x2478a57
+bytes = "e8e4369202"
+blake3 = "396b8768a11083dfa98f16e3dca6018b753ade1af7f24a7a7467397bf0a8decd"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+role = "label-array"
+
+[[site]]
+seam = "present/display-mode"
+name = "display_mode_query_call"
+rva = 0x247ab19
+bytes = "e882710000"
+blake3 = "5af74dbb5f5f994333c6c7fc94d458a81c025d7686a35e24ae23afcbcedca870"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+role = "display-mode"
+query_rva = 0x2481ca0
+flag_store_rva = 0x2481cb7
+flag_rva = 0x760e660
+refresh_store_rva = 0x2481e2f
+refresh_rva = 0xa9438d4

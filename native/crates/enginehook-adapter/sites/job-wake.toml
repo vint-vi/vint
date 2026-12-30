@@ -1,0 +1,38 @@
+# Site table of the seam policy/job-worker-wake.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "policy/job-worker-wake"
+name = "worker_sleep"
+rva = 0x221c3b9
+bytes = "488b4e18e80ec1f5fd"
+blake3 = "bddffd011a2d27782c3b398063c472a01f9ca3f572024de2150e59f6895a32d8"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "sleep"
+target_rva = 0x1784d0
+
+[[site]]
+seam = "policy/job-worker-wake"
+name = "worker_wake"
+rva = 0x4da42a7
+bytes = "488b44180889d54889c1e87a1626fb"
+blake3 = "1788db58eebf79ea5bcf9de84ae81944f3fa5eb013c12ae310f344fa7e4e1bc3"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "wake"
+target_rva = 0x5930

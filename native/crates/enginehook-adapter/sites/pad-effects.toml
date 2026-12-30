@@ -1,0 +1,70 @@
+# Site table of the seam input/pad-effects.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "input/pad-effects"
+name = "send_playing"
+rva = 0x74acbf
+bytes = "e81c000000"
+blake3 = "b0e140ffff0354508e56f21c4473fabaed2d5f418fe1e8441b1e8fa4b94b9c53"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+target_rva = 0x74ace0
+
+[[site]]
+seam = "input/pad-effects"
+name = "send_stopping"
+rva = 0x74ade9
+bytes = "e8f2feffff"
+blake3 = "3fee677ac99433e44ec2546dba9bb31a9c04795a909b4028e4d401e1ec1468d4"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+target_rva = 0x74ace0
+
+[[site]]
+seam = "input/pad-effects"
+name = "send_released"
+rva = 0x56d519f
+bytes = "e83c5b07fb"
+blake3 = "319ae215e9c592f608445a240b44c25198f1ba5e3830aadeecdab0b6224ca726"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+target_rva = 0x74ace0
+
+[[site]]
+seam = "input/pad-effects"
+name = "first_pad"
+rva = 0x7a40fb
+bytes = "488d0ddedb3009"
+blake3 = "0e822b9e2548fa48195e61c6bc4f32c04913d8a2ed3ad8863e063fc573dd5edd"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "global"
+operand = 3
+instruction = 7
+global_rva = 0x9ab1ce0

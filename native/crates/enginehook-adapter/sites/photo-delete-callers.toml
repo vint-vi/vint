@@ -1,0 +1,19 @@
+# Site table: photo-delete-callers.
+
+[stack]
+entries = 0xb30
+depth = 0xf30
+beyond = 0xf34
+limit = 128
+
+[[frame]]
+script = 0x08d17348
+function = 0x256870
+
+[[frame]]
+script = 0x17ca1d94
+function = 0x2534ec
+
+[[frame]]
+script = 0x17ca1d94
+function = 0x282854

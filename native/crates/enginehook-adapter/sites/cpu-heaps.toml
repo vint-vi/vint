@@ -1,0 +1,258 @@
+# Site table of the seam create/cpu-heaps.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "create/cpu-heaps"
+name = "cpu_heap_arena_slot0"
+rva = 0x1e1d181
+bytes = "e83a2b1204"
+blake3 = "d3aecb6d894e14413f61740b8cafb03124b56040b5105f09351bcdbbb4a96087"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+arena = 0
+slot = 0
+commit = "whole"
+
+[[site]]
+seam = "create/cpu-heaps"
+name = "cpu_heap_arena_slot5"
+rva = 0x1e1d288
+bytes = "e8332a1204"
+blake3 = "9b9758448af6d97324210efd47ad2ce0065e453210acbe255ed0d78595f8872c"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+arena = 1
+slot = 5
+commit = "whole"
+
+[[site]]
+seam = "create/cpu-heaps"
+name = "cpu_heap_arena_slot4"
+rva = 0x1e1d369
+bytes = "e852291204"
+blake3 = "08fd445dfb02ade87342d94856dac82ca2e1f3d8e5a59c409cc8271a6f6c4f00"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+arena = 2
+slot = 4
+commit = "on-first-use"
+
+[[site]]
+seam = "create/cpu-heaps"
+name = "cpu_heap_arena_slot2"
+rva = 0x1e1d4d6
+bytes = "e8e5271204"
+blake3 = "bc27d128783da724cc8efe2085727c7ca207d0a5af69944c2e4bd294f08b2649"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+arena = 3
+slot = 2
+commit = "on-allocation"
+
+[[site]]
+seam = "create/cpu-heaps"
+name = "cpu_heap_console_block_skip"
+rva = 0x1e1cfb5
+bytes = "34010fb6f0"
+blake3 = "6d66e5e56253c0db549992379084fff6b92b4ced8c3a3b6c03f703bb5c2e6cd6"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "range-jmp"
+jump_to = 0x1e1d04b
+
+[[site]]
+seam = "create/cpu-heaps"
+name = "cpu_heap_teardown_0"
+rva = 0x221a948
+bytes = "ff1522915704"
+blake3 = "0b75aa523b4255c39f2bd0e228eba5d2620eb0214d325f41455de27547b5cd7a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "indirect-call-redirect"
+index = 0
+
+[[site]]
+seam = "create/cpu-heaps"
+name = "cpu_heap_teardown_1"
+rva = 0x221a970
+bytes = "ff15fa905704"
+blake3 = "3376df319d3f87b81db575f92216d77a75638c069ccfda933ce36ab95de01d93"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "indirect-call-redirect"
+index = 1
+
+[[site]]
+seam = "create/cpu-heaps"
+name = "cpu_heap_teardown_2"
+rva = 0x221a998
+bytes = "ff15d2905704"
+blake3 = "3bfa6edf9a7365a7265f95411f58f3bc7e7a51d82e9124036d07362c26865b6d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "indirect-call-redirect"
+index = 2
+
+[[site]]
+seam = "create/cpu-heaps"
+name = "cpu_heap_teardown_3"
+rva = 0x221a9c0
+bytes = "ff15aa905704"
+blake3 = "46898b3baa7e331b821766b30ed84d171a0f6a51f50ae0677612f2bfdebf4af6"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "indirect-call-redirect"
+index = 3
+
+[[site]]
+seam = "create/cpu-heaps"
+name = "cpu_heap_teardown_4"
+rva = 0x221a9e8
+bytes = "ff1582905704"
+blake3 = "10fc8d1d85207685e43f2d45fa24e432e94527ae75f93d096997994d35f4db38"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "indirect-call-redirect"
+index = 4
+
+[[site]]
+seam = "create/cpu-heaps"
+name = "cpu_heap_teardown_5"
+rva = 0x221aa10
+bytes = "ff155a905704"
+blake3 = "281c8bf20f21714daaf647889576c0607e3acad9eebb36b52fc774a18b74d9d6"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "indirect-call-redirect"
+index = 5
+
+[[site]]
+seam = "create/cpu-heaps"
+name = "cpu_heap_teardown_6"
+rva = 0x221aa38
+bytes = "ff1532905704"
+blake3 = "5172e62e707b4f710e8afb2b96282a82a46bc30d5db411106769a70071b2ba76"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "indirect-call-redirect"
+index = 6
+
+[[site]]
+seam = "create/cpu-heaps"
+name = "cpu_heap_teardown_7"
+rva = 0x221aa60
+bytes = "ff150a905704"
+blake3 = "850608aed79dfa2c3b1ea8edc8858cf4c0f16e9ab81fa79e9ba62e9d0f8ab30f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "indirect-call-redirect"
+index = 7
+
+[[site]]
+seam = "create/cpu-heaps"
+name = "cpu_heap_teardown_8"
+rva = 0x221aa8e
+bytes = "ff15dc8f5704"
+blake3 = "62f9f8cdacf63f1300af8864ba2262aae5cd6fc487922cb92189c77acfdd6f3b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "indirect-call-redirect"
+index = 8
+
+[[site]]
+seam = "create/cpu-heaps"
+name = "cpu_heap_block_state_alloc"
+rva = 0x221a65d
+bytes = "e86e00ebfe"
+blake3 = "6970f166b13827baf17bcd3398a47d631c342af51d68a4fac92e33212bcc908f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "block-alloc-call"
+alloc_rva = 0x10ca6d0
+
+[[site]]
+seam = "create/cpu-heaps"
+name = "cpu_heap_construct_slots_4_5"
+rva = 0x1e1d3e5
+bytes = "e8866defff"
+blake3 = "99a5242875af7d61199f09a2fa6d4fdf88eb75d73ecfaa00e27d9299f01c3691"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "heap-construct-call"
+construct_rva = 0x1d14170
+table_rva = 0x6187fe0
+allocate_rva = 0x4db8160

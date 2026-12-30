@@ -1,0 +1,36 @@
+# Site table of the seam frame/start.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "frame/start"
+name = "title_state"
+rva = 0x53ebfe0
+bytes = "5657534883ec20"
+blake3 = "b5f350944d522a7931d90ccf29586793029e98b63a69dbac975909953924a23d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "detour"
+
+[[site]]
+seam = "frame/start"
+name = "cap_reader"
+rva = 0x3eaf5d0
+bytes = "8b05d68ea405"
+blake3 = "7b23a8c0150e0e69929580f07e4f53edd05fbacff91953ae2b769d91ae3a84e6"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "replace"

@@ -1,0 +1,38 @@
+# Site table of the seam policy/photo-delete.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "policy/photo-delete"
+name = "first_save"
+rva = 0x28c0de2
+bytes = "e8194ffdff"
+blake3 = "c144381da632598dacccf62ddaf42642e0fe59f6d377d8da32b7f60aa2bf56f7"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+target_rva = 0x2895d00
+
+[[site]]
+seam = "policy/photo-delete"
+name = "second_save"
+rva = 0x28c0e15
+bytes = "e8e64efdff"
+blake3 = "3cf553771014b5df81a4d0eb86d0f4322c8c7ef69b1be3124e61136a22db2fcf"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+target_rva = 0x2895d00

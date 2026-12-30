@@ -1,0 +1,21 @@
+[package]
+name = "enginehook-core"
+description = "Portable resource book: one owner for every host resource a graphics backend can bind. No engine, D3D12 or HLE types."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Failure reports: the book keeps every destroy of a run, not the last few
+# seconds (`resources::RECENT_FREES`).
+diagnostics = []
+
+[dependencies]
+enginehook-contract.workspace = true
+enginehook-telemetry.workspace = true
+xxhash-rust.workspace = true
+
+[lints]
+workspace = true

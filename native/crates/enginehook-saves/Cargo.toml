@@ -1,0 +1,33 @@
+[package]
+name = "enginehook-saves"
+description = "The game's saves on the disk: the versioned store, the title's own rules for a save, copies and restore, import from another program, the phone's photos as picture files. No system-call answers and no hooks."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+enginehook-contract.workspace = true
+enginehook-host.workspace = true
+tracing.workspace = true
+xxhash-rust.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+] }
+windows-core = { workspace = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[features]
+# The stops of the store's steps, for the test program that kills itself at
+# each of them (`enginehook-hle`, the game save's kill test). Never in the product.
+crash-points = []
+
+[lints]
+workspace = true

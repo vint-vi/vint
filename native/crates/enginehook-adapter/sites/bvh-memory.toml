@@ -1,0 +1,232 @@
+# Site table of the seam create/bvh-memory.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "create/bvh-memory"
+name = "bvh_node_alloc_arena_5b1a71a"
+rva = 0x5b1a71a
+bytes = "e87118b9ff"
+blake3 = "6bd3d0b7017fcddb9d63bc103c014e905cfe0f8b9a0eb793a9e58fbac096e213"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "node-alloc-call"
+node = "arena"
+
+[[site]]
+seam = "create/bvh-memory"
+name = "bvh_node_alloc_top_level_22cb16"
+rva = 0x22cb16
+bytes = "e875f44705"
+blake3 = "47360144247536fb6725fa659ea921f81db361756bbab90d0348bd0abc3c5d11"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "node-alloc-call"
+node = "top-level"
+
+[[site]]
+seam = "create/bvh-memory"
+name = "bvh_node_alloc_bottom_level_5c0c469"
+rva = 0x5c0c469
+bytes = "e822fba9ff"
+blake3 = "01f5d6b94ba62ed8d73378ca2b525a599e34b6a66b3cb0992e00b1ebf5238a73"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "node-alloc-call"
+node = "bottom-level"
+
+[[site]]
+seam = "create/bvh-memory"
+name = "bvh_free_bfafb0"
+rva = 0xbfafb0
+bytes = "564883ec20"
+blake3 = "688a4227070969424c75f0a25532a498f39eb0365a47f67325c97781706004ad"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "free-entry"
+
+[[site]]
+seam = "create/bvh-memory"
+name = "bvh_structure_build_4ee155c"
+rva = 0x4ee155c
+bytes = "e8cf3c19fb"
+blake3 = "05bf67267f78a97e4f408669793668dfb6b74a72c0606cbc18e8561e4dc99c5d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "structure-alloc-call"
+alloc_rva = 0x75230
+
+[[site]]
+seam = "create/bvh-memory"
+name = "bvh_structure_build_503c7f2"
+rva = 0x503c7f2
+bytes = "e8398a03fb"
+blake3 = "cd180cf758324e494c8572d22e548fe75f3ed8601c556a0900b762248b12dae2"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "structure-alloc-call"
+alloc_rva = 0x75230
+
+[[site]]
+seam = "create/bvh-memory"
+name = "bvh_structure_compact_75313"
+rva = 0x75313
+bytes = "e818ffffff"
+blake3 = "10840191464c9c5a35dfd5bdf998512424cc5d7f3da17bd51d02bf2aea4ada19"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "structure-alloc-call"
+alloc_rva = 0x75230
+
+[[site]]
+seam = "create/bvh-memory"
+name = "bvh_structure_compact_29398a"
+rva = 0x29398a
+bytes = "e8a118deff"
+blake3 = "199a1b23e7cf90ac8b362b4a559f745a0669d2d40bd66b4d1798250fec237b32"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "structure-alloc-call"
+alloc_rva = 0x75230
+
+[[site]]
+seam = "create/bvh-memory"
+name = "bvh_scene_build_16efaa6"
+rva = 0x16efaa6
+bytes = "e8e58a8e03"
+blake3 = "036a87c58392e753a8be4b1c5d9f84bde7ec02bf417fc4ba7fe368f251baa9e9"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "scene-build-call"
+valid_rva = 0x4fd8590
+count_at = 0x10c
+records_at = 0x18
+record_stride = 0x70
+record_node_at = 0x18
+entities_a_at = 0x9c
+entities_b_at = 0xac
+
+[[site]]
+seam = "create/bvh-memory"
+name = "bvh_instance_writer_16efb58"
+rva = 0x16efb58
+bytes = "e8031d7f03"
+blake3 = "cb2e26d086d8ccdbaaa625e6837ba9cad35b157b55372a48aab379e68f780637"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "instance-writer-call"
+writer_rva = 0x4ee1860
+sources_at = 0x0
+entries_at = 0x10
+entries_mask = 0x3ffffff
+select_at = 0x18
+source_stride = 0x60
+source_member_at = 0x48
+source_member_shift = 24
+source_member_bits = 35
+source_address_at = 0x50
+record_count_at = 0x30
+record_descs_at = 0x38
+record_result_at = 0x0
+record_scratch_at = 0x8
+
+[[site]]
+seam = "create/bvh-memory"
+name = "bvh_instance_loop_75802"
+rva = 0x75802
+bytes = "4531ed31ed31dbc5f857c0c5fc11442440c5fc11442430"
+blake3 = "f858a3f040b1fc5dcdbe1238359e549a400d02b5ccb5283d0c7aa049fcf4a37e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "instance-loop"
+
+[[site]]
+seam = "create/bvh-memory"
+name = "bvh_instance_loop_rest_75819"
+rva = 0x75819
+bytes = "4c8b364f8b7c2e484c89f948c1e91848234e1848c1e11d74694b8d142e488d4c2430c5f877e8ed755305438b442e404489ff49c1ef3b4489f9"
+blake3 = "beeea93ba8d7dcd12a79f458d3d9877760838775cf9d5a072744f4da5aaa0f1c"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions"]
+
+[site.fields]
+form = "instance-loop-rest"
+
+[[site]]
+seam = "create/bvh-memory"
+name = "bvh_instance_loop_rest_75852"
+rva = 0x75852
+bytes = "81e7ffffff0089442460e84f7653050fb6c0c1e01809f8894424644b8b442e50488944246889d8ffc3c5fc1044243048c1e006c4c17c110404"
+blake3 = "228e1c007998e32a5ec8e341f0ac974a4722581d03d64f54ca70fd47a6db73e3"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions"]
+
+[site.fields]
+form = "instance-loop-rest"
+
+[[site]]
+seam = "create/bvh-memory"
+name = "bvh_instance_loop_end_7588b"
+rva = 0x7588b
+bytes = "c5fc10442450c4c17c114404208b461089c148ffc54983c56081e1ffffff034839cd0f8256ffffffeb26"
+blake3 = "da2e65785ffed31ddaa90f85c3429a603eec48b009689395511000b7ba3bc1d8"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions"]
+
+[site.fields]
+form = "instance-loop-end"

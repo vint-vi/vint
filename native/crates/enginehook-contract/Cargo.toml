@@ -1,0 +1,26 @@
+[package]
+name = "enginehook-contract"
+description = "The resource plan vocabulary, the named refusal, the console texture layout and the descriptor-view plan; and the base services every crate shares: the stop writer, the watchdog, the privacy filter, the durable write."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The diagnostic build turns the structured decision trace on unless
+# `ENGINEHOOK_TRACE_DECISIONS` says otherwise; a release build leaves it off.
+diagnostics = []
+# Test programs only: links `enginehook-test-card`, the barrier in front of the
+# graphics card, into everything that uses this crate. Enabled only through
+# dev-dependencies, so the product never has it (`tools/check_card.py`).
+test-card = ["dep:enginehook-test-card"]
+
+[dependencies]
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+enginehook-test-card = { workspace = true, optional = true }
+
+[lints]
+workspace = true

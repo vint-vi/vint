@@ -1,0 +1,46 @@
+# Site table of the seam create/pipeline-deferred.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "create/pipeline-deferred"
+name = "missing"
+rva = 0x32781
+bytes = "4885d27436"
+blake3 = "ee065381d59d18630a869415531084ebb2d0fdb2ca7c4f1f81f9f244a25794b2"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "missing"
+bind_rva = 0x32786
+skip_rva = 0x327bc
+applied_entry = 0x123b0
+entry_pipeline = 0x38
+context_pipeline = 0x32148
+portrait_flag = 0x126e2
+
+[[site]]
+seam = "create/pipeline-deferred"
+name = "portrait_wait"
+rva = 0x3268c
+bytes = "f39080bfe226010000"
+blake3 = "25814136ab30c1ee27a6e8cab60577e8226a9f87a74d9fc92d449c9f7a5a0ad4"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "portrait-wait"
+resume_rva = 0x32695
+requested_entry = 0x12330
+create_call_rva = 0xb5ac2b
+portrait_flag = 0x126e2

@@ -1,0 +1,16 @@
+# Site table: title-traps.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+
+[[notify]]
+name = "title-file-handle-pool-empty"
+rva = 0x15dbf6a
+bytes = "cc488d0ddead4106"
+blake3 = "a7b3f9c663e0c1bad3c42acd87265b3dbf2ccf506bbb89e23086e4e36057ac05"
+
+[notify.fields]
+pool_rva = 0x78f6a10

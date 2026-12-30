@@ -1,0 +1,121 @@
+# Site table of the seam policy/first-person.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "policy/first-person"
+name = "toggle_query"
+rva = 0x42242de
+bytes = "e8bd86f2fb"
+blake3 = "5868d526ecce1c434d9743c5e0cc31f1d4d799f274651e5e74037b506f57fb10"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-with-view"
+target_rva = 0x14c9a0
+
+[[site]]
+seam = "policy/first-person"
+name = "camera_hand_over"
+rva = 0xc6cb20
+bytes = "e88b512e00"
+blake3 = "20e1a52378b00dc4a0f791f3ae23fdc12dbab9687f580c1ba08e2290c3bd97e2"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+target_rva = 0xf51cb0
+
+[[site]]
+seam = "policy/first-person"
+name = "camera_class"
+rva = 0xc6caf5
+bytes = "8905954ac508"
+blake3 = "68ade11e62814233481589d0e6862f0a109cede81a214d89a592ee86890f9d08"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "global"
+operand = 2
+instruction = 6
+global_rva = 0x98c1590
+
+[[site]]
+seam = "policy/first-person"
+name = "camera_count"
+rva = 0xc6ca81
+bytes = "893d2d4bc508"
+blake3 = "a65a5f3398a149fa105e21c17c97729eb9ab0314e18e4d9236a30dbee7ce4e7f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "global"
+operand = 2
+instruction = 6
+global_rva = 0x98c15b4
+
+[[site]]
+seam = "policy/first-person"
+name = "director_count"
+rva = 0xc6c9a7
+bytes = "893d474bc508"
+blake3 = "4d8bb7504ef4b48564c7a6007c71653f2fc9dfc5fbffbea7bbc0a0fb2cd06558"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "global"
+operand = 2
+instruction = 6
+global_rva = 0x98c14f4
+
+[[site]]
+seam = "policy/first-person"
+name = "camera_effect"
+rva = 0x4238a7d
+bytes = "e87e408ffc"
+blake3 = "10a6ed56b79de97fd2a00ef4d40a300742ffc88576a077dddc0318f873b4987c"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+target_rva = 0xb2cb00
+
+[[site]]
+seam = "policy/first-person"
+name = "camera_manager"
+rva = 0x5073c10
+bytes = "488b05d1b09804"
+blake3 = "7a69fe838ceeec07c9595c28f01759dfd798b1c3841c2b9adc4ac2dedc2d4c5a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "global"
+operand = 3
+instruction = 7
+global_rva = 0x99fece8

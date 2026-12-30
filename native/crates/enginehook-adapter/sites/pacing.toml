@@ -1,0 +1,63 @@
+# Site table of the seam policy/frame-cap.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+
+[[site]]
+seam = "policy/frame-cap"
+name = "limiter_interval_load_apply"
+rva = 0x224359a
+bytes = "8b8610020000"
+blake3 = "84db9b01909d69d329f784c699a6406df0fce2521fafd7494f3e4ebea17b636c"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "cap-load"
+
+[[site]]
+seam = "policy/frame-cap"
+name = "limiter_interval_load_boot"
+rva = 0x1e0fc62
+bytes = "8b8710020000"
+blake3 = "a0c9b929942d51354111174e5f0bc252e80452a17dc1e5c8e754015259595ed8"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "cap-load"
+
+[[site]]
+seam = "policy/frame-cap"
+name = "timestep_rate_guard"
+rva = 0x2241fe2
+bytes = "7412e8c7a1e002"
+blake3 = "b8974c1cbfd556b9c21fa19d0b6503f6730844dbe799b9f5496d9b9c6c51f75d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "guard-skip"
+
+[[site]]
+seam = "policy/frame-cap"
+name = "timestep_rate_load"
+rva = 0x2241fe9
+bytes = "8b8010020000"
+blake3 = "434abb274e1cb84153b216c6c78d910685f73deee791e15cbb754d88546f184d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "cap-load"

@@ -1,0 +1,96 @@
+[package]
+name = "enginehook"
+description = "Command-line front end: inspect, census, convert, run."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+enginehook-host.workspace = true
+enginehook-keys.workspace = true
+enginehook-pe.workspace = true
+enginehook-loader.workspace = true
+enginehook-hle.workspace = true
+enginehook-pads.workspace = true
+enginehook-telemetry.workspace = true
+enginehook-game.workspace = true
+enginehook-seam.workspace = true
+enginehook-settings.workspace = true
+enginehook-mods.workspace = true
+enginehook-saves.workspace = true
+enginehook-text.workspace = true
+enginehook-contract.workspace = true
+enginehook-cache.workspace = true
+enginehook-adapter.workspace = true
+enginehook-d3d12.workspace = true
+enginehook-core.workspace = true
+anyhow.workspace = true
+blake3.workspace = true
+memchr.workspace = true
+tracing.workspace = true
+clap.workspace = true
+walkdir.workspace = true
+
+[dev-dependencies]
+# The software device of the tests, and the barrier in front of the card.
+enginehook-contract = { workspace = true, features = ["test-card"] }
+tempfile.workspace = true
+enginehook-d3d12 = { workspace = true, features = ["test-vendor-ags"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Ole", "Win32_UI_Controls", "Win32_UI_Shell", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_Security", "Win32_System_Threading", "Win32_System_Kernel", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus", "Win32_System_WindowsProgramming", "Wdk_System_SystemServices", "Wdk_System_Threading", "Wdk_System_SystemInformation","Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+
+[features]
+# The build flavour (docs/building.md, "Build flavours"). None: the standard
+# one, plain D3D12 on AMD cards. `amd`: the device through AMD GPU Services and
+# its shader intrinsics, with `amd_ags_x64.dll`. Each has its own shader stores.
+amd = ["enginehook-adapter/amd", "enginehook-d3d12/amd"]
+# The NVIDIA flavour, experimental: the standard one with that GPU's
+# facts (`enginehook-d3d12` `gpu_build.rs`). Never together with `amd`.
+nvidia = ["enginehook-adapter/nvidia", "enginehook-d3d12/nvidia"]
+# The Intel flavour, experimental, for Arc B (Xe2) and newer: as the NVIDIA one,
+# with that GPU's facts. Never together with `amd` or `nvidia`.
+intel = ["enginehook-adapter/intel", "enginehook-d3d12/intel"]
+diagnostics = [
+    "enginehook-host/diagnostics",
+    "enginehook-hle/diagnostics",
+    "enginehook-loader/diagnostics",
+    "enginehook-seam/diagnostics",
+    "enginehook-contract/diagnostics",
+    "enginehook-adapter/diagnostics",
+]
+# Measuring build: per-frame counters and timers (enginehook-telemetry).
+# Off in the product build, where every counter compiles to nothing.
+# `telemetry` is the partial tier: per-frame, per-list and per-pass figures,
+# and per list part the kinds of work outside the title's markers (one test
+# per command, no timestamp per draw). `telemetry-full` adds the per-draw,
+# per-execute and per-bind instruments.
+telemetry = ["enginehook-telemetry/enabled", "enginehook-d3d12/telemetry", "enginehook-adapter/telemetry", "enginehook-loader/telemetry"]
+telemetry-full = ["telemetry", "enginehook-telemetry/full", "enginehook-d3d12/telemetry-full"]
+# `telemetry` plus the walks of the address space and the heap that say who
+# holds the memory. They stop the title for a moment: never for frame times.
+telemetry-memory = ["telemetry", "enginehook-telemetry/memory"]
+# Diagnostic build: the chunk probe.
+# Class-B chunks become inaccessible after their store's place; a CPU reader
+# stops as `chunk-probe-cpu-read`, or, with `chunk-probe-continue`, is logged
+# once and resumed. Never part of the product build.
+chunk-probe = ["enginehook-adapter/chunk-probe"]
+chunk-probe-continue = ["chunk-probe", "enginehook-adapter/chunk-probe-continue"]
+# The forced load: every store's assets asked once in gameplay.
+chunk-probe-all = ["chunk-probe-continue", "enginehook-adapter/chunk-probe-all"]
+# Diagnostic build: the inputs of listed shaders, taken from the running title
+# for the replay tool. Never part of the product.
+shader-capture = ["enginehook-d3d12/shader-capture"]
+# Diagnostic build: a measuring build that loads every pipeline at boot, the
+# other side of an A/B run. Never the product.
+eager-variants = ["telemetry", "enginehook-d3d12/eager-variants"]
+# Measuring build: the title is handed to the VIrage benchmark, which flies its
+# camera route over the city. It needs
+# `mods/VIrage.asi` beside the program and never plays without it. With
+# `telemetry` for our own figures. Never the product.
+camera-bench = []
+
+[lints]
+workspace = true

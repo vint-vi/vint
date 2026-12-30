@@ -1,0 +1,443 @@
+# Site table of the seam create/interface-requests.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "create/interface-requests"
+name = "number"
+rva = 0xb59ed8
+bytes = "e8c3050000"
+blake3 = "d91fb531f28788e4c540ca61f2569ba25e3aa589d7583bff65bd8073b14ea59b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "number-call"
+target_rva = 0xb5a4a0
+
+[[site]]
+seam = "create/interface-requests"
+name = "program-depth"
+rva = 0xb59ef2
+bytes = "e8c90e0000"
+blake3 = "66f9f8dbd2c5c1f178e5adc337f0018a151b91d13a2cb7ca62b33cd2bcd10896"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "program-call"
+target_rva = 0xb5adc0
+
+[[site]]
+seam = "create/interface-requests"
+name = "program-plain"
+rva = 0xb5a17a
+bytes = "e8410c0000"
+blake3 = "6d905a50d238de67c8e7d9d1a23e90c814475b01efc42cbeca29908d9f39f388"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "program-call"
+target_rva = 0xb5adc0
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-01"
+rva = 0xb59f51
+bytes = "e83a050000"
+blake3 = "ec862ba75c32be4e96214fcfdf9119320bd27151306a854bacdedfd7e4638dcc"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-02"
+rva = 0xb59f79
+bytes = "e812050000"
+blake3 = "2d4ceed8c582dd254df9ae78343b675a413df225d89cdf651f85e00423331447"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-03"
+rva = 0xb59f9c
+bytes = "e8ef040000"
+blake3 = "c074fbc4acd34fb97ef51c8a4b4bdf4b9aee308caac778df887916a8f610277f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-04"
+rva = 0xb59fbf
+bytes = "e8cc040000"
+blake3 = "876eda0d06a368e6e38e82e1672c4082108e046f27ecb3ad82fd5d5797f47b34"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-05"
+rva = 0xb59fe8
+bytes = "e8a3040000"
+blake3 = "214bfc60b7951a12e7e9240510985e4f2e74dc5358fc80fe38d93bc512e83c52"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-06"
+rva = 0xb5a01e
+bytes = "e86d040000"
+blake3 = "34f7f86fa68fe0e1b5d6a87ecd37d5bcd46c5db554bb325e80ccd07f6708a57b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-07"
+rva = 0xb5a05d
+bytes = "e82e040000"
+blake3 = "6ec3413db5afe61100b26d22a4631b166d4be26c3ac995b7791b2ef75ef10ee9"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-08"
+rva = 0xb5a081
+bytes = "e80a040000"
+blake3 = "b946f43a63f5898061a102f3df1189f24d0662ab3639c0566de681f1d604bb7e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-09"
+rva = 0xb5a0aa
+bytes = "e8e1030000"
+blake3 = "43f05b74a29e1f8cffc739cb99eab28f2fd76c062bbd7e1b7fa7574d9007293e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-10"
+rva = 0xb5a0dd
+bytes = "e8ae030000"
+blake3 = "549d3c2c1f9accd7d33b17973a80cad5531bbe5371e67dfcbd7b3cad0a8d54e4"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-11"
+rva = 0xb5a1c1
+bytes = "e8ca020000"
+blake3 = "5ed95140f39fb5bae78f8b072652c20744362eda3dc245d5fef1911be664862e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-12"
+rva = 0xb5a1f1
+bytes = "e89a020000"
+blake3 = "b16ea586db64250191c67d2a14002e85436b5a904dbc893b5140f28f49e0bc98"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-13"
+rva = 0xb5a216
+bytes = "e875020000"
+blake3 = "1b63aef13c6205d6bb76c640136e3ebe0fcd284740a011d91a9d22fef69e39a7"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-14"
+rva = 0xb5a23b
+bytes = "e850020000"
+blake3 = "432e7d98f61caba056a1f53224e94341a3af6d7fc7cb1182115521e70a0b284a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-15"
+rva = 0xb5a260
+bytes = "e82b020000"
+blake3 = "96da5fb2488e7923d616eb86fe564e5b377eb79938c3ca96bde21ef59505f0a4"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-16"
+rva = 0xb5a285
+bytes = "e806020000"
+blake3 = "849fc8f3913a19569ea8cce132bcfd36e650c243d1840bcf6fae0d6fa5facb89"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-17"
+rva = 0xb5a2a8
+bytes = "e8e3010000"
+blake3 = "aab8a42f9326c59debae072452ab60a4455c2e4d486e6348ee9c022d5850001b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-18"
+rva = 0xb5a2cb
+bytes = "e8c0010000"
+blake3 = "e6d973e6675bbad24341b4c7069dbe8571a79e3e1059e781b2cb3e7b048f4413"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-19"
+rva = 0xb5a35e
+bytes = "e82d010000"
+blake3 = "c39ee9494efb0b5ffbd8b9b8474c24893c869b1c5582ec319fe40ac0e3b022c4"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-20"
+rva = 0xb5a388
+bytes = "e803010000"
+blake3 = "7e0adc2a9a2d59224ceb33544b293c46121c2cabade76de8bf6dfeb332e7ad53"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-21"
+rva = 0xb5a3af
+bytes = "e8dc000000"
+blake3 = "419c2f119a22de006804d5a1af149ef2fb326f6632ecbf0fd8ff643f8f2d4df0"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-22"
+rva = 0xb5a3db
+bytes = "e8b0000000"
+blake3 = "37b933b8b9a9bff56c2bd1a4947575bf386e618133619d7ba2456690cf9b7f68"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-23"
+rva = 0xb5a402
+bytes = "e889000000"
+blake3 = "820749317b959a859d7032a314fa621cb7549e9b19b7de437f4f6d021d05f752"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-24"
+rva = 0xb5a42c
+bytes = "e85f000000"
+blake3 = "f67090875a9671680c9173437f2b7872610320d00a4d02b88291080caf74c1da"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "request-25"
+rva = 0xb5a45c
+bytes = "e82f000000"
+blake3 = "afe33fdc506801453dd96b2bad322ba5c36a366a5022f9e6312b7407fcd4bd76"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-call"
+target_rva = 0xb5a490
+
+[[site]]
+seam = "create/interface-requests"
+name = "last-pass"
+rva = 0x1d4b49c
+bytes = "e89fe9e0fe"
+blake3 = "1628bc0436a384f27ce9b212dbd704993fbb08fe1dea6da2f7ee76dc8815ed4b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "last-pass-call"
+target_rva = 0xb59e40

@@ -1,0 +1,125 @@
+# Site table of the seam policy/title-settings.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "policy/title-settings"
+name = "settings_update"
+rva = 0xcab420
+bytes = "564883ec20"
+blake3 = "688a4227070969424c75f0a25532a498f39eb0365a47f67325c97781706004ad"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "update-detour"
+current = 0x848
+collection = 0x450
+wrapper_len = 0x6f8
+apply_flag = 0x2488
+deferred_flag = 0x248b
+
+[[site]]
+seam = "policy/title-settings"
+name = "settings_request"
+rva = 0x2244bf0
+bytes = "565755534883ec284889ce4881c1480800004889d7e8d60e6e0384c07561"
+blake3 = "460aeaa2ff611db52ed85acdc126faa1129d4bd64704fb8cd18d04f0101c80c4"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "request-entry"
+
+[[site]]
+seam = "policy/title-settings"
+name = "boot_graph_clear"
+rva = 0x21b8d30
+bytes = "48c7055dbb680700000000"
+blake3 = "3643ea60c7b425ceca768a26bb1b236d619abcba40c3395ea00361e5c0376ea6"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "boot-graph-clear"
+
+[[site]]
+seam = "policy/title-settings"
+name = "reset_diff"
+rva = 0x22448c0
+bytes = "8b82f8010000413b80f80100000f95010f851d0200008b8204020000"
+blake3 = "30183077760c4f2c1e9288ef7e58fff61f0563ff2bde48699fcfd7f122540efb"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "reset-diff"
+
+[[site]]
+seam = "policy/title-settings"
+name = "boot_graph_end"
+rva = 0x21b8c80
+bytes = "564883ec20"
+blake3 = "688a4227070969424c75f0a25532a498f39eb0365a47f67325c97781706004ad"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "boot-graph-end-detour"
+
+[[site]]
+seam = "policy/title-settings"
+name = "world_start_call"
+rva = 0x5bfd96a
+bytes = "e8d1761ffc"
+blake3 = "6673190381100d02992215ed9c126ba9433755999924aeacf93185e1fed137c3"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "world-start-call"
+
+[[site]]
+seam = "policy/title-settings"
+name = "world_start_store"
+rva = 0x1df5044
+bytes = "c4e27918058b1e1d04c5f81105ab913608"
+blake3 = "3577240554fbd15475e4bbd9d6593cc159d3b333e0de9f3a1b31b5b456a06d50"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "world-start-store"
+
+[[site]]
+seam = "policy/title-settings"
+name = "apply_store"
+rva = 0x224360a
+bytes = "c5fa1086d4000000c5fa1105e6abf107"
+blake3 = "c2ece5fdb8bc433a1b08c9d087d91c06f4ec1e5b3ea6e19f43d507306538acbb"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "apply-store"

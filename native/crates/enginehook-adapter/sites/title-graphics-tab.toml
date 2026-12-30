@@ -1,0 +1,173 @@
+# Site table of the seam policy/title-graphics-tab.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "policy/title-graphics-tab"
+name = "add_display_tab"
+rva = 0x23a5665
+bytes = "e826010000"
+blake3 = "e7a056a04b1d5df4aebd49b4952d4a3dcc2585a001f12c42e980bedf1310b58b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+call = "add-tab"
+callee_rva = 0x23a5790
+tab = 0x7a62ca2d
+tab_name = 0xbc098ed9
+tab_title = 0x9a46cdb1
+advanced_section = 0xe195934b
+video_section = 0x28a43c76
+ultra = 0x50a5e9c8
+custom = 0xc7506fee
+special = 0x1a2c3409
+
+[[site]]
+seam = "policy/title-graphics-tab"
+name = "text_of_a_field"
+rva = 0xc3f5fb
+bytes = "e8d08ab102"
+blake3 = "d82591b883cd73578a01dd9be030053df23cdad56eb2b22caf7c8d4a48595343"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+call = "text"
+callee_rva = 0x37580d0
+
+[[site]]
+seam = "policy/title-graphics-tab"
+name = "text_alone"
+rva = 0x375d28c
+bytes = "e83faeffff"
+blake3 = "014caea240909eff5a3509b7278b3a8fdb29a52067794153316e7467683b9ee7"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+call = "text"
+callee_rva = 0x37580d0
+
+[[site]]
+seam = "policy/title-graphics-tab"
+name = "row_changed"
+rva = 0x131d111
+bytes = "e80aa90801"
+blake3 = "f20f531f71a6bde1ba7ac6efec049d39f6e8df7c5ee99df01b6b86816d3766a5"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+call = "changed"
+callee_rva = 0x23a7a20
+
+[[site]]
+seam = "policy/title-graphics-tab"
+name = "restore_all"
+rva = 0x23a6ffc
+bytes = "e81f91f7ff"
+blake3 = "6f39cd187d02019ba09c5cf925d9efab0f6fdfd17d660912105db73bd58043ce"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+call = "restore"
+callee_rva = 0x2320120
+
+[[site]]
+seam = "policy/title-graphics-tab"
+name = "restore_one"
+rva = 0x23a7110
+bytes = "e80b90f7ff"
+blake3 = "549411487883eb1c2a9c1755ba075c4656784f5d2a74a7ba937c6a06254cde48"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+call = "restore"
+callee_rva = 0x2320120
+
+[[site]]
+seam = "policy/title-graphics-tab"
+name = "row_state"
+rva = 0x23a36d0
+bytes = "4156565753"
+blake3 = "5fd475451c47f0c5acf3fc5659256478e10ff502a00080a91812511445c5038a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "row-detour"
+title = 0x1c
+description = 0x20
+state = 0x38
+member = 0x40
+member_data = 8
+name_hash = 0x18
+value = 0x50
+
+[[site]]
+seam = "policy/title-graphics-tab"
+name = "request_thunk"
+rva = 0x22427f0
+bytes = "e9fb230000"
+blake3 = "f1b1d0d5a98aa39f7cdbb9e3ded9c5bcf83c2f742a458240f47c0a5465467073"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "request-thunk"
+request_rva = 0x2244bf0
+current = 0x848
+queued = 0xf40
+queued_flag = 0x2488
+parked = 0x1638
+parked_flag = 0x248b
+
+[[site]]
+seam = "policy/title-graphics-tab"
+name = "open_screen"
+rva = 0x23a5515
+bytes = "488935249a5005"
+blake3 = "27256909f32f56e73b80a35fca1259c0db802abf75b14d5a86aa26082d6bda73"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "screen-global"
+screen_rva = 0x78aef40
+working = 0x10
+opened_with = 0x708
+refresh = 0x1b8c
+collection = 0x450
+wrapper_len = 0x6f8

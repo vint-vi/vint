@@ -1,0 +1,22 @@
+# Site table of the seam frame/marks.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "frame/marks"
+name = "frame_mark"
+rva = 0xa1c290
+bytes = "5657534883ec30"
+blake3 = "f48b142acdb1234e1c550077a016e853968d4467db77e305b1d67f9d336d5ef3"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "detour"

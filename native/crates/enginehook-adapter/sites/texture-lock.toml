@@ -1,0 +1,22 @@
+# Site table of the seam lock/texture.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "lock/texture"
+name = "resource_unlock"
+rva = 0x4e8abe0
+bytes = "4989c8488b4910"
+blake3 = "e3a91d0ed54a32137e52c2d5aea7e10dd4e5830ca040c096cca8d33219bb0ef7"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "unlock-replace"

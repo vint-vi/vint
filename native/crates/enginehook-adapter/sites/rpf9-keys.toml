@@ -1,0 +1,50 @@
+# Site table: rpf9-keys.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[scalars]
+blob_magic = 0x4e3b9b8e
+stage1_selector = 4
+stage1_key_id = 0x10000001
+stage1_algorithm_index = 16
+
+[[window]]
+name = "stage1_iv"
+rva = 0x62fd470
+len = 16
+blake3 = "ff4b350551a68862370d68d53ee51b764a85625c901968a37b39d65a8b5ffb2b"
+
+[[window]]
+name = "input_tables"
+rva = 0x6036f30
+len = 4096
+blake3 = "f58186bcb6f3b93fe04c4b880ca5e6d61735422d805f3246bf87b74a61761cb5"
+
+[[window]]
+name = "round_tables"
+rva = 0x6037f30
+len = 16384
+blake3 = "8876b03682e4d987a0eaa854e94136ddbdf6898b86000b4a0f809f06903bb828"
+
+[[window]]
+name = "algorithms"
+rva = 0x62fe860
+len = 76
+blake3 = "699ff9220188a5b4e85c7da639ab60b34dd98541280d294daf7087233c89299c"
+
+[[window]]
+name = "key_store"
+rva = 0x66e5900
+len = 576
+blake3 = "40aebc5972f10a81982dfa82ce430a53dd29e6593834e9d62af83cadae0f8864"
+
+[[window]]
+name = "key_blobs"
+rva = 0x66e5b40
+len = 95764
+blake3 = "38a3f777cb09e383e3224c7b21514d85ec1330a055273b58a4c99376736c0656"

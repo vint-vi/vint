@@ -1,0 +1,64 @@
+# Site table of the seam policy/texture-detail.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "policy/texture-detail"
+name = "scale_call"
+rva = 0xbda5ea
+bytes = "e8a1cb8b04"
+blake3 = "8750fa23a46b115ec871a88507deade39328129d7a5c412cf492d14968018ed2"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "scale-call"
+
+[[site]]
+seam = "policy/texture-detail"
+name = "square_store"
+rva = 0x5497361
+bytes = "c5fa59c0c5fa1105bf1fc901"
+blake3 = "59192bea31bde6a6e446757f3775bfcbb9e03bb2918bf40ceaf07fe6a485b07d"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "square-store"
+
+[[site]]
+seam = "policy/texture-detail"
+name = "pair_store"
+rva = 0x5497385
+bytes = "c5f813059b1fc901"
+blake3 = "801ec83ce59b8a63d763eac4b99734d60085760e1d5fcf4744abe6ca20075d75"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "pair-store"
+
+[[site]]
+seam = "policy/texture-detail"
+name = "square_read"
+rva = 0x4dab670
+bytes = "c5fa5905b4dc3702"
+blake3 = "88467a5355f25ca99573414dfa17893f5cb39f51cd2e3aef0b87d54dc7466598"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "square-read"

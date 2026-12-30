@@ -1,0 +1,34 @@
+# Only needed to keep something elsewhere than beside enginehook.exe.
+# Copy this file to `enginehook.toml` beside it and keep the lines you need. For a
+# program in `target/`, copy it to `EngineHook-play/enginehook.toml` instead.
+# A relative path starts at the folder this file is in.
+
+[paths]
+# Your own copy of the game: the folder with game_scarlett_master.exe in it.
+# Only read. Default: `game` beside the program.
+game_dir = 'D:\Games\Game'
+
+# Everything EngineHook writes: settings, saves, cache, logs.
+# Default: `data` beside the program.
+# data_dir = 'E:\EngineHook-data'
+
+# Only the cache, for example on a faster disk. Default: `cache` in the data folder.
+# cache_dir = 'F:\EngineHook-cache'
+
+# For tests: passes of the shader translator that only make a shader cheaper, each
+# on or off. One that is not named stays as the program has it. A change translates
+# all shaders again, into a folder of its own.
+# The tunings of single shaders go by their names here too, and a change of one
+# translates only its own shaders again. `sun-march` is off unless it is turned on:
+# the fog's march through cloud starts its first reads of the way to the sun together.
+# [shaders.savings]
+# neighbours = false
+# sun-march = true
+
+# For a capture with a GPU profiler (Radeon GPU Profiler, PIX, RenderDoc): the game's
+# passes and EngineHook's own work have names in it. Costs a little CPU time; read at the start.
+# [diagnostics]
+# gpu_events = true
+# For a build with `--features diagnostics`: Direct3D's debug layer also checks on the
+# GPU what the shaders read and write. Very slow, and the driver compiles every shader again.
+# gpu_validation = true

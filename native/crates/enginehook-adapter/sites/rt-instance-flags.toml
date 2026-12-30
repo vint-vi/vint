@@ -1,0 +1,519 @@
+# Site table of the seam rt-native-dxr.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_postbuild_dest_2490412"
+rva = 0x2490412
+bytes = "4d034818448d4701"
+blake3 = "ffc56e649ec63f8727c12d2e96f23b1163b24c2cd720cd37cfe7e67469e58f24"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "postbuild-dest-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_postbuild_dest_fe5152"
+rva = 0xfe5152
+bytes = "4d034818448d4701"
+blake3 = "ffc56e649ec63f8727c12d2e96f23b1163b24c2cd720cd37cfe7e67469e58f24"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "postbuild-dest-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_scratch_base_3261883"
+rva = 0x3261883
+bytes = "488b40184889056aef1b05"
+blake3 = "876a03c537094b3dfad0fcf1e7de898fb6886fb99fa3ba662804ed6b3099cadf"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "scratch-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_vb_326ce0b"
+rva = 0x326ce0b
+bytes = "4d8b401841c1ea0a"
+blake3 = "023944a704b216d3955526ff5855845467e4fea6ab0bc11158202014e94bf736"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_ib_326ce36"
+rva = 0x326ce36
+bytes = "488b521848895110"
+blake3 = "c2a0dfcaf93c7e7c04c9158a3a9ea2d099a2b37461582d4991e6f573c7a08dd5"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_vb_4ee0493"
+rva = 0x4ee0493
+bytes = "4d8b5f1841c1ea0a"
+blake3 = "e34980beebbddb772dc5a062b71fd7e01987918aa846c7224c4bbe17e1f05904"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_ib_4ee04f4"
+rva = 0x4ee04f4
+bytes = "488b401848894610"
+blake3 = "d1b44bf1c6b858023d9001fb960a18965af335163492fe758b935ffb294c97ca"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_ib_4ee053d"
+rva = 0x4ee053d
+bytes = "488b421848894610"
+blake3 = "336646168e95fab4b81f60cad4c351c72e800670dc146c01e3dd1b92e3fd34f8"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_vb_4ee031e"
+rva = 0x4ee031e
+bytes = "4d8b5b184d895c1010"
+blake3 = "ede2818d496df10db65f5f7d65efcb983b26c1115daceacc8bed07926073947d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_vb_326b7f8"
+rva = 0x326b7f8
+bytes = "4c8b70184c8935dd241a05"
+blake3 = "0efb80c997c9c4c038c4c4bb6ba29078fc49fa9fcafe1bfd6736d08752b2db20"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_ib_326b838"
+rva = 0x326b838
+bytes = "4d8b50184c8915a5241a05"
+blake3 = "01d6cbbfa346462d3e18b1dd71f7d3cc9fcefc1c0e6f5923a15e03834756d18a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_vb_326b8e0"
+rva = 0x326b8e0
+bytes = "4c8b48184c890d25241a05"
+blake3 = "cc7ac529d2cf4f2e0ed3ce6bf3ade2c574597c4847e8754c4487e323c6a10ef0"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_ib_326b91d"
+rva = 0x326b91d
+bytes = "498b481848890df0231a05"
+blake3 = "6c444950febd70156adb4c0395bc827790518dac26341e782f57fccde38ed8c7"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_vb_552deb3"
+rva = 0x552deb3
+bytes = "4c8b59184c891d22feed02"
+blake3 = "b372339b8a49cdd67e0fa676f8fcae35f9b8783469ef4ba33db1b5b5259f066d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_ib_552def0"
+rva = 0x552def0
+bytes = "488b4218488905edfded02"
+blake3 = "f6e0fe9e29d865af622388074d9d48acc0d605ac6236a2e5f426e057629ced5e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_vb_552df8a"
+rva = 0x552df8a
+bytes = "4c8b59184c891d7bfded02"
+blake3 = "c34efadcf313790bfcc5f7062182de3bccf1f6cc44b03d04803548df578f6140"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_ib_552dfc8"
+rva = 0x552dfc8
+bytes = "488b421848890545fded02"
+blake3 = "fc6d9bd0000ca5b86c4801eade579170376e9b5bfd1074fdf67b3ef7b02848c4"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_vb_503be20"
+rva = 0x503be20
+bytes = "4d8b52184e89543910"
+blake3 = "1a66effdb1f62d98793e4874d60a7a87a3df2ea2e50427546819a402625df757"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_ib_503be72"
+rva = 0x503be72
+bytes = "4c034a184e894c3918"
+blake3 = "4a436d2706c85296fbf11bbcf29522be0f34aeea568677ee8deaa026dc29be3c"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_vb_16f169b"
+rva = 0x16f169b
+bytes = "4c034018895c2420"
+blake3 = "7cfd9a99433f243bbf784fadfd0e37fb1ea6c840df7598949a088911c6abc6cc"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_vb_5c0c3dc"
+rva = 0x5c0c3dc
+bytes = "488b4918448b4208"
+blake3 = "4bbbcae7d41288cecb964fec5c26106cf25a05334de1fc5114b0238a7cba3f78"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_ib_5c0c41a"
+rva = 0x5c0c41a
+bytes = "488b4a1848894810"
+blake3 = "6ea690bdeff23aaf9ff8529ab32f53d5a1219d2b32eb587957672e3c74be30d0"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_vb_3269914"
+rva = 0x3269914
+bytes = "4d8b49184c898c24a0000000"
+blake3 = "caba66f386268d109849e9894b854e9f78f53d10aed2aa825ab292ec47817b25"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_geometry_ib_326995a"
+rva = 0x326995a
+bytes = "498b421848898424a8000000"
+blake3 = "2c3ff713a8f300f3d26894023551c4abda12998241d66c2dfa878ef25763c140"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "geometry-gpu-va"
+old = 0x18
+new = 0x38
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_rehydrate_dest_store_293695"
+rva = 0x293695
+bytes = "4d89742420"
+blake3 = "85d7d589519858f0697d1b7b9254770aed17154c987df2e82aee1c80fd1dc3ea"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "rehydrate-dest-store"
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_rehydrate_dest_owned_retire_bfaf22"
+rva = 0xbfaf22
+bytes = "41ff90c0000000"
+blake3 = "ba62c0dc111f975582f0a5297a3de00c960abbde5fd3aa9f278064024dbfc814"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "rehydrate-dest-owned"
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_rehydrate_dest_owned_record_54937d5"
+rva = 0x54937d5
+bytes = "41ff90c0000000"
+blake3 = "ba62c0dc111f975582f0a5297a3de00c960abbde5fd3aa9f278064024dbfc814"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "rehydrate-dest-owned"
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_arena_geometry_vb_326c13e"
+rva = 0x326c13e
+bytes = "e85d903afd"
+blake3 = "518e885439bfdf859e7c5730a9ba6f5f47ed86061556a6b6483f7e5436befd34"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "arena-geometry-call"
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_arena_geometry_ib_326c180"
+rva = 0x326c180
+bytes = "e81b903afd"
+blake3 = "4fece1bedd2b59e0e8bf290448a7f483446d52bf7546254bb6dc171ea5b09b1c"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "arena-geometry-call"
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_hit_positions_deformed_bfb1f0"
+rva = 0xbfb1f0
+bytes = "e84b05afff"
+blake3 = "8793469fa6c31c5212985c7855f59a6c5e7dddd9cad8b97e08b3657370f26cd9"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "hit-positions-deformed"
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_hit_positions_strands_bfb36e"
+rva = 0xbfb36e
+bytes = "e8cd03afff"
+blake3 = "6d17a02ba7778d0cc9f28d6cb908f84950f655fabe962e6e9a3fcc2bde7cdaf1"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "hit-positions-strands"
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_hit_strand_record_4ee0ea6"
+rva = 0x4ee0ea6
+bytes = "e8e5030000"
+blake3 = "88494ed4c2225d46ecdb4326a1eb6636f9f689d814851b1099fb3cc83f768d94"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "hit-strand-record"
+first_vertex = 0x840d8f0
+
+[[site]]
+seam = "rt-native-dxr"
+name = "rt_hit_primitive_record_4ee0fae"
+rva = 0x4ee0fae
+bytes = "e8dd020000"
+blake3 = "c5a527c3f00e8c1118203f5fb7b9f99a7ee70892c6a2fdf3af74b71e1c710a2b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "hit-primitive-record"

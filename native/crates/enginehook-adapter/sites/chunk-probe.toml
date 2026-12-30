@@ -1,0 +1,458 @@
+# Site table of the seam diagnostics/chunk-probe.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_14023c3f0"
+rva = 0x23c424
+bytes = "e897b1eb04"
+blake3 = "f421efb696e04ad3494b7a686a70dadd1c9bdbd70c57dd0358412248367117ed"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x23c3f0
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_1404659b0"
+rva = 0x4659ed
+bytes = "e8ce1bc904"
+blake3 = "8b72abb4b5eb55a0e04e2770f6d21d406446405c052272c91986a2f5f5b1d004"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x4659b0
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_1404b2160"
+rva = 0x4b2194
+bytes = "e82754c404"
+blake3 = "e3dd322cad1f8909114463ab8cc6cc420221df54a54ea5dfd8b9e22961818773"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x4b2160
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_14054bca0"
+rva = 0x54bcd7
+bytes = "e8e4b8ba04"
+blake3 = "60a743f3be0513d1e7bfb39f9e8761c54c4f561f7aa551c30f7b8f08b998427e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x54bca0
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_140794690"
+rva = 0x7946c7
+bytes = "e8f42e9604"
+blake3 = "968bcf29f13e56064d609c409018005ef35fd2d56f0cdd1b8aefd99cd217f125"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x794690
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_14088aba0"
+rva = 0x88abd4
+bytes = "e8e7c98604"
+blake3 = "5fb5a4fc12136faceead6fc4cadc8df56496340cc67a76e6674a628f40ff60b0"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x88aba0
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_1409358a0"
+rva = 0x935923
+bytes = "e8981c7c04"
+blake3 = "d0e4003245ba7e1c5888e5288613cc2b788d87cde9e205a4c972d59b739199ac"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x9358a0
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_140cdf750"
+rva = 0xcdf787
+bytes = "e8347e4104"
+blake3 = "839e19485f0002a09a447addd7e64fe2dc48d9dd27532acb990a9f120b8d54bf"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0xcdf750
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_141038990"
+rva = 0x10389c4
+bytes = "e8f7eb0b04"
+blake3 = "9a8762cb66003d9e4cd952066349275e3f426c4178fbe53410a3be62ce321b2a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x1038990
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_1412e82b0"
+rva = 0x12e82e4
+bytes = "e8d7f2e003"
+blake3 = "584f3a776d4723a232943acc7954da21ae153a8b22f482356b0bf1d6492c2308"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x12e82b0
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_14157c990"
+rva = 0x157c9c4
+bytes = "e8f7abb703"
+blake3 = "ba1c8339ca9721741cee994e520c48845b4f3fc311673955077e0eff8b1c07eb"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x157c990
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_141621400"
+rva = 0x1621437
+bytes = "e88461ad03"
+blake3 = "2058ee6d9d678353820cfc26b33136ffdd825eca2f87a06881bd58dd6d700e77"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x1621400
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_141697cc0"
+rva = 0x1697cf4
+bytes = "e8c7f8a503"
+blake3 = "ee9f81461603aac0e67236a9074ef36ac0975d5b6c63b1f24b31835a5480f6ae"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x1697cc0
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_141855600"
+rva = 0x1855660
+bytes = "e85b1f8a03"
+blake3 = "c6242b2a7f030c85dfde8adabda7358f23ff9041467d8057171a35d71ea5fb0d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x1855600
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_141fca920"
+rva = 0x1fca973
+bytes = "e848cc1203"
+blake3 = "9241a4e069f0a56ba07efbb7f62cc6d4ba230d6e52c9cb287f832e5d4c740f52"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x1fca920
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_142221460"
+rva = 0x2221581
+bytes = "e83a60ed02"
+blake3 = "68ac6bde588f78403179fd6a9819426a2946e91dd2933915e448cd88925a0c5e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x2221460
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_1423c5010"
+rva = 0x23c5047
+bytes = "e87425d302"
+blake3 = "bc636179f1ad24765d566cec180a2c4d1f2c951ba70090053e379a22b88a43ca"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x23c5010
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_1423c6a90"
+rva = 0x23c6ac4
+bytes = "e8f70ad302"
+blake3 = "296f8c22d96c90ee3ef2343afd008fd1920849d8718b486e29ee3a74d48be738"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x23c6a90
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_1423cd670"
+rva = 0x23cd6a4
+bytes = "e8179fd202"
+blake3 = "c93557483c06059ebf73c5d26b38ca8513b6ecc8cd6cefe63fb90a6081f32e8b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x23cd670
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_142994aa0"
+rva = 0x2994ad7
+bytes = "e8e42a7602"
+blake3 = "fffbc98786379286c5d857822fdfe1dd92663d812b8091f3cf2a813a82dd1c67"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x2994aa0
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_142baec50"
+rva = 0x2baec84
+bytes = "e837895402"
+blake3 = "8a6fc09afd223731a3f5a00bedfee10e426b32b97b8404c2f04e32f041a656b7"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x2baec50
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_144e8b270"
+rva = 0x4e8b2af
+bytes = "e80cc32600"
+blake3 = "c418c337948858f3effd61149061846def228bd918892d71deb6ed7f35b9dd3b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x4e8b270
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_1450ea770"
+rva = 0x50ea7f3
+bytes = "e8c8cd0000"
+blake3 = "686f25f19454dab0059d39e53738573f171f2a66ea258afab1783b0c6b68009d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x50ea770
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_14582ea80"
+rva = 0x582eabb
+bytes = "e8008b8cff"
+blake3 = "492d559cab8130ceb31d82bc7da69a56dd533da8c4cf5262ef1a9cfe477db3f6"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x582ea80
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_14583ed00"
+rva = 0x583ed40
+bytes = "e87b888bff"
+blake3 = "678e7997dccb0448b67bf59332785fcf44e21cc493ea76a1b7a43d2687304847"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x583ed00
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_1458c1ac0"
+rva = 0x58c1b00
+bytes = "e8bb5a83ff"
+blake3 = "307a43e5ef4896246a1934df0d5987e548b88cb00d2103498ccea270f9669b42"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x58c1ac0
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_14591acc0"
+rva = 0x591ad00
+bytes = "e8bbc87dff"
+blake3 = "a384a606ec6b174a4aef2e9a2557e69ea3fda1e6c936356b7aa707515737b987"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x591acc0
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_145966d80"
+rva = 0x5966dc0
+bytes = "e8fb0779ff"
+blake3 = "52a329f80382d3bff1a6857d9596f2ad16beb6ba0eecce796bd009a82df9a981"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x5966d80
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_145ad02d0"
+rva = 0x5ad030a
+bytes = "e8b17262ff"
+blake3 = "8d418514637f5ab1f5fdd15674abd2d9215bd9266c1922c0dc74d07f624197d5"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x5ad02d0
+
+[[site]]
+seam = "diagnostics/chunk-probe"
+name = "store_placed_145aeb570"
+rva = 0x5aeb5ad
+bytes = "e80ec060ff"
+blake3 = "3d9333eb57b4bd2a477452711bcf022307b7badc56801856222906cece6d3f9d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "store-placed"
+place_rva = 0x5aeb570

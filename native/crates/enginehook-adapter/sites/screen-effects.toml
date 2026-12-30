@@ -1,0 +1,40 @@
+# Site table of the seam policy/screen-effects.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "policy/screen-effects"
+name = "aim_vignette_aim"
+rva = 0x496aaf
+bytes = "803df60f7007017527"
+blake3 = "7f16669988274bd92a8eba8bf88d8d9d5cfc3393356bf1aa526948865d6a9e80"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "patch"
+effect = "effect_aim_vignette"
+to = "803df60f700701eb27"
+
+[[site]]
+seam = "policy/screen-effects"
+name = "aim_vignette_fast"
+rva = 0x496b47
+bytes = "a8400f94c108d9f6c1017543"
+blake3 = "4e3565e8dadc716f4a0b399868f6ca4007a8abb2669b3040c39adb2f9257190a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "patch"
+effect = "effect_aim_vignette"
+to = "a8400f94c108d9f6c101eb43"

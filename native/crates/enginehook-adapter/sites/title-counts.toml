@@ -1,0 +1,742 @@
+# Site table of the seam measure/title-counts.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "measure/title-counts"
+name = "create_cc24a0"
+rva = 0xcc24a0
+bytes = "5657534883ec60"
+blake3 = "493c52c88c46613c0026852e1add35d01b5800a61bbfdfd5dbc0b6c09e7794be"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "phases"
+end_rva = 0xcc2514
+
+[[site]]
+seam = "measure/title-counts"
+name = "create_cc2520"
+rva = 0xcc2520
+bytes = "415741564155"
+blake3 = "3d55bbeaa91b99fa1f77dc3760e16341f2c05e8b8fa53ad4b9eae157f11b439a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "phases"
+end_rva = 0xcc2678
+
+[[site]]
+seam = "measure/title-counts"
+name = "create_1647940"
+rva = 0x1647940
+bytes = "415741564155"
+blake3 = "3d55bbeaa91b99fa1f77dc3760e16341f2c05e8b8fa53ad4b9eae157f11b439a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "phases"
+end_rva = 0x1647a0e
+
+[[site]]
+seam = "measure/title-counts"
+name = "create_1d47da0"
+rva = 0x1d47da0
+bytes = "415741564154"
+blake3 = "63b37a95c5b17c7e2f2f46752825e4c239dfe56453201087e09a2e249c6d3219"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "phases"
+end_rva = 0x1d47e3e
+
+[[site]]
+seam = "measure/title-counts"
+name = "create_1d962a0"
+rva = 0x1d962a0
+bytes = "4883ec58450fb6510d"
+blake3 = "103833d69f1507b5d53fac3892a22bbc3a4bd444f00acd7bac7b2e436f6a59e1"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "phases"
+end_rva = 0x1d962fb
+
+[[site]]
+seam = "measure/title-counts"
+name = "create_1d11a10"
+rva = 0x1d11a10
+bytes = "4157415656"
+blake3 = "d3054988057827112789262b7a10bc61c8c6ed72a3f6ef7ae7f4bfab90de3b1a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "phases"
+end_rva = 0x1d11ab7
+
+[[site]]
+seam = "measure/title-counts"
+name = "create_cbe6a0"
+rva = 0xcbe6a0
+bytes = "415741564154"
+blake3 = "63b37a95c5b17c7e2f2f46752825e4c239dfe56453201087e09a2e249c6d3219"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "phases"
+end_rva = 0xcbe761
+
+[[site]]
+seam = "measure/title-counts"
+name = "create_14a6140"
+rva = 0x14a6140
+bytes = "415741564154"
+blake3 = "63b37a95c5b17c7e2f2f46752825e4c239dfe56453201087e09a2e249c6d3219"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "phases"
+end_rva = 0x14a61eb
+
+[[site]]
+seam = "measure/title-counts"
+name = "skin_reset"
+rva = 0x8dfb70
+bytes = "5657534883ec20"
+blake3 = "b5f350944d522a7931d90ccf29586793029e98b63a69dbac975909953924a23d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "detour"
+
+[[site]]
+seam = "measure/title-counts"
+name = "skin_take"
+rva = 0x27c2090
+bytes = "4183c00f83c20f"
+blake3 = "6a7fa966ae137f1842021dcacfd54bfdeb446771229dfb676cfa0501f7b57a7f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "detour"
+
+[[site]]
+seam = "measure/title-counts"
+name = "scene_begin"
+rva = 0x16ef290
+bytes = "415741564155"
+blake3 = "3d55bbeaa91b99fa1f77dc3760e16341f2c05e8b8fa53ad4b9eae157f11b439a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "detour"
+
+[[site]]
+seam = "measure/title-counts"
+name = "moving_take"
+rva = 0x751c0
+bytes = "030d46873908"
+blake3 = "9bb89b1535de3abf0732823b393476980f6ab3259aae1c490b57aed688e40410"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "detour"
+
+[[site]]
+seam = "measure/title-counts"
+name = "sets_headroom"
+rva = 0x67e4c0
+bytes = "56574883ec28"
+blake3 = "f66cd1c11b5a3cd775838060b59ad9ad32ab5b989b885dc10615c1ae28800a22"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "detour"
+
+[[site]]
+seam = "measure/title-counts"
+name = "set_bytes"
+rva = 0x1078090
+bytes = "4156565753"
+blake3 = "5fd475451c47f0c5acf3fc5659256478e10ff502a00080a91812511445c5038a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "detour"
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_skin_first"
+rva = 0x27c20e7
+bytes = "f0440fc1056405da05"
+blake3 = "bfc608669f1402db26d72c11c6dc125fde0ded6dcc178226de81f6aa59493eac"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "skin_first"
+disp_at = 5
+target_rva = 0x8562654
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_skin_first_limit"
+rva = 0x27c20fc
+bytes = "3b154e05da05"
+blake3 = "fb57ab1fedb182584858924f70a0d5e207fb26e7996b2d7b332063d48bdfda07"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "skin_first_limit"
+disp_at = 2
+target_rva = 0x8562650
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_skin_second"
+rva = 0x27c20c1
+bytes = "f0440fc105b205da05"
+blake3 = "3e77e228b330e3181449439d57992f5b65839426b02fd2795f66b04323520b86"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "skin_second"
+disp_at = 5
+target_rva = 0x856267c
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_skin_second_limit"
+rva = 0x27c20d7
+bytes = "443b0d9a05da05"
+blake3 = "166ea4bc9ec5ab21ca0d02d28ba428f8d79eee1ec6d86279d9ef39e428061e9b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "skin_second_limit"
+disp_at = 3
+target_rva = 0x8562678
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_skin_asked"
+rva = 0x27c20a3
+bytes = "f0440105f17a0e05"
+blake3 = "821602e9d99d5a3da064ff0335119c32a73d0e8eb6fa739f9904bddf15413f1d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "skin_asked"
+disp_at = 4
+target_rva = 0x78a9b9c
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_moving_rows"
+rva = 0x751c0
+bytes = "030d46873908"
+blake3 = "9bb89b1535de3abf0732823b393476980f6ab3259aae1c490b57aed688e40410"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "moving_rows"
+disp_at = 2
+target_rva = 0x840d90c
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_moving_rows_limit"
+rva = 0x751c6
+bytes = "8b0510b63a08"
+blake3 = "e7b2a1c3a94f6d62ba2f04a8ed069020bdbed5a278037e23c53f07ce58ab5867"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "moving_rows_limit"
+disp_at = 2
+target_rva = 0x84207dc
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_moving_objects"
+rva = 0x751df
+bytes = "8b056b8a3908"
+blake3 = "f15fe9e276f2e3ce6b8038b44ee7107fcae23c4e92d956f5bab04dc78b41af02"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "moving_objects"
+disp_at = 2
+target_rva = 0x840dc50
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_moving_wide"
+rva = 0x751d8
+bytes = "803df9b53a0800"
+blake3 = "4a8d26c16d3e8918b5dff2e109bdbfdcf8c5eb8356409af902055b57692bf764"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "moving_wide"
+disp_at = 2
+target_rva = 0x84207d8
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_moving_third"
+rva = 0x751f9
+bytes = "0315558a3908"
+blake3 = "5b5c68bcc37a699c9e9811d53e776d0fc6075fcddc3078296816e30b75f71456"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "moving_third"
+disp_at = 2
+target_rva = 0x840dc54
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_moving_third_limit"
+rva = 0x751ff
+bytes = "3b15678a3908"
+blake3 = "1023e2fca1af55fc2f2e6c380caa2188c2c06d37de2dd26e130ddc6a197e5017"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "moving_third_limit"
+disp_at = 2
+target_rva = 0x840dc6c
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_hair_first"
+rva = 0x503bae2
+bytes = "030d081e3d03"
+blake3 = "2551d1071a91d54b21bd84223032713152e21b9bd6bb64a2edf30d5061fe3ef6"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "hair_first"
+disp_at = 2
+target_rva = 0x840d8f0
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_hair_first_limit"
+rva = 0x503b776
+bytes = "448b056b503e03"
+blake3 = "ab2f228f4fb0421bbe9a58dd797839941caab71b8480e088e9c48faf333041ff"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "hair_first_limit"
+disp_at = 3
+target_rva = 0x84207e8
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_hair_second"
+rva = 0x503baf4
+bytes = "0305fa1d3d03"
+blake3 = "57bf53bd5d2b3d5efaafdf5be7d9b8f64cbe2044189e3ec02b10e4747f116c2e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "hair_second"
+disp_at = 2
+target_rva = 0x840d8f4
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_hair_second_limit"
+rva = 0x503b78a
+bytes = "8b155c503e03"
+blake3 = "4e15483cc8a64ec17355423c972f9c3be60e13b2754fba01e0f7ac850bb13782"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "hair_second_limit"
+disp_at = 2
+target_rva = 0x84207ec
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_area_planned"
+rva = 0x4ee28e8
+bytes = "488b0521b25203"
+blake3 = "d28763366df8c3774d41c6d6002fef657ea82020ad51aacd654598616cfcdc0d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "area_planned"
+disp_at = 3
+target_rva = 0x840db10
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_area_end"
+rva = 0x4ee28ef
+bytes = "488b15fade5303"
+blake3 = "f2fb68f894635afed31cd63b395e18f796cd189f14bc3e0977dfa777ac5ae1a6"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "area_end"
+disp_at = 3
+target_rva = 0x84207f0
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_area_start"
+rva = 0x4ee28f6
+bytes = "482b1503df5303"
+blake3 = "b54ca101a959c2ee2bcb26fdc26ff5bcb1749752d9ab95401e812b22add3de92"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "area_start"
+disp_at = 3
+target_rva = 0x8420800
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_area_refused"
+rva = 0x4ee2943
+bytes = "488d0dd6b15203"
+blake3 = "b9eb309b6d694e4a0cec49ccc5871061d488407c39c32ac3845ca6fd35548648"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "area_refused"
+disp_at = 3
+target_rva = 0x840db20
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_area_slot"
+rva = 0x4ee293d
+bytes = "8b0565af5203"
+blake3 = "6e4e7d6089bc8b4e82ab0a978125899f7a1c0c717a71e5027e06478269a15365"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "area_slot"
+disp_at = 2
+target_rva = 0x840d8a8
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_mesh_option"
+rva = 0xd1d027
+bytes = "803d0a642e0801"
+blake3 = "03ab79f1009ed9e3ad7a1cd502082b6f5a08a86c14d5d28c44af647d53a14cdd"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "mesh_option"
+disp_at = 2
+target_rva = 0x9003438
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_mesh_made"
+rva = 0x60ebd5
+bytes = "803d6a04a80801"
+blake3 = "a48bb81e66180434db0681c860f967ad0481e99aac38a64cfb1ef0bb05e58b1e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "mesh_made"
+disp_at = 2
+target_rva = 0x908f046
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_card_geometry"
+rva = 0x472447
+bytes = "8b057b537a07"
+blake3 = "68ed30d3f5489d5d76e5c7791b1b6f82e93999ed2957a773b886eb1eff5af55c"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "card_geometry"
+disp_at = 2
+target_rva = 0x7c177c8
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_sets_used"
+rva = 0x4fd51b2
+bytes = "488d15678fc604"
+blake3 = "5f6c195cfb5cf4af6de84583134259d90703f4f7be14e82eea158d607e9e43fb"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "sets_used"
+disp_at = 3
+target_rva = 0x9c3e120
+
+[[site]]
+seam = "measure/title-counts"
+name = "fact_sets_budget"
+rva = 0x5097552
+bytes = "488d1587b18304"
+blake3 = "e4b829a5ee1c08e8ca6332428f18d157968d0fcad2ebb51a9029a509e088ad33"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "sets_budget"
+disp_at = 3
+target_rva = 0x98d26e0
+
+[[site]]
+seam = "measure/title-counts"
+name = "read_batch"
+rva = 0xf83443
+bytes = "e858846500"
+blake3 = "9a8e5928fb85866f70407951738415fec3ad95189d5244f422d310cae7eea60a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "read"
+target_rva = 0x15db8a0
+
+[[site]]
+seam = "measure/title-counts"
+name = "read_batch_walk"
+rva = 0xf84014
+bytes = "e887786500"
+blake3 = "ab7059c8e1f5cc22f9c7149c416a811f24636d8037e54d6fc5b3413ea5e920dc"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "read"
+target_rva = 0x15db8a0
+
+[[site]]
+seam = "measure/title-counts"
+name = "read_entity"
+rva = 0x1420a45
+bytes = "e856ae1b00"
+blake3 = "82e06ca9debf6ee31c1748f70f1b7c89c0a3df42c51b5767aba80cc754a4be03"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "read"
+target_rva = 0x15db8a0
+
+[[site]]
+seam = "measure/title-counts"
+name = "read_entity_walk"
+rva = 0x14212e4
+bytes = "e8b7a51b00"
+blake3 = "b6b2e87e886cc7b76632645d756d0235b9fcccfa931398df276433359fc19cc8"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "read"
+target_rva = 0x15db8a0
+
+[[site]]
+seam = "measure/title-counts"
+name = "read_other_walk"
+rva = 0x33647f4
+bytes = "e8a77027fe"
+blake3 = "aaa7c6d170801e1b098e7d0b58e124acd666974c2676dfa03c37f36fc0904af4"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "read"
+target_rva = 0x15db8a0
+
+[[site]]
+seam = "measure/title-counts"
+name = "read_bones"
+rva = 0xe46901
+bytes = "e89a4f7900"
+blake3 = "9ca6f4b824bb4dfcafc5746f858f264553adeca0e6377991ec9a6a25b2edc176"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "read"
+target_rva = 0x15db8a0
+
+[[site]]
+seam = "measure/title-counts"
+name = "read_bounds"
+rva = 0x5523a9f
+bytes = "e8fc7d0bfc"
+blake3 = "1768dbe12d258a69f9c2f9fca28e7262702b8beefe1f55c1a82c2b4becc589ff"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "read"
+target_rva = 0x15db8a0

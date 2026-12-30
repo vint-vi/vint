@@ -1,0 +1,50 @@
+# Site table of the seam policy/batch-list-fill.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "policy/batch-list-fill"
+name = "batch_list_fill_set_up"
+rva = 0x25d8888
+bytes = "4489e1c5fe6f7c2470c4e27d222566af9603c4e27d222d61af9603c4413d76c04c8d41ff488d5107c4c1f96ec04883e2f8c4e27d59c8c5f96ec0"
+blake3 = "f2c71dcb34cbd1fb851fc3ce1b026d80c54602210e9fbeeaadc481f887b9e5f6"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions"]
+
+[site.fields]
+form = "set-up"
+
+[[site]]
+seam = "policy/batch-list-fill"
+name = "batch_list_fill_loop"
+rva = 0x25d88c2
+bytes = "31c0c4e27d58c0c5f5efcfc4e1f96ed0c4e27d59d2c5edebdcc5edebd5c5edefd7c5e5efdfc4e26d37d1c4e26537d9c5e56bd2c5bdefd2c4e37d39d301"
+blake3 = "fe0be636f9a8b7a39ba017b3b2c9e194c3932ec9ab24f50359a8d07cbe1170d4"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "loop"
+
+[[site]]
+seam = "policy/batch-list-fill"
+name = "batch_list_fill_loop_end"
+rva = 0x25d88ff
+bytes = "c5e96bd3c5f970d2d8c4e27d33d2c5ed72f21fc4c26d8e04864883c0084839c275aceb0231c9"
+blake3 = "94659f44d4f7ecad6bf9e58866b2d9807f323b6aec32332c1a18d87e40633e9e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions"]
+
+[site.fields]
+form = "loop-end"

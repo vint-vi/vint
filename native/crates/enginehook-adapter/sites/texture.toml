@@ -1,0 +1,1831 @@
+# Site table of the seams create/texture and release/texture.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "create/texture"
+name = "texture_create"
+rva = 0x193de10
+bytes = "4157415641545657"
+blake3 = "4d7656420b51c8661e51149c9ceed42ce52fadaa700655eaa6c7045a8f261e1e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "create-replace"
+state_table = 0xa943ac0
+state_load = 0x193e089
+
+[[site]]
+seam = "release/texture"
+name = "texture_release"
+rva = 0x4fb0540
+bytes = "564883ec20"
+blake3 = "688a4227070969424c75f0a25532a498f39eb0365a47f67325c97781706004ad"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "release-detour"
+
+[[site]]
+seam = "create/texture"
+name = "queued_arm_direct_create"
+rva = 0x1defed0
+bytes = "4157415641554154"
+blake3 = "e1eb1ca684404cc7b0f3385d7725c2675f6f0af8917f757a7fdd72b02d6777b5"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "queued-arm-direct"
+create = 0x34beb0
+
+[[site]]
+seam = "create/texture"
+name = "lazy_create_slot_call"
+rva = 0x56f802b
+bytes = "ff9028040000"
+blake3 = "f9c7ddb9fdb927b5817df01de62514998e3c2b6883c99fac9ae429a0417baaf7"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-tripwire"
+
+[[site]]
+seam = "create/texture"
+name = "rt_init_tracker_begin"
+rva = 0x247ad64
+bytes = "e8274c8103"
+blake3 = "dde29ba4c574eddd6add512b8208f9330b122471e4996214d7759d3257d540b8"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "skip"
+resume_rva = 0x247ad69
+
+[[site]]
+seam = "create/texture"
+name = "rt_init_tracker_check"
+rva = 0x247af14
+bytes = "488b442478"
+blake3 = "0fd264002e1978915c68213141d7c60d7dbd7402c3e8ae22918ca52386fb35c5"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "skip"
+resume_rva = 0x247af3d
+
+[[site]]
+seam = "create/texture"
+name = "light_depth_slot_create_6"
+rva = 0xf7db5d
+bytes = "e8de855200"
+blake3 = "dd476c5f1e58f9c6df85503782b94b5e6759292b682042729db9e62d11832cd9"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "copied-backing-call"
+callee = 0x14a6140
+
+[[site]]
+seam = "create/texture"
+name = "light_depth_slot_create_1"
+rva = 0xf7dc34
+bytes = "e807855200"
+blake3 = "d854075106727bbe31cdeba62a0b5afb4d28c963885e921fabf3a7028f5591f2"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "copied-backing-call"
+callee = 0x14a6140
+
+[[site]]
+seam = "create/texture"
+name = "light_depth_slot_create_3"
+rva = 0xf7dd39
+bytes = "e802845200"
+blake3 = "4f72366828d73e4c814b425cff0a2c3833df791f916e721f3c34e399706920c2"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "copied-backing-call"
+callee = 0x14a6140
+
+[[site]]
+seam = "create/texture"
+name = "light_depth_rt_slot_create_6"
+rva = 0x327d541
+bytes = "e8fa8b22fe"
+blake3 = "eced6ad08b70708e49a5fdc76c93585a45568275f331608f3cf07c78387db5b5"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "backing-call"
+callee = 0x14a6140
+
+[[site]]
+seam = "create/texture"
+name = "light_depth_rt_slot_create_1"
+rva = 0x327d612
+bytes = "e8298b22fe"
+blake3 = "ef91a89e1e2534207b21614cc1ab7cbfb28fac6c1b6373cf558c739b02d91d66"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "backing-call"
+callee = 0x14a6140
+
+[[site]]
+seam = "create/texture"
+name = "light_depth_rt_slot_create_3"
+rva = 0x327d717
+bytes = "e8248a22fe"
+blake3 = "bc92fdc149bebfa1fe378322aca59767872be5479c11147d03de65742aaa6def"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "backing-call"
+callee = 0x14a6140
+
+[[site]]
+seam = "create/texture"
+name = "cpu_address_of_texture_call"
+rva = 0x291347b
+bytes = "e8c0f46b02"
+blake3 = "0e40ef5b980b25ac9e07cab60e316c27a32c28583b50b19ddc4f7a0f5909b013"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "cpu-address-readback"
+callee = 0x4fd2940
+
+[[site]]
+seam = "create/texture"
+name = "cpu_texel_descriptor_1400b4670"
+rva = 0xb46cb
+bytes = "e870e2f104"
+blake3 = "206e5e47864643c5adaa0f4b359a878d6b65edbe91ee2a092e1aaa4eaa3d7af6"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "cpu-texel-descriptor"
+computer = 0x7ed0420
+callee = 0x4fd2940
+
+[[site]]
+seam = "create/texture"
+name = "cpu_texel_descriptor_1400b46e0"
+rva = 0xb4751
+bytes = "e8eae1f104"
+blake3 = "26c3402c6bb7da95c3705ba7748698f3c0b5523720afd2cf69051126e1ec6dbf"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "cpu-texel-descriptor"
+computer = 0x7ec8960
+callee = 0x4fd2940
+
+[[site]]
+seam = "create/texture"
+name = "cpu_texel_descriptor_1400b4760"
+rva = 0xb47d2
+bytes = "e869e1f104"
+blake3 = "2e1e2d86862c421f24075e29ab1bb2f1dd2e4c213d460433015861c653facc4d"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "cpu-texel-descriptor"
+computer = 0x7ed03e0
+callee = 0x4fd2940
+
+[[site]]
+seam = "create/texture"
+name = "cpu_texel_descriptor_1401f2960"
+rva = 0x1f29d2
+bytes = "e869ffdd04"
+blake3 = "2b908ab9698fb3bd2b98791d82ff74f33674f02bde6e28be9ebcb865453d0fa1"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "cpu-texel-descriptor"
+computer = 0x7eceb60
+callee = 0x4fd2940
+
+[[site]]
+seam = "create/texture"
+name = "cpu_texel_descriptor_1402dec90"
+rva = 0x2deceb
+bytes = "e8503ccf04"
+blake3 = "d2c80e76f2447bb934faeffb87f98f37de217ec1bf91238ef416a83f63b29c01"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "cpu-texel-descriptor"
+computer = 0x7ed0440
+callee = 0x4fd2940
+
+[[site]]
+seam = "create/texture"
+name = "cpu_texel_ramp_140779da0"
+rva = 0x77a75d
+bytes = "e8de818504"
+blake3 = "d7f47d8fe6e9b4667b45291decd6fd0c648aa354ce1c3e9b8eec3c239307a1de"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "cpu-texel-call"
+callee = 0x4fd2940
+
+[[site]]
+seam = "create/texture"
+name = "ramp_linear_computer_140779da0"
+rva = 0x77a876
+bytes = "e845f31f00"
+blake3 = "dfa953a177e30f239b0129e268e73042975ab238e3d35bc6d94eff0977027874"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "linear-computer-call"
+callee = 0x979bc0
+
+[[site]]
+seam = "create/texture"
+name = "descriptor_computers_linear_142e7a650"
+rva = 0x2e7a6a8
+bytes = "448a2c0849c1e704"
+blake3 = "206c412a868522e382db2a1eabb5db2f306e2034da1fbaea2716adf37058dee3"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "linear-swizzle"
+
+[[site]]
+seam = "create/texture"
+name = "query_record_reader_141491050"
+rva = 0x1491356
+bytes = "e8e515b403"
+blake3 = "096075eae656f84df1c2839480fd348a08d7e761aec8036eb0d99c5381a4b243"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "query-record-reader"
+callee = 0x4fd2940
+computer = 0x7665d78
+computer_pitch = 0x10
+
+[[site]]
+seam = "create/texture"
+name = "query_record_create_1429260e0"
+rva = 0x2926120
+bytes = "e88bd3feff"
+blake3 = "d6a550f7da186e2f549373cf0622f616382a1535452c344aaecaebafe7770972"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "query-record-create"
+callee = 0x29134b0
+format = 50
+
+[[site]]
+seam = "create/texture"
+name = "query_record_write_end_141491050"
+rva = 0x14917a4
+bytes = "e8874a4901"
+blake3 = "32d0bf7aebe87c08a5595a9d8905c9057e026f3d80f31dd104a60a6255c8dff8"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "query-record-write-end"
+callee = 0x2926230
+state = 0x158
+texture = 0x278
+context_device = 0x8
+context_list = 0x127c8
+
+[[site]]
+seam = "create/texture"
+name = "cpu_address_query_group_call"
+rva = 0x1fe2ec5
+bytes = "e876fafe02"
+blake3 = "2dce7a426d7362d605815830f0a46822304667896058f067220cc5c0253cdd4e"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "cpu-address-readback"
+callee = 0x4fd2940
+
+[[site]]
+seam = "create/texture"
+name = "cpu_texel_descriptor_142e78200"
+rva = 0x2e78289
+bytes = "e8b2a61502"
+blake3 = "9532c65d837e369582a3a8845484b48c8776b689a079618be933f334b22cd143"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "cpu-texel-descriptor"
+computer = 0x7eca1e0
+callee = 0x4fd2940
+
+[[site]]
+seam = "create/texture"
+name = "cpu_texel_descriptor_142e782a0"
+rva = 0x2e7832b
+bytes = "e810a61502"
+blake3 = "886db91cdfa9f5acce875a4ed204563138ed82dc29d75911ae54a9cfd6216ef6"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "cpu-texel-descriptor"
+computer = 0x7ecba60
+callee = 0x4fd2940
+
+[[site]]
+seam = "create/texture"
+name = "cpu_texel_descriptor_142e78340"
+rva = 0x2e783cb
+bytes = "e870a51502"
+blake3 = "008446a57a3f57e308dd686b956751a3be2896cc5e6887ca9d3fe008bfc870f5"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "cpu-texel-descriptor"
+computer = 0x7ed0400
+callee = 0x4fd2940
+
+[[site]]
+seam = "create/texture"
+name = "cpu_texel_reader_144f41850_a"
+rva = 0x4f41a04
+bytes = "e8370f0900"
+blake3 = "c16d01d7abb4f0e395b183dabc7f98a6c0dc2cb701a580e97f2aa346e7a0b2c7"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "cpu-texel-reader-tripwire"
+callee = 0x4fd2940
+
+[[site]]
+seam = "create/texture"
+name = "cpu_texel_reader_144f41850_b"
+rva = 0x4f41a20
+bytes = "e81b0f0900"
+blake3 = "776fde02796702777ae2b2613dff74c1dcd18622324066bcb08a9a22378d9554"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "cpu-texel-reader-tripwire"
+callee = 0x4fd2940
+
+[[site]]
+seam = "create/texture"
+name = "readback_item_linear_computer_1409799e0"
+rva = 0x979ae9
+bytes = "e8d2000000"
+blake3 = "13da06a13aa93e3cfd9b0033f3d469442f86eb95ad0cc449f97e3cb00f26ee92"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "linear-computer-call"
+callee = 0x979bc0
+
+[[site]]
+seam = "create/texture"
+name = "readback_item_cpu_source_1409799e0"
+rva = 0x979b06
+bytes = "488b01ff5058"
+blake3 = "0182927526c9c966ac9dc900bfa09317fd79e48153e85d1bf0c3edeea428ea16"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "cpu-texel-source"
+
+[[site]]
+seam = "create/texture"
+name = "dstorage_page_out_cpu_address"
+rva = 0x43c4e87
+bytes = "e8b4dac000"
+blake3 = "536434b25b8fcc81263c87186173abd03ac43c59120e83164db58d087b429718"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "page-out-cpu-address-tripwire"
+callee = 0x4fd2940
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_00"
+rva = 0x1d95e53
+bytes = "e8b8d5b700"
+blake3 = "38a1b9ace6d15af00de617456a55999be1c82e3b70d6c5857ba23dee9755d87c"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_01"
+rva = 0x1d95e71
+bytes = "e89ad5b700"
+blake3 = "c74ed6a089be026a6747e6d8a0544fdad0d4880d3c6cb5ae2981758b7e9f02ca"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_02"
+rva = 0x1d95ea0
+bytes = "e86bd5b700"
+blake3 = "b6300ecb3fd1b01aea6e9c0f090c4f65677f1a18a8f6b0d998fddbf1396ba368"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_03"
+rva = 0x1d95ebe
+bytes = "e84dd5b700"
+blake3 = "8cc28d47ea28877b29c839cf8b609173a24e1106cfb9fa63185745515c216951"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_04"
+rva = 0x1d95ee3
+bytes = "e828d5b700"
+blake3 = "50260f59cbf442b1c88086b2d03764b74ae50c8122f4cd1367609576eb177cf0"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_05"
+rva = 0x1d95f01
+bytes = "e80ad5b700"
+blake3 = "a7ddc4a45dc335e2885a51d7d71a679839d07c0292105af3311122984a5e3657"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_06"
+rva = 0x1d95f26
+bytes = "e8e5d4b700"
+blake3 = "ced1a012b195c34a25703c1d892b845aa949dcc0b1d9fc78dac9658ff4718a66"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_07"
+rva = 0x1d95f44
+bytes = "e8c7d4b700"
+blake3 = "8fdbcca6cca8016837c1c781d96463b67d161f793a2770e033ab6de364f690de"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_08"
+rva = 0x1d95f69
+bytes = "e8a2d4b700"
+blake3 = "9200877ccec455dd6063a17a430ca0ab912f8dcc985a6a5728b451e6764333f8"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_09"
+rva = 0x1d95f87
+bytes = "e884d4b700"
+blake3 = "3c3c0900a2fa13ed8811e1b3bbfe6ae99ade4eb0fe8e400d924673187b3e4511"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_10"
+rva = 0x1d95fac
+bytes = "e85fd4b700"
+blake3 = "2e701ca6cd5497dc2c55a3d39a154f7152b2d27367a74b33880b998bbecddc09"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_11"
+rva = 0x1d95fca
+bytes = "e841d4b700"
+blake3 = "4fb760b994ff60aefbaa4b9be680f0943459ee5937fb4856534f49c7dc16216c"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_12"
+rva = 0x1d95fef
+bytes = "e81cd4b700"
+blake3 = "55fa874a818c93a0f795c3a015bd4939c3e8669311bfe940dd26c6018473a5fb"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_13"
+rva = 0x1d9600d
+bytes = "e8fed3b700"
+blake3 = "3e271fe462f2b828e9687b49d3e0c8035cf03ce329dda36d8bad16c6b2b79ebe"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_14"
+rva = 0x1d96032
+bytes = "e8d9d3b700"
+blake3 = "b317cd33036de86a4aeb3c8e1a7905eb4edad0b697b572a3051aeb0d02035c02"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_15"
+rva = 0x1d96050
+bytes = "e8bbd3b700"
+blake3 = "23c40128d3623571856f652f314b67dd7cc4c3052682f8631ed69eebb11b2ad6"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_16"
+rva = 0x1d96075
+bytes = "e896d3b700"
+blake3 = "c2284b213df824b4ac3845ce73879614e9cac9ca09e8b9ba9cf40e9c59c1cfb6"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_17"
+rva = 0x1d96093
+bytes = "e878d3b700"
+blake3 = "9472d78e08b7400fc1fa57d1baf6198a181f9b6b9de2249527d8f92db0d72048"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_18"
+rva = 0x1d960b8
+bytes = "e853d3b700"
+blake3 = "4ccea58a136e83d0649d4e74b7d8c89d83dc2076a23450ba2aa43420924b74b8"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_19"
+rva = 0x1d960d6
+bytes = "e835d3b700"
+blake3 = "e9efb970c9de956fbf3b1b4f2396f0f612d30d38001e96f956f5eb09162466f1"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_20"
+rva = 0x1d960fb
+bytes = "e810d3b700"
+blake3 = "1d56d21afd64700a90f4c0c6f16e485832589257266759f731eaca314581e6a8"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_21"
+rva = 0x1d96119
+bytes = "e8f2d2b700"
+blake3 = "d50cc57930cc79838786d35a1c5c98a44fb09f157cd4325629ab76b0e73e794b"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_22"
+rva = 0x1d9613e
+bytes = "e8cdd2b700"
+blake3 = "06ba7655c809ddc583a0c55f0725d9850391c7f3a6e48f69e612f738bbf25d91"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "create/texture"
+name = "gpu_slot_read_create_23"
+rva = 0x1d9615c
+bytes = "e8afd2b700"
+blake3 = "ca3e66e42058ad51fa9416d8848519302c8efd5560fbf937e08c0528571ecf4d"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-create"
+callee = 0x2913410
+
+[[site]]
+seam = "release/texture"
+name = "release_ds_backing_free"
+rva = 0x4fb04f0
+bytes = "e84b240200"
+blake3 = "b5a6dbd96589e71e89e97ac70ed92195214289bf40ad695ae495205ee0dbe0cf"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "skip"
+resume_rva = 0x4fb0506
+
+[[site]]
+seam = "create/texture"
+name = "readback_slot_gate_call"
+rva = 0x84a885
+bytes = "e836000000"
+blake3 = "0fc656c783555f3bcb9a11d4623b12c3ba64d39d5706e23d4c1cd7f784039709"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "readiness-gate"
+callee = 0x84a8c0
+states = 0xa922988
+slots = 5
+state_stride = 12
+object_a = 0x76b4250
+object_b = 0x76b42f0
+object_stride = 0x20
+groups = 0xa91d450
+group_stride = 0xf0
+group_object_stride = 0x30
+group_count = 0xa91d3ac
+groups_most = 3
+slot_flags = 0xa91d72c
+slot_flag_mask = 8
+
+[[site]]
+seam = "create/texture"
+name = "bink_plane_create_143a16b40"
+rva = 0x3a16e36
+bytes = "e825e07e01"
+blake3 = "e96211f9259ff19c048dab18242a5415fd1e5e06c0183526347f0a856b243f29"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "plane-call"
+callee = 0x5204e60
+
+[[site]]
+seam = "create/texture"
+name = "bink_plane_create_141bc2de0"
+rva = 0x1bc32dd
+bytes = "e87e1b6403"
+blake3 = "348a45171101e21f155bdc44326977efbb60e7d69d7b2a38a63f3ca0c2a22d83"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "plane-call"
+callee = 0x5204e60
+
+[[site]]
+seam = "create/texture"
+name = "bink_plane_create_141850650"
+rva = 0x1850a4a
+bytes = "e811449b03"
+blake3 = "394b37fe7d51c82fc629806da646c12598e818c1718d2d52bc88f072ba74b639"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "plane-call"
+callee = 0x5204e60
+
+[[site]]
+seam = "create/texture"
+name = "bink_frame_ready_1402ef0e0"
+rva = 0x2ef35d
+bytes = "e8defd0305"
+blake3 = "aec515635303adce540ea6c4cff7f1b0ebc30acd3ed8d74298fbb864129e4499"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "frame-ready"
+callee = 0x532f140
+busy = 0x198
+state = 0x1c4
+ready_state = 9
+sets = 0x58
+frame = 0x6c
+present = 0x78
+set_stride = 0x50
+plane_stride = 0x10
+records = 0x160
+planes = 5
+handle = 0x50
+
+[[site]]
+seam = "create/texture"
+name = "fresh_target_create_14260c730"
+rva = 0x260c937
+bytes = "e82485bf02"
+blake3 = "2958094732afd4ae084cc454d20c50574748bbc81ccbff8f74ffb52e45562fa1"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "backing-call"
+callee = 0x5204e60
+
+[[site]]
+seam = "create/texture"
+name = "default_target_create_142608bc0"
+rva = 0x2608c69
+bytes = "e8f2c1bf02"
+blake3 = "62c18f7e17b77a12fce2e32f9eda764d01ab515a956dbaee6202cf142446ad8f"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "backing-call"
+callee = 0x5204e60
+
+[[site]]
+seam = "create/texture"
+name = "composited_target_create_1429885c0"
+rva = 0x298868f
+bytes = "e8ccc78702"
+blake3 = "e737803697e8a0ee72c4110266b8a444a85dae02f81ac39be43cd378ab1fd024"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "gpu-copied-call"
+callee = 0x5204e60
+
+[[site]]
+seam = "create/texture"
+name = "pool_target_create_145cb56a0"
+rva = 0x5cb575d
+bytes = "e83ecd00fb"
+blake3 = "eabae241cceb2a503b8c4c9756e16716704d3682c7d06d578fbd2e026deb764c"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "backing-call"
+callee = 0xcc24a0
+
+[[site]]
+seam = "create/texture"
+name = "hdr_bank_target_create_145b67c80"
+rva = 0x5b67e65
+bytes = "e836a615fb"
+blake3 = "cff891fde5487c284b23f778714090a6d31bf904c649d8d1b9107a40f0f082e0"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "backing-call"
+callee = 0xcc24a0
+
+[[site]]
+seam = "create/texture"
+name = "bink_decode_gate_async_1"
+rva = 0x2ef265
+bytes = "ff15654f4a06"
+blake3 = "bd015bd0715f2ec998ac9dd3be0907ddbdbf47f3bcaf0e7281c75b8d8eda5c3d"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "decode-gate"
+import = 0x67941d0
+call = "async-multi"
+
+[[site]]
+seam = "create/texture"
+name = "bink_decode_gate_do_frame"
+rva = 0x2ef309
+bytes = "ff15b94e4a06"
+blake3 = "0f3078e3165d873ee9eb20cea63a73b49133d1e04f8ad2063c89b583182d6386"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "decode-gate"
+import = 0x67941c8
+call = "do-frame"
+
+[[site]]
+seam = "create/texture"
+name = "bink_decode_gate_async_2"
+rva = 0x2ef3be
+bytes = "ff150c4e4a06"
+blake3 = "53d99ddde5c9949db0b3b217d7aa5d60d7062a7ef1e3c663e922227e8ba2ad9f"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "decode-gate"
+import = 0x67941d0
+call = "async-multi"
+
+[[site]]
+seam = "create/texture"
+name = "bink_decode_gate_catch_up_loop"
+rva = 0x2ef1ca
+bytes = "4c8b35ff4f4a06"
+blake3 = "770fbfbebabb5a4cce6e8b3f5962d09c94354374f596b76767f0650c240e7ad5"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "decode-gate"
+import = 0x67941d0
+call = "async-multi"
+
+[[site]]
+seam = "create/texture"
+name = "bink_decode_gate_seek_loop"
+rva = 0x2ef293
+bytes = "4c8b3d364f4a06"
+blake3 = "7968ab76ba34461057053e42b822e34610c5406ce0ba31ab52f2927318255a79"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "decode-gate"
+import = 0x67941d0
+call = "async-multi"
+
+[[site]]
+seam = "create/texture"
+name = "cpu_written_light_grid_145d5dea0"
+rva = 0x5d5df1d
+bytes = "e83e6f4aff"
+blake3 = "e70289ba4c863427ca35ed81e9cd980c8dc8dd03135061b2b687511ac712d4df"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "cpu-written-call"
+callee = 0x5204e60
+
+[[site]]
+seam = "create/texture"
+name = "tiled_lighting_depth_create_141edb000"
+rva = 0x1edb9a9
+bytes = "e8f2a8ebff"
+blake3 = "9caf32ebedee98bb4c640ca1452ea796a79c1b004c6fce8b79b6158c6e5983fd"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "whole-write-call"
+callee = 0x1d962a0
+
+[[site]]
+seam = "create/texture"
+name = "tiled_lighting_class_create_140cd0da0"
+rva = 0xcd17b7
+bytes = "e8e44a0c01"
+blake3 = "9862ab657bfbd3a76fd9d0dbc20ec36641ed46e746fbb2f6be6be61670a8670e"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "held-call"
+callee = 0x1d962a0
+
+[[site]]
+seam = "create/texture"
+name = "output_depth_create_141df8700"
+rva = 0x1df9a8a
+bytes = "e811c8f9ff"
+blake3 = "f4d0c429c7f91815ef99d247a686e036e3a846419e4b86f75d18ea7f5206f7aa"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "output-depth-call"
+callee = 0x1d962a0
+
+[[site]]
+seam = "create/texture"
+name = "exposure_create_145cd57b0_a"
+rva = 0x5cd5864
+bytes = "e837ccfefa"
+blake3 = "130139f6e89989affc50c2c52df87e05af2eacab10b29f7c087073fb16055c15"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "latest-readback-create"
+callee = 0xcc24a0
+class = 2
+bind = 0x100
+
+[[site]]
+seam = "create/texture"
+name = "exposure_create_145cd57b0_b"
+rva = 0x5cd58c9
+bytes = "e8d2cbfefa"
+blake3 = "0936858cd5bc8b3bdc25adb83049e991c7090189b4e2d8b5e61188c98070f0a6"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "latest-readback-create"
+callee = 0xcc24a0
+class = 2
+bind = 0x100
+
+[[site]]
+seam = "create/texture"
+name = "exposure_pairs_145bca590"
+rva = 0x5bca590
+bytes = "4156565753"
+blake3 = "5fd475451c47f0c5acf3fc5659256478e10ff502a00080a91812511445c5038a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "latest-readback-pairs"
+pair_first = 0xc8
+pair_stride = 0x20
+pairs = 4
+staging = 0x8
+
+[[site]]
+seam = "create/texture"
+name = "mask_create_141ec4860_a"
+rva = 0x1ec565f
+bytes = "e83ccedffe"
+blake3 = "56f87535649e37f9a5174e4b65cfadbdc03b4b0d83b7a08b6ff3323dad3d5683"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "staged-readback-create"
+callee = 0xcc24a0
+class = 2
+bind = 0x100
+staged_class = 0
+
+[[site]]
+seam = "create/texture"
+name = "mask_create_141ec4860_b"
+rva = 0x1ec56d3
+bytes = "e8c8cddffe"
+blake3 = "58e32b3248a942fd5a7686bf150ef0ad16ae5c5b98ddc8baf319a2a9bbe86c0a"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "staged-readback-create"
+callee = 0xcc24a0
+class = 2
+bind = 0x100
+staged_class = 0
+
+[[site]]
+seam = "create/texture"
+name = "mask_pairing_141ec4860_a"
+rva = 0x1ec5676
+bytes = "e8854fd003"
+blake3 = "f0259ead9c6e5aa2a4fd56027cb414f33cd56755b1b3874f6edafb272e5463cc"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "staged-readback-pairing"
+callee = 0x5bca600
+staging = 0x8
+
+[[site]]
+seam = "create/texture"
+name = "mask_pairing_141ec4860_b"
+rva = 0x1ec56ea
+bytes = "e8114fd003"
+blake3 = "d5b640c3971d9561038f0fc2c29f6d80f473a07acee721b42b5e7efa6c7ed458"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "staged-readback-pairing"
+callee = 0x5bca600
+staging = 0x8
+
+[[site]]
+seam = "create/texture"
+name = "mask_create_145781010"
+rva = 0x578108c
+bytes = "e80f1454fb"
+blake3 = "27988a8e736e503d462ee67cae36a7f3cee5fb5b3669dc6a847a7a301a4295fa"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "staged-readback-create"
+callee = 0xcc24a0
+class = 2
+bind = 0x100
+staged_class = 0
+
+[[site]]
+seam = "create/texture"
+name = "mask_pairing_145780c90"
+rva = 0x5780f8a
+bytes = "e871964400"
+blake3 = "8495ce1d6d5a7092123c313ff562dc6e404ce27c030bc71d87a171102dbd9799"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "staged-readback-pairing"
+callee = 0x5bca600
+staging = 0x8
+
+[[site]]
+seam = "create/texture"
+name = "slot_write_end_142625ee0_x"
+rva = 0x2626141
+bytes = "4589bc1d68020000"
+blake3 = "e83cc7d3cce179562d0aa212a84e8bffc3f3fb15095135098c30677dde0d550a"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-write-end"
+context = 6
+state = 0x30
+detail = 0x18
+context_device = 0x8
+context_kind = 0x12295
+context_list = 0x127c8
+context_list_kind0 = 0x12348
+
+[[site]]
+seam = "create/texture"
+name = "slot_write_end_142625ee0_z"
+rva = 0x26262bc
+bytes = "4589a41d90040000"
+blake3 = "0e9c4eba3f7553eb62486d16fab22b2def7f1218107bce3684f33c6a992c8034"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-write-end"
+context = 6
+state = 0x30
+detail = 0x18
+context_device = 0x8
+context_kind = 0x12295
+context_list = 0x127c8
+context_list_kind0 = 0x12348
+
+[[site]]
+seam = "create/texture"
+name = "slot_write_end_140ba1240"
+rva = 0xba138b
+bytes = "c7463001000000"
+blake3 = "11b76a49b168455ba60b745b176af839072e2b92e0f564630c978a3af59654f7"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-write-end"
+context = 7
+state = 0x30
+detail = 0x18
+context_device = 0x8
+context_kind = 0x12295
+context_list = 0x127c8
+context_list_kind0 = 0x12348
+
+[[site]]
+seam = "create/texture"
+name = "slot_clear_end_object_a"
+rva = 0x501065
+bytes = "e806549904"
+blake3 = "9656f15e75d989bbe1216aeb6efbe3d755f28426c9d0c21948e03a94be46b839"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-clear-end"
+callee = 0x4e96470
+context_kind = 0x12295
+context_list = 0x127c8
+context_tracking = 0x1220c
+
+[[site]]
+seam = "create/texture"
+name = "slot_clear_end_object_b"
+rva = 0x5010f4
+bytes = "e877539904"
+blake3 = "0b5d6cb25cff26f29fa19ec02fd95d647081437dd310ecf746e3421209d12375"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-clear-end"
+callee = 0x4e96470
+context_kind = 0x12295
+context_list = 0x127c8
+context_tracking = 0x1220c
+
+[[site]]
+seam = "create/texture"
+name = "slot_readback_gate_call"
+rva = 0x8de463
+bytes = "e8086b6d01"
+blake3 = "1209fd816b941562c2ed08f637f4d4c2c236119dd42fef76a0852e0a96dbf110"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-readback-gate"
+callee = 0x1fb4f70
+index = 0x7b99a38
+slots = 3
+read_ahead = 1
+state = 0x30
+slot_object_0 = 0x7b996b0
+slot_stride_0 = 0x40
+slot_object_1 = 0x7b99770
+slot_stride_1 = 0x78
+slot_object_2 = 0x7b997a8
+slot_stride_2 = 0x78
+slot_object_3 = 0x7b998d8
+slot_stride_3 = 0x40
+
+[[site]]
+seam = "create/texture"
+name = "slot_clear_end_group"
+rva = 0x2e79ea1
+bytes = "e8cac50102"
+blake3 = "8a44bbee92a1492ad9f74514cebc86d6243b44d65650793bc4f2830a2d61f08f"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "slot-clear-end"
+callee = 0x4e96470
+context_kind = 0x12295
+context_list = 0x127c8
+context_tracking = 0x1220c
+
+[[site]]
+seam = "create/texture"
+name = "writer_end_pair_mode1"
+rva = 0x5012bc
+bytes = "e87f030000"
+blake3 = "5535c54f390b787d11d048af6be1cca3d92c5c3d75258f0d01a4ad7c3372d985"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "read-state-writer"
+callee = 0x501640
+
+[[site]]
+seam = "create/texture"
+name = "writer_end_query_job"
+rva = 0x2e7a2a3
+bytes = "e8987368fd"
+blake3 = "0819036b26226258d7a75d167eb2324209ada326bf4760cbf96a6130e83de430"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "read-state-writer"
+callee = 0x501640
+
+[[site]]
+seam = "create/texture"
+name = "group_dispatch_end"
+rva = 0x2e79f37
+bytes = "e8c4c9feff"
+blake3 = "a74b75e7ccdddeb39d794a5113b1ce6703d376e1c8e4ed491fac16b2b89c3b36"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "group-dispatch-end"
+callee = 0x2e66900
+
+[[site]]
+seam = "create/texture"
+name = "non_writer_first_use_resolve"
+rva = 0x2a4389
+bytes = "e8f20b1d02"
+blake3 = "bfe65e4ee96ce1f4889c431ba26ee4fe1ad85b26189ca940b993e588bf484e40"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "non-writer-scope"
+scope = "first-use-resolve"
+callee = 0x2474f80
+
+[[site]]
+seam = "create/texture"
+name = "non_writer_async_section_end"
+rva = 0x53d5eb3
+bytes = "e898c23ffb"
+blake3 = "dac1e24f34a03a9cfc6fcf128350553d1262516445c4177e8a1c2bf3e0ca7b48"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "non-writer-scope"
+scope = "async-section-end"
+callee = 0x7d2150
+
+[[site]]
+seam = "create/texture"
+name = "photo_target_create_142627ae0"
+rva = 0x2627be3
+bytes = "e8b8a869fe"
+blake3 = "1374e3bf17ba9da6a92774007570c23de5654d9252d925078ed3561802c32533"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "backing-call"
+callee = 0xcc24a0
+
+[[site]]
+seam = "create/texture"
+name = "photo_item_142627750"
+rva = 0x262775f
+bytes = "e8fc4c6803"
+blake3 = "cd2f77baf4392984f5522c81c9bf1bbbfcccc0c2fd48d8b92aa975f62eaf08d6"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "photo-item"
+callee = 0x5cac460
+
+[[site]]
+seam = "create/texture"
+name = "photo_copy_142627750"
+rva = 0x26277b4
+bytes = "e9971e35fe"
+blake3 = "d7e5345e5296f1c1c16d64373d15974b0a504c2af1af9a9a51e729153ace4730"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "photo-copy"
+callee = 0x979650
+request = 0x4dbce00
+state = 0x118
+flush = 0x4e34010
+batch = 0x12780
+context_kind = 0x12295
+context_list = 0x127c8
+context_tracking = 0x1220c
+
+[[site]]
+seam = "create/texture"
+name = "photo_read_142627890"
+rva = 0x2627941
+bytes = "e96af2ac02"
+blake3 = "b47e3163ec6d60797f3f14705ff28d0a5441fc96ab3afdc16b204534acf5bba6"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "photo-read"
+callee = 0x50f6bb0
+item = 0x76b8e90
+
+[[site]]
+seam = "create/texture"
+name = "picture_item_145719d80"
+rva = 0x5719e16
+bytes = "e845265900"
+blake3 = "97f548d3c51dc4c1e07765d29340b16ecaddea65612cda3ddca843d491371f37"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "photo-item"
+callee = 0x5cac460
+
+[[site]]
+seam = "create/texture"
+name = "picture_copy_145719d80"
+rva = 0x5719e70
+bytes = "e8dbf725fb"
+blake3 = "39fa754903ab091cc25aedd6d3ba7350ce858bc59337d61622babcd49f2dc4ec"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "photo-copy"
+callee = 0x979650
+request = 0x4dbce00
+state = 0x118
+flush = 0x4e34010
+batch = 0x12780
+context_kind = 0x12295
+context_list = 0x127c8
+context_tracking = 0x1220c
+
+[[site]]
+seam = "create/texture"
+name = "picture_read_140e13020"
+rva = 0xe1311a
+bytes = "e9913a2e04"
+blake3 = "4d2b074d563dcf62536824bf4036159e6e49f441599dd3343a509bd1c0d49d78"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "photo-read"
+callee = 0x50f6bb0
+job_item = 0x88
+
+[[site]]
+seam = "create/texture"
+name = "decoded_picture_png_14274c8f0"
+rva = 0x274cb50
+bytes = "4889faff5020"
+blake3 = "b1f4e21f2fc951d1ce71d82e30556486a9d9af9ae5156deb3d9eb23aeeceba87"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "linear-image"
+
+[[site]]
+seam = "create/texture"
+name = "decoded_picture_create_png_14274c8f0"
+rva = 0x274cbda
+bytes = "e88182ab02"
+blake3 = "f41465694dce0de71696100abab55a81cb97a08d2f5f77a1c0afb326330fdf04"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "linear-image-create"
+callee = 0x5204e60
+
+[[site]]
+seam = "create/texture"
+name = "decoded_picture_custom_14274c8f0"
+rva = 0x274cd00
+bytes = "4889f2ff5020"
+blake3 = "437f2d8551e1252d715d295561487ad51b10a89fd288cd8a838c7aab800a790a"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "linear-image"
+
+[[site]]
+seam = "create/texture"
+name = "decoded_picture_create_custom_14274c8f0"
+rva = 0x274cd87
+bytes = "e8d480ab02"
+blake3 = "7a304a1e9c68274eaacaab7855b95a3c9eaeae9a2a5a326f62f8cb09f1411d3a"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "linear-image-create"
+callee = 0x5204e60
+
+[[site]]
+seam = "create/texture"
+name = "decoded_picture_dds_14274c8f0"
+rva = 0x274ce95
+bytes = "4c89f2ff5020"
+blake3 = "93bdcba26846cefbe22d18247b34ed1b239572d0ee788c97730ae6352006a6a3"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "linear-image"
+
+[[site]]
+seam = "create/texture"
+name = "decoded_picture_create_dds_14274c8f0"
+rva = 0x274cf2e
+bytes = "e82d7fab02"
+blake3 = "f9253498fe3ba8df44f367aa653e816edea0e2fd808dab179c0f64c0d67e5d11"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "linear-image-create"
+callee = 0x5204e60
+
+[[site]]
+seam = "create/texture"
+name = "decoded_picture_jpeg_14249ca20"
+rva = 0x249cf94
+bytes = "4c89eaff5020"
+blake3 = "ba01b22560f2551a1bd20b523342700c9f2fa7c97d677b66564fa2de2010a553"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "linear-image"
+
+[[site]]
+seam = "create/texture"
+name = "decoded_picture_create_jpeg_14249ca20"
+rva = 0x249d023
+bytes = "e8387ed602"
+blake3 = "508ef7b6b6bc8c27cc4395a7e0ac3106cfbcb67af58264c5d60645155ae38862"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "linear-image-create"
+callee = 0x5204e60
+
+[[site]]
+seam = "create/texture"
+name = "decoded_rows_create_jpeg_14249bef0"
+rva = 0x249c0d3
+bytes = "e8888dd602"
+blake3 = "1367f1dbe3d962fa9c293085a551ac0854b0eeedcfa3f97c336178233dc57409"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "linear-rows-create"
+callee = 0x5204e60

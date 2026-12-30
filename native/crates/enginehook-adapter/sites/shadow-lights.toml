@@ -1,0 +1,68 @@
+# Site table of the seam measure/shadow-lights.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "measure/shadow-lights"
+name = "light_657395"
+rva = 0x657395
+bytes = "e85676c502"
+blake3 = "e1bc2c9576ecef6af88bbaa624547b000cf4e3c2df1f48ed42192e2a5f6af468"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "light-call"
+target_rva = 0x32ae9f0
+
+[[site]]
+seam = "measure/shadow-lights"
+name = "light_6573b1"
+rva = 0x6573b1
+bytes = "e83a76c502"
+blake3 = "36aaef0bbfbd2525c861b911405640b232b15695305db2b15388c8c3ec8d1f98"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "light-call"
+target_rva = 0x32ae9f0
+
+[[site]]
+seam = "measure/shadow-lights"
+name = "static_draw_32aeb5c"
+rva = 0x32aeb5c
+bytes = "e86ff643fd"
+blake3 = "066bdbfa1ce93af6b344f7047ecbfbce2bd9bc2ec3cb404ce41d81bc5eec26b6"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "static-draw-call"
+target_rva = 0x6ee1d0
+
+[[site]]
+seam = "measure/shadow-lights"
+name = "frame_draw_32aecea"
+rva = 0x32aecea
+bytes = "e8e1f443fd"
+blake3 = "725c9768d8beb59a41d290c917352a6c1fa8afa540ba3e2904e83c071065709d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "frame-draw-call"
+target_rva = 0x6ee1d0

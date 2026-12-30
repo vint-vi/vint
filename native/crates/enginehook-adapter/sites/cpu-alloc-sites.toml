@@ -1,0 +1,190 @@
+# Site table: cpu-alloc-sites.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "create/streaming-cpu-heap"
+name = "streaming_cpu_heap_alloc"
+rva = 0x5ba6c30
+bytes = "e88b903900"
+blake3 = "6461e11ca2d73f0f1fcca5e553f0e45f7e3dbc130336b54a02bb4be33f238a00"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+
+[[site]]
+seam = "create/streaming-cpu-heap"
+name = "streaming_cpu_heap_free"
+rva = 0x28b7ace
+bytes = "ff159cbfed03"
+blake3 = "d5fa23458c48152167c52d7f4d350d30323bc97764414a4c55d059ea5c397f6f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "indirect-call-redirect"
+
+[[site]]
+seam = "create/streaming-physical-pages"
+name = "streaming_physical_pages_skip"
+rva = 0x1d488bf
+bytes = "e8bc9e1604"
+blake3 = "f7580ddcec22b836aa71e211671f8ae2a733bf3f56f81ade88bb88c70acbb64e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-skip"
+
+[[site]]
+seam = "create/streaming-scratch-heap"
+name = "streaming_scratch_heap_alloc"
+rva = 0x374f3b4
+bytes = "e8573921fe"
+blake3 = "2f7e74b9b9a6866294371c2bf816fa21d1e52388be0e5ccc0694555d633d4bc8"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+
+[[site]]
+seam = "create/streaming-scratch-heap"
+name = "streaming_scratch_heap_free"
+rva = 0x1eb9ffb
+bytes = "e8c0299bff"
+blake3 = "7d7c746d529506694aaa4408308d4f604dfa53ffd9b9f33f3c2f03b3c8249b32"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "release-call-redirect"
+
+[[site]]
+seam = "create/fxdb-file-buffer"
+name = "fxdb_file_buffer_alloc"
+rva = 0x5cac859
+bytes = "e8d27a36ff"
+blake3 = "67cc9a3c636c947bc1de5fb0d6acafc2647ea17879dd09b658d7ce5fe88ca6da"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+
+[[site]]
+seam = "create/fxdb-file-buffer"
+name = "fxdb_file_buffer_free"
+rva = 0x5cac8dc
+bytes = "e87f222eff"
+blake3 = "d7e3c4d1db182a445ccbba5d8eaff3ac00262c912527bd65dc6301d853349e29"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "release-call-redirect"
+
+[[site]]
+seam = "create/audio-cpu-buffers"
+name = "audio_cpu_buffer_first_alloc"
+rva = 0x1d6e64f
+bytes = "e86c161d04"
+blake3 = "d062d61c5d35830ac12f395834674e23c90275e46939982617792af6b7e27562"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+
+[[site]]
+seam = "create/audio-cpu-buffers"
+name = "audio_cpu_buffer_second_alloc"
+rva = 0x1d6e67a
+bytes = "e841161d04"
+blake3 = "f54c13ea82eb11d2c2bda8de204887295df87a27bc2710a4eb70ffb6db3de059"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+
+[[site]]
+seam = "create/audio-cpu-buffers"
+name = "audio_cpu_buffer_second_free"
+rva = 0x3e1a8c8
+bytes = "ff15a2919702"
+blake3 = "3cc8eda52cd83b8ed5ee63d5ca3c842dd6a53b1eab51e5d6d9d968413a19335a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "indirect-call-redirect"
+
+[[site]]
+seam = "create/audio-cpu-buffers"
+name = "audio_cpu_buffer_first_free"
+rva = 0x3e1a8de
+bytes = "ff158c919702"
+blake3 = "a16f96b80259299a71fc9674fdd805dda625996b39d78a9e45cc3eba591b160f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "indirect-call-redirect"
+
+[[site]]
+seam = "create/arena-cpu-buffer"
+name = "arena_cpu_buffer_alloc"
+rva = 0x1962d61
+bytes = "e8ca156b03"
+blake3 = "a88a283a8b16dafdf079a145def7fb07df7478b206ae3f7c5c1bb5568af34182"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+
+[[site]]
+seam = "create/arena-cpu-buffer"
+name = "arena_cpu_buffer_free"
+rva = 0x186cd84
+bytes = "e8d71d7203"
+blake3 = "7dcad6c980c176c14e5b868abb04e07efb3e8ef27335b416f6edab4e880c5442"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "release-call-redirect"

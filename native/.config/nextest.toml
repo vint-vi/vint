@@ -1,0 +1,12 @@
+# cargo-nextest configuration for the engine workspace.
+# Process-per-test is the default: it isolates the global device/heap,
+# host-texture budget and pipeline-queue state that a single libtest process
+# shares across tests.
+[profile.default]
+fail-fast = false
+slow-timeout = { period = "120s", terminate-after = 2 }
+
+[profile.ci]
+fail-fast = false
+retries = 0
+slow-timeout = { period = "120s", terminate-after = 2 }

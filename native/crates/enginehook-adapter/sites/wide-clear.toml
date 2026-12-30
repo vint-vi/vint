@@ -1,0 +1,113 @@
+# Site table of the seam policy/wide-clear.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "policy/wide-clear"
+name = "pass_begins"
+rva = 0x3355677
+bytes = "e82401ccfe"
+blake3 = "0d89e1022437d2b5fadeb23be5ae3d9bff3213dcaa1ec2f2b0a99750fc898dcc"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "begin-call"
+target_rva = 0x20157a0
+
+[[site]]
+seam = "policy/wide-clear"
+name = "clear"
+rva = 0xcf0350
+bytes = "e89b000000"
+blake3 = "c3bef94e3b2857800d18d3558c279c4e31a821dc7b884d768d1ea8d01a250d4d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "clear-call"
+target_rva = 0xcf03f0
+
+[[site]]
+seam = "policy/wide-clear"
+name = "target_made"
+rva = 0x577a4dc
+bytes = "e8dfa803fb"
+blake3 = "1f4cf26ebfb443b07b8377e950e4ca3f422217d4d57f682134e91682877f382d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "make-call"
+target_rva = 0x7b4dc0
+
+[[site]]
+seam = "policy/wide-clear"
+name = "target_read"
+rva = 0x3296527
+bytes = "e8248827fe"
+blake3 = "0f4f049aca349066b01838ad991dff7ac8f6293c197b963c9e4e0b189a98d72d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "read-call"
+target_rva = 0x150ed50
+
+[[site]]
+seam = "policy/wide-clear"
+name = "entries"
+rva = 0x445aa0
+bytes = "ff052631d408"
+blake3 = "420bc5c8e3b242328cb50cfabd11450620a9a27b97bd85f9919e4771bf425dfd"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "entries"
+global_rva = 0x9188bcc
+
+[[site]]
+seam = "policy/wide-clear"
+name = "drawn_main"
+rva = 0x4f80411
+bytes = "448b35c4872004"
+blake3 = "05134f523ce49dbc9681b680d72b059a467f1d06cf8e0a7f13d472d9b3f0f863"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "drawn-main"
+global_rva = 0x9188bdc
+
+[[site]]
+seam = "policy/wide-clear"
+name = "drawn_other"
+rva = 0x4f80520
+bytes = "448b35b9862004"
+blake3 = "594e6b11755a61484f6d65647fd7f92d51bdd027c0dc4ed500ba4a13b145fa0c"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "drawn-other"
+global_rva = 0x9188be0

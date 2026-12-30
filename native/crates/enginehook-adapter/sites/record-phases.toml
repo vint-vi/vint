@@ -1,0 +1,146 @@
+# Site table of the seam measure/record-phases.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "measure/record-phases"
+name = "recorder_start_wait"
+rva = 0x43c4219
+bytes = "e8b242dbfb"
+blake3 = "20ec1cc882cf1eb7070af9625b8dda3097d7d841f54885ac957209572b4ebe60"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "recorder-start-wait"
+target_rva = 0x1784d0
+
+[[site]]
+seam = "measure/record-phases"
+name = "recorder_own_wait"
+rva = 0x43c4337
+bytes = "e8a4d8edfb"
+blake3 = "60582b6088a33425d8b248df0890592c6c3a2212cb7e729dde9453a979d4327d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "recorder-own-wait"
+target_rva = 0x2a1be0
+
+[[site]]
+seam = "measure/record-phases"
+name = "recorder_list"
+rva = 0x43c430f
+bytes = "e85c000000"
+blake3 = "4e3ea90a5c0046aaa9a31ae499a894c91e717c93e6de3e502a0a8d7b7a86aa3e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "recorder-list"
+target_rva = 0x43c4370
+kind_offset = 0x1c
+budget_offset = 0x28
+
+[[site]]
+seam = "measure/record-phases"
+name = "recorder_done"
+rva = 0x43c4346
+bytes = "e8e515c4fb"
+blake3 = "9de8dc17b5c482dff715c9842f16d522e8e30720d21b6fc60d1a6e805dab3800"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "recorder-done"
+target_rva = 0x5930
+
+[[site]]
+seam = "measure/record-phases"
+name = "render_start"
+rva = 0x43c407a
+bytes = "e8b118c4fb"
+blake3 = "740978b567fc48c163154a069030453899c42c30d9e920c7b68fe1cbbf08ba78"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "render-start"
+target_rva = 0x5930
+
+[[site]]
+seam = "measure/record-phases"
+name = "render_list_wait"
+rva = 0x43c3d58
+bytes = "e87347dbfb"
+blake3 = "51c79718bd05307c405d78d5c8fb1fcf4a9a9587d2d7dd200d830e7551afdee5"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "render-list-wait"
+target_rva = 0x1784d0
+
+[[site]]
+seam = "measure/record-phases"
+name = "render_recorder_wait"
+rva = 0x43c3da0
+bytes = "e82b47dbfb"
+blake3 = "3290a7395127820c75e222ce34271725c22c9a188affc32a4a9ef9180f3edfc4"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "render-recorder-wait"
+target_rva = 0x1784d0
+
+[[site]]
+seam = "measure/record-phases"
+name = "render_serial_list"
+rva = 0x43c3f6e
+bytes = "e81df9ffff"
+blake3 = "1b15f120c5cb5ba0f2715d4e1011622041952f3dfd7947b6056e4df616498fc7"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "render-serial-list"
+target_rva = 0x43c3890
+kind_offset = 0x1c
+
+[[site]]
+seam = "measure/record-phases"
+name = "render_serial_close"
+rva = 0x43c3fc3
+bytes = "e8b8c7c9fb"
+blake3 = "5b3b86d0b81415a98bd8210309e218b977695bdc7457f6e4a0004372b135fce3"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "render-serial-close"
+target_rva = 0x60780

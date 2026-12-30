@@ -1,0 +1,22 @@
+# Site table of the seam create/pipeline-ps-order.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "create/pipeline-ps-order"
+name = "pso_decision"
+rva = 0x2479760
+bytes = "5541574156"
+blake3 = "d73088ff30d56904935891d3e77bf32cebf9461b18e49925c7f5df6df3f83104"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "pso-detour"

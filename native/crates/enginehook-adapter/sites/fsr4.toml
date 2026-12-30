@@ -1,0 +1,115 @@
+# Site table of the seam upscale/fsr4.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "upscale/fsr4"
+name = "technique_pick"
+rva = 0x7e93f0
+bytes = "4883ec28803d6df03a0700"
+blake3 = "574f8496a0dc100a7dfe7abc8ca7e848edb473d3afc55497e0261be5e9f7ff21"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "technique-pick"
+answer = 7
+
+[[site]]
+seam = "upscale/fsr4"
+name = "render_scale"
+rva = 0x28ef6a4
+bytes = "84c0750ac5fa100528786d03eb08c5fa1005a2e28603"
+blake3 = "1f604c524ca2cc832614d23242012824f7c766f8cf810e7a1e81fb8c4322462d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "render-scale"
+
+[[site]]
+seam = "upscale/fsr4"
+name = "import_create_context"
+rva = 0x5f3ff90
+bytes = "ff2532408500"
+blake3 = "ddcea52de8729b6f4d9077df6b8e3ba19f0bf68fd47c99e19b1f221028b4644c"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "import-thunk"
+import = "ffxCreateContext"
+slot_rva = 0x6793fc8
+
+[[site]]
+seam = "upscale/fsr4"
+name = "import_destroy_context"
+rva = 0x5f3ffa0
+bytes = "ff252a408500"
+blake3 = "85978d5a6c18379cdeed473158d7dc7d4caaf90c1fd9872d4c1e8a5ad58c49e7"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "import-thunk"
+import = "ffxDestroyContext"
+slot_rva = 0x6793fd0
+
+[[site]]
+seam = "upscale/fsr4"
+name = "import_dispatch"
+rva = 0x5f3ffb0
+bytes = "ff2522408500"
+blake3 = "220f45c0e756c5fe397266a33678236351e125ab8024c909137fb126ef5240b9"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "import-thunk"
+import = "ffxDispatch"
+slot_rva = 0x6793fd8
+
+[[site]]
+seam = "upscale/fsr4"
+name = "import_query"
+rva = 0x5f3ffc0
+bytes = "ff251a408500"
+blake3 = "fccc6547d520dea8dd2f9fc9c43620af2b2c543bb2a70f60dfdcbfdd1ed1510d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "import-thunk"
+import = "ffxQuery"
+slot_rva = 0x6793fe0
+
+[[site]]
+seam = "upscale/fsr4"
+name = "jitter_sequence"
+rva = 0x28ef574
+bytes = "80b949010000018b8499100100007557"
+blake3 = "c9b6d23111b8d60f882381cc1882735d644dcd610146d6c601d4e867a162d5df"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "jitter-sequence"

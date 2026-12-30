@@ -1,0 +1,5 @@
+# The one build setting that Cargo.toml cannot hold: the processor. x86-64-v3 is
+# every processor with AVX2 (Intel Haswell, AMD Zen or newer). The other settings
+# are the profiles in Cargo.toml.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-cpu=x86-64-v3"]

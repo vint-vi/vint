@@ -1,0 +1,6 @@
+# cargo-mutants configuration for the engine workspace.
+# Run the tests under nextest, process-per-test.
+test_tool = "nextest"
+timeout = 180
+
+# Full runs are scheduled; use `cargo mutants --in-diff` on a change.

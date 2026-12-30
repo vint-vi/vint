@@ -1,0 +1,194 @@
+# Site table of the seams create/dstorage-factory and content/dstorage-read.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "create/dstorage-factory"
+name = "factory_get_call"
+rva = 0x1d8e4f0
+bytes = "e88b1a1b04"
+blake3 = "2eab340124de9dc5b7e11392c0dd7c752236310b16094c916d1e9fc18a24e8b1"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+role = "factory"
+target_rva = 0x5f3ff80
+
+[[site]]
+seam = "content/dstorage-read"
+name = "read_fidevice"
+rva = 0x3141f1
+bytes = "e8baffe7ff"
+blake3 = "7fb0bdd2ff7c802e48b86dd5ba6397fdd0f32324f7be9025a24e318e61e94e15"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+destination = "cpu"
+entry = "submit"
+target_rva = 0x1941b0
+
+[[site]]
+seam = "content/dstorage-read"
+name = "read_resource_payload"
+rva = 0x11a8b1e
+bytes = "e88db6fefe"
+blake3 = "f2f3b5b39b3f017dd3f8659c193bf1776b99e4769b683f6e08bf5cac6fbdd57c"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+destination = "cpu"
+entry = "submit"
+target_rva = 0x1941b0
+
+[[site]]
+seam = "content/dstorage-read"
+name = "read_record_headers"
+rva = 0x28cdd93
+bytes = "e818648cfd"
+blake3 = "d5134cfe7f674369be17c0440004d481813e960016143cedead344da49517736"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+destination = "cpu"
+entry = "submit"
+target_rva = 0x1941b0
+
+[[site]]
+seam = "content/dstorage-read"
+name = "read_texture_block"
+rva = 0x122f1b
+bytes = "e890120700"
+blake3 = "d6e7f7c5f98e5a1120349e3df11c3fb84b5dd18e60f0bea987cae0ff7e4ab279"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+destination = "texture"
+entry = "submit"
+target_rva = 0x1941b0
+
+[[site]]
+seam = "content/dstorage-read"
+name = "read_texture_mip_a"
+rva = 0x43c4b41
+bytes = "e86af6dcfb"
+blake3 = "2bd3be308cef0a842e3c1684da25d4dcc8b090198fa0288a593811c20ef21469"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+destination = "texture"
+entry = "submit"
+target_rva = 0x1941b0
+
+[[site]]
+seam = "content/dstorage-read"
+name = "read_texture_mip_b"
+rva = 0x43c4bd8
+bytes = "e8d3f5dcfb"
+blake3 = "fcbc6f829517a49112ade3a3bc0bb1d4ea9d11aa90b854b5dfffd88f7f4b93c4"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+destination = "texture"
+entry = "submit"
+target_rva = 0x1941b0
+
+[[site]]
+seam = "content/dstorage-read"
+name = "read_streamer_batch"
+rva = 0x50497f6
+bytes = "e8b5a914fb"
+blake3 = "eba2635b43ec9d46efdc8c6ce4abff13f87474933e3043d702994f9ff4211b3b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+destination = "cpu"
+entry = "submit"
+target_rva = 0x1941b0
+
+[[site]]
+seam = "content/dstorage-read"
+name = "read_fidevice_ranges"
+rva = 0x13308af
+bytes = "e8bcf15901"
+blake3 = "5895e368e16f5b5e2bea0e706bfd4f8998be429e4c60ae30a1883d23ab81bd33"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+destination = "cpu"
+entry = "device-read"
+target_rva = 0x28cfa70
+
+[[site]]
+seam = "content/dstorage-read"
+name = "read_fidevice_header"
+rva = 0x28cdc8b
+bytes = "e820110000"
+blake3 = "9f8082882c92129237d655899c4156f743c5fa72e3cfa6a2fe0553527811b8b1"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+destination = "cpu"
+entry = "header-read"
+target_rva = 0x28cedb0
+
+[[site]]
+seam = "content/dstorage-read"
+name = "read_streamer_pages"
+rva = 0x50497c9
+bytes = "e822a814fb"
+blake3 = "87529b6f9aadcd099543a10652affefed5220e7c04493ce52f0393472749d488"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+destination = "cpu"
+entry = "page-read"
+target_rva = 0x193ff0

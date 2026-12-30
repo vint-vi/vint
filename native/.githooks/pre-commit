@@ -1,0 +1,8 @@
+#!/bin/sh
+# Blocks staged lines that bring back the old console emulation path
+# and staged local/personal data (paths, machine ids, names), test code that
+# could open the user's graphics card.
+python tools/check_legacy.py; legacy=$?
+python tools/check_private.py; private=$?
+python tools/check_card.py; card=$?
+[ "$legacy" -eq 0 ] && [ "$private" -eq 0 ] && [ "$card" -eq 0 ]

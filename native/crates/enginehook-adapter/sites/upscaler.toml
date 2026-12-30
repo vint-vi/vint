@@ -1,0 +1,65 @@
+# Site table of the seam upscale/choice.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "upscale/choice"
+name = "frame_call"
+rva = 0x23cf0ff
+bytes = "e80c010000"
+blake3 = "725e3d1d1cf78eabdb22f93feaffdc9ba04e7a17761a712e0c2a14f989162d04"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "frame-call"
+target_rva = 0x23cf210
+
+[[site]]
+seam = "upscale/choice"
+name = "reset_request"
+rva = 0x2473670
+bytes = "c605a9ad160501c3"
+blake3 = "c5f70a6ed5d6df9b011c9c98be9be9088012b21984d2ff868b004f8e1af07f94"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "reset-request"
+
+[[site]]
+seam = "upscale/choice"
+name = "reset_sizes"
+rva = 0x26192a0
+bytes = "564881ec10020000"
+blake3 = "8523eda1e0c1faac640def8b21741a49238f1877cba8d6caa91807529782cff5"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "reset-sizes"
+
+[[site]]
+seam = "upscale/choice"
+name = "reset_callbacks"
+rva = 0x24735bf
+bytes = "4c633556a616054d85f67e1f49c1e6054531ff4c8d253fa616054b8d4c2708ff51184983c7204d39fe75ef"
+blake3 = "891a824c3f209a59e880bac96c87a1d6bfa0827786eb936b60a75894818d9072"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "reset-callbacks"

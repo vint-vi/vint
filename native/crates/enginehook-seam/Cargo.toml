@@ -1,0 +1,35 @@
+[package]
+name = "enginehook-seam"
+description = "The emitter that writes a hook into the title, the site tables that name where, the guarded reads, and the guards of the start phase, of the process mitigations and of a panic in a hook, shared by the engine's seams."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The diagnostic build turns the structured decision trace on unless
+# `ENGINEHOOK_TRACE_DECISIONS` says otherwise; a release build leaves it off.
+diagnostics = ["enginehook-contract/diagnostics"]
+
+[dependencies]
+enginehook-contract.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+blake3.workspace = true
+serde.workspace = true
+toml.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+iced-x86.workspace = true
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Kernel",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+] }
+
+[lints]
+workspace = true

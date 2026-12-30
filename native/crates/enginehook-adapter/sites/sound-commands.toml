@@ -1,0 +1,302 @@
+# Site table of the seam policy/sound-commands.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "policy/sound-commands"
+name = "client_size"
+rva = 0x1d1b827
+bytes = "b9d8000000"
+blake3 = "6780dbf660e16b2ab193e4320d5937186a8b2fc7d5355ff987ed3795c30cf73e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "size"
+title_bytes = 0xd8
+bytes_to = 0x1b0
+
+[[site]]
+seam = "policy/sound-commands"
+name = "client_create"
+rva = 0x5ccabe3
+bytes = "e8180c05fc"
+blake3 = "1a28106585f098f821e2d697c196972c3ac7448c81e6a8cfdbd43589aaca60e3"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call"
+target_rva = 0x1d1b800
+
+[[site]]
+seam = "policy/sound-commands"
+name = "client_collect"
+rva = 0x43a6b68
+bytes = "498b0631c9"
+blake3 = "58b711d83b509a145ab38138f40af1570107b2b1e0620860d5a557c4855947b8"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "loop"
+next_rva = 0x43a6d1b
+
+[[site]]
+seam = "policy/sound-commands"
+name = "client_hand_over"
+rva = 0x3e14c3
+bytes = "e818000000"
+blake3 = "fee37deeeafa799cdfd8cc37ae82ca05d5979bc72f6d85b3e31ace965833f93c"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call"
+target_rva = 0x3e14e0
+
+[[site]]
+seam = "policy/sound-commands"
+name = "client_free"
+rva = 0x43afd98
+bytes = "e8532caa00"
+blake3 = "f7b6852ddf1793b6452a79e12636d68265fc3e839efdcea0256a9c2697b125e8"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call"
+target_rva = 0x4e529f0
+
+[[site]]
+seam = "policy/sound-commands"
+name = "block_count"
+rva = 0x43a6bd1
+bytes = "8b8648150000"
+blake3 = "b7665281ed76d43bbadb145114452ba451e7d004ce9875f1601d82627eab27e3"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "count"
+offset = 0x1548
+
+[[site]]
+seam = "policy/sound-commands"
+name = "block_delay"
+rva = 0x43a6be6
+bytes = "83c10339c8"
+blake3 = "13b848399d382bf0e7e99518f5dbdc0744a32257bc43c41429c54cc340e2d195"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "delay"
+blocks = 3
+
+[[site]]
+seam = "policy/sound-commands"
+name = "hand_over_as_it_was"
+rva = 0x3e1531
+bytes = "448980cc0000004c8b04c8418950300faef0488b0cc8c64128018b88c800000089caffc2c1ea1f8d54110183e2fef7da8d4c11018988c8000000c3"
+blake3 = "57df72925571ad530b2cac3dc3b7f1147581713cf9d6593e581549491a0a8ad0"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "same"
+
+[[site]]
+seam = "policy/sound-commands"
+name = "index_to_slot"
+rva = 0x4dcbc10
+bytes = "85c9781f488b0535ddd10489c9488b04c88b88c80000004863c9488d0c89488d04c8c331c0c3"
+blake3 = "cf9b783f13a49505f521999df1c49567d1d6e6fb5d090eef5ed0ad9adea48344"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "same"
+
+[[site]]
+seam = "policy/sound-commands"
+name = "clients"
+rva = 0x1d1b88a
+bytes = "488b0dbfe0dc07"
+blake3 = "ea10a567f4661bfe8d281236c3cbb049c24df5916e40364c775d8d37353cb65f"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "reaches"
+operand = 3
+target_rva = 0x9ae9950
+
+[[site]]
+seam = "policy/sound-commands"
+name = "slot_init"
+rva = 0x5a58508
+bytes = "e843a63fff"
+blake3 = "9ef059ba77eb2987db29c2d0e85c484e0be17d91879c72ce3d9db975c7e851e5"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "reaches"
+operand = 1
+target_rva = 0x4e52b50
+
+[[site]]
+seam = "policy/sound-commands"
+name = "buffers_init"
+rva = 0x5a5851a
+bytes = "e831000000"
+blake3 = "b95f214a76eeef90949686a31cb8663539852fb14bb5c05bdd3ed3a4971a4cad"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "reaches"
+operand = 1
+target_rva = 0x5a58550
+
+[[site]]
+seam = "policy/sound-commands"
+name = "slot_fill"
+rva = 0x1d1b84d
+bytes = "e8ee7f0f04"
+blake3 = "474c18eef2cbdcc5220ef70133155ff2c10fe531ed176a532342239fd9efde1f"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "reaches"
+operand = 1
+target_rva = 0x5e13840
+
+[[site]]
+seam = "policy/sound-commands"
+name = "close_handle"
+rva = 0x43afd7e
+bytes = "e88d4918fd"
+blake3 = "ed58688ba31d4409ffa3ede39c70ffcd64d0f24aba99f56d9cfa5d9170ec6a36"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "reaches"
+operand = 1
+target_rva = 0x1534710
+
+[[site]]
+seam = "policy/sound-commands"
+name = "walk_begin"
+rva = 0x43a6c16
+bytes = "e8f5390000"
+blake3 = "9df2cbc2312e6e8a5f7b7601f499de25de6ec3ab5ec0e8c4535300193be1aba2"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "reaches"
+operand = 1
+target_rva = 0x43aa610
+
+[[site]]
+seam = "policy/sound-commands"
+name = "walk_next"
+rva = 0x43a6c1e
+bytes = "e81d522201"
+blake3 = "762ca90128d6f577bf95f18626357ad5b20e0d52fc1dd6512b8ba4e6cfdbd7ed"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "reaches"
+operand = 1
+target_rva = 0x55cbe40
+
+[[site]]
+seam = "policy/sound-commands"
+name = "run"
+rva = 0x43a6c39
+bytes = "e85266b400"
+blake3 = "8c6824c917690534f2c115dec0feb4e8a19c1a06afd2b6c3e439f801a7b04aed"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "reaches"
+operand = 1
+target_rva = 0x4eed290
+
+[[site]]
+seam = "policy/sound-commands"
+name = "walk_end"
+rva = 0x43a6c49
+bytes = "e81256d1fb"
+blake3 = "46a15690bd5b094dd92a9cbe8367a98eaf59738d921654072426270c278b3889"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "reaches"
+operand = 1
+target_rva = 0xbc260
+
+[[site]]
+seam = "policy/sound-commands"
+name = "release"
+rva = 0x43a6c5d
+bytes = "e8be35a000"
+blake3 = "e17d7627385d318a26127959ce172bf44b1ab95164a4b6129add40da803aec63"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "reaches"
+operand = 1
+target_rva = 0x4daa220

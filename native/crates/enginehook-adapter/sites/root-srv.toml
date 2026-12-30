@@ -1,0 +1,272 @@
+# Site table of the seam bind/root-srv.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "bind/root-srv"
+name = "load_call_33f1d"
+rva = 0x33ef9
+bytes = "488b501848399340da0000"
+blake3 = "609547b1d1b60ae8a0966e20fc99e98a2865aa8a1df7e79372807720755c5c84"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "load-disp"
+load_len = 4
+old_disp = 0x18
+new_disp = 0x38
+
+[[site]]
+seam = "bind/root-srv"
+name = "load_call_34363"
+rva = 0x3433e
+bytes = "498b511848399140da0000"
+blake3 = "11aa863e3a99278a490b67e4bdc07260ddaadaea8e4dc08b43177b77c694343f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "load-disp"
+load_len = 4
+old_disp = 0x18
+new_disp = 0x38
+
+[[site]]
+seam = "bind/root-srv"
+name = "load_call_9d39ba"
+rva = 0x9d3995
+bytes = "488b501848399140da0000"
+blake3 = "6945f0728c9946ba6cea4bef8c8c3016ff4f57881eaefff6b8357e60d0c5b48f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "load-disp"
+load_len = 4
+old_disp = 0x18
+new_disp = 0x38
+
+[[site]]
+seam = "bind/root-srv"
+name = "load_call_ef5f90"
+rva = 0xef5f6f
+bytes = "488b501848399140da0000"
+blake3 = "6945f0728c9946ba6cea4bef8c8c3016ff4f57881eaefff6b8357e60d0c5b48f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "load-disp"
+load_len = 4
+old_disp = 0x18
+new_disp = 0x38
+
+[[site]]
+seam = "bind/root-srv"
+name = "load_call_14201e3"
+rva = 0x14201c5
+bytes = "488b561848399140da0000"
+blake3 = "5ce1764175f9e623efc993ced6562687489c348ad68984f7a279a3f327ede8f0"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "load-disp"
+load_len = 4
+old_disp = 0x18
+new_disp = 0x38
+
+[[site]]
+seam = "bind/root-srv"
+name = "load_call_39db087"
+rva = 0x39db069
+bytes = "498b571848399140da0000"
+blake3 = "70c7fc2600fd0447f588ee562ef688093c72dfe05a17674fe9e54e96ecfe1778"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "load-disp"
+load_len = 4
+old_disp = 0x18
+new_disp = 0x38
+
+[[site]]
+seam = "bind/root-srv"
+name = "load_call_39db31e"
+rva = 0x39db2f6
+bytes = "488b57184c8b30"
+blake3 = "e27420013bcd036e95073d5d70eba62008ea4a529313e90fcd4176ac2eb16b78"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "load-disp"
+load_len = 4
+old_disp = 0x18
+new_disp = 0x38
+
+[[site]]
+seam = "bind/root-srv"
+name = "load_call_3a00f1a"
+rva = 0x3a00efc
+bytes = "488b501848399140da0000"
+blake3 = "6945f0728c9946ba6cea4bef8c8c3016ff4f57881eaefff6b8357e60d0c5b48f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "load-disp"
+load_len = 4
+old_disp = 0x18
+new_disp = 0x38
+
+[[site]]
+seam = "bind/root-srv"
+name = "load_call_43c595e"
+rva = 0x43c5937
+bytes = "498b54241849399740da0000"
+blake3 = "6522a1e73194c09ea61620be0f8398bca1fb80f1e05d3868c3f7d4bbde56abb4"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "load-disp"
+load_len = 5
+old_disp = 0x18
+new_disp = 0x38
+
+[[site]]
+seam = "bind/root-srv"
+name = "load_jmp_4b95c52"
+rva = 0x4b95c27
+bytes = "488b571848399140da0000"
+blake3 = "b8e4f0e86c34afcfd7540e1b81553d868cfefd0ec4a69b7cb6c3f902e781a8a7"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "load-disp"
+load_len = 4
+old_disp = 0x18
+new_disp = 0x38
+
+[[site]]
+seam = "bind/root-srv"
+name = "load_call_4e96cd9"
+rva = 0x4e96cbb
+bytes = "488b501848399140da0000"
+blake3 = "6945f0728c9946ba6cea4bef8c8c3016ff4f57881eaefff6b8357e60d0c5b48f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "load-disp"
+load_len = 4
+old_disp = 0x18
+new_disp = 0x38
+
+[[site]]
+seam = "bind/root-srv"
+name = "load_call_4f801e4"
+rva = 0x4f801c6
+bytes = "488b501848399140da0000"
+blake3 = "6945f0728c9946ba6cea4bef8c8c3016ff4f57881eaefff6b8357e60d0c5b48f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "load-disp"
+load_len = 4
+old_disp = 0x18
+new_disp = 0x38
+
+[[site]]
+seam = "bind/root-srv"
+name = "load_call_325a359"
+rva = 0x325a33b
+bytes = "488b5018483991c0da0000"
+blake3 = "7067c5e84d3e51f5898e95a3c8105cfc13845eb9359caf5c8b45e9394f484ba4"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "load-disp"
+load_len = 4
+old_disp = 0x18
+new_disp = 0x38
+
+[[site]]
+seam = "bind/root-srv"
+name = "node_call_555e5a7"
+rva = 0x555e5a7
+bytes = "e8941ca2ff"
+blake3 = "408ceec4a478a64e76fd2421807cae7aa13194bf54bfa56632db12f8d5751884"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "node-forward"
+callee_rva = 0x4f80240
+
+[[site]]
+seam = "bind/root-srv"
+name = "callee_store_4f80286"
+rva = 0x4f80286
+bytes = "48899140da0000"
+blake3 = "bee2366b579e4b5ac8a9779820dd520e07dafb311314c101187f7b609681d1a5"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "store-check"
+
+[[site]]
+seam = "bind/root-srv"
+name = "callee_store_248ffb8"
+rva = 0x248ffb8
+bytes = "488991c0da0000"
+blake3 = "ea41a3c9e58d065a11ea59b89356a6449a3334ee5230cdacb1be7708b0707600"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "store-check"

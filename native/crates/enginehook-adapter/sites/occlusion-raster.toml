@@ -1,0 +1,38 @@
+# Site table of the seam policy/occlusion-raster.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "policy/occlusion-raster"
+name = "small"
+rva = 0x52835cf
+bytes = "e80c010000"
+blake3 = "725e3d1d1cf78eabdb22f93feaffdc9ba04e7a17761a712e0c2a14f989162d04"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "small"
+target_rva = 0x52836e0
+
+[[site]]
+seam = "policy/occlusion-raster"
+name = "large"
+rva = 0x5283601
+bytes = "e8ea050000"
+blake3 = "5c2ecb8c13540ff39eef2fc3a39e9ea117a105783709f22557a5f9764c9f47df"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "large"
+target_rva = 0x5283bf0

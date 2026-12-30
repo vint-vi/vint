@@ -1,0 +1,103 @@
+use std::sync::LazyLock;
+
+use enginehook_telemetry::entry::{Area, named};
+
+use crate::modules;
+
+#[derive(Debug, Clone, Copy)]
+pub struct HleExport {
+    pub name: &'static str,
+    pub address: usize,
+}
+
+#[derive(Debug)]
+pub struct HleModule {
+    pub name: &'static str,
+    pub dlls: &'static [&'static str],
+    pub exports: Vec<HleExport>,
+}
+
+impl HleModule {
+    pub fn serves(&self, dll: &str) -> bool {
+        if !crate::host::is_bare_dll_name(dll) {
+            return false;
+        }
+        let dll = dll.to_ascii_lowercase();
+        self.dlls
+            .iter()
+            .any(|pattern| match pattern.strip_suffix('*') {
+                Some(prefix) => dll.starts_with(prefix),
+                None => dll == *pattern,
+            })
+    }
+}
+
+#[macro_export]
+macro_rules! hle_export {
+    ($f:ident) => {
+        $crate::HleExport {
+            name: stringify!($f),
+            address: $f as *const () as usize,
+        }
+    };
+}
+
+static REGISTRY: LazyLock<Vec<HleModule>> = LazyLock::new(modules::all);
+
+pub fn registry() -> &'static [HleModule] {
+    &REGISTRY
+}
+
+/// The address the title gets for `dll!name`: the function itself, or its
+/// timed stub in a measuring build (`enginehook_telemetry::entry`).
+pub(crate) fn lookup(dll: &str, name: &str) -> Option<usize> {
+    registry()
+        .iter()
+        .filter(|m| m.serves(dll))
+        .find_map(|m| m.exports.iter().find(|e| e.name == name).map(|e| named(area_of(m.name), e.name, e.address)))
+}
+
+/// Where a measuring build books the calls of module `name`.
+fn area_of(name: &str) -> Area {
+    match name {
+        "kernel" => Area::Kernel,
+        "files" => Area::Files,
+        "gameinput" => Area::Input,
+        "audio" | "apu" | "dsp" | "xaudio2" => Area::Audio,
+        "xgameruntime" => Area::Runtime,
+        "net" | "xcurl" => Area::Net,
+        _ => Area::System,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn export_names_are_unique_per_dll_pattern() {
+        for module in registry() {
+            let mut names: Vec<_> = module.exports.iter().map(|e| e.name).collect();
+            names.sort_unstable();
+            let before = names.len();
+            names.dedup();
+            assert_eq!(
+                before,
+                names.len(),
+                "duplicate export in module {}",
+                module.name
+            );
+        }
+    }
+
+    #[test]
+    fn api_set_prefix_matching() {
+        let m = HleModule {
+            name: "t",
+            dlls: &["api-ms-win-core-libraryloader-*"],
+            exports: vec![],
+        };
+        assert!(m.serves("API-MS-WIN-CORE-LIBRARYLOADER-L1-2-0.dll"));
+        assert!(!m.serves("api-ms-win-core-file-l1-1-0.dll"));
+    }
+}

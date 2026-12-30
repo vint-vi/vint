@@ -1,0 +1,42 @@
+# Site table of the seam policy/recorder-priority.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "policy/recorder-priority"
+name = "create"
+rva = 0x43c397f
+bytes = "e84cd670fd"
+blake3 = "803c917f912d050fb1b1d8369fa2d84d300fdb1ccb963961a87f1614b7e141cb"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "create"
+thread = "recorder"
+target_rva = 0x1ad0fd0
+priority = 2
+
+[[site]]
+seam = "policy/recorder-priority"
+name = "render"
+rva = 0x23cef1a
+bytes = "e8d11f70ff"
+blake3 = "e4ba316b78ea47ba7dee3a271aeae2e165636eef7b964ce037b287cfcf889af7"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code"]
+
+[site.fields]
+form = "create"
+thread = "render"
+target_rva = 0x1ad0ef0
+priority = 2

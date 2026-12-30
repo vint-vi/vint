@@ -1,0 +1,173 @@
+# Site table of the seam measure/cull-count.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "measure/cull-count"
+name = "flush_close_139aa3"
+rva = 0x139aa3
+bytes = "e838012600"
+blake3 = "c6ac5156a06905349b5c93923a8eb95e8565768c3d734239954984e4079a560b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "flush-close-call"
+target_rva = 0x399be0
+
+[[site]]
+seam = "measure/cull-count"
+name = "flush_close_1064319"
+rva = 0x1064319
+bytes = "e8c25833ff"
+blake3 = "57980e8bab1dae01eb8bd17da9b25c866ba534b204c9f317d917bf74e329e86c"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "flush-close-call"
+target_rva = 0x399be0
+
+[[site]]
+seam = "measure/cull-count"
+name = "flush_close_1064335"
+rva = 0x1064335
+bytes = "e8a65833ff"
+blake3 = "d540297ae463152717d399a6c83a7b60b447da27d679b2354e572f30fdaf7343"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "flush-close-call"
+target_rva = 0x399be0
+
+[[site]]
+seam = "measure/cull-count"
+name = "flush_close_5233095"
+rva = 0x5233095
+bytes = "e8466b16fb"
+blake3 = "643f02a7f76b287ab297c11b790c877ffa69073a4b8ce64ad598767e71ca9907"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "flush-close-call"
+target_rva = 0x399be0
+
+[[site]]
+seam = "measure/cull-count"
+name = "flush_close_52330c2"
+rva = 0x52330c2
+bytes = "e8196b16fb"
+blake3 = "988134781e70d5415c3a97a5dd06f2985adc35685537990ff3504933f3cfd606"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "flush-close-call"
+target_rva = 0x399be0
+
+[[site]]
+seam = "measure/cull-count"
+name = "pyramid_c4cf18"
+rva = 0xc4cf18
+bytes = "e813839102"
+blake3 = "ba30de6b086cc4e0d9c161d553db29e832bd962c8d2dbe83b126ba100b341fbe"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "pyramid-call"
+target_rva = 0x3565230
+
+[[site]]
+seam = "measure/cull-count"
+name = "pyramid_cef8a5"
+rva = 0xcef8a5
+bytes = "e886598702"
+blake3 = "54de329030ec34e9363c34104e09ae2673b72216ecb12742fb84fa0bfa724627"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "pyramid-call"
+target_rva = 0x3565230
+
+[[site]]
+seam = "measure/cull-count"
+name = "pyramid_1354831"
+rva = 0x1354831
+bytes = "e8fa092102"
+blake3 = "5f82e5f9477f17fdfdd8c7bdf3b3c1c33596b9404ea95144791dae94e980fa1b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "pyramid-call"
+target_rva = 0x3565230
+
+[[site]]
+seam = "measure/cull-count"
+name = "ring_load"
+rva = 0x325c63c
+bytes = "488d35ad9c1a05"
+blake3 = "0c046c6ce99ac154cfefb7e437096a59f4a5456b345d5205eebf2182ff37f228"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "ring-load"
+global_rva = 0x84062f0
+
+[[site]]
+seam = "measure/cull-count"
+name = "totals_load"
+rva = 0x5c3bfa0
+bytes = "488b1de93db302"
+blake3 = "9a35aa02c351a8bf4178be8b46df80bb48c125a040e453347d7abd7a7ca844da"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "totals-load"
+global_rva = 0x876fd90
+
+[[site]]
+seam = "measure/cull-count"
+name = "lod_scale_load"
+rva = 0x3e57460
+bytes = "c5fa1005986c3006"
+blake3 = "3a3506d3164f46e23e81c09d6d9548c373f78efeea20b3624e1ef58ed2f20fb7"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "lod-scale-load"
+global_rva = 0xa15e100

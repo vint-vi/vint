@@ -1,0 +1,68 @@
+# Site table of the seam policy/loading-screens.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "policy/loading-screens"
+name = "context_shut_to_none"
+rva = 0x1d5d188
+bytes = "e843a14f00"
+blake3 = "65e0186a6e768507c1bc51498c8ecbaafe6493a62f27d502e0a772cb5e3e5726"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+setter_rva = 0x22572d0
+
+[[site]]
+seam = "policy/loading-screens"
+name = "context_init"
+rva = 0x1d675c7
+bytes = "e804fd4e00"
+blake3 = "27401efeed3c4223a5a4484bae824d7cd2b508e7882aaf8eca19d464688c16c0"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+setter_rva = 0x22572d0
+
+[[site]]
+seam = "policy/loading-screens"
+name = "context_boot_intro"
+rva = 0x2257209
+bytes = "e8c2000000"
+blake3 = "f1cc171c52e3e9a7b30f9289670cd0c9dd611589773c289bed668e592bef5fb6"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+setter_rva = 0x22572d0
+
+[[site]]
+seam = "policy/loading-screens"
+name = "context_intro_to_legal"
+rva = 0x11f78a
+bytes = "e8417b1302"
+blake3 = "d34f468092031fae66fd930846154644ceb45a67292e6b0627c1db2291e778ba"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+setter_rva = 0x22572d0

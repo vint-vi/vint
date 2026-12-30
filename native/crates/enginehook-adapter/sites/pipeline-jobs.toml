@@ -1,0 +1,56 @@
+# Site table of the seam policy/pipeline-jobs.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "policy/pipeline-jobs"
+name = "take"
+rva = 0xb5abf5
+bytes = "e8d64f4400"
+blake3 = "b7559c1ac469ff59c388957e2880d14511ef7b21addf895b124524650b2ecf62"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "take"
+target_rva = 0xf9fbd0
+thread_call_rva = 0x1ad0e7e
+
+[[site]]
+seam = "policy/pipeline-jobs"
+name = "post"
+rva = 0xb5ac21
+bytes = "e89a4f4400"
+blake3 = "09df439b0518d629fafd913af5afd3f45d68d53bb6cc722779edbbe9b93af224"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "post"
+target_rva = 0xf9fbc0
+
+[[site]]
+seam = "policy/pipeline-jobs"
+name = "give"
+rva = 0x2479f24
+bytes = "e867f421fe"
+blake3 = "38f274391614c46dbe614b4d8f6a37a4e7af72df3edc4c91ed253f850ec6962a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "give"
+target_rva = 0x699390
+count_rva = 0x6993a9
+event_rva = 0x6993bd

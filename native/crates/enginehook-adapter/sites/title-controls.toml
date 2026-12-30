@@ -1,0 +1,129 @@
+# Site table of the seam policy/title-controls.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "policy/title-controls"
+name = "commit_call"
+rva = 0x41cb948
+bytes = "e8d3f22701"
+blake3 = "227f954b62e9ffb08bad35b586db3885dc576140392367dd565d59bb9bdf4514"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+commit_rva = 0x544ac20
+
+[[site]]
+seam = "policy/title-controls"
+name = "set_value"
+rva = 0x41cc420
+bytes = "5657534883ec40c5f829742430488d71084889cfc5f828f24889d34889f1"
+blake3 = "29e35a39121ac5d347a63c74c05e0819adbf76659bf7c355ceea1dcb4e9f236e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "set-value"
+
+[[site]]
+seam = "policy/title-controls"
+name = "find_control"
+rva = 0xb1b050
+bytes = "41565657534883ec284889d64585c00f84ce000000488d79084989ce4489c34889f9"
+blake3 = "04f39de22c7b831d1f0ec772d56979f345d6aefb145dbb5634dda3e1174468c2"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "find-control"
+
+[[site]]
+seam = "policy/title-controls"
+name = "manager"
+rva = 0x544ad56
+bytes = "488d0d33ce7205"
+blake3 = "e24ef8f4f0c6319323fadc7280d71e891f4ff01169512b601bcb2f059881afd2"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "global"
+global = "manager"
+global_rva = 0xab77b90
+
+[[site]]
+seam = "policy/title-controls"
+name = "reel_setting"
+rva = 0x2c687d0
+bytes = "4883ec28488b0505b5e607488b4808488b01ff50488b888002000031c083f9030f42c14883c428c3"
+blake3 = "05c560629772b9079ba118fe54aa9ad159a8483f0cbdfe028cebb9cb66bfae0e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "reel-setting"
+
+[[site]]
+seam = "policy/title-controls"
+name = "partner"
+rva = 0x45174b0
+bytes = "488b05f14243064885c074078b8038010000c331c0c3"
+blake3 = "8f404da29e2624e80c0fa09ccb5303426ae8472794e2fb3733a4552daa5fa931"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "partner"
+
+[[site]]
+seam = "policy/title-controls"
+name = "prompt_shown_call"
+rva = 0x6fb542
+bytes = "e8d9010000"
+blake3 = "418a17848b29d63664031790920ab355aaee8d0b3559e0a13ead82158e9f1990"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+shown_rva = 0x6fb720
+
+[[site]]
+seam = "policy/title-controls"
+name = "prompts_end_call"
+rva = 0x6fab8d
+bytes = "e88e000000"
+blake3 = "20bccd351b2960be0932429898fee4e77bc6a4be76625996eed9edd902eb4e2b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+round_end_rva = 0x6fac20

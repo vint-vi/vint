@@ -1,0 +1,463 @@
+# Site table of the seam present/output-size.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "present/output-size"
+name = "settings_apply_call"
+rva = 0x1d71397
+bytes = "e804214d00"
+blake3 = "28c233b991d005c2f58726efe2ec6f77c76a47ec9e6872b5ab86e39fba874a5e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "settings-apply-call"
+apply_rva = 0x22434a0
+width_offset = 0x204
+height_offset = 0x208
+legacy_flag_offset = 0x1e8
+legacy_size_offset = 0x1ec
+
+[[site]]
+seam = "present/output-size"
+name = "technique_scales"
+rva = 0x28f1e70
+bytes = "564883ec204889cec78190000000abaa2a3fe879246cffc5fa5f8690000000c5fa1186940000004883c4205ec3"
+blake3 = "af5d10acd280ae1dbe0a9458bc36b5b82b8d7de408849e949a279ebd108f6ab4"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "technique-scales"
+old = 0x3f2aaaab
+guard_rva = 0x1fb4300
+
+[[site]]
+seam = "present/output-size"
+name = "ui_root_block"
+rva = 0x26192d2
+bytes = "448a80e80100004584c00f4588ec010000898e340100004889f10f4590f0010000"
+blake3 = "91a6e97313221830b2b1616dbd3e010ce35eb1fe92cbbc80808a4badd89eee79"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "ui-root-block"
+
+[[site]]
+seam = "present/output-size"
+name = "ui_layout_scale"
+rva = 0x5c624d
+bytes = "c5ba5905ab43b905c5b2590da743b905"
+blake3 = "f8eda60e026eb85cd528ad1fb282101790520a2124e5592439a4402551158667"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "ui-layout-scale"
+constants_rva = 0x615a600
+authored_width = 3840
+authored_height = 2160
+
+[[site]]
+seam = "present/output-size"
+name = "boot_mode_copy"
+rva = 0x1e0fd2c
+bytes = "c5f81000c5f8118614010000"
+blake3 = "c142df054b417dd2ec3612edcd3e46daa03122ba16bed0deac3a2d052f0e1a0c"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "boot-mode-copy"
+size_offset = 0x114
+
+[[site]]
+seam = "present/output-size"
+name = "current_settings_call"
+rva = 0x26192b5
+bytes = "e8f62ea302"
+blake3 = "70842b9fb3e1f19591c12c85a5e8a266ee25983985f2ff08ac5a7a27d3f99c07"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "current-settings-call"
+target_rva = 0x504c1b0
+
+[[site]]
+seam = "present/output-size"
+name = "display_targets_call"
+rva = 0x21b9a24
+bytes = "e8e73d2d00"
+blake3 = "3093a8b1a53f7c6ac6bf278755f4d25dba8ebe008c4ac6766fd8f93dbdb01cc1"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "display-targets-call"
+target_rva = 0x248d810
+
+[[site]]
+seam = "present/output-size"
+name = "display_targets_choice"
+rva = 0x248d81b
+bytes = "488b0596614b08488338000f95c03805c5604b08"
+blake3 = "fc1233ac6ae023553c2c07bf93d2071042ca55d3601fc3cba7b8206efd8e7da6"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "display-targets-choice"
+
+[[site]]
+seam = "present/output-size"
+name = "display_targets_count"
+rva = 0x248d94f
+bytes = "e8bcd3feff8b05b25f4b088905545e4b08"
+blake3 = "231c6a275a8811cf91e74b551aa83607a6671bbea12007929cba9c263dddb9d9"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "display-targets-count"
+target_rva = 0x247ad10
+
+[[site]]
+seam = "present/output-size"
+name = "device_aspect_store"
+rva = 0x2243568
+bytes = "e823517f03c5f828f0e8faf8a403c5ca5ec0c5fa1105de037008"
+blake3 = "8b7bff56c28a906a915a0fd204508f515e8919302b806d4d36e6fac28e552385"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "device-aspect-store"
+width_rva = 0x5a38690
+height_rva = 0x5c92e70
+
+[[site]]
+seam = "present/output-size"
+name = "camera_aspect_load"
+rva = 0x73c0d0
+bytes = "c5fa100598614f06c3"
+blake3 = "fcd0c92db25439a6532762942c12defcc40447156032a2115ddccfe7d0ed24e8"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "camera-aspect-load"
+cached_rva = 0x6c32270
+
+[[site]]
+seam = "present/output-size"
+name = "animated_fov_aspect"
+rva = 0x4163225
+bytes = "e8a68e5dfcc5f828f0e8bd92c7ff84c07515c5f828c6e81091c7ffc5c2590d786fff01c5f25ef8"
+blake3 = "bf767a762a6dd4663ffe7ba24b7b6d9368e45335aabd6562e1159d03ba729b9d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "animated-fov-aspect"
+aspect_rva = 0x73c0d0
+same_shape_rva = 0x3ddc4f0
+nearest_shape_rva = 0x3ddc350
+
+[[site]]
+seam = "present/output-size"
+name = "map_cursor_write_x"
+rva = 0x2324701
+bytes = "c5fa100b488db740010000"
+blake3 = "6c347c4d436c6cd4f6090532e0568a08eec477e3ca24217527990344b282c56c"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "map-cursor-write"
+load_len = 4
+axis = 0
+
+[[site]]
+seam = "present/output-size"
+name = "map_cursor_write_y"
+rva = 0x2324714
+bytes = "c5fa104b04488d8f44010000"
+blake3 = "506e135aabbab60a8081b5ddd3d016c7c76507d623b3f2908528143f34c31dd0"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "map-cursor-write"
+load_len = 5
+axis = 1
+
+[[site]]
+seam = "present/output-size"
+name = "map_cursor_read_hover"
+rva = 0x2322fec
+bytes = "c5fb108640010000"
+blake3 = "b0f0cd838768406808f27526342ebd0e6720f15974e39ac1395f79a913722776"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "map-cursor-read"
+binding_offset = 0x140
+norm_offset = 0xa8
+
+[[site]]
+seam = "present/output-size"
+name = "map_cursor_read_get"
+rva = 0x23240fa
+bytes = "c5fb108740010000"
+blake3 = "6c3777aee94ce1d0191900ef3789ce1faf168f3acb7251ff1cc4af2d95bf0c93"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "map-cursor-read"
+binding_offset = 0x140
+norm_offset = 0xa8
+
+[[site]]
+seam = "present/output-size"
+name = "map_cursor_read_marker"
+rva = 0x232415d
+bytes = "c5fb10b140010000"
+blake3 = "81b1700884e58b19cc7edb6ec843b67a6d6e2d2ad04dba563135cebecdaf5efe"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "map-cursor-read"
+binding_offset = 0x140
+norm_offset = 0xa8
+
+[[site]]
+seam = "present/output-size"
+name = "map_cursor_read_norm"
+rva = 0x2324356
+bytes = "c5fb108740010000"
+blake3 = "6c3777aee94ce1d0191900ef3789ce1faf168f3acb7251ff1cc4af2d95bf0c93"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "map-cursor-read"
+binding_offset = 0x140
+norm_offset = 0xa8
+
+[[site]]
+seam = "present/output-size"
+name = "map_cursor_read_unproject"
+rva = 0x2324f1d
+bytes = "c5fb108740010000"
+blake3 = "6c3777aee94ce1d0191900ef3789ce1faf168f3acb7251ff1cc4af2d95bf0c93"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "map-cursor-read"
+binding_offset = 0x140
+norm_offset = 0xa8
+
+[[site]]
+seam = "present/output-size"
+name = "map_cursor_pass"
+rva = 0x232474a
+bytes = "c5fb1006488d542440"
+blake3 = "2623116e51857a5c33ad3bfdd4f176df6ca37f0f7ad19ae43bc5c596807bfcfa"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "map-cursor-pass"
+new = "c5fb1003488d542440"
+
+[[site]]
+seam = "present/output-size"
+name = "canvas_fit_entry"
+rva = 0x12a4fd8
+bytes = "4889cb4889d7"
+blake3 = "97b0aabdaede16ed200c3521e3f1800369bba6cf86887bdad4e14a5a579ddd7b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "canvas-fit-entry"
+
+[[site]]
+seam = "present/output-size"
+name = "canvas_design_call"
+rva = 0x12a5002
+bytes = "e8497d51ff"
+blake3 = "fbb8662ac71c3f5a9795dbdadea6c9e3674edc80f858044da40f9b2fdabd84e0"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "canvas-design-call"
+getter_rva = 0x7bcd50
+
+[[site]]
+seam = "present/output-size"
+name = "canvas_fit_object"
+rva = 0x12a504a
+bytes = "488b8be8000000e8ca8451ff"
+blake3 = "bc305308b1a44a8cc2455dd6a1a1061b562f1fcf7a3c653bc57ae0db854b2354"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "canvas-fit-object"
+fit_rva = 0x7bd520
+
+[[site]]
+seam = "present/output-size"
+name = "canvas_design_getter"
+rva = 0x7bcd50
+bytes = "80b95501000000488d9198000000488d051ba64007480f45c2c3"
+blake3 = "f1028c76bdd066cabdd0219d8823e6c5e843e7d48564d0e30e58c20dc78fa204"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "canvas-design-getter"
+
+[[site]]
+seam = "present/output-size"
+name = "canvas_fit_mode"
+rva = 0x7bd760
+bytes = "4885c9740c8b491c"
+blake3 = "ce167f0b9bef94313cb30098c3713d0d02637cb43b2436b36c7e095b52ca61a3"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "canvas-fit-mode"
+stretch_mode = 1
+
+[[site]]
+seam = "present/output-size"
+name = "movie_view_update"
+rva = 0x13cc090
+bytes = "565755534881ecc8000000"
+blake3 = "fc6dbbf98758a32de51bbc988ed105146332646b9d338aab3243bdfc5fefc1e5"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "movie-view-update"
+view_offset = 0xb0
+scissor_offset = 0xc0
+flags_offset = 0xd0
+use_scissor = 4
+stage_width = 16
+stage_height = 9
+
+[[site]]
+seam = "present/output-size"
+name = "movie_scale_mode"
+rva = 0x13cc16f
+bytes = "8b86f0000000"
+blake3 = "24fbf5fba828fa54727d8aa6e8c191a4d9c5d673b8bc890e9fda71817e0b2e7a"
+kind = "patch"
+point = "call-stub"
+injection = "call-stub"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "movie-scale-mode"
+no_border = 3
+show_all = 1
+
+[[site]]
+seam = "present/output-size"
+name = "mask_copy_call"
+rva = 0x28f3b30
+bytes = "e82bd8ffff"
+blake3 = "4c22c53b7bf38d9e185fbaea66414c2aaf4a3a7309318cbb0353b197561112bc"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "mask-copy-call"
+target_rva = 0x28f1360
+
+[[site]]
+seam = "present/output-size"
+name = "mask_upscale_pass"
+rva = 0x28f0d50
+bytes = "564883ec204889cee8130000004889f14883c4205ee9f6050000"
+blake3 = "8b469fe36117a34bd72616d50722f8768115b269b3c625b74a08bdea4229bcad"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "mask-upscale-pass"
+resolve_rva = 0x28f0d70
+copy_rva = 0x28f1360

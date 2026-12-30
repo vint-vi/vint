@@ -1,0 +1,261 @@
+# Site table of the seam create/streamed-geometry-reads.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "create/streamed-geometry-reads"
+name = "construct_meshlets_call"
+rva = 0x4ec5361
+bytes = "e82a000000"
+blake3 = "d653c6a0f361e108cec8fcb37e8349f376675dc47f7988b7b12ac022344a8811"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "construct-meshlets-call"
+target_rva = 0x4ec5390
+
+[[site]]
+seam = "create/streamed-geometry-reads"
+name = "vertices_15db921"
+rva = 0x15db921
+bytes = "488b42184889f1"
+blake3 = "9a130be341c341d11bbbd3c323d01985a84bcf32a5ccdc224e58c62e013a2de6"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "vertices"
+
+[[site]]
+seam = "create/streamed-geometry-reads"
+name = "vertices_56da366"
+rva = 0x56da366
+bytes = "488b42184889f1"
+blake3 = "9a130be341c341d11bbbd3c323d01985a84bcf32a5ccdc224e58c62e013a2de6"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "vertices"
+
+[[site]]
+seam = "create/streamed-geometry-reads"
+name = "indices_f840cd"
+rva = 0xf840cd
+bytes = "488b591889c0"
+blake3 = "60b6aa9cf44e401b97562fb70e741521519dd2c32fde753010d44f0647335297"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "indices"
+
+[[site]]
+seam = "create/streamed-geometry-reads"
+name = "indices_142139d"
+rva = 0x142139d
+bytes = "488b591889c0"
+blake3 = "60b6aa9cf44e401b97562fb70e741521519dd2c32fde753010d44f0647335297"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "indices"
+
+[[site]]
+seam = "create/streamed-geometry-reads"
+name = "indices_33648ad"
+rva = 0x33648ad
+bytes = "488b591889c0"
+blake3 = "60b6aa9cf44e401b97562fb70e741521519dd2c32fde753010d44f0647335297"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "indices"
+
+[[site]]
+seam = "create/streamed-geometry-reads"
+name = "meshlets_3361e84"
+rva = 0x3361e84
+bytes = "4c8b4218488b542430"
+blake3 = "67eb077fe5535e711ba969553ff6ad0542eaefee5908caebe4fe48f322fcf00a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "meshlets"
+
+[[site]]
+seam = "create/streamed-geometry-reads"
+name = "meshlets_3362d04"
+rva = 0x3362d04
+bytes = "4c8b4218488b542430"
+blake3 = "67eb077fe5535e711ba969553ff6ad0542eaefee5908caebe4fe48f322fcf00a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "meshlets"
+
+[[site]]
+seam = "create/streamed-geometry-reads"
+name = "meshlets_3364984"
+rva = 0x3364984
+bytes = "4c8b4218488b542430"
+blake3 = "67eb077fe5535e711ba969553ff6ad0542eaefee5908caebe4fe48f322fcf00a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "meshlets"
+
+[[site]]
+seam = "create/streamed-geometry-reads"
+name = "index_7f03bd"
+rva = 0x7f03bd
+bytes = "488b40180fb70c48"
+blake3 = "44b9babeb65483389afab3fc8342056890de894697acee6b161ace2079155b55"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "index"
+
+[[site]]
+seam = "create/streamed-geometry-reads"
+name = "meshlets_56da2d0"
+rva = 0x56da2d0
+bytes = "488b4018c1e104"
+blake3 = "7f9706f0e023332e59c602414aa279f59ff25aca49fb74bb3b0039e860fe1d6f"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "meshlets-shl"
+
+[[site]]
+seam = "create/streamed-geometry-reads"
+name = "first_word_f8403a"
+rva = 0xf8403a
+bytes = "488b40188b00"
+blake3 = "980495b60a65789bbeeeb04c21a70693974996a347882151d55d780b85a94c11"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "first-word"
+
+[[site]]
+seam = "create/streamed-geometry-reads"
+name = "first_word_142130a"
+rva = 0x142130a
+bytes = "488b40188b00"
+blake3 = "980495b60a65789bbeeeb04c21a70693974996a347882151d55d780b85a94c11"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "first-word"
+
+[[site]]
+seam = "create/streamed-geometry-reads"
+name = "first_word_16f156f"
+rva = 0x16f156f
+bytes = "488b40188b00"
+blake3 = "980495b60a65789bbeeeb04c21a70693974996a347882151d55d780b85a94c11"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "first-word"
+
+[[site]]
+seam = "create/streamed-geometry-reads"
+name = "first_word_336481a"
+rva = 0x336481a
+bytes = "488b40188b00"
+blake3 = "980495b60a65789bbeeeb04c21a70693974996a347882151d55d780b85a94c11"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "first-word"
+
+[[site]]
+seam = "create/streamed-geometry-reads"
+name = "first_flags_1420a7c"
+rva = 0x1420a7c
+bytes = "488b40188a4003"
+blake3 = "cff2c1c582cbd73161767269e44179c2d941854621be042794e0e8500934bed8"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "first-flags"
+
+[[site]]
+seam = "create/streamed-geometry-reads"
+name = "first_page_39db016"
+rva = 0x39db016
+bytes = "488b4018c4e270f718"
+blake3 = "a95a823226cc71c7559e981dc93e5a4b545af88de53c43c3b1708b2fb0031fb3"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "first-page-rbx"
+
+[[site]]
+seam = "create/streamed-geometry-reads"
+name = "first_page_142018c"
+rva = 0x142018c
+bytes = "488b4018c46270f730"
+blake3 = "c9a9d74970168a02270dbc57fc14d117ccf87603757de88a2a9af59908be25a9"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "first-page-r14"

@@ -1,0 +1,631 @@
+# Site table of the seams create/buffer, lock/buffer and release/buffer.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "create/buffer"
+name = "buffer_funnel"
+rva = 0x6dc20
+bytes = "41574156565755"
+blake3 = "0f8b7a8928187c5445b5e2aedb31787b8ea08d94aa443652b3d438d85ce3e3a5"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "funnel-replace"
+slot_capacity_rva = 0xa943ab8
+
+[[site]]
+seam = "create/buffer"
+name = "buffer_bvh_funnel_call"
+rva = 0x2478058
+bytes = "e893d4a402"
+blake3 = "4a05974c52967f6e3c980ea61d69a79cd952de35282b7b01928a04f142676d37"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "bvh-readback"
+
+[[site]]
+seam = "create/buffer"
+name = "resource_content_4ec5491"
+rva = 0x4ec5491
+bytes = "e85a000000"
+blake3 = "5deb1531e6015c4a3d971521ed817a4485aa9c99dffa22aa9e4bbf51ea1f0f3c"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "resource-content"
+
+[[site]]
+seam = "create/buffer"
+name = "holder_buffer_or_226c554"
+rva = 0x226c554
+bytes = "e847f547fe"
+blake3 = "3be7981240a42ae8629748ecc3d1874e1dc57f89348ad17b4fdca8e96f1634b4"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "holder-call"
+holder = "buffer-or"
+
+[[site]]
+seam = "create/buffer"
+name = "holder_buffer_226c5e4"
+rva = 0x226c5e4
+bytes = "e8e74486fe"
+blake3 = "9d446685f64dd22ec432167ae99218e4e0e0efadf2f320527513bff249532a2a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "holder-call"
+holder = "buffer"
+
+[[site]]
+seam = "create/buffer"
+name = "holder_compact_25eeed4"
+rva = 0x25eeed4
+bytes = "e80704bdfe"
+blake3 = "831d684d490642cb74381344e93895dc36693bdef3e6c3c30454d4e76960728b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "holder-call"
+holder = "compact"
+
+[[site]]
+seam = "create/buffer"
+name = "holder_buffer_56ff749"
+rva = 0x56ff749
+bytes = "e882133dfb"
+blake3 = "064fcd40c3c481253a757446a53c2b649de902169210f174a4e8312c5dde527b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "holder-call"
+holder = "buffer"
+
+[[site]]
+seam = "create/buffer"
+name = "holder_buffer_56ff792"
+rva = 0x56ff792
+bytes = "e839133dfb"
+blake3 = "d26e8556f59518bd53f920867e7140508406766e2710582de8a0c7f67d73a190"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "holder-call"
+holder = "buffer"
+
+[[site]]
+seam = "create/buffer"
+name = "caller_content_1fa7d4d"
+rva = 0x1fa7d4d
+bytes = "e87e8db2fe"
+blake3 = "086a35d992432d9fb5036f2a55147ae5ef1ea10d146f2af5aea19921b29285f1"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "holder-call"
+holder = "caller-content"
+
+[[site]]
+seam = "create/buffer"
+name = "caller_content_588f849"
+rva = 0x588f849
+bytes = "e8821224fb"
+blake3 = "24c7adae039001294c0832bc73899a5279692776157b2bb9c95c1a5b2280f3b4"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "holder-call"
+holder = "caller-content"
+
+[[site]]
+seam = "create/buffer"
+name = "resource_content_59f98"
+rva = 0x59f98
+bytes = "e8336ba700"
+blake3 = "50a0d4b3085363c85fc6d162621de681219d0be13871cac95b5b526395670fcc"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "holder-call"
+holder = "resource-content"
+
+[[site]]
+seam = "create/buffer"
+name = "streamed_views_build_6eb51b"
+rva = 0x6eb51b
+bytes = "e850000000"
+blake3 = "1fcb1c411dcffc096af5bf11588ef72ba3dc9b66b58a0c56da3db73a196a59b4"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "streamed-views-build"
+
+[[site]]
+seam = "create/buffer"
+name = "cpu_written_light_grid_35dd9ff"
+rva = 0x35dd9ff
+bytes = "e89ce010fd"
+blake3 = "9f2aed8501645d2ade053d8752257e1bbb93821220f94c8f9509800449e7e253"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "holder-call"
+holder = "cpu-written"
+
+[[site]]
+seam = "lock/buffer"
+name = "cpu_write_end_light_grid_a05d80"
+rva = 0xa05d80
+bytes = "e85b4e4804"
+blake3 = "f60a9be18ba3b30edd668e6a08ffd907590c0628934244159103e00a6ac6af79"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "cpu-write-end"
+written_offset = 0x24
+element_bytes = 4
+
+[[site]]
+seam = "create/buffer"
+name = "readback_slots_236eeb0"
+rva = 0x236eeb0
+bytes = "e8ebcb37fe"
+blake3 = "c20bc242a77aad4a2f2c7d91137fce6c09b931f74cb7d340b8e095c4537dd6c3"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "holder-call"
+holder = "readback-slots"
+
+[[site]]
+seam = "lock/buffer"
+name = "readback_write_end_53f1950"
+rva = 0x53f1950
+bytes = "41565657534883ec28"
+blake3 = "41a222f6d70abc6d821d4c52a6e180d8614c49d58d480612e20e625edfab102e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "readback-write-end"
+state_offset = 0x50
+flags_offset = 0x54
+single_flag = 8
+slots = 3
+list_offset = 0x127c8
+list_open_offset = 0x12780
+
+[[site]]
+seam = "create/buffer"
+name = "filled_content_f83ee0"
+rva = 0xf83ee0
+bytes = "e83b55beff"
+blake3 = "55f3ff3bd603e0cdc4b73232e8976542274cf49cf023a877473049e65f7fad82"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "compact-call"
+entry = "filled-content"
+
+[[site]]
+seam = "create/buffer"
+name = "caller_content_2e688e6"
+rva = 0x2e688e6
+bytes = "e8350bd0fd"
+blake3 = "479f1d09ef1b1b4b864652129c55f2e4c809f32c9f1d59d1dd0b69ad802908b8"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "compact-call"
+entry = "caller-content"
+
+[[site]]
+seam = "create/buffer"
+name = "fill_end_create_3361ca9"
+rva = 0x3361ca9
+bytes = "e8221fc2fd"
+blake3 = "f60ece605c27b059d584ad6c500d35dc9c4235666b8bdec09c4ae4a3d4054fd4"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "fill-end"
+fill = "batch-create"
+record_offset = 0x20
+
+[[site]]
+seam = "create/buffer"
+name = "fill_end_rebuild_f87416"
+rva = 0xf87416
+bytes = "e8a5a8a2ff"
+blake3 = "d7e2b8bd9f1c4e61150f195bb6774c35fe599981ba85420dcf8b98bfdae80f0b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "fill-end"
+fill = "batch-rebuild"
+record_offset = 0x20
+pending_offset = 0x30
+current_offset = 0x20
+
+[[site]]
+seam = "create/buffer"
+name = "fill_end_refill_f7fafc"
+rva = 0xf7fafc
+bytes = "e8df380000"
+blake3 = "16fabe251ac1c484afb1d032498a0a9c07d03fdf3de33a44d5fa353a33871261"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "fill-end"
+fill = "batch-refill"
+record_offset = 0x20
+pending_offset = 0x28
+current_offset = 0x20
+
+[[site]]
+seam = "create/buffer"
+name = "callee_pre"
+rva = 0x4faf600
+bytes = "4885c97432f6411004"
+blake3 = "aecd609993a07bdd85240c613f4c4dcd6613dde8a38e2d0761be664e5dab218b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "pre"
+
+[[site]]
+seam = "create/buffer"
+name = "callee_request_alloc"
+rva = 0x52a40a0
+bytes = "5657534883ec204889ce"
+blake3 = "236030c59dc1c907d12257b3a40b956055569cbf742ee71e67b1d52d6acc14ca"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "request_alloc"
+
+[[site]]
+seam = "create/buffer"
+name = "callee_descriptor_write"
+rva = 0x320090
+bytes = "895108ba00f0ffff"
+blake3 = "2aa255a46654f47e4df6fe1a907829876ce6ed1bc4f8b4648f8fa84c13220030"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "descriptor_write"
+
+[[site]]
+seam = "create/buffer"
+name = "callee_free_failed"
+rva = 0x4d9c130
+bytes = "e91b000000cccccc"
+blake3 = "8b89082e7e86d071527ccf40d9841704f558f74907c918cf49bfd012caace6ce"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "free_failed"
+
+[[site]]
+seam = "create/buffer"
+name = "callee_update_b"
+rva = 0x4ec5bb0
+bytes = "4156565755534881ecc0000000"
+blake3 = "55604bf15a543b28b9942a2323f5b2c53b7d4989fb7e0919bd26c60ae56c526e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "update_b"
+
+[[site]]
+seam = "create/buffer"
+name = "callee_alloc_a"
+rva = 0x1f76d50
+bytes = "5657534883ec204889ce"
+blake3 = "236030c59dc1c907d12257b3a40b956055569cbf742ee71e67b1d52d6acc14ca"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "alloc_a"
+
+[[site]]
+seam = "create/buffer"
+name = "callee_alloc_b"
+rva = 0x1f76e00
+bytes = "5657534883ec204889ce"
+blake3 = "236030c59dc1c907d12257b3a40b956055569cbf742ee71e67b1d52d6acc14ca"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "alloc_b"
+
+[[site]]
+seam = "create/buffer"
+name = "callee_alloc_c"
+rva = 0x5cab9b0
+bytes = "5657534883ec204889ce"
+blake3 = "236030c59dc1c907d12257b3a40b956055569cbf742ee71e67b1d52d6acc14ca"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "alloc_c"
+
+[[site]]
+seam = "create/buffer"
+name = "callee_is_bind_block"
+rva = 0x4ec5500
+bytes = "f6c1e07529c4e278f3c9"
+blake3 = "f3adf64f1e4fc48ce5464e0aa2cb7353e9d4fc76d9a2a1613c22cc8ae491d841"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "is_bind_block"
+
+[[site]]
+seam = "create/buffer"
+name = "callee_slot_assign"
+rva = 0x48d790
+bytes = "415741565657534883ec20"
+blake3 = "506598cccab4837c70cfc426f3e41a7094c21938c54c9f98664ca42b50ea6624"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "slot_assign"
+
+[[site]]
+seam = "create/buffer"
+name = "callee_view_a"
+rva = 0x15e6b40
+bytes = "5657534883ec304c89c6"
+blake3 = "172278b601383413917fac73dccb10d019d3c2e377c07ff4ab58afa563becce3"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "view_a"
+
+[[site]]
+seam = "create/buffer"
+name = "callee_view_b"
+rva = 0x1f75c00
+bytes = "5657534883ec304889d7"
+blake3 = "7a3c371afe438c1cd3b2c1c1abb5933336de307e91b4751e49f845b28b30b0ca"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "view_b"
+
+[[site]]
+seam = "create/buffer"
+name = "callee_view_c"
+rva = 0x5bdb8c0
+bytes = "41565657534883ec38"
+blake3 = "e1ba2b074d799650f96161b87fc9c1d7992cf713ebc5489da2ab87d4369db987"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "view_c"
+
+[[site]]
+seam = "lock/buffer"
+name = "buffer_lock"
+rva = 0x5121690
+bytes = "4157415641554154"
+blake3 = "e1eb1ca684404cc7b0f3385d7725c2675f6f0af8917f757a7fdd72b02d6777b5"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "lock-replace"
+
+[[site]]
+seam = "release/buffer"
+name = "buffer_release"
+rva = 0x4fafe10
+bytes = "564883ec20"
+blake3 = "688a4227070969424c75f0a25532a498f39eb0365a47f67325c97781706004ad"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "release-detour"
+
+[[site]]
+seam = "create/buffer"
+name = "callee_va_record_alloc"
+rva = 0x55ac240
+bytes = "565753488b0596b20302"
+blake3 = "c2eaf81c8a9ac6411912cac74df6eba5cc00af4516ec88be3b9cd1a96980f61c"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "va_record_alloc"
+
+[[site]]
+seam = "create/buffer"
+name = "callee_list_open"
+rva = 0x188430
+bytes = "41565657534883ec284c8b71084889cf"
+blake3 = "54716cafe5af7eab5d7e4c3cb6cb87b5cfd6ad8a1acd988c4e338da647775993"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "list_open"
+
+[[site]]
+seam = "create/buffer"
+name = "callee_format_bit_size"
+rva = 0x4d9f3c0
+bytes = "84c97e10fec9"
+blake3 = "1471f58431e215a0d46ca1c797915e4e854f52a296d5405daa045ddad499fbb5"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "format_bit_size"
+
+[[site]]
+seam = "create/buffer"
+name = "callee_view_pair"
+rva = 0x6eb6b0
+bytes = "41565657534883ec38"
+blake3 = "e1ba2b074d799650f96161b87fc9c1d7992cf713ebc5489da2ab87d4369db987"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "view_pair"
+
+[[site]]
+seam = "create/buffer"
+name = "callee_view_pair_clear"
+rva = 0x1190230
+bytes = "564883ec20"
+blake3 = "688a4227070969424c75f0a25532a498f39eb0365a47f67325c97781706004ad"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "callee"
+callee = "view_pair_clear"

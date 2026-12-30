@@ -1,0 +1,90 @@
+# Site table: title-diagnostics.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+
+[[notify]]
+name = "lod-scale-read"
+rva = 0x224360a
+bytes = "c5fa1086d4000000c5fa1105e6abf107"
+blake3 = "c2ece5fdb8bc433a1b08c9d087d91c06f4ec1e5b3ea6e19f43d507306538acbb"
+
+[notify.fields]
+global_rva = 0xa15e200
+metres_rva = 0x6b520b0
+
+[[notify]]
+name = "small-cull-read"
+rva = 0x2243651
+bytes = "c5fa10860c010000c5fa1105eb616004"
+blake3 = "55595c4229f8f21a8feea4eb653b05d088e3fd84711c6df4f54bada883b05871"
+
+[notify.fields]
+global_rva = 0x684984c
+
+[[notify]]
+name = "timer-longest-step"
+rva = 0x2226045
+bytes = "c5fa101d733ef303"
+blake3 = "9082fef7daab6499dd4d8af5691386f329c40f24da2ab8a0d11c38273c58578f"
+
+[notify.fields]
+quarter_second_rva = 0x6159ca4
+frame_us_rva = 0x98f84ac
+limiter_on_rva = 0x7453ec9
+timer_0_rva = 0xa943788
+timer_1_rva = 0x856c6b4
+timer_2_rva = 0xabbef40
+timer_3_rva = 0xa958358
+timer_4_rva = 0xa958380
+timer_5_rva = 0x74fa558
+timer_6_rva = 0xa943768
+
+[[notify]]
+name = "save-chunk"
+rva = 0x5644da0
+bytes = "40565741544156"
+blake3 = "a5c814285d6aa9c633a0d821c3be5c2f6292e9dd70e7a00b93d409cf1ec8c2bb"
+
+[[notify]]
+name = "save-chunk-read"
+rva = 0x4d936ca
+bytes = "3da4a11b3f0f94c0"
+blake3 = "0a093b725fa9ba47cb3d2b4b8061ad2dfad64bdf61bc862179c7b8cd0a88b449"
+
+[notify.fields]
+ok = 0x3f1ba1a4
+
+[[notify]]
+name = "start-argument-test"
+rva = 0x221625c
+bytes = "83f9027c22488b4a08"
+blake3 = "24a4d54a4c88de70aff830e2ae77c4eee8a5ddeabeab5d971db1e73de8c30ff0"
+
+[notify.fields]
+skip_flag_rva = 0x74fc238
+end_rva = 0x2216283
+
+[[notify]]
+name = "mark-test-0"
+rva = 0x2348f7b
+bytes = "f6467c017410"
+blake3 = "946f68b77579bfd08a204045c4cc0f9d0e7eaae91c39ecf4019e4134f59f43e4"
+
+[[notify]]
+name = "mark-test-1"
+rva = 0x2348fdb
+bytes = "f6467c017410"
+blake3 = "946f68b77579bfd08a204045c4cc0f9d0e7eaae91c39ecf4019e4134f59f43e4"
+
+[[notify]]
+name = "watchdog-trap"
+rva = 0x23cf683
+bytes = "c704250000000021d48b4d"
+blake3 = "9be95627278fa882245737eb5e21c995db528e2c976daec6c622c6d6d0ad7705"
+
+[notify.fields]
+quit_rva = 0x71b6340

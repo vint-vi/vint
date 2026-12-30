@@ -1,0 +1,342 @@
+# Site table of the seam content/texture-stream.
+
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "content/texture-stream"
+name = "slot_construct_view"
+rva = 0x501f233
+bytes = "e8f8020000"
+blake3 = "0dc13d96d9f739e4033a9f49b9542219b127b506f104efc93f790dff4c8c1c7d"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+role = "slot-create"
+target_rva = 0x501f530
+
+[[site]]
+seam = "content/texture-stream"
+name = "slot_construct"
+rva = 0xe9c60
+bytes = "e83b55f304"
+blake3 = "7f0ac77e76288119e071ade70af1fd0fe8acb2208cfb86d85154d558a012dab6"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+role = "slot-construct"
+target_rva = 0x501f1a0
+
+[[site]]
+seam = "content/texture-stream"
+name = "drain_downgrade_ready"
+rva = 0x4fd2387
+bytes = "e854030000"
+blake3 = "80558492034cb1a1a39063c91f03731fac1ce5bb9349a8da0f7d2bea80a2a6ba"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+role = "ready"
+target_rva = 0x4fd26e0
+
+[[site]]
+seam = "content/texture-stream"
+name = "drain_block"
+rva = 0x4fd23e8
+bytes = "e8f30815fb"
+blake3 = "f6a5087b43ee9647d58751d42a329a83494b5e895ae24f27fcccefdf7be6cc1a"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+role = "block"
+target_rva = 0x122ce0
+
+[[site]]
+seam = "content/texture-stream"
+name = "drain_finalise"
+rva = 0x122091
+bytes = "e85a2b2a04"
+blake3 = "c1bbf7a55f491b4d7e8df3022481feff809f1fd656b2d46b125818cf48d8aba7"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+role = "finalise"
+target_rva = 0x43c4bf0
+
+[[site]]
+seam = "content/texture-stream"
+name = "flush_view"
+rva = 0x43c52a6
+bytes = "e84572b000"
+blake3 = "6a79cffc64e9ce2ffd96f42d56740310e6d8971eed6a60f3c08f56057e9426a9"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "call-redirect"
+role = "flush-view"
+target_rva = 0x4ecc4f0
+
+[[site]]
+seam = "content/texture-stream"
+name = "layout_table"
+rva = 0x122d21
+bytes = "4c8d25a8b4b109"
+blake3 = "d671d521d96ca0c380eaf118db46c5316ab03486941c27d95827f1c1858e529c"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "layout-table"
+disp_at = 3
+target_rva = 0x9c3e1d0
+
+[[site]]
+seam = "content/texture-stream"
+name = "slot_table"
+rva = 0x122ea2
+bytes = "488b155fb2b109"
+blake3 = "9eb93d8b62043aeddb00787f6ac30a7c3dfa15ee62b2f88eedbb91c108877b61"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "slot-table"
+disp_at = 3
+target_rva = 0x9c3e108
+
+[[site]]
+seam = "content/texture-stream"
+name = "pending_head"
+rva = 0x1230ae
+bytes = "488b0553a7b109"
+blake3 = "5bcbaf25311f7fe0226f1c9f79f598c0a81ab1bd75c2dada3bf5e88ac77fdf09"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "pending-head"
+disp_at = 3
+target_rva = 0x9c3d808
+
+[[site]]
+seam = "content/texture-stream"
+name = "done_head"
+rva = 0x1230c6
+bytes = "48833d4aa7b10900"
+blake3 = "74040b0d6cde70e53ddebea40627cfad2dac316e9c220694e683fd967b800eba"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "done-head"
+disp_at = 3
+target_rva = 0x9c3d818
+
+[[site]]
+seam = "content/texture-stream"
+name = "done_tail"
+rva = 0x1230d0
+bytes = "488b0549a7b109"
+blake3 = "22d52ce5a35ba99bfaf00f08153e2d630c0463959d3874f46e52749ccf0debf9"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "done-tail"
+disp_at = 3
+target_rva = 0x9c3d820
+
+[[site]]
+seam = "content/texture-stream"
+name = "reserve_release"
+rva = 0x1230a1
+bytes = "e88a900f02"
+blake3 = "2b5ed2fb909f7673d0a795dad6d1b6604942a25a1ba4703b762c542c5d52b8dc"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "release"
+disp_at = 1
+target_rva = 0x221c130
+
+[[site]]
+seam = "content/texture-stream"
+name = "batch_seq"
+rva = 0x1230ea
+bytes = "e8d10f0700"
+blake3 = "a613d1aed96a598bd1f083f48bb9793f85f51fee1bafd491d391e1e0b51aed6e"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "batch-seq"
+disp_at = 1
+target_rva = 0x1940c0
+
+[[site]]
+seam = "content/texture-stream"
+name = "file_offset"
+rva = 0x122eee
+bytes = "e8ed02db04"
+blake3 = "2593443e6d5db503648f42e2850d872da707b8f48e22cf2893cd0088d5084a95"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "file-offset"
+disp_at = 1
+target_rva = 0x4ed31e0
+
+[[site]]
+seam = "content/texture-stream"
+name = "stream_source"
+rva = 0x122f00
+bytes = "e8db204a05"
+blake3 = "45f20f415dc2900aed33427dd32046ed3983c98278e3a7f0440bd2e4daca1ddc"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "stream-source"
+disp_at = 1
+target_rva = 0x55c4fe0
+
+[[site]]
+seam = "content/texture-stream"
+name = "descriptor_init"
+rva = 0x501f1f6
+bytes = "e8b55b14fb"
+blake3 = "1682e1770c6098b6fa98355d331b976f3f4e6defa7334c25d2046c33c467db5b"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "descriptor-init"
+disp_at = 1
+target_rva = 0x164db0
+
+[[site]]
+seam = "content/texture-stream"
+name = "resource_replace"
+rva = 0x43c4f8a
+bytes = "e811fd0801"
+blake3 = "d14a653a08c62d543df500a3693d02b8f438b2ca76d0387db8e9d85e979a95a6"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "resource-replace"
+disp_at = 1
+target_rva = 0x5454ca0
+
+[[site]]
+seam = "content/texture-stream"
+name = "page_locks"
+rva = 0x10870a
+bytes = "488d0d2f51b309"
+blake3 = "df6e915dda5eb0bb11b9f994b46aa007e0e7255b5af1dfa17e918d95e7653a39"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "page-locks"
+disp_at = 3
+target_rva = 0x9c3d840
+
+[[site]]
+seam = "content/texture-stream"
+name = "lock_acquire"
+rva = 0x108721
+bytes = "e81ac4efff"
+blake3 = "682f5c9da7a4a46e98181a0d9f5f93034c8468f27e8cfaeeefe04840a0383eb4"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "lock-acquire"
+disp_at = 1
+target_rva = 0x4b40
+
+[[site]]
+seam = "content/texture-stream"
+name = "lock_release"
+rva = 0x10876d
+bytes = "e83e53c904"
+blake3 = "cc149c1b4c088d9509129589e353c9dd4a1319c4a5adee87d1f687bcc3bc46ed"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "fact"
+fact = "lock-release"
+disp_at = 1
+target_rva = 0x4d9dab0

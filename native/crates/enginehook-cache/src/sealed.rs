@@ -36,23 +36,28 @@ pub const SEALED_HEADER_LEN: usize = 40;
 pub enum Sealed {
     /// No file.
     Missing,
-    /// A file for another tag; it has been removed.
+    /// A file for another tag. Only a repairing read removes it.
     Stale,
-    /// A damaged file; it has been removed.
+    /// A damaged file. Only a repairing read removes it.
     Corrupt,
     /// The verified payload.
     Payload(Vec<u8>),
 }
 
+/// VINT, 2026-12-30. Inspect a stamp without repairing a damaged or stale
+/// file. The launcher must leave all stores untouched until preparation.
+pub fn inspect_sealed(path: &Path, tag: u64) -> Result<Sealed, Refusal> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(verify(bytes, tag)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Sealed::Missing),
+        Err(_) => Err(CACHE_IO),
+    }
+}
+
 /// Reads and verifies the blob at `path` for `tag`. A stale or corrupt file
 /// is deleted before returning; only a host I/O failure is an error.
 pub fn read_sealed(path: &Path, tag: u64) -> Result<Sealed, Refusal> {
-    let bytes = match fs::read(path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Sealed::Missing),
-        Err(_) => return Err(CACHE_IO),
-    };
-    let verdict = verify(bytes, tag);
+    let verdict = inspect_sealed(path, tag)?;
     match &verdict {
         Sealed::Stale => count!(SEALED_STALE),
         Sealed::Corrupt => count!(SEALED_CORRUPT),

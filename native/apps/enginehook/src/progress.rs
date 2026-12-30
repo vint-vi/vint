@@ -126,7 +126,10 @@ pub(crate) struct Progress {
 impl Progress {
     pub(crate) fn open() -> Self {
         *BEGUN.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
-        Self { window: (!link::connected()).then(crate::launcher::progress_window::open) }
+        // VINT, 2026-12-30. A title relaunch inherits supervision, but the
+        // first process's private progress handles must never be reused.
+        let native_window = !link::connected() && !enginehook_hle::modules::xgame::vint_launcher(std::env::args_os().skip(1));
+        Self { window: native_window.then(crate::launcher::progress_window::open) }
     }
 
     /// The stage now running (`step` among [`STEPS`]): its progress starts

@@ -250,6 +250,25 @@ pub struct Weight {
     pub dead: u64,
 }
 
+/// VINT, 2026-12-30. Confirm every referenced shader has an index row and
+/// the corresponding bytes still fit in its pack. No writer or recovery.
+pub fn covers(root: &Path, rows: impl Iterator<Item = (BlobId, u32)>) -> Result<bool, Refusal> {
+    let Some(dir) = current_dir(root, FOLDER, &identity())? else { return Ok(false) };
+    let index = Index::load(&dir.join("index.bin"))?;
+    let packs = dir.join("packs");
+    let mut lengths = std::collections::HashMap::new();
+    for (id, len) in rows {
+        let Some(entry) = index.get(id.key()) else { return Ok(false) };
+        let limit = lengths.entry(entry.pack).or_insert_with(|| {
+            std::fs::metadata(pack_path(&packs, entry.pack)).ok().filter(|m| m.is_file()).map_or(0, |m| m.len())
+        });
+        if entry.raw_len != len || entry.offset.saturating_add(u64::from(entry.stored_len)) > *limit {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Weighs the blobs under `root` against `live`. Changes nothing.
 pub fn weigh(root: &Path, live: &HashSet<BlobId>) -> Result<Weight, Refusal> {
     let mut weight = Weight::default();

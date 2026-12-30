@@ -1,5 +1,18 @@
 use super::*;
 
+// VINT, 2026-12-30. Status must never mutate a stale or damaged store.
+#[test]
+fn inspecting_an_invalid_mark_leaves_it_untouched() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("mark");
+    write_sealed(&path, 7, b"ok").unwrap();
+    assert_eq!(inspect_sealed(&path, 9).unwrap(), Sealed::Stale);
+    assert_eq!(read_sealed(&path, 7).unwrap(), Sealed::Payload(b"ok".to_vec()));
+    fs::write(&path, b"torn").unwrap();
+    assert_eq!(inspect_sealed(&path, 7).unwrap(), Sealed::Corrupt);
+    assert_eq!(fs::read(&path).unwrap(), b"torn");
+}
+
 #[test]
 fn a_written_blob_reads_back_for_its_tag() {
     let dir = tempfile::tempdir().unwrap();

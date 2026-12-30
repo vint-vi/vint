@@ -1,0 +1,46 @@
+//! VINT, 2026-12-30. The desktop launcher protocol, without a title or a card.
+use super::*;
+use clap::Parser;
+
+#[test]
+fn flags_belong_only_to_the_supervisor() {
+    for name in ["play", "prewarm", "benchmark", "status"] {
+        crate::Cli::try_parse_from(["vint-native", name, "game.exe", "--progress-json"]).unwrap();
+    }
+    assert!(crate::Cli::try_parse_from(["vint-native", "play", "game.exe", "--progress-json", "--launcher-channel=2:3:4"]).is_err());
+    assert!(!requested(["play", "--", "--progress-json"].into_iter().map(OsString::from)));
+    assert!(requested(["play", "--progress-json", "--"].into_iter().map(OsString::from)));
+}
+
+#[test]
+fn json_stays_on_one_line_and_never_marks_progress_ready() {
+    assert_eq!(quote("a\\b \"c\" é\n\t\r\0"), "\"a\\\\b \\\"c\\\" é\\n\\t\\r\\u0000\"");
+    let at = Snapshot {
+        stage: crate::progress::TEXTURES, step: 1, name: "one\ntwo".into(),
+        index: 1, count: 3, done: 17, total: 17, seconds: 5,
+    };
+    let event = Event::progress(&at, 123).line();
+    assert_eq!(event.lines().count(), 1);
+    assert!(event.contains("\"stage\":\"textures\",\"done\":17,\"total\":17"));
+    assert!(event.contains("\"ready\":false"));
+    assert!(event.contains("\"pid\":123"));
+}
+
+#[test]
+fn json_scrubs_both_message_and_log_before_encoding() {
+    let event = Event {
+        log: "private-name@mail.example.com",
+        ..Event::new("error", "error", "Error at 203.0.113.77")
+    }.line();
+    assert!(!event.contains("private-name"));
+    assert!(!event.contains("203.0.113.77"));
+    assert!(event.starts_with(r#"{"type":"error","stage":"error","#));
+    assert!(event.ends_with("\"}\n"));
+}
+
+#[test]
+fn stop_and_lost_input_end_preparation() {
+    let mut commands = io::Cursor::new(b"\r\nstop\r\nnext\n");
+    wait_for_stop(&mut commands);
+    wait_for_stop(io::empty());
+}

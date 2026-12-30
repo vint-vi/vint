@@ -126,6 +126,12 @@ extern "system" fn launch_new_game(
 /// process's own.
 pub const LAUNCHER_CHANNEL: &str = "launcher-channel";
 
+// VINT, 2026-12-30. A restart has no launcher pipes. Keep its window policy
+// explicit and ignore any similarly named argument supplied to the title.
+pub fn vint_launcher(args: impl Iterator<Item = impl AsRef<std::ffi::OsStr>>) -> bool {
+    args.take_while(|s| s.as_ref() != "--").any(|s| s.as_ref() == "--vint-launcher")
+}
+
 /// The title's own argument that seeks its intro movie to the end. It reads
 /// it as its first one, so a player who asked for it at the start keeps it in
 /// front at every relaunch.
@@ -329,6 +335,14 @@ mod tests {
         let other = relaunch_args(ours, current, "G:/other.exe", "");
         assert_eq!(other.len(), 5);
         assert_eq!(other[1], "G:/other.exe");
+    }
+
+    #[test]
+    fn a_relaunch_keeps_only_the_window_policy() {
+        let ours = ["play", "--vint-launcher", "--launcher-channel=1:188:204"].map(std::ffi::OsString::from);
+        let again = relaunch_args(ours.to_vec(), std::ffi::OsStr::new("game.exe"), "", "");
+        assert!(super::vint_launcher(again.iter()));
+        assert!(!super::vint_launcher(["play", "--", "--vint-launcher"].into_iter()));
     }
 
     #[test]

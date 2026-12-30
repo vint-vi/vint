@@ -71,6 +71,16 @@ fn path_of(beside: &Path) -> PathBuf {
     beside.with_extension(UNMADE)
 }
 
+/// VINT, 2026-12-30. A status check must never remove an unreadable note.
+/// A damaged list cannot certify that every requested pipeline is prepared.
+pub(in crate::pipeline) fn pending_on_disk(beside: &Path) -> bool {
+    match enginehook_cache::inspect_sealed(&path_of(beside), TAG) {
+        Ok(Sealed::Missing) => false,
+        Ok(Sealed::Payload(bytes)) => bytes.first() != Some(&0) || bytes.len() % 16 != 1,
+        _ => true,
+    }
+}
+
 /// The pipelines the next launch asks for again, if the walk that wrote its
 /// notes `beside` left some.
 pub(in crate::pipeline) fn due(beside: &Path) -> Option<HashSet<u128>> {

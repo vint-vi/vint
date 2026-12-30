@@ -95,6 +95,30 @@ pub struct Preparation {
 }
 
 impl Preparation {
+    /// VINT, 2026-12-30. Verify this image, translator, device, driver and
+    /// effects without opening a writer, adopting a cache or deleting a note.
+    pub fn inspect(root: &Path, request: AdapterRequest, left_out: Effects, stamp: &str) -> Result<Option<Unprepared>> {
+        let stages = stage_store::folder(root);
+        let Some(set) = sets::read(&stages, stage_set()).map_err(io)? else {
+            return Ok(Some(Unprepared::NoShaders));
+        };
+        if !set.finished(&super::precompile::marker(stamp))
+            || set.blobs.is_empty()
+            || !enginehook_cache::blobs::covers(&stages, set.blobs.values().copied()).map_err(io)?
+        {
+            return Ok(Some(Unprepared::NoShaders));
+        }
+        let Some(dir) = super::old_sets::libraries(root).map_err(io)? else {
+            return Ok(Some(Unprepared::NotWalked));
+        };
+        let adapter = AdapterId::chosen(request)?;
+        let mark = mark(&dir, &adapter, left_out);
+        let state = mark.state_with(enginehook_cache::inspect_sealed).map_err(io)?;
+        let lacking = set.note(missing::NOTE).is_some_and(missing::says_due);
+        let linked = || pipeline_logs::Prepared::read(&stages, &driver_of(&adapter)).is_ok_and(|log| log.walked(super::disk::walk_tag()));
+        Ok(verify_walk(state, Some(lacking), || unmade::pending_on_disk(mark.path()), linked))
+    }
+
     /// Settles the folder and the driver cache's generation under `root`, as the
     /// device's opening does ([`super::super::prepare_driver_cache`]), and
     /// looks for the adapter of `request`. No device is made.
@@ -199,18 +223,22 @@ pub(in crate::pipeline) fn mark(dir: &Path, adapter: &AdapterId, left_out: Effec
 /// without such a set. `linked`: whether the prepared log names records of this
 /// build, asked only when nothing else is missing.
 fn look(mark: &Mark, lacking: Option<bool>, linked: impl FnOnce() -> bool) -> std::result::Result<Option<Unprepared>, enginehook_contract::refusal::Refusal> {
-    Ok(match mark.state()? {
+    Ok(verify_walk(mark.state()?, lacking, || unmade::due(mark.path()).is_some(), linked))
+}
+
+fn verify_walk(state: State, lacking: Option<bool>, due: impl FnOnce() -> bool, linked: impl FnOnce() -> bool) -> Option<Unprepared> {
+    match state {
         State::None => Some(Unprepared::NotWalked),
         State::OtherDriver => Some(Unprepared::OtherDriver),
         State::OtherInputs => Some(Unprepared::OtherInputs),
         State::Finished => match lacking {
             None => Some(Unprepared::NoShaders),
             Some(true) => Some(Unprepared::StagesMissing),
-            Some(false) if unmade::due(mark.path()).is_some() => Some(Unprepared::Unmade),
+            Some(false) if due() => Some(Unprepared::Unmade),
             Some(false) if !linked() => Some(Unprepared::Unlinked),
             Some(false) => None,
         },
-    })
+    }
 }
 
 #[cfg(test)]

@@ -1,5 +1,27 @@
 use super::*;
 
+// VINT, 2026-12-30. Readiness follows the actual shader payloads.
+#[test]
+fn inspecting_packs_checks_the_records_without_repairing_them() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let id = BlobId::of(b"abc");
+    let check = |len| covers(root, std::iter::once((id, len))).unwrap();
+    assert!(!check(3));
+    assert_eq!(std::fs::read_dir(root).unwrap().count(), 0);
+    let store = Blobs::open(root).unwrap();
+    store.put(id, b"abc").unwrap();
+    store.flush().unwrap();
+    drop(store);
+    assert!(check(3));
+    assert!(!check(4));
+    let packs = root.join(FOLDER).join("packs");
+    let pack = std::fs::read_dir(packs).unwrap().next().unwrap().unwrap().path();
+    std::fs::write(&pack, b"cut").unwrap();
+    assert!(!check(3));
+    assert_eq!(std::fs::read(pack).unwrap(), b"cut");
+}
+
 #[test]
 fn a_blob_is_stored_once_and_another_length_is_a_collision() {
     let dir = tempfile::tempdir().unwrap();

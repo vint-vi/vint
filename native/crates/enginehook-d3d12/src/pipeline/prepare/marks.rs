@@ -88,13 +88,18 @@ impl Mark {
     }
 
     pub(in crate::pipeline) fn state(&self) -> Result<State, Refusal> {
+        self.state_with(read_sealed)
+    }
+
+    // VINT, 2026-12-30. The status command supplies a non-repairing reader.
+    pub(super) fn state_with(&self, read: fn(&Path, u64) -> Result<Sealed, Refusal>) -> Result<State, Refusal> {
         // The seal first: `read_sealed` takes a foreign file away.
         match sealed_tag(&self.path)? {
             None => return Ok(State::None),
             Some(tag) if tag != self.tag => return Ok(State::OtherDriver),
             Some(_) => {}
         }
-        Ok(match read_sealed(&self.path, self.tag)? {
+        Ok(match read(&self.path, self.tag)? {
             Sealed::Payload(bytes) if bytes == self.covers.as_bytes() => State::Finished,
             Sealed::Payload(_) => State::OtherInputs,
             Sealed::Missing | Sealed::Stale | Sealed::Corrupt => State::None,

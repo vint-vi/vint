@@ -670,7 +670,8 @@ pub(in crate::pipeline) fn complete(store: &StageStore, stamp: &str) -> bool {
 }
 
 /// What a whole run covers: the caller's stamp and the rows.
-fn marker(stamp: &str) -> String {
+// VINT, 2026-12-30. Share the exact marker with read-only inspection.
+pub(super) fn marker(stamp: &str) -> String {
     format!("{stamp}\nrows = {}", own_rows::id())
 }
 

@@ -886,6 +886,11 @@ pub(crate) fn relaunch(args: Vec<std::ffi::OsString>) {
     let spawned = std::env::current_exe().and_then(|exe| {
         let mut command = std::process::Command::new(exe);
         command.args(&args);
+        // VINT, 2026-12-30. Keep the supervised game's restart console-free.
+        if super::xgame::vint_launcher(args.iter()) {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
         // The F7 auto-center choice lives in this process; the relaunched
         // title starts with the same choice.
         command.env("ENGINEHOOK_VEHICLE_AUTO_CENTER", crate::mousehook::vehicle_auto_center().name());

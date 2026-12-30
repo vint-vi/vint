@@ -1,3 +1,4 @@
+//! VINT, 2026-12-30. Keep runtime diagnostics off the launcher protocol stream.
 //! Which Direct3D 12 runtime the process loads: the Agility SDK beside the binary, or Windows' own.
 
 #[cfg(windows)]
@@ -74,13 +75,13 @@ pub(crate) fn match_d3d12_core() {
     match agility_version(&bytes) {
         Some(v) => {
             if v != AGILITY_SDK {
-                println!("{} is the D3D12 Agility SDK 1.{v}: asking Windows for that version.", core.display());
+                eprintln!("{} is the D3D12 Agility SDK 1.{v}: asking Windows for that version.", core.display());
             }
             D3D12SDKVersion.store(v, Relaxed);
         }
         None => {
             D3D12SDKVersion.store(os_runtime(), Relaxed);
-            println!("{} is not a D3D12 Agility SDK runtime Windows can use: Windows' own is used.", core.display());
+            eprintln!("{} is not a D3D12 Agility SDK runtime Windows can use: Windows' own is used.", core.display());
         }
     }
 }
@@ -177,7 +178,7 @@ pub(crate) fn check_d3d12_beside() {
         return;
     };
     WINDOWS_COPY_BESIDE.store(true, std::sync::atomic::Ordering::Relaxed);
-    println!(
+    eprintln!(
         "{} is a copy of Windows' own Direct3D 12 ({}.{}.{}.{}): not used, Windows' own from System32 is. \
          Loaded from there, an older one held the shader model at 6.5, and even this PC's own failed; \
          it can be deleted.",

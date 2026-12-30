@@ -341,6 +341,28 @@ pub fn open_pipeline_device(cache: Option<&std::path::Path>, fresh_driver_cache:
     open
 }
 
+/// VINT, 2026-12-30. Check the same hardware as play without starting
+/// the title, opening a window or settling any cache generations.
+pub fn inspect_preparation(
+    root: &std::path::Path,
+    stamp: &str,
+    effects: enginehook_d3d12::pipeline::Effects,
+) -> Result<Option<enginehook_d3d12::pipeline::Unprepared>, String> {
+    let device = open(ADAPTER, REQUIREMENTS).map_err(|e| e.to_string())?;
+    if device.adapter().vendor != 0x1002 {
+        return Err("The full renderer requires an AMD graphics card".to_owned());
+    }
+    read_capabilities(&device).and_then(|caps| check_capabilities(&caps)).map_err(|why| {
+        if why == GPU_UPLOAD_REQUIRED {
+            "gpu-upload-required: check Resizable BAR and GPU upload heap support".to_owned()
+        } else {
+            why.name().to_owned()
+        }
+    })?;
+    set_pipeline_facts(&device);
+    enginehook_d3d12::pipeline::Preparation::inspect(root, ADAPTER, effects, stamp).map_err(|e| e.to_string())
+}
+
 /// The pipelines' preparation for the adapter [`open_pipeline_device`] will
 /// choose, asked before it: no device is made. Stops by name like [`build`].
 pub fn preparation(cache: &std::path::Path) -> enginehook_d3d12::pipeline::Preparation {

@@ -308,6 +308,8 @@ const UNFILTERED: &[(&str, &str)] = &[
     ("app/src/measure/thread_profile/categories.rs", "fixed category names and numbers"),
     ("app/src/measure/thread_profile/commit_pass.rs", "fixed headers; the rows are scrubbed"),
     ("app/src/prewarm.rs", "only flushes stdout"),
+    // VINT, 2026-12-30. Fixed event and stage IDs, counters and two filtered strings.
+    ("app/src/supervision.rs", "message and log name go through privacy::scrub before JSON quoting"),
     ("app/src/measure/thread_profile/mem_pass.rs", "fixed names and numbers"),
     ("loader/src/report/sampler/roles.rs", "a fixed header; the rows are scrubbed"),
     ("d3d12/src/measure/gpu_time/", "pass and shader ids and numbers"),

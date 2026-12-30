@@ -49,7 +49,8 @@ pub use merge::{COUNTERS as MERGE_COUNTERS, MergeConfig};
 pub use pack::{DEFAULT_ROLL_SIZE, Packs};
 pub use refusals::*;
 pub use store::{COUNTERS as STORE_COUNTERS, AssetStore, Compacted, Compaction, Dead, Migrate, Opening, Recheck, free_space};
-pub use sealed::{COUNTERS as SEALED_COUNTERS, Sealed, read_sealed, sealed_tag, write_sealed};
+// VINT, 2026-12-30. Expose read-only inspection for the launcher.
+pub use sealed::{COUNTERS as SEALED_COUNTERS, Sealed, inspect_sealed, read_sealed, sealed_tag, write_sealed};
 pub use writer::{COUNTERS as WRITER_COUNTERS, WriterConfig};
 
 use writer::{Put, Writer};

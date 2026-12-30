@@ -74,7 +74,8 @@ impl Title {
     }
 }
 
-fn stamp(sources: &[PathBuf], image_hash: &str) -> String {
+// VINT, 2026-12-30. Status uses the same image and effect inputs as prewarm.
+pub(crate) fn stamp(sources: &[PathBuf], image_hash: &str) -> String {
     let mut stamp = format!("image {image_hash}");
     for path in sources {
         let meta = std::fs::metadata(path).ok();
@@ -108,7 +109,7 @@ pub(crate) fn left_out_now() -> pipeline::Effects {
 
 /// The screen effects the settings leave to the translator to remove (the aim
 /// vignette is a patch of the title's code, `enginehook_adapter::screen_effects`).
-fn left_out(effects: &Effects) -> pipeline::Effects {
+pub(crate) fn left_out(effects: &Effects) -> pipeline::Effects {
     pipeline::Effects {
         vignette: !effects.on(Effect::Vignette),
         gradient: !effects.on(Effect::DarkEdges),

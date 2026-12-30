@@ -28,6 +28,12 @@ pub(crate) struct Play {
 pub(crate) struct Launcher {
     #[arg(long = enginehook_hle::modules::xgame::LAUNCHER_CHANNEL, hide = true, require_equals = true)]
     pub(crate) channel: Option<String>,
+    /// VINT, 2026-12-30. Report preparation on stdout and accept stop on stdin.
+    #[arg(long, conflicts_with = "channel")]
+    pub(crate) progress_json: bool,
+    /// Retained across title restarts, unlike the per-process pipe handles.
+    #[arg(long, hide = true)]
+    pub(crate) vint_launcher: bool,
 }
 
 fn without_verbatim_prefix(path: &Path) -> PathBuf {

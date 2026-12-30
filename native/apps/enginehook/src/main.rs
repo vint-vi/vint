@@ -46,6 +46,9 @@ mod processor;
 mod progress;
 #[cfg(windows)]
 mod texture_catalog;
+// VINT, 2026-12-30. Machine-readable status and supervision for the desktop launcher.
+#[cfg(windows)]
+mod supervision;
 mod run;
 mod saves;
 mod shader;
@@ -136,6 +139,14 @@ enum Command {
         for_game: bool,
         #[command(flatten)]
         launcher: play::Launcher,
+    },
+    /// Read-only inspection of the title, graphics device and prepared stores.
+    #[cfg(windows)]
+    Status {
+        exe: PathBuf,
+        /// Report progress and results as one JSON object per line.
+        #[arg(long)]
+        progress_json: bool,
     },
     Inspect {
         file: PathBuf,
@@ -285,6 +296,11 @@ fn main() -> std::process::ExitCode {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             // Not returned from `main`: the runtime writes past the filter.
+            #[cfg(windows)]
+            if supervision::requested(std::env::args_os().skip(1)) {
+                supervision::report_error(&error);
+                return std::process::ExitCode::FAILURE;
+            }
             eprintln!("Error: {error:?}");
             std::process::ExitCode::FAILURE
         }
@@ -353,6 +369,10 @@ fn run_command() -> Result<()> {
         Ok(cli) => cli,
         Err(e) => {
             // Not `e.print()`: it repeats the arguments past the filter.
+            #[cfg(windows)]
+            if e.use_stderr() && supervision::requested(std::env::args_os().skip(1)) {
+                anyhow::bail!("{}", e.render());
+            }
             if e.use_stderr() {
                 eprint!("{}", e.render());
             } else {
@@ -366,6 +386,10 @@ fn run_command() -> Result<()> {
             std::process::exit(e.exit_code());
         }
     };
+    #[cfg(windows)]
+    if let Some(result) = supervision::run(&cli.command) {
+        return result;
+    }
     #[cfg(windows)]
     if let Command::Play(options) = &cli.command {
         let own_console = play::console_is_ours();
@@ -456,7 +480,7 @@ fn run_command() -> Result<()> {
         #[cfg(windows)]
         Command::TextureCatalog { exe, out, threads, sample, assets, dll_dir } => texture_catalog::run(&exe, &out, threads, sample, assets, dll_dir),
         #[cfg(windows)]
-        Command::Prewarm { .. } => unreachable!("handled above"),
+        Command::Prewarm { .. } | Command::Status { .. } => unreachable!("handled above"),
     }
 }
 

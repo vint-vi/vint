@@ -25,7 +25,7 @@ namespace Vint.Launcher
                 "reflection_quality particle_quality hair_gpu_memory_budget texture_streaming_quality rt_directional_shadows " +
                 "rt_local_shadows rt_lod_light_shadows rt_dynamic_shadows bvh_quality global_illumination_quality motion_blur " +
                 "taa ray_regeneration rain_fix vignette dof").Split(' ')) g[key] = "default";
-            Console = Pick("Console", "Series X");
+            Console = s["Console"];
             bool pro = Console == "PS5 Pro";
             if (hw.Low && !pro)
             {
@@ -108,15 +108,17 @@ namespace Vint.Launcher
             e["VINT_UPLOAD_SPANS"] = e["VINT_VRAM_PACK"] = "1";
             e["VINT_SPLIT_RECORDERS"] = e["VINT_PRIMARY_RECORDERS"] = "1";
             e["VINT_KEPT_MIPS_ADAPTIVE"] = e["VINT_DESCRIPTOR_FAST"] = "1";
-            // V8Glass is VINT_V8_GLASS, HustlerGI is VINT_HUSTLER_GI.
+            foreach (var option in Option.All.Where(o => o.Switches != null && s[o.Key] != "Off"))
+                foreach (var name in option.Switches) e["VINT_" + name] = "1";
+            if (s["RuntimeRecording"] == "Detailed") e["VINT_V5_MODE"] = "detailed";
+            else if (s["RuntimeRecording"] == "Hitch capture") e["VINT_V5_MODE"] = "hitch";
+            // V8Structures is VINT_V8_STRUCTURES, HustlerGI is VINT_HUSTLER_GI.
             foreach (var option in Option.All.Where(o => o.IsToggle && On(o.Key)))
             {
                 var name = Regex.Match(option.Key, "^(V[2-9]|Hustler)([A-Z].*)$");
                 if (name.Success)
                     e["VINT_" + name.Groups[1].Value.ToUpperInvariant() + "_" + name.Groups[2].Value.ToUpperInvariant()] = "1";
             }
-            if (On("V5Profile") && s["V5Mode"] != "Lightweight")
-                e["VINT_V5_MODE"] = s["V5Mode"] == "Detailed" ? "detailed" : "hitch";
             if (On("RuntimeV1")) e["VINT_RUNTIME_V1"] = "1";
             if (On("NativeBind")) e["VINT_NATIVE_BIND"] = "1";
             if (On("NativeDepthTiles")) e["VINT_NATIVE_DEPTH_TILES"] = "1";

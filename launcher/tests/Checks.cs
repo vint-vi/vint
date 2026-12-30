@@ -20,6 +20,70 @@ namespace Vint.Launcher.Tests
             throw new InvalidOperationException("Expected failure: " + label);
         }
 
+        static string[] RuntimeSwitches(LaunchPlan plan) => plan.Env.Where(x => x.Value == "1"
+            && System.Text.RegularExpressions.Regex.IsMatch(x.Key, "^VINT_V[2-9]_")).Select(x => x.Key.Substring(5)).OrderBy(x => x).ToArray();
+
+        static void VerifyRuntime(Store store, Values auto)
+        {
+            var combined = Option.All.Where(o => o.Switches != null).ToArray();
+            string[] Expected(IEnumerable<Option> options) =>
+                options.SelectMany(o => o.Switches).Distinct().OrderBy(x => x).ToArray();
+            string[] Sent(Values s) => RuntimeSwitches(new LaunchPlan(store, s, Radeon()));
+            var defaults = Preferences.Defaults();
+            var none = new Values(auto);
+            foreach (var opt in combined) none[opt.Key] = "Off";
+            Assert(combined.Length == 21 && Sent(auto).SequenceEqual(Expected(combined)), "Recommended Runtime work is on.");
+            Assert(Sent(none).Length == 0, "Runtime work can be turned off.");
+            foreach (var opt in combined)
+            {
+                var one = new Values(none) { [opt.Key] = opt.IsToggle ? "On" : "Lightweight" };
+                Assert(Sent(one).SequenceEqual(Expected(new[] { opt })), opt.Key + " sends only its own switches.");
+            }
+            foreach (var mode in new[] { "Detailed", "Hitch capture" })
+                Assert(new LaunchPlan(store, new Values(auto) { ["RuntimeRecording"] = mode }, Radeon()).Env["VINT_V5_MODE"]
+                    == (mode == "Detailed" ? "detailed" : "hitch"), "Recording detail " + mode);
+            Assert(!new LaunchPlan(store, auto, Radeon()).Env.ContainsKey("VINT_V5_MODE"), "Lightweight recordings by default.");
+            foreach (var key in new[] { "V8Structures", "V3Compute", "RuntimeV1" })
+                Assert(defaults[key] == "Off", key + " stays opt-in.");
+            Assert(new LaunchPlan(store, new Values(none) { ["V8Structures"] = "On" }, Radeon()).Env["VINT_V8_STRUCTURES"] == "1",
+                "Structure reuse can be tested alone.");
+
+            // Settings written by builds with separate V2 to V9 switches.
+            var older = new Values();
+            foreach (var name in combined.SelectMany(o => o.Switches).Concat(new[] {
+                "V3_COMPUTE", "V4_PROFILE", "V5_LIGHTING", "V5_STRUCTURES", "V8_CLEANUP", "V8_STRUCTURES", "V9_CONSOLIDATE" }))
+                older[name.Replace("_", "")] = "Off";
+            older["V5Mode"] = "Lightweight";
+            older["RuntimeV1"] = "Off";
+            Values Load(Values source) => Preferences.Load(source.Serialize());
+            var untouched = Load(older);
+            Assert(combined.All(o => untouched[o.Key] == defaults[o.Key]), "An untouched install gets the recommended options.");
+            var preset = new Values(older);
+            foreach (var name in combined.SelectMany(o => o.Switches)) preset[name.Replace("_", "")] = "On";
+            preset["V9Consolidate"] = "On";
+            var kept = Load(preset);
+            Assert(Sent(kept).SequenceEqual(Expected(combined)) && kept["V8Structures"] == "Off" && kept["V3Compute"] == "Off"
+                && kept["RuntimeRecording"] == "Lightweight", "The old V9 preset keeps the same switches.");
+            var part = Load(new Values(older) { ["V7Glass"] = "On", ["V8Consolidate"] = "On", ["V3Compute"] = "On" });
+            Assert(combined.All(o => part[o.Key] == (o.Key == "RuntimeGlass" ? "On" : "Off")) && part["V3Compute"] == "On",
+                "A partial choice stays partial.");
+            var hitch = Load(new Values(older) { ["V5Profile"] = "On", ["V5Mode"] = "Hitch capture", ["V4Profile"] = "On" });
+            Assert(hitch["RuntimeRecording"] == "Hitch capture", "Recording detail carries over.");
+            Assert(Load(new Values(older) { ["V4Profile"] = "On" })["RuntimeRecording"] == "Detailed", "Detailed timing carries over.");
+            Assert(Load(new Values(preset) { ["V8Structures"] = "On" })["V8Structures"] == "Off"
+                && Load(new Values(older) { ["V8Structures"] = "On" })["V8Structures"] == "On", "Structure reuse follows what used to run.");
+            var again = Load(new Values(part) { ["RuntimeGlass"] = "Off", ["RuntimeRays"] = "On" });
+            Assert(again["RuntimeGlass"] == "Off" && again["RuntimeRays"] == "On", "Translation happens once.");
+            Assert(Preferences.Import(preset.Serialize())["RuntimeShadows"] == "On"
+                && !Preferences.Import("Resolution=4K").ContainsKey("RuntimeShadows"), "Imported settings translate too.");
+            var target = Preferences.Defaults();
+            new Slot { Settings = new Dictionary<string,string>(new Values(older) { ["V6Probes"] = "On" }) }.Apply(target, false);
+            Assert(target["RuntimeProbes"] == "On" && target["RuntimeShadows"] == "Off", "Saved profiles translate too.");
+            Assert(defaults["Console"] == "PS5 Pro" && Preferences.Load("Console=Profile")["Console"] == "Series X"
+                && Preferences.Load("Console=Series S")["Console"] == "Series S" && Preferences.Load("")["Console"] == "PS5 Pro",
+                "New installs start on PS5 Pro and existing pictures do not change.");
+        }
+
         static void VerifyPlayStation(Store store)
         {
             var defaults = store.Load();
@@ -90,6 +154,7 @@ namespace Vint.Launcher.Tests
             File.WriteAllText(Path.Combine(root, "version.txt"), "test-1");
             var store = new Store(root);
             var defaults = store.Load();
+            defaults["Console"] = "Series X"; // leaves every Auto choice to the game or display
             Assert(!File.Exists(store.Ini), "Read-only startup.");
             Assert(defaults["ModMenu"] == "Off" && defaults["FrameGen"] == "Off" && defaults["RayRegeneration"] == "Off",
                 "No fresh add-on downloads, frame generation or ray regeneration.");
@@ -147,6 +212,7 @@ namespace Vint.Launcher.Tests
             var title = Title.Read(folder);
             Assert(title.Id == "AB12EF34" && title.Name == "Coastal Drive", "Read namespaced synthetic title.");
             var s = Preferences.Defaults();
+            s["Console"] = "Series X";
             s["GameDir"] = folder;
             s["CacheDir"] = Path.Combine(scratch,"custom cache");
             s["TesterKey"] = "Private";
@@ -473,21 +539,15 @@ namespace Vint.Launcher.Tests
             Assert(defaults["FgReserve"] == "Off" && Option.ByKey["FgReserve"].Page == Section.Experiments,
                 "The FSR pacing experiment starts off in Experiments.");
             var control = new LaunchPlan(store, auto, Radeon());
-            foreach (var opt in Option.All.Where(o => o.Key != "V5Mode" &&
-                (o.Group == "Hustler-AMD" || o.Group.StartsWith("Runtime V", StringComparison.Ordinal))))
+            foreach (var opt in Option.All.Where(o => o.Group == "Hustler-AMD"))
             {
-                string prefix = opt.Group == "Hustler-AMD" ? "VINT_HUSTLER_" : "VINT_" + opt.Key.Substring(0, 2) + "_";
-                string key = prefix + opt.Key.Substring(prefix.Length - 6).ToUpperInvariant();
+                string key = "VINT_HUSTLER_" + opt.Key.Substring(7).ToUpperInvariant();
                 var selected = new LaunchPlan(store, new Values(auto) { [opt.Key] = "On" }, Radeon());
                 Assert(defaults[opt.Key] == "Off" && !control.Env.ContainsKey(key) && selected.Env[key] == "1"
-                    && selected.Env.Keys.Count(k => k.StartsWith(prefix, StringComparison.Ordinal)) == 1,
+                    && selected.Env.Keys.Count(k => k.StartsWith("VINT_HUSTLER_", StringComparison.Ordinal)) == 1,
                     opt.Key + " is independent.");
             }
-            foreach (var mode in new[] { "Detailed", "Hitch capture" })
-            {
-                var capture = new LaunchPlan(store, new Values(auto) { ["V5Profile"] = "On", ["V5Mode"] = mode }, Radeon());
-                Assert(capture.Env["VINT_V5_MODE"] == (mode == "Detailed" ? "detailed" : "hitch"), "V5 capture mode");
-            }
+            VerifyRuntime(store, auto);
             var compute = new LaunchPlan(store, new Values(auto) { ["V3Compute"] = "On" }, Radeon());
             Assert(compute.Env["VINT_ASYNC_COMPUTE"] == "1" && compute.Env["VINT_ONE_QUEUE"] == "0"
                 && compute.Env["VINT_SUBRENDER_WORKERS"] == "5", "V3 compute overrides the Radeon preset.");

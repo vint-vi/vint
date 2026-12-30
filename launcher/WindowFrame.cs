@@ -26,6 +26,21 @@ namespace Vint.Launcher
         [DllImport("user32.dll")]
         static extern bool GetWindowRect(IntPtr window, out ScreenRect bounds);
 
+        [DllImport("dwmapi.dll")]
+        static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+        internal int CornerResult = -1;
+
+        // Windows 11 rounds framed windows unless asked not to. Windows 10
+        // refuses the attribute and is square already.
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            const int cornerPreference = 33;
+            int square = 1; // DWMWCP_DONOTROUND
+            CornerResult = DwmSetWindowAttribute(new WindowInteropHelper(this).Handle, cornerPreference, ref square, sizeof(int));
+        }
+
         // A maximised HWND extends past the work area by the resize border.
         // Inset only the content. Windows keeps its own frame and snap bounds.
         void FitNativeFrame()

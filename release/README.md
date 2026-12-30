@@ -6,17 +6,19 @@
 
 On the RX 9070 XT, the tested settings were **2560 × 1440**, **FSR 4.1 Quality** and **frame generation off**. The frame limit is a cap. Native AA uses more GPU time.
 
-**Overview → Quick settings**, **Display** and search all edit the same choices. Auto follows the active profile. The summary explains when frame generation requires FSR. Custom window controls use the native Windows frame, corners and shadow.
+**Overview → Quick settings**, **Display** and search all edit the same choices. Auto follows the active profile. The summary explains when frame generation requires FSR. The window has square corners and keeps the native Windows frame and shadow.
 
 **FPS cap** counts all displayed frames. Drag the slider or type a whole number from 1 to 1000. The default is 60. Enter 0 for Uncapped. Auto also uses 60. At 60 FPS with 2× generation, VINT targets 30 rendered frames and 30 generated frames per second, one picture every 16.67 ms. At 3× the same cap targets 20 rendered frames and 40 generated frames. Actual rates depend on the hardware and scene.
 
 In **Borderless** mode, VINT fits larger same-aspect interface layers to the selected output. At 1440p the scene and interface are presented at 2560 × 1440 even when the game draws its interface at 4K. On supported AMD systems, select **Borderless**, **Smooth** and **FSR 4 2×** before starting the game to use AMD's frame pacing. If you enable **AMD Anti-Lag 2**, the FSR swap chain tells the driver which pictures are generated. The desktop can stay at 240 Hz. Check the monitor's live refresh counter during play. Slow frames can cause repeated refreshes.
 
+**Experiments → Runtime** holds the CPU, streaming and shader work that used to be split across Runtime V1 to V9. The recommended options are on. They have been tried on an RX 9070 XT, without a matched FPS comparison yet. If something looks wrong or runs worse, choose **All off** and restart the game. Installs that had chosen some of the old switches keep those choices.
+
 **Experiments → FSR pacing reserve** is off by default. It also appears in **F10 → Experiments** and can be switched during play. With an FPS cap, Smooth pacing and the AMD FSR 2× swap chain, VINT can hold early frames for up to 4 ms to reduce uneven spacing. This may add input delay. Late frames go straight through. F10 shows whether the experiment is active. It cannot compensate for sustained slow rendering or guarantee a particular monitor refresh rate.
 
 For troubleshooting, set `VINT_REFRESH_STATS=1` in advanced launch settings and look for `DXGI refresh counters` in the run log. To compare the previous behaviour, `VINT_FSR_SWAPCHAIN=0` restores manual frame generation scheduling and `VINT_SWAPCHAIN_OUTPUT=0` restores the largest layer's buffer size. Restart after changing either switch.
 
-**System → Console profile → PS5 Pro** applies LMB graphics settings on the Series X device model. Set the upscaling preset to Auto for Balanced. Explicit detail choices take priority. In **Controls**, choose PlayStation button icons independently and adjust DualSense triggers, USB haptics and touchpad swipes. Auto switches hints after 400 ms of input from another device. With native DualSense input, choose Map for one-finger panning and two-finger pinch zoom. On adds swipes and Split also distinguishes clicks.
+**Overview → Console profile** starts on **PS5 Pro**, which applies LMB graphics settings on the Series X device model. With the upscaling preset on Auto it uses Balanced. Installs that had this on Auto stay on Series X, which is what Auto used. On smaller cards, Series X also lowers some Auto detail settings. Explicit detail choices take priority. In **Controls**, choose PlayStation button icons independently and adjust DualSense triggers, USB haptics and touchpad swipes. Auto switches hints after 400 ms of input from another device. With native DualSense input, choose Map for one-finger panning and two-finger pinch zoom. On adds swipes and Split also distinguishes clicks.
 
 **Display → HDR** follows Windows HDR on the game display. Start with Auto peak, 203 nits for both the scene and the interface. In **F10 → Picture**, preview Game, PhotopicDRT, Vanilla+, PsychoV or Neutral with Left/Right. Press Enter to save or Esc to cancel. If the game started in SDR, enable Windows HDR and restart for native HDR detail.
 
@@ -60,7 +62,7 @@ Earlier performance reports lack compiler counts. A personal build trains CPU co
 
 1. Open **F10 → HUD → Start performance profile** and press Enter or A. On a controller, press View + Menu together, then choose HUD. Close F10 and play normally. **Shift+F9** also starts or stops a recording without opening the menu.
 2. When a hitch happens, press **Ctrl+F9** or use **Add marker** on the HUD page. A marker after the hitch is fine. VINT keeps the preceding frames. The compact and full F9 panels show the recording timer and marker number. Recording also works with F9 hidden.
-3. Choose **Stop and save profile** or press **Shift+F9** again. In the launcher choose **Tools → Performance captures → Open folder**. Give the analyst the corresponding `play-*.jsonl` file and a short description of what you saw near each marker.
+3. Choose **Stop and save profile** or press **Shift+F9** again. In the launcher choose **System → Performance captures → Open folder**. Give the analyst the corresponding `play-*.jsonl` file and a short description of what you saw near each marker.
 
 Profiles stay in `logs\profiles` under the launcher folder. The recording contains frame timings, performance counters, rendering settings and numbered markers. It excludes screenshots, audio, keystrokes, file paths and save contents. Nothing is uploaded. Each file stops around 256 MiB. Older captures stay in place.
 

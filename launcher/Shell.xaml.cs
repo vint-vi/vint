@@ -29,6 +29,7 @@ namespace Vint.Launcher
         string gameError, slotsError;
         Dictionary<string,Slot> slots;
         readonly Dictionary<Section,Button> tabs = new Dictionary<Section,Button>();
+        readonly List<(Border Line, TextBlock Caption)> dividers = new List<(Border, TextBlock)>();
         readonly Dictionary<Section,(StackPanel Panel, string Stamp)> pages =
             new Dictionary<Section,(StackPanel Panel, string Stamp)>();
         readonly StackPanel transient = new StackPanel();
@@ -96,9 +97,17 @@ namespace Vint.Launcher
                 button.Click += (_, _) => Navigate(target);
                 AutomationProperties.SetName(button, Label(tab));
                 tabs.Add(tab, button);
-                if (tab == Section.Profiles)
-                    Nav.Children.Add(new Border { Background = BrushOf("RailActive"), Height = 1, Margin = new Thickness(10, 16, 10, 16) });
+                if (tab == Section.Display) Divide("Game settings");
+                if (tab == Section.System) Divide("VINT");
                 Nav.Children.Add(button);
+            }
+            void Divide(string text)
+            {
+                var line = new Border { Background = BrushOf("RailActive"), Height = 1 };
+                var caption = LabelText(text, 12, "Dim", FontWeights.SemiBold);
+                dividers.Add((line, caption));
+                Nav.Children.Add(line);
+                Nav.Children.Add(caption);
             }
             Resize(Width, Height);
             SetBusy(true);
@@ -241,6 +250,13 @@ namespace Vint.Launcher
             RailFoot.Margin = new Thickness(mini ? 12 : 20, 12, mini ? 12 : 20, shortMenu ? 10 : 22);
             RailPlay.Padding = mini ? new Thickness(5) : new Thickness(17,10,17,10);
             RailPlay.Margin = new Thickness(0, 0, 0, mini || shortRail ? 0 : 24);
+            foreach (var (line, caption) in dividers)
+            {
+                bool roomy = !mini && !shortMenu;
+                line.Margin = new Thickness(10, roomy ? 8 : 5, 10, roomy ? 8 : 5);
+                caption.Margin = new Thickness(14, 0, 0, 5);
+                caption.Visibility = Shown(roomy);
+            }
             foreach (var pair in tabs)
             {
                 var button = pair.Value;
@@ -249,8 +265,8 @@ namespace Vint.Launcher
                 button.Content = mini ? (object)Art.Icon(pair.Key.ToString(), 21)
                     : WithIcon(pair.Key.ToString(), Label(pair.Key), 20, 13);
                 button.ToolTip = mini ? Label(pair.Key) : null;
-                button.Height = shortMenu ? 38 : 43;
-                button.Margin = shortMenu ? new Thickness(0) : new Thickness(0, 2, 0, 2);
+                button.Height = shortMenu ? 36 : 40;
+                button.Margin = new Thickness(0);
             }
             if (Settings != null) { commitRate?.Invoke(); Draw(true); }
         }
@@ -317,6 +333,7 @@ namespace Vint.Launcher
         }
 
         string PageStamp() => twoColumns + "|" + HasDenoiser + "|" + (Current == Section.Display ? Settings["Extra"] : "") + "|" +
+            (Current == Section.System ? Settings["CacheDir"] : "") + "|" +
             string.Join("|", Option.All.Where(x => x.Page == Current).Select(x => Settings[x.Key]));
 
         void OnShortcut(object sender, KeyEventArgs e)

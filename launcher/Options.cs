@@ -5,7 +5,9 @@ using System.Text.RegularExpressions;
 
 namespace Vint.Launcher
 {
-    internal enum Section { Overview, Display, Picture, World, Controls, System, Experiments, Profiles, Tools, Search }
+    // Sidebar and bumper order. Settings pages stay contiguous, from Display to
+    // Experiments. A page for mods belongs between Controls and System.
+    internal enum Section { Overview, Profiles, Display, Picture, World, Controls, System, Experiments, Tools, Search }
 
     // Stable wire values are shared with F10 and older five-slot exports.
     internal sealed class Option
@@ -13,11 +15,13 @@ namespace Vint.Launcher
         internal readonly Section Page;
         internal readonly string Group, Key, Label, Help;
         internal readonly string[] Values;
+        // Runner switches (without VINT_) that one combined Runtime choice sets.
+        internal readonly string[] Switches;
         internal bool IsToggle => Values.Length == 2 && Values.Contains("Off") && Values.Contains("On");
         internal bool IsSlider => Key == "FrameRate" || Key == "D_upscaler_sharpening" || Key == "D_exposure";
         internal bool Portable => Key != "MenuGuide" && Key != "Theme";
 
-        private Option(Section page, string group, string key, string label, string help, string choices)
+        private Option(Section page, string group, string key, string label, string help, string choices, string switches)
         {
             Page = page;
             Group = group;
@@ -25,6 +29,7 @@ namespace Vint.Launcher
             Label = label;
             Help = help;
             Values = choices.Split('|');
+            Switches = switches?.Split(' ');
         }
 
         internal string Read(string value)
@@ -36,6 +41,8 @@ namespace Vint.Launcher
             if (Key == "Upscaler" && Regex.IsMatch(raw, "^(XeSS|DLSS)$", RegexOptions.IgnoreCase)) return "FSR";
             if (Key == "FrameGen" && Regex.IsMatch(raw, "^(ANR|DLSS)\\b", RegexOptions.IgnoreCase)) return "FSR 2x";
             if (Key == "HdrMapper" && Regex.IsMatch(raw, "^(RenoDX|RenoDRT)$", RegexOptions.IgnoreCase)) return "PhotopicDRT";
+            // Auto always meant Series X. Keep the picture of an existing setup.
+            if (Key == "Console" && raw.Equals("Profile", StringComparison.OrdinalIgnoreCase)) return "Series X";
             if (Key == "HdrMapper" && raw.Equals("ACES", StringComparison.OrdinalIgnoreCase)) return "Vanilla+";
             if (Key == "FrameRate")
             {
@@ -107,12 +114,24 @@ namespace Vint.Launcher
             var all = new List<Option>();
             var page = Section.Display;
             var group = "Screen";
-            void Add(string key, string title, string hint, string options = toggle) =>
-                all.Add(new Option(page, group, key, title, hint, options));
+            void Add(string key, string title, string hint, string options = toggle, string switches = null) =>
+                all.Add(new Option(page, group, key, title, hint, options, switches));
 
             Add("Resolution", "Resolution", "Output size before any ultrawide override.", "Profile|Monitor|Game|4K|1440p|1080p|936p|720p");
             Add("Window", "Window mode", "Choose how the game fills your display.", "Borderless|Fullscreen|Windowed|Borderless (No Signal fix)");
             Add("Ultrawide", "Ultrawide", "Uses the optional ultrawide add-on.", "Off|Auto (this monitor)|2560x1080 (21:9)|3440x1440 (21:9)|3840x1600 (21:9)|5120x2160 (21:9)|3840x1080 (32:9)|5120x1440 (32:9)");
+
+            group = "Upscaling";
+            Add("Upscaler", "Upscaler", "Game uses the title’s renderer. With frame generation on, Game and Off use FSR.", "Profile|Game|FSR|Off");
+            Add("FsrVersion", "FSR upscaling", "Auto requests FSR 4.1. Frame generation has its own version.", "Auto|4.1 (FSR 4)|3.1 (FSR 3)");
+            Add("UpscaleQuality", "FSR preset", "Auto picks Balanced on PS5 Pro. Other consoles use Native AA at 1080p, Quality at 1440p and Performance at 4K.", "Profile|Native|Quality|Balanced|Performance|Ultra Performance");
+            Add("FsrMasks", "FSR temporal masks", "Estimate unstable shading and mixed motion. Uses extra VRAM.", "Off|Reactive|Composition|Both");
+
+            group = "Frame rate and pacing";
+            Add("FrameRate", "FPS cap", "Includes generated frames. Type 1–1000 FPS, 0 for uncapped or Auto for 60.", "Profile|60|Uncapped");
+            Add("FrameGen", "Frame generation", "FSR Auto selects FSR 4 on supported RX 9000 cards and FSR 3.1 on older cards. Check F10 for the active version.", "Off|FSR 2x|FSR 4 2x|FSR 3.1 2x|XeSS 2x|XeSS 3x|XeSS 4x|XeSS 3x (OptiScaler)|XeSS 4x (OptiScaler)");
+            Add("FgScheduler", "Frame pacing", "Smooth buffers frames for steadier timing with generation off or FSR 2x. Smooth+ times each frame by when the game started it and needs no FPS cap. Both add input delay. Smooth can also be switched on in F10 while playing. Smooth+ needs a restart.", "Immediate|Smooth|Smooth+");
+            Add("AntiLag", "AMD Anti-Lag 2", "Available with frame generation off or set to FSR 2×.");
 
             group = "HDR";
             Add("Hdr", "HDR output", "Auto follows Windows HDR for native HDR scenes. On also puts an SDR game on an HDR display at paper white. Restart for native HDR after an SDR start.", "Auto|Off|On");
@@ -121,28 +140,16 @@ namespace Vint.Launcher
             Add("HdrGame", "Scene white (nits)", "Adjust scene brightness independently of the interface. 203 nits is the reference.", HdrWhites);
             Add("HdrUi", "UI white (nits)", "Set the brightness of separate menus, HUD and overlays on HDR displays.", HdrWhites);
 
-            group = "Frame pacing";
-            Add("FrameRate", "FPS cap", "Includes generated frames. Type 1–1000 FPS, 0 for uncapped or Auto for 60.", "Profile|60|Uncapped");
-            Add("FrameGen", "Frame generation", "FSR Auto selects FSR 4 on supported RX 9000 cards and FSR 3.1 on older cards. Check F10 for the active version.", "Off|FSR 2x|FSR 4 2x|FSR 3.1 2x|XeSS 2x|XeSS 3x|XeSS 4x|XeSS 3x (OptiScaler)|XeSS 4x (OptiScaler)");
-            Add("FgScheduler", "Frame pacing", "Smooth buffers frames for steadier timing with generation off or FSR 2x. Smooth+ times each frame by when the game started it and needs no FPS cap. Both add input delay. Smooth can also be switched on in F10 while playing. Smooth+ needs a restart.", "Immediate|Smooth|Smooth+");
-            Add("AntiLag", "AMD Anti-Lag 2", "Available with frame generation off or set to FSR 2×.");
-
-            group = "Reconstruction";
-            Add("Upscaler", "Upscaler", "Game uses the title’s renderer. With frame generation on, Game and Off use FSR.", "Profile|Game|FSR|Off");
-            Add("FsrVersion", "FSR upscaling", "Auto requests FSR 4.1. Frame generation has its own version.", "Auto|4.1 (FSR 4)|3.1 (FSR 3)");
-            Add("UpscaleQuality", "FSR preset", "Auto picks Native AA at 1080p, Quality at 1440p and Performance at 4K.", "Profile|Native|Quality|Balanced|Performance|Ultra Performance");
-
             page = Section.Picture;
-            group = "Ray tracing";
+            group = "Reflections";
             Add("RayRegeneration", "FSR Ray Regeneration", "Request AMD denoising for reflections at launch. Toggle live in F10 → Picture.");
             Add("RayScope", "Reflection surfaces", "Also applies to F10. Water is experimental and may look softer.", "Auto|All|Opaque|Water|Glass");
 
             Add("RayRaw", "Beer raw reflections", "Recover glossy edges on selected surfaces with Ray Regeneration. Opaque surfaces also use directional ray filtering.");
             Add("RayResolution", "Beer reflection resolution", "Full denoises opaque reflections at render size and uses more VRAM. Ray count stays fixed.", "Half|Full");
             Add("RayRough", "Beer rough surfaces", "Stabilize rough reflections with Beer. Uses extra VRAM.");
-            Add("FsrMasks", "FSR temporal masks", "Estimate unstable shading and mixed motion. Uses extra VRAM.", "Off|Reactive|Composition|Both");
 
-            group = "Camera and image adjustments";
+            group = "Camera and image";
             Add("D_motion_blur", "Motion blur", "Blur moving objects and camera motion.", "Profile|off|on");
             Add("Vignette", "Vignette", "Darken the edges of the frame.");
             Add("DepthOfField", "Depth of field", "Turn off to remove foreground and background focus blur. Motion blur is controlled separately.");
@@ -150,6 +157,8 @@ namespace Vint.Launcher
             Add("D_exposure", "Exposure", "Adjust brightness around the game’s neutral value.", "Profile|-1.0|-0.75|-0.5|-0.25|0.0|+0.25|+0.5|+0.75|+1.0");
 
             page = Section.World;
+            group = "Starting point";
+            Add("Console", "Console profile", "Sets the graphics defaults behind every Auto choice. PS5 Pro uses its own detail settings and Balanced upscaling on Auto. Your choices below still apply.", "PS5 Pro|Series X|Series S");
             group = "Geometry and textures";
             Add("D_texture_detail", "Textures", "Set the highest available texture resolution.", "Profile|full|1 level down|2 levels down");
             Add("D_texture_streaming_quality", "Texture streaming", "Control the quality of streamed textures.", quality);
@@ -176,21 +185,22 @@ namespace Vint.Launcher
             group = "Input";
             Add("Controls", "Input device", "Auto switches between controller and keyboard.", "Auto|Mouse and keyboard|Controller only");
             Add("Prompts", "Button icons", "Auto follows keyboard, mouse, Xbox and PlayStation input after a short delay. Select a layout to keep it fixed.", "Auto|Keyboard|PlayStation|Xbox");
+            Add("FirstPerson", "First-person view", "Enable the first-person camera.");
+            group = "DualSense";
             Add("DsStrength", "DualSense trigger strength", "Scale adaptive trigger resistance and vibration. Off releases the triggers.", "Strong|Medium|Weak|Off");
             Add("DsHaptics", "DualSense haptics", "Send game audio haptics to a supported DualSense over USB.", "Auto|Off|On");
             Add("DsTouchpad", "DualSense touchpad", "Map enables one-finger pan and two-finger pinch zoom. On adds D-pad swipes outside the map. Split adds right-side clicks for Options.", "Off|Map|On|Split");
-            Add("FirstPerson", "First-person view", "Enable the first-person camera.");
-            group = "In game";
-            Add("MenuGuide", "Show menu shortcuts before play", "Wait for confirmation before launching the game.");
+            group = "In-game panels";
             Add("Overlay", "Performance overlay", "On shows the compact panel. Expanded opens the full panel. Cycle with F9 or View + Y.", "Off|On|Expanded");
             Add("OverlayOpacity", "Background opacity", "F9, F10 and status panels. Text stays sharp. FPS-only stays clear.", "100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|0%");
             Add("OverlayBlur", "Background blur", "Soften the game behind translucent panels. Choose less than 100% opacity to see the effect.");
             Add("Theme", "Overlay colour", "Select the colour palette for in-game notices.", "Purple|Slate|Midnight|Santos|Gold|Red|Synth");
+            group = "Starting the game";
+            Add("MenuGuide", "Show menu shortcuts before play", "Wait for confirmation before launching the game.");
             Add("Intro", "Intro videos", "Choose whether to show the opening videos.", "Skip|Play");
 
             page = Section.System;
             group = "Hardware";
-            Add("Console", "Console profile", "PS5 Pro uses Series X with LMB graphics defaults and Balanced upscaling on Auto. Detail overrides still apply.", "Profile|Series X|Series S|PS5 Pro");
             Add("StreamBudget", "Streaming memory", "Auto adapts to available graphics memory on smaller GPUs.",
                 "Auto|" + string.Join("|", Enumerable.Range(16,45).Select(i => (i * 100) + " MB")) + "|Game's own (6236 MB)");
             Add("CrashFix", "AMD compatibility fix", "Auto applies this workaround to RDNA 2.", "Auto|On (all AMD cards)|Off");
@@ -206,101 +216,39 @@ namespace Vint.Launcher
             Add("CrashData", "GPU crash details", "Collect D3D12 device removal data locally.");
             Add("DebugMode", "Debug logging", "Collect extra timing and stack data. This can slow down play.");
             page = Section.Experiments;
-            group = "Runtime V9";
-            Add("V9Consolidate", "Runtime consolidation V2", "Bypass V8 structure reuse and descriptor cleanup, even if selected below.");
-            Add("V9Submission", "Producer-side submission", "Build dependency summaries on recording workers before submission.");
-            Add("V9Bursts", "Streaming burst management V2", "Adapt priority to resource age and GPU starvation.");
-            Add("V9Landing", "Parallel texture landing V3", "Distribute independent texture landing work before publication.");
-            Add("V9Geometry", "Native geometry and foliage V5", "Reuse compatible geometry work and simplify outdoor shaders.");
-            Add("V9Local", "Local-light raymarching", "Optimise compatible local light programs.");
-            Add("V9Classified", "Classified lighting gathers", "Reduce repeated work in classified tile gathers.");
-            Add("V9Materials", "Lighting material evaluation", "Optimise compatible material evaluation.");
-            Add("V9Spatial", "Opaque spatial reconstruction", "Reduce repeated spatial filter work.");
-            Add("V9Glass", "Glass temporal reconstruction", "Optimise compatible glass history reconstruction.");
-            Add("V9Checker", "Checkerboard reconstruction", "Optimise compatible checkerboard resolve work.");
-            Add("V9Shadows", "Native shadows", "Optimise eligible shadow programs.");
-            Add("V9Barriers", "Barrier consolidation", "Eliminate redundant synchronization where ordering permits.");
-            Add("V9Profile", "Critical-path profiling V2", "Trace command group timing, shader changes and GPU work during captures.");
-            group = "Runtime V8";
-            Add("V8Consolidate", "Runtime consolidation", "Bypass V7 range merging, extra gate polls, family prediction and release indexing, and V6 duplicate remake checks.");
-            Add("V8Bursts", "Streaming burst management", "Prioritise time-sensitive resource requests when streaming queues fill.");
-            Add("V8Detile", "Parallel detiling V2", "Share independent texture conversion work across workers.");
-            Add("V8Submission", "GPU submission continuity V3", "Prepare command list metadata earlier and publish ready groups in order.");
-            Add("V8Cleanup", "Descriptor cleanup V2", "Reuse valid descriptor state while retiring completed slots.");
-            Add("V8Geometry", "Native geometry and foliage V4", "Optimise compatible outdoor geometry and foliage programs.");
-            Add("V8Local", "Native local-light gathering", "Optimise classified raymarched local-light work.");
-            Add("V8Classified", "Native classified gathering", "Optimise compatible classified lighting gathers.");
-            Add("V8Materials", "Native lighting materials", "Optimise compatible lighting material shading.");
-            Add("V8Spatial", "Native opaque spatial filtering", "Optimise opaque spatial reconstruction.");
-            Add("V8Glass", "Native glass temporal filtering", "Optimise glass temporal reconstruction.");
-            Add("V8Checker", "Native checkerboard processing", "Optimise compatible checkerboard lighting work.");
-            Add("V8Structures", "Persistent acceleration structure reuse", "Reuse validated acceleration structure work across compatible builds.");
-            Add("V8Profile", "Critical-path profiling", "Record producer waits, queue state, workload and GPU samples for hitch analysis.");
+            group = "Runtime";
+            Add("RuntimeSubmission", "Work submission", "Sends finished work to the graphics card sooner and in smaller groups.", toggle,
+                "V2_RELAY V2_SUBMISSION V4_SUBMISSION V5_SUBMISSION V7_SUBMISSION V8_SUBMISSION V8_CONSOLIDATE V9_SUBMISSION");
+            Add("RuntimeStreaming", "Asset streaming", "Puts late and urgent files first when many are requested at once.", toggle,
+                "V2_STREAMING V3_STREAMING V4_STREAMING V8_BURSTS V9_BURSTS");
+            Add("RuntimeTextures", "Texture preparation", "Prepares streamed textures on several threads before they are needed.", toggle,
+                "V2_TEXTURES V3_TEXTURES V4_TEXTURES V5_RESOURCES V6_PUBLICATION V7_LANDING V8_DETILE V8_CONSOLIDATE V9_LANDING");
+            Add("RuntimeBuffers", "Buffer updates", "Skips buffers that have not changed since the last draw.", toggle,
+                "V2_BUFFERS V4_GEOMETRY V6_INDEXED V7_INDEXED V8_CONSOLIDATE");
+            Add("RuntimeReclaim", "Memory clean-up", "Spreads the release of finished memory across frames.", toggle, "V6_RECLAIM V7_SLOTS");
+            Add("RuntimePipelines", "Pipeline prediction", "Learns which pipelines arrive late and prepares them first next time.", toggle,
+                "V6_PREDICTIVE V7_PREDICTIVE V8_CONSOLIDATE");
+            Add("RuntimeBarriers", "Barrier grouping", "Removes repeated synchronisation between passes.", toggle, "V9_BARRIERS");
+            Add("RuntimeRays", "Ray tracing preparation", "Reuses sizes and geometry when ray tracing structures are built.", toggle, "V4_LIGHTING");
+            Add("RuntimeComposition", "Combined SDR output", "Draws the scene and HUD together on SDR displays.", toggle, "V2_COMPOSITION");
+            Add("RuntimePacing", "Adaptive pacing", "Adjusts Smooth pacing to the current frame rate. Only applies without an FPS cap.", toggle, "V2_PACING V3_PACING");
+            Add("RuntimeGeometry", "Outdoor geometry and foliage", "Faster shaders for terrain, plants and other outdoor meshes.", toggle,
+                "V5_GEOMETRY V6_GEOMETRY V7_GEOMETRY V8_GEOMETRY V9_GEOMETRY");
+            Add("RuntimeProbes", "Light probes", "Faster placement of the probes used for indirect light.", toggle, "V6_PROBES V7_PROBES");
+            Add("RuntimeGathers", "Lighting gathers", "Faster collection of indirect light.", toggle, "V6_GATHERS V7_GATHERS V8_CLASSIFIED V9_CLASSIFIED");
+            Add("RuntimeLocal", "Local lights", "Faster ray marching for lamps and other local lights.", toggle, "V8_LOCAL V9_LOCAL");
+            Add("RuntimeMaterials", "Lighting materials", "Faster lighting on common materials.", toggle, "V8_MATERIALS V9_MATERIALS");
+            Add("RuntimeOpaque", "Opaque reflections", "Faster reconstruction of reflections on solid surfaces.", toggle, "V6_OPAQUE V7_OPAQUE V8_SPATIAL V9_SPATIAL");
+            Add("RuntimeGlass", "Glass reflections", "Faster reconstruction of reflections on glass.", toggle, "V6_GLASS V7_GLASS V8_GLASS V9_GLASS");
+            Add("RuntimeResolve", "Temporal resolve", "Groups the passes that combine frames over time.", toggle, "V6_RESOLVE V7_RESOLVE");
+            Add("RuntimeChecker", "Checkerboard lighting", "Faster reconstruction of checkerboard lighting.", toggle, "V8_CHECKER V9_CHECKER");
+            Add("RuntimeShadows", "Shadows", "Faster versions of supported shadow shaders.", toggle, "V9_SHADOWS");
+            Add("RuntimeRecording", "Recording detail", "What Shift+F9 collects. Lightweight has the least effect on speed. Detailed samples pipelines. Hitch capture adds detail after a long frame.", "Off|Lightweight|Detailed|Hitch capture",
+                "V2_PROFILE V3_PROFILE V5_DIAGNOSTICS V5_PROFILE V6_CLASSIFICATION V6_PRODUCERS V7_ATTRIBUTION V8_PROFILE V9_PROFILE");
+            Add("V8Structures", "Ray tracing structure reuse", "Skips rebuilding ray tracing structures that have not changed. Its effect in play has not been measured yet.");
+            Add("V3Compute", "Async compute", "Runs compute work beside graphics and lowers the game to five render workers. It may hang the graphics card.");
+            Add("RuntimeV1", "Direct copies and mip reads", "An early group of memory and storage shortcuts, kept for testing. No gain has been shown.");
 
-            group = "Runtime V7";
-            Add("V7Submission", "GPU starvation prevention V2", "Prepare watch ranges at list close and publish completed work in adaptive groups.");
-            Add("V7Landing", "Parallel resource landing", "Overlap texture landing and preparation while preserving publication order.");
-            Add("V7Slots", "Batched descriptor reclamation", "Batch cleanup of completed slots before returning them to the game.");
-            Add("V7Indexed", "Indexed buffer processing V2", "Reuse dirty-range metadata when updating buffer views.");
-            Add("V7Predictive", "Predictive pipeline readiness V2", "Prioritise late and related pipelines and report prediction coverage.");
-            Add("V7Geometry", "Native geometry and foliage V3", "Optimise compatible outdoor mesh and material computations.");
-            Add("V7Probes", "Native probe placement V3", "Optimise compatible lighting probe computations.");
-            Add("V7Gathers", "Native lighting gathers V3", "Optimise compatible lighting gathers.");
-            Add("V7Opaque", "Opaque reconstruction V3", "Optimise opaque reconstruction shaders.");
-            Add("V7Glass", "Glass reconstruction V3", "Optimise glass reconstruction shaders.");
-            Add("V7Resolve", "Temporal resolve V3", "Optimise compatible temporal resolve work.");
-            Add("V7Attribution", "GPU workload attribution V2", "Rotate pipeline sampling during play profiles, including Lightweight. Turn off for timing without extra queries.");
-
-            group = "Runtime V6";
-            Add("V6Reclaim", "Incremental resource reclamation", "Spread idle view scans across frames and release completed upload buffers on a bounded worker queue.");
-            Add("V6Publication", "Descriptor and texture publication", "Prepare texture layouts on two workers and coalesce descriptor updates before submission.");
-            Add("V6Indexed", "Indexed buffer processing", "Group watched ranges by length to narrow searches for overlapping writes.");
-            Add("V6Geometry", "Native geometry and foliage V2", "Use reviewed wind mesh paths and packed geometry operations.");
-            Add("V6Probes", "Native probe placement", "Select compatible native probe placement passes.");
-            Add("V6Gathers", "Native lighting gathers", "Prepare supported lighting gathers independently of probe placement.");
-            Add("V6Opaque", "Opaque ray reconstruction", "Use compatible native opaque reconstruction passes.");
-            Add("V6Glass", "Glass ray reconstruction", "Use compatible native glass reconstruction passes.");
-            Add("V6Resolve", "Temporal resolve batching", "Group compatible temporal resolves in recorded order.");
-            Add("V6Predictive", "Predictive pipeline readiness", "Learn first demands and late pipelines to prioritise work on later runs.");
-            Add("V6Classification", "GPU workload classification", "Classify sampled pipeline spans in Detailed or Hitch capture mode or with V4 pipeline profiling.");
-            Add("V6Producers", "Producer starvation diagnostics", "Measure list recording, queue delays, and idle submissions during capture.");
-
-            group = "Runtime V5";
-            Add("V5Submission", "GPU starvation prevention", "Prioritise ready queue work under low occupancy and reduce completion delays.");
-            Add("V5Geometry", "Native foliage and geometry", "Use targeted mesh and depth paths for supported outdoor shaders.");
-            Add("V5Resources", "Resource preparation", "Prepare texture layouts off-thread and reuse detiled rows before ordered publication.");
-            Add("V5Lighting", "Native lighting and reconstruction", "Use compatible native probe and gather paths and batch eligible reconstruction work.");
-            Add("V5Structures", "Acceleration structure reuse", "Reuse matching ray-tracing build work within a compatible batch.");
-            Add("V5Diagnostics", "Rendering diagnostics", "Record skipped rendering commands, pipeline identity and rejection reasons during capture.");
-            Add("V5Profile", "GPU starvation profiling", "Record queue occupancy, submission waits and preparation timings during a play capture.");
-            Add("V5Mode", "Profiling mode", "Requires GPU starvation profiling. Detailed samples pipelines. Hitch capture adds detail after a long frame or marker. Leave V4 pipeline profiling off for a lightweight run.", "Lightweight|Detailed|Hitch capture");
-
-            group = "Runtime V4";
-            Add("V4Geometry", "Geometry reuse", "Reduce repeated indexed buffer work during draw recording.");
-            Add("V4Submission", "Submission scheduling", "Release completed batches sooner under queue pressure. Keeps resource and signal order.");
-            Add("V4Lighting", "Lighting and ray tracing", "Reuse acceleration structure sizing and matching geometry preparation work.");
-            Add("V4Textures", "Texture publication", "Prepare texture uploads ahead of submission while retaining publication order.");
-            Add("V4Streaming", "Adaptive streaming V4", "Give ageing requests more decode capacity and retire V3 read merging while active.");
-            Add("V4Profile", "GPU pipeline profiling", "Sample individual graphics and compute pipelines during capture. Additional timestamps can affect performance.");
-
-            group = "Runtime V3";
-            Add("V3Profile", "GPU pass profiling", "Collect grouped GPU timestamps during play capture. Queries add overhead.");
-            Add("V3Textures", "Texture preparation", "Plan texture layouts during reads and batch compatible uploads.");
-            Add("V3Streaming", "Adaptive streaming", "Combine adjacent reads and adjust decode concurrency under frame pressure.");
-            Add("V3Compute", "Async compute", "Allow separate graphics and compute queues. Uses five title render workers to keep compute available.");
-            Add("V3Pacing", "Adaptive pacing V3", "Refine uncapped Smooth pacing and sample display timing. Leave frame generation off.");
-
-            group = "Runtime V2";
-            Add("V2Relay", "Completion relay", "Reuse the V1 completion path while keeping writes and signals in order.");
-            Add("V2Composition", "SDR composition", "Combine a matching SDR scene and HUD in one draw. HDR and unsupported planes keep the original path.");
-            Add("V2Buffers", "Incremental buffer processing", "Reuse unchanged buffer bindings and prepare larger updates on a worker.");
-            Add("V2Streaming", "Adaptive streaming", "Add reserve workers when storage requests wait too long. Limited by RAM and CPU capacity.");
-            Add("V2Textures", "Texture preparation", "Reuse texture upload layouts across matching streamed mips.");
-            Add("V2Submission", "Submission scheduling", "Retire smaller batches when the list limit blocks new submissions.");
-            Add("V2Pacing", "Adaptive pacing", "Adjust buffering to the uncapped render rate. Select Smooth pacing and Uncapped FPS with frame generation off or supported buffered FSR 2x.");
-            Add("V2Profile", "Extended profiling", "Record GPU list timings, queue idle time, storage, buffer and pacing counters with Shift+F9. Timing adds overhead.");
-            group = "Runtime performance";
-            Add("RuntimeV1", "Runtime V1", "Test memory comparison, completion, direct mip reads, streaming and two-plane SDR composition together. Shift+F9 starts or saves a performance profile. Restart the game to apply.");
             group = "Frame pacing";
             Add("FgReserve", "FSR pacing reserve", "Hold early frames for up to 4 ms to reduce jitter. May add input delay. Requires an FPS cap, Smooth pacing and FSR 2x on the AMD swap chain. Switch live in F10.");
             group = "Hybrid native renderer";

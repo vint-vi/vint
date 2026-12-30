@@ -141,7 +141,7 @@ Keep game and save folders separate from source. See the [cache and build map](d
 ## Record a performance problem
 
 Use **F10 → HUD** or **Shift+F9** to start and stop. Press **Ctrl+F9** after a hitch.
-**Tools → Performance captures** opens the folder. See the [play session guide](docs/engineering/gameplay.md)
+**System → Performance captures** opens the folder. See the [play session guide](docs/engineering/gameplay.md)
 for markers, partial captures and analysis.
 
 No game files are included. Licensed under the GNU General Public License v3.0 or later (see LICENSE); a modified

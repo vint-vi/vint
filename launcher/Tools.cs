@@ -46,11 +46,13 @@ namespace Vint.Launcher
                     Row("Slot " + index, note, actions);
                 }
             }
-            Heading("Preferences");
+            Heading("Ready-made setups");
             Line();
-            Row("Recommended settings", "Apply display and shader settings for " + Machine.Gpu + ".", ButtonFor("Review", Recommend));
+            Row("Recommended settings", "Apply display, shader and Runtime settings for " + Machine.Gpu + ".", ButtonFor("Review", Recommend));
             Row("4K Native AA", "Use PS5 Pro graphics with Smooth pacing and expanded F9.", ButtonFor("Review", IndoorNative));
             Row("1440p Quality", "Use the RX 9070 XT house walk picture settings.", ButtonFor("Review", IndoorQuality));
+            Heading("Share and reset");
+            Line();
             Row("Share settings", "Export a portable .vint.ini without paths, crash preferences or advanced switches.",
                 ButtonFor("Export", Export));
             Row("Import settings", "Read settings from a VINT INI file.", ButtonFor("Import", Import));
@@ -93,7 +95,7 @@ namespace Vint.Launcher
             var plan = new LaunchPlan(Files, proposed, Machine);
             string summary = plan.Console + ", " + plan.Resolution + ", " + plan.Upscaler + " " +
                 Option.ByKey["UpscaleQuality"].Caption(plan.Preset) + ", " + plan.Rate + " FPS. " +
-                "Also sets frame generation off, Anti-Lag 2 on, borderless mode, smooth compilation, automatic streaming memory and default compatibility settings.";
+                "Also sets frame generation off, Anti-Lag 2 on, borderless mode, smooth compilation, automatic streaming memory, default compatibility settings and the recommended Runtime options.";
             if (await Ask("Apply hardware recommendations?", summary, "Apply"))
             {
                 Settings = proposed; Changed(); Draw(true);
@@ -179,12 +181,11 @@ namespace Vint.Launcher
 
         void Tools()
         {
-            Heading("Game files", first: true);
+            Heading("Game and launcher", first: true);
             Line();
             Row("Game folder", Game?.Directory ?? "Select the folder containing MicrosoftGame.Config.", ButtonFor("Choose", PickGame));
             Row("Saves and backups", "Open this game’s data and automatic backups.", ButtonFor("Open folder", () => Open("data"), icon:"Open", trail:true));
-            Row("Logs", "Inspect local launch logs and settings summaries.", ButtonFor("Open folder", () => Open("logs"), icon:"Open", trail:true));
-            Row("Performance captures", "Use F10 → HUD or Shift+F9 to record. Press Ctrl+F9 to mark a hitch.", ButtonFor("Open folder", () => Open("profiles"), icon:"Open", trail:true));
+            Row("Reload preferences", "Read the settings file and profile slots again.", ButtonFor("Reload", Reload));
             Row("Personal CPU optimization", "Build VINT for your gameplay using a private save copy. Requires Python 3.11+, Rust and Visual Studio C++ tools.",
                 ButtonFor("Train VINT", TrainRunner));
             if (File.Exists(PersonalBuild.Backup(Files)))
@@ -195,22 +196,6 @@ namespace Vint.Launcher
             Row("ASI plugins", @"Place trusted .asi files in bin\plugins. Enable VISE in System.", ButtonFor("Open folder", () => Open("plugins"), icon:"Open", trail:true));
             Row("Luau scripts", @"Edit No Filter or add scripts in bin\scripts.", ButtonFor("Open folder", () => Open("scripts"), icon:"Open", trail:true));
             Row("File overrides", @"Place VISE file overrides in bin\mods, including the stream folder.", ButtonFor("Open folder", () => Open("mods"), icon:"Open", trail:true));
-            Heading("Shaders");
-            Line();
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-            var useDefault = ButtonFor("Auto", () => SetCache(""), "TextButton");
-            useDefault.IsEnabled = Settings["CacheDir"].Length > 0;
-            useDefault.Margin = new Thickness(0,0,10,0);
-            buttons.Children.Add(useDefault);
-            buttons.Children.Add(ButtonFor("Choose", PickCache));
-            Row("Cache location", Settings["CacheDir"].Length > 0 ? Settings["CacheDir"] : "Auto uses the shared cache or an existing local cache.", buttons);
-            Row("Shader cache", "Inspect precompiled shaders and pipeline files.", ButtonFor("Open folder", () => Open("cache"), icon:"Open", trail:true));
-            Row("Precompile shaders", "Build every known pipeline using your current graphics settings. Repeat after a graphics driver update.", ButtonFor("Compile", () => Run(ActionKind.Precompile)));
-            Heading("Diagnostics");
-            Line();
-            Row("Isolated benchmark", @"Use a new copy of bench\save with the 1440p benchmark preset. Your normal saves stay separate.",
-                ButtonFor("Run benchmark", () => Run(ActionKind.Benchmark)));
-            Row("Reload preferences", "Read the settings file and profile slots again.", ButtonFor("Reload", Reload));
             Heading("Advanced switches");
             if (Machine.Vram == 16)
                 Row("Render memory sharing", "On by default. Disable if water edges or grass show a tint at night.",
@@ -228,6 +213,27 @@ namespace Vint.Launcher
                 Changed();
             };
             ContentStack.Children.Add(text);
+        }
+
+        void ShaderRows()
+        {
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+            var useDefault = ButtonFor("Auto", () => SetCache(""), "TextButton");
+            useDefault.IsEnabled = Settings["CacheDir"].Length > 0;
+            useDefault.Margin = new Thickness(0,0,10,0);
+            buttons.Children.Add(useDefault);
+            buttons.Children.Add(ButtonFor("Choose", PickCache));
+            Row("Cache location", Settings["CacheDir"].Length > 0 ? Settings["CacheDir"] : "Auto uses the shared cache or an existing local cache.", buttons);
+            Row("Shader cache", "Inspect precompiled shaders and pipeline files.", ButtonFor("Open folder", () => Open("cache"), icon:"Open", trail:true));
+            Row("Precompile shaders", "Build every known pipeline using your current graphics settings. Repeat after a graphics driver update.", ButtonFor("Compile", () => Run(ActionKind.Precompile)));
+        }
+
+        void DiagnosticRows()
+        {
+            Row("Logs", "Inspect local launch logs and settings summaries.", ButtonFor("Open folder", () => Open("logs"), icon:"Open", trail:true));
+            Row("Performance captures", "Use F10 → HUD or Shift+F9 to record. Press Ctrl+F9 to mark a hitch.", ButtonFor("Open folder", () => Open("profiles"), icon:"Open", trail:true));
+            Row("Isolated benchmark", @"Use a new copy of bench\save with the 1440p benchmark preset. Your normal saves stay separate.",
+                ButtonFor("Run benchmark", () => Run(ActionKind.Benchmark)));
         }
 
         async void SharingOverride()

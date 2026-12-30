@@ -176,7 +176,7 @@ namespace Vint.Launcher.Tests
             shell.PadAction(Pad.Select);
             Assert(await offer == ActionKind.Play, "The first start can go on.");
             shell.PadAction(Pad.Next);
-            Assert(shell.Current == Section.Display, "R1 advances pages.");
+            Assert(shell.Current == Section.Profiles, "R1 advances pages.");
             shell.PadAction(Pad.Search);
             shell.PadAction(Pad.Select);
             shell.PadAction(Pad.Delete);
@@ -186,7 +186,7 @@ namespace Vint.Launcher.Tests
             await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
             Assert(shell.Current == Section.Search && shell.Search.Text == "a", "Triangle opens the keyboard and Options submits.");
             shell.PadAction(Pad.Cancel);
-            Assert(shell.Current == Section.Display && shell.Search.Text == "", "Circle leaves search on the starting page.");
+            Assert(shell.Current == Section.Profiles && shell.Search.Text == "", "Circle leaves search on the starting page.");
             shell.Navigate(Section.Overview);
             await VerifyQuickSettings(shell, store);
             Assert(!Tree(shell.ContentStack).OfType<Image>().Any(), "Overview has no backdrop artwork.");
@@ -204,25 +204,26 @@ namespace Vint.Launcher.Tests
             rr.IsChecked = true;
             rr.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             var broad = Find<ToggleButton>(shell, "RayRough");
-            var masks = Find<ComboBox>(shell, "FsrMasks");
-            Assert(broad.IsChecked == false && masks.SelectedIndex == 0, "Temporal experiments start off.");
+            Assert(broad.IsChecked == false && s["FsrMasks"] == "Off", "Temporal experiments start off.");
             broad.IsChecked = true;
             broad.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            masks.SelectedIndex = 3;
             var scope = Find<ComboBox>(shell, "RayScope");
             scope.SelectedIndex = 2;
             Assert(s["RayRegeneration"] == "On" && s["RayScope"] == "Opaque", "Ray Regeneration controls update the model.");
             Assert(await shell.Flush(), "UI auto-save succeeds.");
-            Assert(store.Load()["RayRough"] == "On" && store.Load()["FsrMasks"] == "Both", "Temporal choices persist.");
+            Assert(store.Load()["RayRough"] == "On", "Temporal choices persist.");
             Assert(store.Load()["RayScope"] == "Opaque", "Persisted setting can be reopened.");
             await Shot(shell, "picture-on",1110,768,1);
-            Assert(shell.Scroll.ScrollableHeight == 0, "Picture controls fit at normal desktop size.");
+            double pictureRow = RowHeight(shell, "RayRegeneration");
+            shell.Navigate(Section.Display);
+            Find<ComboBox>(shell, "FsrMasks").SelectedIndex = 3;
+            Assert(await shell.Flush() && store.Load()["FsrMasks"] == "Both", "Temporal choices persist.");
+            await Shot(shell, "display",1110,768,1);
+            Assert(RowHeight(shell, "FsrMasks") == pictureRow, "Picture options get the same space as other pages.");
             shell.Navigate(Section.World);
             await Shot(shell, "weather",1110,768,1);
             Assert(Find<ComboBox>(shell, "Weather").SelectedIndex == 0
                 && Find<ToggleButton>(shell, "RainFix").IsChecked == false, "Weather starts seasonal with optional rain.");
-            shell.Navigate(Section.Display);
-            await Shot(shell, "display",1110,768,1);
             shell.Navigate(Section.Overview);
             await Shot(shell, "compact",810,650,1.25);
             await Shot(shell, "small",700,520,1.5);
@@ -242,133 +243,16 @@ namespace Vint.Launcher.Tests
                     $"{key} should be reachable at {origin} in {shell.Scroll.RenderSize}.");
                 return toggle;
             }
-            var v5 = Option.All.Where(o => o.Group == "Runtime V5" && o.Key != "V5Mode").Select(o => o.Key).ToArray();
-            var beforeV5 = store.Load();
-            foreach (string state in new[] { "On", "Off" })
-            {
-                var all = ReachExperiment<Button>("RuntimeV5All");
-                Assert((string)all.Content == (state == "On" ? "Enable all" : "Disable all"), "Runtime V5 group label");
-                all.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Assert(await shell.Flush(), "V5 saved.");
-                var saved = store.Load();
-                Assert(v5.Length == 7 && v5.All(k => saved[k] == state) &&
-                    Option.All.Where(o => o.Group != "Runtime V5").All(o => saved[o.Key] == beforeV5[o.Key]), "Only V5 changes.");
-            }
-            var v8 = Option.All.Where(o => o.Group == "Runtime V8").Select(o => o.Key).ToArray();
-            var countsV8 = new[] { 0, 0, 0, 1, 9, 5, 14 };
-            foreach (int i in new[] { 1, 2, 3, 4, 5, 6, 0 })
-            {
-                ReachExperiment<ComboBox>("RuntimeV8Preset").SelectedIndex = i;
-                ReachExperiment<Button>("RuntimeV8Apply").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Assert(ReachExperiment<ComboBox>("RuntimeV8Preset").SelectedIndex == i, "Show the active comparison preset.");
-                Assert(await shell.Flush(), "V8 preset persisted.");
-                var result = store.Load();
-                Assert(v8.Count(k => result[k] == "On") == countsV8[i] && result["V3Compute"] == "Off"
-                    && result["V2Relay"] == (i > 0 ? "On" : "Off") && result["V7Geometry"] == (i > 1 ? "On" : "Off")
-                    && result["V8Geometry"] == (i == 4 || i == 6 ? "On" : "Off")
-                    && result["V8Detile"] == (i == 5 || i == 6 ? "On" : "Off"), "V8 preset selection");
-            }
-            var v9 = Option.All.Where(o => o.Group == "Runtime V9").Select(o => o.Key).ToArray();
-            foreach (int i in new[] { 7, 8, 9, 10, 11, 0 })
-            {
-                ReachExperiment<ComboBox>("RuntimeV8Preset").SelectedIndex = i;
-                ReachExperiment<Button>("RuntimeV8Apply").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Assert(await shell.Flush(), "V9 preset persisted.");
-                var result = store.Load();
-                Assert(v9.Count(k => result[k] == "On") == (i == 0 ? 0 : i == 7 ? 1 : i == 8 ? 10 : i == 9 ? 4 : 14)
-                    && result["V8Structures"] == (i == 11 || i == 0 ? "Off" : "On")
-                    && result["V9Landing"] == (i >= 9 ? "On" : "Off"), "V9 preset selection");
-            }
-            var beforeV9 = store.Load();
-            foreach (string state in new[] { "On", "Off" })
-            {
-                var all = ReachExperiment<Button>("RuntimeV9All");
-                Assert((string)all.Content == (state == "On" ? "Enable all" : "Disable all"), "Runtime V9 group label");
-                all.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Assert(await shell.Flush(), "V9 saved.");
-                var saved = store.Load();
-                Assert(v9.Length == 14 && v9.All(k => saved[k] == state) &&
-                    Option.All.Where(o => o.Group != "Runtime V9").All(o => saved[o.Key] == beforeV9[o.Key]), "Only V9 changes.");
-            }
-            var beforeV8 = store.Load();
-            foreach (string state in new[] { "On", "Off" })
-            {
-                var all = ReachExperiment<Button>("RuntimeV8All");
-                Assert((string)all.Content == (state == "On" ? "Enable all" : "Disable all"), "Runtime V8 group label");
-                all.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Assert(await shell.Flush(), "V8 saved.");
-                var saved = store.Load();
-                Assert(v8.Length == 14 && v8.All(k => saved[k] == state) &&
-                    Option.All.Where(o => o.Group != "Runtime V8").All(o => saved[o.Key] == beforeV8[o.Key]), "Only V8 changes.");
-            }
-            var v7 = Option.All.Where(o => o.Group == "Runtime V7").Select(o => o.Key).ToArray();
-            foreach (var preset in new[] { "Scheduling", "Shaders" })
-            {
-                ReachExperiment<Button>("RuntimeV7" + preset).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Assert(await shell.Flush(), "Comparison preset saved.");
-                var selection = store.Load();
-                var keys = preset == "Scheduling" ? v7.Take(5) : v7.Skip(5).Take(6);
-                Assert(v7.All(k => selection[k] == (keys.Contains(k) ? "On" : "Off")), "V7 preset isolation");
-            }
-            var beforeV7 = store.Load();
-            foreach (string state in new[] { "On", "Off" })
-            {
-                var all = ReachExperiment<Button>("RuntimeV7All");
-                Assert((string)all.Content == (state == "On" ? "Enable all" : "Disable all"), "Runtime V7 group label");
-                all.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Assert(await shell.Flush(), "V7 saved.");
-                var saved = store.Load();
-                Assert(v7.Length == 12 && v7.All(k => saved[k] == state) &&
-                    Option.All.Where(o => o.Group != "Runtime V7").All(o => saved[o.Key] == beforeV7[o.Key]), "Only V7 changes.");
-            }
-            var v6 = Option.All.Where(o => o.Group == "Runtime V6").Select(o => o.Key).ToArray();
-            var beforeV6 = store.Load();
-            foreach (string state in new[] { "On", "Off" })
-            {
-                var all = ReachExperiment<Button>("RuntimeV6All");
-                Assert((string)all.Content == (state == "On" ? "Enable all" : "Disable all"), "Runtime V6 group label");
-                all.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Assert(await shell.Flush(), "V6 saved.");
-                var saved = store.Load();
-                Assert(v6.Length == 12 && v6.All(k => saved[k] == state) &&
-                    Option.All.Where(o => o.Group != "Runtime V6").All(o => saved[o.Key] == beforeV6[o.Key]), "Only V6 changes.");
-            }
-            var v4 = Option.All.Where(o => o.Group == "Runtime V4").Select(o => o.Key).ToArray();
-            var beforeV4 = store.Load();
-            foreach (string state in new[] { "On", "Off" })
-            {
-                var all = ReachExperiment<Button>("RuntimeV4All");
-                Assert((string)all.Content == (state == "On" ? "Enable all" : "Disable all"), "Runtime V4 group label");
-                all.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Assert(await shell.Flush(), "V4 saved.");
-                var saved = store.Load();
-                Assert(v4.Length == 6 && v4.All(k => saved[k] == state) &&
-                    Option.All.Where(o => o.Group != "Runtime V4").All(o => saved[o.Key] == beforeV4[o.Key]), "Only V4 changes.");
-            }
-            var v3 = Option.All.Where(o => o.Group == "Runtime V3").Select(o => o.Key).ToArray();
-            var beforeV3 = store.Load();
-            foreach (string state in new[] { "On", "Off" })
-            {
-                var all = ReachExperiment<Button>("RuntimeV3All");
-                Assert((string)all.Content == (state == "On" ? "Enable all" : "Disable all"), "Runtime V3 group label");
-                all.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Assert(await shell.Flush(), "V3 saved.");
-                var saved = store.Load();
-                Assert(v3.Length == 5 && v3.All(k => saved[k] == state) &&
-                    Option.All.Where(o => o.Group != "Runtime V3").All(o => saved[o.Key] == beforeV3[o.Key]), "Only V3 changes.");
-            }
-            var v2 = Option.All.Where(o => o.Group == "Runtime V2").Select(o => o.Key).ToArray();
-            var beforeV2 = store.Load();
-            foreach (string state in new[] { "On", "Off" })
-            {
-                var all = ReachExperiment<Button>("RuntimeV2All");
-                Assert((string)all.Content == (state == "On" ? "Enable all" : "Disable all"), "Runtime V2 group label");
-                all.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Assert(await shell.Flush(), "V2 saved.");
-                var saved = store.Load();
-                Assert(v2.Length == 8 && v2.All(k => saved[k] == state) &&
-                    Option.All.Where(o => o.Group != "Runtime V2").All(o => saved[o.Key] == beforeV2[o.Key]), "Only V2 changes.");
-            }
+            var runtimeKeys = Option.All.Where(o => o.Group == "Runtime").Select(o => o.Key).ToArray();
+            var beforeRuntime = store.Load();
+            Assert(ReachExperiment<Button>("RuntimeOff").IsEnabled && runtimeKeys.Length == 24, "Runtime is one section.");
+            Assert(!Find<Button>(shell, "RuntimeRecommended").IsEnabled, "Recommended options are already applied.");
+            ReachExperiment<Button>("RuntimeOff").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Assert(await shell.Flush() && runtimeKeys.All(k => store.Load()[k] == "Off")
+                && !Find<Button>(shell, "RuntimeOff").IsEnabled, "Runtime can be turned off together.");
+            ReachExperiment<Button>("RuntimeRecommended").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Assert(await shell.Flush() && Option.All.All(o => store.Load()[o.Key] == beforeRuntime[o.Key]),
+                "Recommended options restore only the Runtime section.");
             var hustlerKeys = Option.All.Where(o => o.Group == "Hustler-AMD").Select(o => o.Key).ToArray();
             var beforeHustler = store.Load();
             foreach (var target in new[] { "On", "Off" })
@@ -454,7 +338,7 @@ namespace Vint.Launcher.Tests
             Assert(await shell.Flush() && store.Load()["NativeResolved"] == "Constant buffer", "Constant buffer persists.");
             views.SelectedIndex = 4;
             Assert(await shell.Flush() && store.Load()["NativeResolved"] == "Direct reads", "Direct reads persist.");
-            var experiments = new[] { "V9Consolidate", "V9Submission", "V9Bursts", "V9Landing", "V9Geometry", "V9Local", "V9Classified", "V9Materials", "V9Spatial", "V9Glass", "V9Checker", "V9Shadows", "V9Barriers", "V9Profile", "V8Consolidate", "V8Bursts", "V8Detile", "V8Submission", "V8Cleanup", "V8Geometry", "V8Local", "V8Classified", "V8Materials", "V8Spatial", "V8Glass", "V8Checker", "V8Structures", "V8Profile", "V7Submission", "V7Landing", "V7Slots", "V7Indexed", "V7Predictive", "V7Geometry", "V7Probes", "V7Gathers", "V7Opaque", "V7Glass", "V7Resolve", "V7Attribution", "V6Reclaim", "V6Publication", "V6Indexed", "V6Geometry", "V6Probes", "V6Gathers", "V6Opaque", "V6Glass", "V6Resolve", "V6Predictive", "V6Classification", "V6Producers", "V5Submission", "V5Geometry", "V5Resources", "V5Lighting", "V5Structures", "V5Diagnostics", "V5Profile", "V4Geometry", "V4Submission", "V4Lighting", "V4Textures", "V4Streaming", "V4Profile", "V3Profile", "V3Textures", "V3Streaming", "V3Compute", "V3Pacing", "V2Relay", "V2Composition", "V2Buffers", "V2Streaming", "V2Textures", "V2Submission", "V2Pacing", "V2Profile", "RuntimeV1", "FgReserve", "NativeDeferred", "NativePanelSource", "NativePlanePair", "NativeTileOrder", "NativeRayClasses", "NativePanelUpload", "NativeRayRoutes", "HustlerProfiles", "HustlerProbe", "HustlerConstants", "HustlerCounters", "HustlerGI", "HustlerReflections", "NativeProducts", "NativeSharedGeometry", "NativeBind", "NativeDepthTiles", "NativeLighting", "NativeTemporal", "NativeMasks", "NativeWide", "NativeDisocclusion", "NativeMeshRows", "NativeLuminance", "NativeRadiance", "NativeReconstruction", "NativeShadows", "NativeTiled", "NativePlacement", "NativeCompact", "NativeConstants", "NativeOwner", "NativeAudit" };
+            var experiments = new[] { "V8Structures", "V3Compute", "RuntimeV1", "FgReserve", "NativeDeferred", "NativePanelSource", "NativePlanePair", "NativeTileOrder", "NativeRayClasses", "NativePanelUpload", "NativeRayRoutes", "HustlerProfiles", "HustlerProbe", "HustlerConstants", "HustlerCounters", "HustlerGI", "HustlerReflections", "NativeProducts", "NativeSharedGeometry", "NativeBind", "NativeDepthTiles", "NativeLighting", "NativeTemporal", "NativeMasks", "NativeWide", "NativeDisocclusion", "NativeMeshRows", "NativeLuminance", "NativeRadiance", "NativeReconstruction", "NativeShadows", "NativeTiled", "NativePlacement", "NativeCompact", "NativeConstants", "NativeOwner", "NativeAudit" };
             foreach (var key in experiments)
             {
                 var toggle = ReachExperiment<ToggleButton>(key);
@@ -463,6 +347,9 @@ namespace Vint.Launcher.Tests
                 toggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 Assert(await shell.Flush() && store.Load()[key] == "On", key + " persists.");
             }
+            foreach (var key in runtimeKeys.Where(k => k.StartsWith("Runtime") && k != "RuntimeRecording" && k != "RuntimeV1"))
+                Assert(ReachExperiment<ToggleButton>(key).IsChecked == true, key + " is on by default.");
+            Assert(ReachExperiment<ComboBox>("RuntimeRecording").SelectedIndex == 1, "Lightweight recordings by default.");
             await Shot(shell, "experiments-small",700,520,1.5);
             foreach (var key in experiments)
                 Assert(ReachExperiment<ToggleButton>(key).IsChecked == true, key + " stays enabled in compact mode.");
@@ -476,7 +363,7 @@ namespace Vint.Launcher.Tests
             Assert(ReachExperiment<ComboBox>("NativeGather").SelectedIndex == 5, "Gather is reachable on compact screens.");
             await Shot(shell, "experiments-small-end",700,520,1.5);
             var navScroll = (ScrollViewer)shell.Nav.Parent;
-            Assert(navScroll.ScrollableHeight == 0, "All nine tabs fit on the compact rail.");
+            Assert(navScroll.ScrollableHeight == 0, "Every tab fits on the compact rail.");
             shell.Navigate(Section.Profiles);
             await Shot(shell, "profiles",1110,768,1);
             shell.Navigate(Section.Tools);
@@ -576,6 +463,8 @@ namespace Vint.Launcher.Tests
             Assert(await shell.Flush(), "Save pending control changes.");
             // Create the window handle without showing or activating a window.
             Assert(new WindowInteropHelper(shell).EnsureHandle() != IntPtr.Zero, "Native window handle created.");
+            // Windows 10 has no such attribute and answers E_INVALIDARG.
+            Assert(shell.CornerResult == 0 || shell.CornerResult == unchecked((int)0x80070057), "Square window corners requested.");
             var chrome = System.Windows.Shell.WindowChrome.GetWindowChrome(shell);
             Assert(shell.WindowStyle == WindowStyle.SingleBorderWindow && shell.ResizeMode == ResizeMode.CanResize
                 && !shell.AllowsTransparency && chrome != null && !chrome.UseAeroCaptionButtons
@@ -597,8 +486,25 @@ namespace Vint.Launcher.Tests
             Assert(!shell.IsVisible && !shell.IsActive, "Test window stayed hidden.");
         }
 
+        static double RowHeight(Shell shell, string key)
+        {
+            var control = Find<FrameworkElement>(shell, key);
+            var row = Tree(shell.ContentStack).OfType<FrameworkElement>().First(x => Equals(x.Parent, shell.ContentStack)
+                && Tree(x).Contains(control));
+            return row.ActualHeight;
+        }
+
         static async Task VerifyQuickSettings(Shell shell, Store store)
         {
+            Assert(Find<ComboBox>(shell, "Console").SelectedItem.Equals("PS5 Pro"), "Overview starts on the PS5 Pro profile.");
+            Find<ComboBox>(shell, "Console").SelectedIndex = 1;
+            shell.Navigate(Section.World);
+            Assert(Find<ComboBox>(shell, "Console").SelectedIndex == 1 && shell.Settings["Console"] == "Series X",
+                "World detail follows the console profile from Overview.");
+            Find<ComboBox>(shell, "Console").SelectedIndex = 0;
+            shell.Navigate(Section.Overview);
+            Assert(Find<ComboBox>(shell, "Console").SelectedIndex == 0 && await shell.Flush()
+                && store.Load()["Console"] == "PS5 Pro", "Overview follows World detail.");
             foreach (string key in new[] { "Resolution", "Upscaler", "UpscaleQuality" })
             {
                 var opt = Option.ByKey[key];

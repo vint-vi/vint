@@ -13,7 +13,7 @@ symbols: ["play_profile::toggle","play_profile::mark","play_profile::shutdown","
 
 Use **F10 → HUD → Start performance profile** or **Shift+F9** in a normal release build. The controller shortcut for F10 is View + Menu. Close the menu to resume playing. F9 can stay hidden. Its [compact and full panels](../../crates/vint-gpu/src/overlay/perf.rs#L418) show elapsed recording time and the last marker. The [HUD actions](../../crates/vint-hle/src/settings/menu.rs#L1864) and [keyboard shortcut](../../crates/vint-hle/src/modules/gameinput.rs#L444) use the same [recorder](../../crates/vint-gpu/src/play_profile.rs#L240).
 
-Press **Ctrl+F9** or select **Add marker** after a hitch. A [marker](../../crates/vint-gpu/src/play_profile.rs#L226) labels the point where input resumed. Note what you saw, particularly the seconds before the marker. Stop with the same shortcut or **Stop and save profile**. The [launcher](../../launcher/Tools.cs) opens `logs\profiles` from **Tools → Performance captures**. Each recording has a separate `play-*.jsonl` file. Keep the original file even after a crash. Recording requires no Python and uploads nothing. There are no images, input logs, paths or save contents in the profile.
+Press **Ctrl+F9** or select **Add marker** after a hitch. A [marker](../../crates/vint-gpu/src/play_profile.rs#L226) labels the point where input resumed. Note what you saw, particularly the seconds before the marker. Stop with the same shortcut or **Stop and save profile**. The [launcher](../../launcher/Tools.cs) opens `logs\profiles` from **System → Performance captures**. Each recording has a separate `play-*.jsonl` file. Keep the original file even after a crash. Recording requires no Python and uploads nothing. There are no images, input logs, paths or save contents in the profile.
 
 ### Capture a compiler profile
 
@@ -31,6 +31,15 @@ The [recorder](../../crates/vint-gpu/src/play_profile/foliage.rs#L375) keeps six
 - [Readbacks](../../crates/vint-gpu/src/play_profile/foliage.rs#L150) use separate per-frame budgets of 16 compute and 96 mesh commands and a 112-sample list limit. Indirect mesh view sampling rotates through one in six commands. The list completion fence precedes CPU access. Extra barriers and copies while recording can change timing or mask a synchronization issue. Use clean runs for performance scores.
 
 The [reader](../../tools/play_profile.py#L578) includes a marker summary and groups other failures by pipeline key in JSON. Check the original rows for individual masks and counts. Frame statistics use the usual foreground and menu filters. Foliage details use the selected time window including menu transitions.
+
+## Runtime options
+
+Reviewed against `0e5c773bf5cb761c10a8a767c683584ea5f35d40961f50988896903a07edb0c5` with local edits. **Experiments → Runtime** combines the V1 to V9 groups. Each [option](../../launcher/Options.cs) sends every switch for one kind of work, across generations. All of them start on except the three under **Still being tested**. The version sections below record how each switch works and what was seen at the time. Their Enable all buttons, comparison presets and off-by-default notes describe older launchers.
+
+- Left off: `V8_STRUCTURES` (effect not measured), `V3_COMPUTE` (possible GPU hang) and `RUNTIME_V1` (no gain shown).
+- No longer offered: `V5_LIGHTING` (superseded by V6 and V7), `V5_STRUCTURES` (no clones recorded) and `V8_CLEANUP` (bypassed by V9). `V9_CONSOLIDATE` only turned off V8 cleanup and structures, so the launcher stopped sending it. `V4_PROFILE` had its own control. Recording detail → Detailed now sets the detailed capture mode instead. Set any of these through Tools → Advanced switches.
+- **Recording detail** covers the profiling switches and defaults to Lightweight. Detailed and Hitch capture set `VINT_V5_MODE`.
+- The defaults follow the V9 recommended preset used on an RX 9070 XT. There is no matched FPS comparison for them, and no result on RDNA 2 or RDNA 3. Compare **All off** with **Use recommended** on the same route. Changing shader options can require new pipelines, so compile before comparing.
 
 ## Runtime V9 experiments
 

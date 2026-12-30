@@ -101,7 +101,7 @@ namespace Vint.Launcher
                 return await Ask("First start",
                     "The shader cache is empty. VINT learns the game's shaders at this first start and prepares them as it loads. "
                     + "For the best experience, let the shader count finish before you load a save. "
-                    + "Afterwards, Tools → Precompile shaders can prepare everything else.", "Play game")
+                    + "Afterwards, System → Precompile shaders can prepare everything else.", "Play game")
                     ? ActionKind.Play : (ActionKind?)null;
             var choice = Ask("Compile shaders first?",
                 "The shader cache is clear. We recommend compiling everything before the game starts for the best experience. "

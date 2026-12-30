@@ -132,10 +132,10 @@ namespace Vint.Launcher
 
             Heading("Quick settings", ButtonFor("Display settings", () => Navigate(Section.Display), "TextButton", "Arrow", true));
             var quick = new Grid { Margin = new Thickness(-6,3,-6,0) };
-            int columns = compact ? 2 : 4;
+            string[] keys = { "Console", "Resolution", "FrameGen", "Upscaler", "UpscaleQuality", "FrameRate" };
+            int columns = compact ? 2 : 3;
             for (int i = 0; i < columns; i++) quick.ColumnDefinitions.Add(new ColumnDefinition());
-            for (int i = 0; i < 4/columns; i++) quick.RowDefinitions.Add(new RowDefinition());
-            string[] keys = { "Resolution", "Upscaler", "UpscaleQuality", "FrameGen" };
+            for (int i = 0; i < keys.Length/columns; i++) quick.RowDefinitions.Add(new RowDefinition());
             for (int i = 0; i < keys.Length; i++)
             {
                 var opt = Option.ByKey[keys[i]];
@@ -143,21 +143,10 @@ namespace Vint.Launcher
                 var hint = LabelText(opt.Label, 13.5, "Muted", FontWeights.Medium);
                 hint.Margin = new Thickness(0,0,0,8);
                 field.Children.Add(hint);
-                field.Children.Add(Choice(opt));
+                field.Children.Add(opt.Key == "FrameRate" ? RateEditor(opt) : (FrameworkElement)Choice(opt));
                 AddTo(quick, field, i % columns, i / columns);
             }
             ContentStack.Children.Add(quick);
-            var cap = Option.ByKey["FrameRate"];
-            var bar = new DockPanel { Margin = new Thickness(0,16,0,0) };
-            var editor = RateEditor(cap);
-            editor.Width = compact ? 210 : 280;
-            DockPanel.SetDock(editor, Dock.Right);
-            bar.Children.Add(editor);
-            var details = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            details.Children.Add(LabelText(cap.Label, 14, "Ink", FontWeights.SemiBold));
-            details.Children.Add(TimingLabel());
-            bar.Children.Add(details);
-            ContentStack.Children.Add(bar);
             var summary = new DockPanel { Margin = new Thickness(0, 15,0,0) };
             var picture = ButtonFor("Picture settings", () => Navigate(Section.Picture), "TextButton","Arrow",true);
             picture.Margin = new Thickness(10,0,-7,0);
@@ -166,7 +155,10 @@ namespace Vint.Launcher
             launchSummary = LabelText("",13.5,"Muted",null,true);
             AutomationProperties.SetAutomationId(launchSummary, "LaunchSummary");
             UpdateSummary();
-            summary.Children.Add(launchSummary);
+            var details = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            details.Children.Add(launchSummary);
+            details.Children.Add(TimingLabel());
+            summary.Children.Add(details);
             ContentStack.Children.Add(summary);
             Line(22);
             Heading("Hardware", ButtonFor("Detect again", Detect, "TextButton", "Refresh"));
@@ -206,120 +198,98 @@ namespace Vint.Launcher
             AutomationProperties.SetName(hybridPresetButton, label + " 4K core preset");
         }
 
-        static readonly Dictionary<string,(string Id, string Help)> ExperimentGroups =
-            new Dictionary<string,(string Id, string Help)>
+        Button hustlerAll, runtimeRecommended, runtimeOff;
+
+        static Option[] GroupOptions(string group) =>
+            Option.All.Where(o => o.Page == Section.Experiments && o.Group == group).ToArray();
+
+        void UpdateHustler()
         {
-            ["Runtime V9"] = ("RuntimeV9All", "Only changes the fourteen switches below. Keeps profiling mode and earlier settings unchanged. Restart the game to apply."),
-            ["Runtime V8"] = ("RuntimeV8All", "Only changes the fourteen switches below. Keeps profiling mode and earlier settings unchanged. Restart the game to apply."),
-            ["Runtime V7"] = ("RuntimeV7All", "Only changes the twelve switches below. Keeps profiling mode and earlier settings unchanged. Restart the game to apply."),
-            ["Runtime V6"] = ("RuntimeV6All", "Only changes the twelve switches below. Keeps profiling mode and earlier settings unchanged. Restart the game to apply."),
-            ["Runtime V5"] = ("RuntimeV5All", "Only changes the seven switches below. Keeps your profiling mode and earlier settings unchanged. Restart the game to apply."),
-            ["Runtime V4"] = ("RuntimeV4All", "Only changes the six switches below. Keeps V2 and V3 settings unchanged. Restart the game to apply."),
-            ["Runtime V3"] = ("RuntimeV3All", "Only changes the five switches below. Keeps V2 settings unchanged. Restart the game to apply."),
-            ["Runtime V2"] = ("RuntimeV2All", "Only changes the eight switches below. Leave Runtime V1 off for independent tests. Restart the game to apply."),
-            ["Hustler-AMD"] = ("HustlerAll", "Toggle just this group. The two stability options change the image. Your 4K core and display settings stay as configured.")
+            string label = GroupOptions("Hustler-AMD").All(o => Settings[o.Key] == "On") ? "Disable all" : "Enable all";
+            hustlerAll.Content = label;
+            AutomationProperties.SetName(hustlerAll, label + " Hustler-AMD experiments");
+        }
+
+        void HustlerPreset()
+        {
+            hustlerAll = ButtonFor("", () =>
+            {
+                var options = GroupOptions("Hustler-AMD");
+                string value = options.All(o => Settings[o.Key] == "On") ? "Off" : "On";
+                foreach (var o in options) Settings[o.Key] = value;
+                Changed();
+                Draw(true);
+            });
+            AutomationProperties.SetAutomationId(hustlerAll, "HustlerAll");
+            UpdateHustler();
+            Row("All Hustler-AMD experiments", "Toggle just this group. The two stability options change the image. Your 4K core and display settings stay as configured.", hustlerAll);
+        }
+
+        // The first option under each caption in the Runtime section.
+        static readonly Dictionary<string,string> RuntimeCaptions = new Dictionary<string,string>
+        {
+            ["RuntimeSubmission"] = "Scheduling and memory",
+            ["RuntimeGeometry"] = "Faster shaders",
+            ["RuntimeRecording"] = "Performance recordings",
+            ["V8Structures"] = "Still being tested, off by default"
         };
-        readonly Dictionary<string,Button> groupButtons = new Dictionary<string,Button>();
 
-        static IEnumerable<Option> GroupOptions(string group) =>
-            Option.All.Where(o => o.Page == Section.Experiments && o.Group == group && o.Key != "V5Mode");
-
-        void UpdateGroup(string group)
+        void UpdateRuntime()
         {
-            string label = GroupOptions(group).All(o => Settings[o.Key] == "On") ? "Disable all" : "Enable all";
-            groupButtons[group].Content = label;
-            AutomationProperties.SetName(groupButtons[group], label + " " + group + " experiments");
+            var defaults = Preferences.Defaults();
+            var options = GroupOptions("Runtime");
+            bool recommended = options.All(o => Settings[o.Key] == defaults[o.Key]);
+            runtimeRecommended.Content = recommended ? "Applied" : "Use recommended";
+            runtimeRecommended.IsEnabled = !recommended;
+            runtimeOff.IsEnabled = options.Any(o => Settings[o.Key] != "Off");
         }
 
-        void GroupPreset(string group)
+        void RuntimePreset()
         {
-            var (id, help) = ExperimentGroups[group];
-            var button = ButtonFor("", () =>
+            void Set(Func<Option,string> value)
             {
-                string value = GroupOptions(group).All(o => Settings[o.Key] == "On") ? "Off" : "On";
-                foreach (var o in GroupOptions(group)) Settings[o.Key] = value;
+                foreach (var o in GroupOptions("Runtime")) Settings[o.Key] = value(o);
                 Changed();
                 Draw(true);
-            });
-            AutomationProperties.SetAutomationId(button, id);
-            groupButtons[group] = button;
-            UpdateGroup(group);
-            Row("All " + group + " experiments", help, button);
-        }
-
-        ComboBox runtimePreset;
-        static readonly string[] PresetNames = { "Original runtime", "V2 baseline", "V7 reference",
-            "V8 consolidated", "V8 rendering only", "V8 streaming only", "V8 all / V8 reference",
-            "V9 consolidated", "V9 rendering only", "V9 streaming only", "V9 all", "V9 recommended" };
-
-        static bool IsRuntime(Option o) => o.Page == Section.Experiments &&
-            (o.Key == "RuntimeV1" || o.Group.StartsWith("Runtime V", StringComparison.Ordinal));
-
-        static string PresetValue(Option o, int preset)
-        {
-            if (o.Key == "V5Mode") return "Lightweight";
-            if (o.Key == "RuntimeV1" || preset == 0) return "Off";
-            if (preset == 1) return o.Group == "Runtime V2" ? "On" : "Off";
-            if (o.Group == "Runtime V9")
-            {
-                bool resources = o.Key == "V9Submission" || o.Key == "V9Landing" || o.Key == "V9Bursts";
-                return preset >= 10 || (preset >= 7 && (o.Key == "V9Consolidate" ||
-                    (preset == 8 && !resources && o.Key != "V9Profile") || (preset == 9 && resources))) ? "On" : "Off";
             }
-            if (preset == 11 && (o.Key == "V8Cleanup" || o.Key == "V8Structures")) return "Off";
-            if (o.Group != "Runtime V8")
-                return new[] { "V3Compute", "V4Profile", "V5Structures", "V5Lighting" }.Contains(o.Key) ? "Off" : "On";
-            bool streaming = new[] { "V8Bursts", "V8Detile", "V8Submission", "V8Cleanup" }.Contains(o.Key);
-            bool rendering = !streaming && o.Key != "V8Consolidate" && o.Key != "V8Profile";
-            return preset >= 6 || (preset >= 3 && o.Key == "V8Consolidate")
-                || (preset == 4 && rendering) || (preset == 5 && streaming) ? "On" : "Off";
-        }
-
-        void RuntimeComparison()
-        {
-            var options = Option.All.Where(IsRuntime).ToArray();
-            runtimePreset = new ComboBox { ItemsSource = PresetNames, Width = 190 };
-            AutomationProperties.SetName(runtimePreset, "Runtime comparison preset");
-            AutomationProperties.SetAutomationId(runtimePreset, "RuntimeV8Preset");
-            runtimePreset.SelectedIndex = Array.FindIndex(PresetNames, name =>
-                options.All(o => Settings[o.Key] == PresetValue(o, Array.IndexOf(PresetNames, name))));
-            runtimePreset.PreviewMouseWheel += ForwardWheel;
-            var apply = ButtonFor("Apply", () =>
-            {
-                int preset = runtimePreset.SelectedIndex;
-                if (preset < 0) return;
-                foreach (var o in options) Settings[o.Key] = PresetValue(o, preset);
-                Changed();
-                Draw(true);
-            });
-            AutomationProperties.SetAutomationId(apply, "RuntimeV8Apply");
-            apply.IsEnabled = runtimePreset.SelectedIndex >= 0;
-            runtimePreset.SelectionChanged += (_, _) => apply.IsEnabled = runtimePreset.SelectedIndex >= 0;
+            runtimeOff = ButtonFor("All off", () => Set(_ => "Off"), "TextButton");
+            runtimeOff.Margin = new Thickness(0,0,12,0);
+            AutomationProperties.SetAutomationId(runtimeOff, "RuntimeOff");
+            AutomationProperties.SetName(runtimeOff, "Turn all Runtime options off");
+            var defaults = Preferences.Defaults();
+            runtimeRecommended = ButtonFor("", () => Set(o => defaults[o.Key]));
+            AutomationProperties.SetAutomationId(runtimeRecommended, "RuntimeRecommended");
+            AutomationProperties.SetName(runtimeRecommended, "Use recommended Runtime options");
+            UpdateRuntime();
             var controls = new StackPanel { Orientation = Orientation.Horizontal };
-            runtimePreset.Margin = new Thickness(0, 0, 8, 0);
-            controls.Children.Add(runtimePreset);
-            controls.Children.Add(apply);
-            Row("Comparison preset", "Sets Runtime V1–V9 on this build. V9 comparisons bypass V8 structure reuse and cleanup. Restart to apply.", controls);
+            controls.Children.Add(runtimeOff);
+            controls.Children.Add(runtimeRecommended);
+            Row("Recommended options", "Changes only this section. Restart the game to apply.", controls);
         }
 
-        void RuntimeV7Comparisons()
+        void Caption(string text)
         {
-            void Comparison(string id, string title, string description, params string[] keys)
+            var caption = LabelText(text, 13.5, "Accent", FontWeights.SemiBold);
+            caption.Margin = new Thickness(0,18,0,8);
+            ContentStack.Children.Add(caption);
+            Line();
+        }
+
+        // Links to each section, for pages too long to scan.
+        void Contents(IEnumerable<string> groups)
+        {
+            var links = new WrapPanel { Margin = new Thickness(-7,-4,0,14) };
+            foreach (var group in groups)
             {
-                var button = ButtonFor("Apply", () =>
+                var link = ButtonFor(group, () =>
                 {
-                    foreach (var o in GroupOptions("Runtime V7")) Settings[o.Key] = keys.Contains(o.Key) ? "On" : "Off";
-                    Changed();
-                    Draw(true);
-                });
-                AutomationProperties.SetAutomationId(button, "RuntimeV7" + id);
-                AutomationProperties.SetName(button, "Apply " + title);
-                Row(title, description, button);
+                    var target = ContentStack.Children.OfType<FrameworkElement>().First(x => Equals(x.Tag, group));
+                    Scroll.ScrollToVerticalOffset(target.TranslatePoint(new Point(), PageHost).Y);
+                }, "TextButton");
+                AutomationProperties.SetName(link, "Go to " + group);
+                links.Children.Add(link);
             }
-            Comparison("Scheduling", "V7 scheduling only", "Enable submission, streaming, slots, buffers and pipeline prediction. Leave V7 shaders and sampling off.",
-                "V7Submission", "V7Landing", "V7Slots", "V7Indexed", "V7Predictive");
-            Comparison("Shaders", "V7 shaders only", "Enable just the six V7 rendering switches. Both presets keep earlier groups unchanged.",
-                "V7Geometry", "V7Probes", "V7Gathers", "V7Opaque", "V7Glass", "V7Resolve");
+            ContentStack.Children.Add(links);
         }
 
         void HybridPreset()
@@ -352,21 +322,24 @@ namespace Vint.Launcher
 
         void SettingsPage()
         {
-            var options = Option.All.Where(o => o.Page == Current);
-            bool first = true;
-            foreach (var group in options.GroupBy(o => o.Group))
+            var groups = Option.All.Where(o => o.Page == Current).GroupBy(o => o.Group).ToArray();
+            if (Current == Section.Experiments) Contents(groups.Select(g => g.Key));
+            foreach (var group in groups)
             {
+                bool first = group == groups[0];
                 Heading(group.Key, first ? ButtonFor("Reset page", () => Reset(Current), "TextButton", "Refresh") : null, first);
-                first = false;
+                ((FrameworkElement)ContentStack.Children[ContentStack.Children.Count - 1]).Tag = group.Key;
                 Line();
-                if (Current == Section.Experiments)
+                if (group.Key == "Runtime") RuntimePreset();
+                if (group.Key == "Hustler-AMD") HustlerPreset();
+                if (group.Key == "Hybrid native renderer") HybridPreset();
+                foreach (var option in group)
                 {
-                    if (ExperimentGroups.ContainsKey(group.Key)) GroupPreset(group.Key);
-                    if (group.Key == "Runtime V9") RuntimeComparison();
-                    if (group.Key == "Runtime V7") RuntimeV7Comparisons();
-                    if (group.Key == "Hybrid native renderer") HybridPreset();
+                    if (RuntimeCaptions.TryGetValue(option.Key, out var caption)) Caption(caption);
+                    Setting(option);
                 }
-                foreach (var option in group) Setting(option);
+                if (Current == Section.System && group.Key == "Shaders") ShaderRows();
+                if (Current == Section.System && group.Key == "Diagnostics") DiagnosticRows();
             }
         }
 
@@ -405,19 +378,17 @@ namespace Vint.Launcher
 
         TextBlock Row(string label, string description, FrameworkElement control, bool warning = false)
         {
-            bool compact = Current == Section.Picture;
-            var panel = new Grid { MinHeight = compact ? 45 : 64 };
+            var panel = new Grid { MinHeight = 64 };
             panel.ColumnDefinitions.Add(new ColumnDefinition());
             panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var pad = compact ? 3 : 10;
-            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0,pad,22,pad) };
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0,10,22,10) };
             text.Children.Add(LabelText(label,15,"Ink",FontWeights.SemiBold,true));
             TextBlock muted = null;
             if (!string.IsNullOrWhiteSpace(description))
             {
                 muted = LabelText(description,13.5,warning ? "Error" : "Muted",null,true);
-                muted.LineHeight = compact ? 16 : 18;
-                muted.Margin = new Thickness(0,compact ? 1 : 4,0,0);
+                muted.LineHeight = 18;
+                muted.Margin = new Thickness(0,4,0,0);
                 text.Children.Add(muted);
             }
             control.VerticalAlignment = VerticalAlignment.Center;
@@ -627,8 +598,8 @@ namespace Vint.Launcher
                 if (Current == Section.Experiments)
                 {
                     if (option.Group == "Hybrid native renderer") UpdateHybridPreset();
-                    if (IsRuntime(option) && runtimePreset != null) runtimePreset.SelectedIndex = -1;
-                    if (ExperimentGroups.ContainsKey(option.Group)) UpdateGroup(option.Group);
+                    if (option.Group == "Runtime") UpdateRuntime();
+                    if (option.Group == "Hustler-AMD") UpdateHustler();
                 }
                 pages[Current] = (ContentStack, PageStamp());
             }

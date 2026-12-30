@@ -121,11 +121,39 @@ namespace Vint.Launcher
                 ["Weather"] = "Seasonal", ["WeatherVariance"] = "High", ["RainFix"] = "Off", ["CompileThreads"] = "Auto",
                 ["WaveWidth"] = "Auto", ["DepthOfField"] = "On", ["Ultimate"] = "On",
                 ["Mods"] = "On", ["ShaderOptSeen"] = "", ["DebugMode"] = "Off",
-                ["RayTracing"] = "Profile", ["AutoUpdate"] = "On"
+                ["RayTracing"] = "Profile", ["AutoUpdate"] = "On",
+                ["Console"] = "PS5 Pro", ["RuntimeRecording"] = "Lightweight"
             };
             foreach (var opt in Option.All)
                 if (!result.ContainsKey(opt.Key))
-                    result[opt.Key] = opt.Page == Section.Experiments ? opt.Values[0] : "Profile"; // experiments start off
+                    result[opt.Key] = opt.Switches != null ? "On" // the combined Runtime work
+                        : opt.Page == Section.Experiments ? opt.Values[0] : "Profile"; // experiments start off
+            return result;
+        }
+
+        // Builds up to 2026.12.29 kept a switch for each Runtime version, V2 to
+        // V9. Translate those saved choices into the combined ones. Every build
+        // saved all of them, off unless changed, so a file with none on never
+        // had a choice made and gets the current defaults.
+        internal static Values UpgradeRuntime(IDictionary<string,string> source)
+        {
+            var saved = new Values(source);
+            var result = new Values();
+            var combined = Option.All.Where(o => o.Switches != null).ToArray();
+            var old = saved.Keys.Where(k => k != "V5Mode" && Regex.IsMatch(k, "^(V[2-9][A-Z]|RuntimeV1$)")).ToArray();
+            if (combined.Any(o => saved.ContainsKey(o.Key)) || !old.Any(k => k.StartsWith("V"))) return result;
+            bool WasOn(string name) => saved[name.Replace("_", "")].Equals("On", StringComparison.OrdinalIgnoreCase);
+            bool chosen = old.Any(WasOn);
+            var defaults = Defaults();
+            foreach (var opt in combined)
+                result[opt.Key] = !chosen ? defaults[opt.Key]
+                    : opt.Switches.Any(x => x != "V8_CONSOLIDATE" && WasOn(x)) ? "On" : "Off";
+            if (chosen && result["RuntimeRecording"] == "On")
+                result["RuntimeRecording"] = WasOn("V5Profile") && Option.ByKey["RuntimeRecording"].Read(saved["V5Mode"]) is string mode
+                    && mode != "Off" ? mode : "Lightweight";
+            if (WasOn("V4Profile") && result["RuntimeRecording"] != "Hitch capture") result["RuntimeRecording"] = "Detailed";
+            // V9 consolidation bypassed structure reuse even when it was selected.
+            if (WasOn("V9Consolidate")) result["V8Structures"] = "Off";
             return result;
         }
 
@@ -199,6 +227,7 @@ namespace Vint.Launcher
                 }
                 result[entry.Key] = value;
             }
+            foreach (var entry in UpgradeRuntime(source)) result[entry.Key] = entry.Value;
             result["Language"] = Regex.Replace(result["Language"], @"\s*\([^)]+\)$", "");
             result["Extra"] = CleanExtra(result["Extra"]);
             if (result["Profile"] == "Ultra") result["Profile"] = "Auto";
@@ -220,15 +249,18 @@ namespace Vint.Launcher
         internal static Values Import(string text)
         {
             var result = new Values();
+            var source = new Values();
             using var reader = new StringReader(text);
             string line;
             while ((line = reader.ReadLine()) != null)
             {
                 int separator = line.IndexOf('=');
+                if (separator > 0) source[line.Substring(0, separator).Trim()] = line.Substring(separator + 1).Trim();
                 if (separator > 0 && Option.ByKey.TryGetValue(line.Substring(0, separator).Trim(), out var opt)
                     && opt.Key != "MenuGuide" && opt.Read(line.Substring(separator + 1)) is string value)
                     result[opt.Key] = value;
             }
+            foreach (var entry in UpgradeRuntime(source)) result[entry.Key] = entry.Value;
             return result;
         }
 
@@ -265,6 +297,9 @@ namespace Vint.Launcher
             foreach (var key in new[] { "FrameGen", "FgScheduler", "AntiLag", "Compile", "CrashFix", "CrashData", "Window",
                 "Console", "Resolution", "Upscaler", "UpscaleQuality", "FrameRate", "FsrVersion", "StreamBudget" })
                 s[key] = defaults[key];
+            foreach (var opt in Option.All.Where(o => o.Group == "Runtime")) s[opt.Key] = defaults[opt.Key];
+            // Series X keeps the automatic detail reductions for smaller cards.
+            if (hw.Low) s["Console"] = "Series X";
             s["Profile"] = hw.Series;
             if (!hw.Low && (hw.Generation == "RDNA2" || hw.Vram < 16)) s["UpscaleQuality"] = "Quality";
             if (hw.Threads < 12) s["FrameRate"] = "40";
@@ -296,6 +331,7 @@ namespace Vint.Launcher
                 if (Option.ByKey.TryGetValue(entry.Key, out var opt) && opt.Portable && opt.Read(entry.Value) is string value)
                     changes[opt.Key] = value;
             }
+            foreach (var entry in Preferences.UpgradeRuntime(Settings)) changes[entry.Key] = entry.Value;
             if (changes.Count == 0) throw new InvalidDataException("This profile contains no matching VINT settings.");
             if (new[] { "Auto", "RX 9000", "RX 7000", "RX 6000", "Other" }.Contains(Profile)) changes["Profile"] = Profile;
             if (local) changes["Extra"] = Preferences.CleanExtra(Extra);

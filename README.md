@@ -3,7 +3,7 @@
 An Xbox Series compatibility layer for Windows, for AMD Radeon cards only (RX 6000 and newer).
 It offers FSR upscaling, FSR Frame Generation and FSR Ray Regeneration. XeSS Frame Generation is optional.
 
-**Experiments → Use the full renderer** opens setup for the optional [EngineHook 3.2.0 renderer](docs/engineering/full-renderer.md). It starts off and needs a separate runtime, converted files and saves. Keep the original game installed. Frame generation, HDR, VISE, Kerosene and Ray Regeneration still require the normal renderer.
+**Experiments → Use the full renderer** opens setup for the optional [EngineHook 3.2.0 renderer](docs/engineering/full-renderer.md). It starts off and needs a separate runtime, converted files and saves. Keep the original game installed. The full renderer offers experimental FSR 4 upscaling with 2× frame generation, temporal masks, Ray Regeneration and Beer. HDR10 uses the same tone mapper and brightness controls for original and generated frames. Enable HDR in Windows before starting. VISE and Kerosene still require the normal renderer.
 
 See the [engineering guide](docs/engineering/README.md) for the source map, profiling counters and five-step performance investigation.
 

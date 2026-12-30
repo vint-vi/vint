@@ -2,12 +2,14 @@
 id: "ray-regeneration"
 title: "FSR Ray Regeneration for reflected light"
 kind: "source"
-revision: "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a"
+revision: "41fedff7ee28ec9906cee262ccefb0b41e8d48d75f93f8c0b9e53b060dae3d46"
 tags: ["image quality","AMD","FidelityFX","Ray Regeneration","reflections","water","glass","shadows","denoising","packaging","F10"]
 symbols: ["VINT_RAY_REGENERATION","VINT_RAY_SCOPE","VINT_RAY_RAW","VINT_RAY_VIEW","VINT_RAY_CHECK","VINT_RAY_STABILITY","VINT_FSR_PATH","Denoiser::create","frame_boundary","defer_glass","Surface::in_scope","State::publish","compatible","history_blend","detailAxis","detailMatch","detailResolve","upscale::sizes","FFX_API_EFFECT_ID_DENOISER","RADIANCE_UNIT","ffxDispatchDescDenoiserIndirectSpecular"]
 ---
 
 # FSR Ray Regeneration for reflected light
+
+See [full renderer Ray Regeneration and Beer](full-renderer.md#ray-regeneration-and-beer) for the native implementation and its validation limits. The controls and checks below apply to regular VINT.
 
 ## Using the control
 

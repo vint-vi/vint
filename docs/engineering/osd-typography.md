@@ -17,7 +17,7 @@ The [launcher](../../launcher/Options.cs) sets background opacity as a whole per
 
 | Surface | Regular VINT | Native renderer |
 |---|---|---|
-| F9 and notices | [`VINT_OVERLAY_OPACITY`](../../crates/vint-gpu/src/overlay/composite.rs#L138) accepts 0–100. Missing or invalid values use 80%. | [`overlay_opacity`](../../native/crates/enginehook-settings/src/file.rs#L242) accepts 0–100 in `enginehook-settings.ini`. An omitted key uses the default. The parser rejects out-of-range values. |
+| F9 and notices | [`VINT_OVERLAY_OPACITY`](../../crates/vint-gpu/src/overlay/composite.rs#L138) accepts 0–100. Missing or invalid values use 80%. | [`overlay_opacity`](../../native/crates/enginehook-settings/src/file.rs#L275) accepts 0–100 in `enginehook-settings.ini`. An omitted key uses the default. The parser rejects out-of-range values. |
 | F10 | The [full-screen settings menu](../../crates/vint-gpu/src/overlay/settings.rs#L140) uses the Dusk artwork. The smaller Picture editor uses the overlay opacity. | The [menu painter](../../native/crates/enginehook-adapter/src/title_settings/menu_picture.rs#L13) uses the same backing opacity as F9 and notices. The focused row keeps its opaque white and pink band. |
 | Blur | `VINT_OVERLAY_BLUR=1` enables scene filtering behind translucent panels. | The [launcher mapping](../../launcher/FullRendererSettings.cs) reports that overlay blur is off. |
 
@@ -31,7 +31,7 @@ Both renderers cycle through compact, expanded and hidden. Each draws game FPS, 
 
 | Reading | Regular VINT | Native renderer |
 |---|---|---|
-| Rate and variance | Refresh every 500 ms. Walk back through at most 152 game intervals until they cover about one second. `FRAME VAR` follows the FPS group. | [Refresh every 250 ms](../../native/crates/enginehook-d3d12/src/overlay/panel.rs#L165). [Use the latest interval and preceding intervals that fit in one second](../../native/crates/enginehook-d3d12/src/overlay/panel/times.rs#L76). System readings and lows refresh once a second. |
+| Rate and variance | Refresh every 500 ms. Walk back through at most 152 game intervals until they cover about one second. `FRAME VAR` follows the FPS group. | [Refresh every 250 ms](../../native/crates/enginehook-d3d12/src/overlay/panel.rs#L192). [Use the latest interval and preceding intervals that fit in one second](../../native/crates/enginehook-d3d12/src/overlay/panel/times.rs#L76). System readings and lows refresh once a second. |
 | Graph | Up to 152 recent frame times. | One bar per interval in the rate window. Expanded adds a separate ten-second trace of the longest frame in each slice. |
 | GPU | The [host meter](../../crates/vint-gpu/src/overlay/perf.rs#L228) supplies the busy percentage. | The [system reader](../../native/crates/enginehook-d3d12/src/overlay/panel/system.rs) reports the busiest GPU engine. |
 | Generated frames | A parenthesised rate includes generated presents while generation is active. The expanded `FRAME PACING` row reflects the [active presentation path](../../crates/vint-gpu/src/pacing.rs). | The native launcher disables generation. Only the game rate is shown. |

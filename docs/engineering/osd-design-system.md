@@ -2,7 +2,7 @@
 id: "osd-design-system"
 title: "VINT on-screen display design system"
 kind: "source"
-revision: "778fa5939b60170ab7092f888a0b7ae8ec77a8dabf70430c4d0ebf46b42caeff"
+revision: "41fedff7ee28ec9906cee262ccefb0b41e8d48d75f93f8c0b9e53b060dae3d46"
 tags: ["OSD","design system","UI","moodboard","typography","HUD","F9","F10","settings","notifications","Bebas Neue","Kumbh Sans"]
 symbols: ["Panel","Band","Grid","show_controls","show_hud","show_pad","summary","gauge","PerfOverlay","progress_panel","show_at_top_numbered"]
 ---
@@ -15,7 +15,7 @@ The regular and native renderers share the Dusk palette, embedded fonts and [gau
 
 ## F9 performance
 
-Press F9 to cycle from hidden to compact to expanded and back to hidden. Expanded keeps the compact rows in order and adds detail below. The full F10 menu hides performance readings until it closes.
+Press F9 to cycle from hidden to compact to expanded and back to hidden. Expanded keeps the compact rows in order and adds detail below. The full F10 menu hides performance readings until it closes. On the [full renderer](full-renderer.md#fsr-4-inputs-and-presentation), the [generated rate](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs) appears as `+N FG` alongside the real frame rate. Only successful extra presentations contribute.
 
 | In display order | What to show |
 |---|---|
@@ -28,7 +28,7 @@ The [regular summary](../../crates/vint-gpu/src/overlay/perf.rs#L1099) honours t
 
 The [native panel](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L173) reuses the entire compact image at the top of expanded. It includes controller power when known. Expanded adds render dimensions, upscaler and version, a ten-second graph, an explanation of frame limits, CPU and busiest thread, memory and page file use, pipeline counts and hardware names. The GPU gauge uses the busiest engine on native and the host busy reading on regular VINT. See [F9 timing and readings](osd-typography.md#f9-timing-and-readings) before comparing captures.
 
-The [launcher](../../launcher/FullRendererSettings.cs#L69) maps its three choices to `perf_overlay=off`, `compact` or `full` in `enginehook-settings.ini`. The [native settings hub](../../native/crates/enginehook-settings/src/hub.rs#L402) saves a mode change immediately during play or on closing F10 if the menu is open. An unchanged launcher choice preserves the saved native selection.
+The [launcher](../../launcher/FullRendererSettings.cs#L100) maps its three choices to `perf_overlay=off`, `compact` or `full` in `enginehook-settings.ini`. The [native settings hub](../../native/crates/enginehook-settings/src/hub.rs#L411) saves a mode change immediately during play or on closing F10 if the menu is open. An unchanged launcher choice preserves the saved native selection.
 
 ## F10 settings
 

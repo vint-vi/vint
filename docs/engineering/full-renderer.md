@@ -2,9 +2,9 @@
 id: "full-renderer"
 title: "Full renderer in the VINT launcher"
 kind: "source"
-revision: "778fa5939b60170ab7092f888a0b7ae8ec77a8dabf70430c4d0ebf46b42caeff"
-tags: ["EngineHook","Windows","WPF","Full renderer","PS5 Pro","AVX2","preparation","saves","F9","F10"]
-symbols: ["FullRenderer","FullRendererStatus","FullRendererFolder","FullRendererPage","RunFullRenderer","CopySaves","inspect_preparation","ENGINEHOOK_HOME","ENGINEHOOK_CONFIG"]
+revision: "41fedff7ee28ec9906cee262ccefb0b41e8d48d75f93f8c0b9e53b060dae3d46"
+tags: ["EngineHook","Windows","WPF","Full renderer","PS5 Pro","AVX2","preparation","saves","F9","F10","FSR 4","temporal masks","sharpening","frame generation","HDR10","tone mapping","pacing","Ray Regeneration","Beer"]
+symbols: ["FullRenderer","FullRendererStatus","FullRendererFolder","FullRendererPage","RunFullRenderer","CopySaves","inspect_preparation","ENGINEHOOK_HOME","ENGINEHOOK_CONFIG","fsr_masks","fsr_sharpness","frame_inputs_supported","Snapshots"]
 ---
 
 # Full renderer in the VINT launcher
@@ -17,9 +17,10 @@ Build the [regular runner and launcher](runtime.md) and the [separate native wor
 
 - `vint-native.exe`, `dstorage.dll` and `dstoragecore.dll`
 - `amd_fidelityfx_loader_dx12.dll` and `amd_fidelityfx_upscaler_dx12.dll`
-- The complete native `D3D12/` and `licenses/` folders
+- `amd_fidelityfx_framegeneration_dx12.dll` and `amd_fidelityfx_denoiser_dx12.dll`
+- The complete native `D3D12/` and `licenses/` folders, including the FidelityFX licence and third-party notices, plus [the RenoDX licence](../../shaders/renodx/LICENSE.txt) in `licenses/RenoDX.txt`
 
-Keep the normal runner and its libraries in `bin/`. The VINT updater updates only that runner. The [native build](../../tools/build_native.py) requires a separate Cargo target and a populated offline vendor directory. Native cache tests also use the DirectStorage 1.4.0 SDK headers from the package pinned in [the SDK manifest](../../native/crates/enginehook-d3d12/build_vendor.rs). Keep SDK files out of Git. See the [source and distribution notices](../../native/UPSTREAM.md) before packaging.
+Keep the normal runner and its libraries in `bin/`. The VINT updater updates only that runner. The [native build](../../tools/build_native.py) requires a separate Cargo target and a populated offline vendor directory. The [SDK manifest](../../native/crates/enginehook-d3d12/build_vendor.rs) pins Agility SDK 1.621.0, DirectStorage 1.4.0, DXC 1.10.2611.19 and FidelityFX SDK 2.4.0. The build stages all four signed FidelityFX DLLs from the same SDK with `license.md` and `3rdpartynotice.md`. DXC compiles [the embedded shaders](../../native/crates/enginehook-d3d12/build.rs) at build time. Native cache tests also need the DirectStorage headers. The standard build omits the optional AGS dependency. Keep SDK files out of Git. See the [source and distribution notices](../../native/UPSTREAM.md) before packaging.
 
 ## Compatibility and preparation
 
@@ -35,9 +36,81 @@ Select an ordinary local folder outside the game, VINT data, binaries and other 
 
 ## Settings and saves
 
-[Settings mapping](../../launcher/FullRendererSettings.cs) applies the console table before explicit graphics overrides. The [native reader](../../native/crates/enginehook-settings/src/file.rs) expands `vint_profile` and saves resolved controls through F10. The launcher compares the last settings it sent with the next selection to preserve unrelated F10 edits. The [F9 panels](osd-design-system.md#f9-performance) share the same cycle and gauge painter. Native measurements, persistence and F10 options differ. Frame generation, HDR, VISE, Kerosene and Ray Regeneration remain outstanding on the full renderer. The normal renderer keeps its existing settings.
+[Settings mapping](../../launcher/FullRendererSettings.cs) applies the console table before explicit graphics overrides. The [native reader](../../native/crates/enginehook-settings/src/file.rs) expands `vint_profile` and saves resolved controls through F10. The launcher compares the last settings it sent with the next selection to preserve unrelated F10 edits. The [F9 panels](osd-design-system.md#f9-performance) share the same cycle and gauge painter. Native measurements, persistence and F10 options differ. Shared preferences apply on launch. The two renderers keep separate runtime files.
 
-The console [profile](../../native/crates/enginehook-settings/src/profiles.rs) is the starting point. The confirmation lists skipped VINT overrides individually. Those controls follow the native profile, retained F10 settings or the game's own values. The [EngineHook cap](../../native/crates/enginehook-d3d12/src/present/pacer.rs) runs before input during play, with an after-present fallback in menus and loading screens. It is distinct from [VINT presentation scheduling](../../crates/vint-gpu/src/pacing.rs). The flight results do not isolate either pacer.
+### Console profiles and overrides
+
+PS5 Pro uses [one shared table](../../crates/vint-game/src/ps5_pro.rs) based on LMB v0.8.1. Both runners use the Series X device model and select Balanced for the automatic FSR preset. [Regular VINT](../../crates/vint-hle/src/settings/ps5_pro.rs) fills unset controls from all 51 entries. [The full renderer](../../native/crates/enginehook-settings/src/profiles.rs) applies the 42 entries with adjustable native controls over [the original console table](../../native/crates/enginehook-settings/src/profiles_table.rs). Native-only rows and other console profiles retain their original values.
+
+Regular VINT raises ray-traced sun shadows from Low to High and adds High ray-traced local shadows, a motion blur limit of 16 and a blur scale of 1.5. The motion blur switch remains independent. The 17 changes to the full renderer's PS5 Pro preset are listed below. Keys omit the `title.` prefix.
+
+| Native controls | Previous PS5 Pro preset | Shared choice |
+| --- | --- | --- |
+| `lighting`, `particles`, `skin_scattering`, `texture_streaming`, `grass_sun_occlusion`, `weapon_textures` | Medium | High |
+| `sun_cascades`, `reflections` | Low | High |
+| `local_light_maps` | Low | Medium |
+| `fog_full_size` | Off | On |
+| `screen_space_sun` | 0 | 1 |
+| `damage_models`, `rt_moving_things` | Unspecified | On |
+| `decals`, `fur` | Unspecified | High |
+| `texture_upgrades` | Unspecified | 20 per frame |
+| `people_prop_textures` | Unspecified | Ultra |
+
+The game clamps screen-space sun occlusion to 0–1, so regular VINT's value of 2 becomes 1 in the native file. Decoration resolution shift 0 corresponds to Full. Moving shadows already defaulted to On. Eight regular settings lack adjustable native equivalents for the same fields. These cover overall texture, volumetric and water quality, asynchronous compute, character textures, parallax occlusion, long shadows and map MSAA. The launcher handles the ninth entry, the FSR preset.
+
+**Validation risks.** The [native controls](../../native/crates/enginehook-settings/src/knobs.rs) carry [F10 warnings](../../native/crates/enginehook-text/lang/en.ftl) that experimental texture limits may crash the game. People's item textures at Ultra and weapon textures at High are new to this preset. Vehicle textures remain at Ultra. Full-size fog can cost more GPU time at 4K, as can ray-traced sun and local shadows. Matching settings alone does not establish image parity, console accuracy, performance or stability. Compare captures and repeat matched flights with the effective settings recorded.
+
+**Existing PS5 Pro files.** The [launcher](../../launcher/FullRendererSettings.cs) applies `vint_profile = ps5-pro` and writes pinned launcher choices before `vint_inherit = ps5-pro` during migration. The [reader](../../native/crates/enginehook-settings/src/file.rs) compares subsequent F10 rows with the previous preset. Old defaults give way to the shared values, including `title` on previously unspecified rows. Custom F10 choices survive. An F10 value identical to its old default cannot be distinguished from that default. A pinned launcher value remains explicit even if it matches the old default. F10 saves the resolved rows and the `console_profile` name without migration directives. The name alone never reapplies a preset. [Profile tests](../../native/crates/enginehook-settings/src/profiles_tests.rs) cover migration, overrides and saves.
+
+Explicit launcher overrides use these native title controls.
+
+| Launcher control | Native key |
+| --- | --- |
+| World detail | `title.draw_distance` |
+| Small objects | `title.small_cull` |
+| Shadows | `title.sun_cascades` |
+| Motion blur | `title.motion_blur` |
+| Particles | `title.particles` |
+| Reflections | `title.reflections` |
+| Ray-traced sun shadows | `title.rt_sun` |
+| Ray-traced moving shadows | `title.rt_moving_things` |
+| Global illumination | `title.global_illumination` |
+| Texture streaming | `title.texture_streaming` |
+| Hair | `title.hair_memory` |
+
+The native reader accepts the named numeric choices exactly, including `1` for world detail. The Play confirmation lists ignored overrides individually. Exposure, texture resolution limits, grass detail and the overall volumetrics override stay with regular VINT. Native texture detail distance controls where detail changes. VINT's texture limit drops the finest levels at every distance.
+
+### FSR 4 inputs and presentation
+
+[The dispatch hook](../../native/crates/enginehook-adapter/src/fsr4/hooks.rs) operates on a private copy of the title's FSR request with a verified native direct list and booked resources. The shipped provider supports these controls. A custom upscaler bypasses the overrides.
+
+- **Sharpening** controls FSR's RCAS pass. With PS5 Pro selected, Profile requests 0.4 at launch in [regular VINT](../../launcher/LaunchPlan.cs) and [the full renderer](../../launcher/FullRendererSettings.cs). Other console profiles keep their previous defaults. An explicit strength or Off overrides Profile. The [native file](../../native/crates/enginehook-settings/src/file.rs) accepts `fsr_sharpness = default` to preserve the title's choice, `0` to disable sharpening or an integer percentage from 1 to 100. The [dispatch conversion](../../native/crates/enginehook-adapter/src/fsr4/decode.rs) converts `40` to 0.4. The separate `title.sharpening` switch stays unchanged.
+- **FSR temporal masks** default to Off. Reactive, Composition and Both select which missing inputs to estimate. [The mask shader](../../native/crates/enginehook-d3d12/shaders/fsr_masks.hlsl) compares HDR colour with reprojected history using depth, motion, jitter and exposure. Diverging motion contributes to the composition mask. [The pass](../../native/crates/enginehook-d3d12/src/upscale/masks.rs) retains title-supplied masks. A reset, frame gap, resize or incompatible exposure starts fresh history. The two R8 masks and two RGBA16F history images cost about 142 MiB at 3840 × 2160 before alignment. Unsupported inputs disable generation for that FSR context and leave the title's request intact.
+- **FSR 2× frame generation** defaults to Off. The launcher maps FSR 2x (Auto) and FSR 4 2x to `frame_generation = fsr-2x`. Both select FSR 4 upscaling implicitly so each title frame supplies depth, motion and projection data. Upscaler Off requests Native AA in this case. Game uses the selected FSR preset. [The snapshot pass](../../native/crates/enginehook-d3d12/src/upscale/frame_inputs.rs) requires render-resolution, unjittered motion and finite reversed depth. It saves private R32F depth and RG16F motion on the same direct list and publishes them to [frame generation](../../native/crates/enginehook-d3d12/src/framegen.rs) after a successful FSR dispatch. A pair costs about 63 MiB at 3840 × 2160. The pool allocates up to six pairs on demand. Reuse requires both producer completion and release by the consumer. No available pair means the frame proceeds without interpolation.
+
+[The generator](../../native/crates/enginehook-d3d12/src/framegen/generator.rs) primes history on startup and resets it across discontinuities. A missing camera, incompatible surface, unavailable input or inactive gameplay skips interpolation. On a refused dispatch the [presentation lane](../../native/crates/enginehook-d3d12/src/present/lane/generated.rs) discards the unsubmitted list and keeps the original. A successful pair uses two ordered flips on the same direct queue. The separate game UI plane and VINT overlays are added after interpolation. A HUD already drawn into the scene cannot be separated this way. The native path requires an FSR 4 generation provider. XeSS and FSR 3.1 generation stay off.
+
+F9 shows the real frame rate and [a separate generated rate](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs) as `+N FG`. Only successful extra presentations count. Check the log for `FSR generation: first generated picture presented`. Use generation off for performance comparisons.
+
+### HDR and tone mapping
+
+Choose HDR and the tone mapper in Display before launch. [Boot](../../native/crates/enginehook-adapter/src/boot.rs) checks whether Windows HDR is active on the primary display. Auto follows Windows. On falls back to SDR when the display cannot enable HDR. A launch in SDR requires a restart to enter HDR. On an HDR launch the [monitor poll](../../native/crates/enginehook-d3d12/src/present/monitor.rs) checks for changes every 500 ms. If PQ output is unavailable the [swap chain](../../native/crates/enginehook-d3d12/src/present/swapchain.rs) can use SDR on its existing ten-bit images. Display primaries and automatic peak calibration stay fixed until restart.
+
+- [HDR controls](../../native/crates/enginehook-d3d12/src/hdr.rs) use the detected or manually selected peak and independent scene and UI white levels, both 203 nits by default. Game retains title rendering at reference white. Neutral softens highlights during composition.
+- PhotopicDRT, Vanilla+ and PsychoV operate on the [scene](../../native/crates/enginehook-d3d12/shaders/hdr_scene.hlsli) before PQ encoding. The [pipeline](../../native/crates/enginehook-d3d12/src/pipeline/make/build.rs) replaces only four recognized shader hashes for LUT generation, output and calibration. Unrecognized shaders and quad-mask variants keep their original code.
+- [Generation](../../native/crates/enginehook-d3d12/src/framegen/ffx.rs) uses R10G10B10A2 for HDR10 with PQ and an absolute range of 0–10,000 nits. A custom display peak affects mapping, never this transfer range. If the device lacks the required typed writes, the original still presents. Both pictures use the same [composer](../../native/crates/enginehook-d3d12/src/present/compose.rs) for Rec.2020/PQ output, SDR fallback and separate UI brightness. Scene mapping is applied once.
+
+### Frame pacing
+
+Overview and Display select Immediate, Smooth, Smooth+ or EngineHook. Smooth remains the launcher default. Legacy standalone native settings default to EngineHook. The full renderer reads the selection at startup. The cap includes generated frames. The launcher maps a finite cap to 20–1000 FPS for the full renderer or 1–1000 for regular VINT. Both allow uncapped play.
+
+[EngineHook timing](../../crates/vint-pacing/src/enginehook.rs) advances absolute deadlines and resets after a long stall. [Regular VINT](../../crates/vint-gpu/src/frame/enginehook.rs) applies this cap before input with a blocking flip fallback. The [native pacer](../../native/crates/enginehook-d3d12/src/present/pacer.rs) falls back after presentation during menus and loading. Immediate adds no presentation smoothing. Both paths share the [Smooth clock](../../crates/vint-pacing/src/smooth.rs) and [Smooth+ simulation timing](../../crates/vint-pacing/src/motion.rs). [Native playback](../../native/crates/enginehook-d3d12/src/present/pacer/playback.rs) keeps its ordered queue and checks the copy fence. Smooth+ falls back to Smooth without a matching simulation timestamp. The earlier flights did not isolate the pacers.
+
+### Ray Regeneration and Beer
+
+[Ray Regeneration](../../native/crates/enginehook-d3d12/src/ray_regeneration.rs) requires FSR 4 on the full renderer. Auto targets opaque reflections and glass. Water is opt-in through Water or All. Beer requests raw opaque reflections and supports half or full resolution and rough surfaces. The launcher disables Beer for glass-only or water-only operation. All these controls start off. Unsupported layouts keep the original lighting. The native path holds private descriptors and resources through submission. Look for `Ray Regeneration lighting bound` by surface and check actual imagery separately.
+
+### Save transfer and removal
 
 [Save transfer and removal](../../launcher/FullRendererFiles.cs) run only while both renderers are idle. The first play offers a copy if there are standard story saves and no full renderer slots. The two stores live in `data/` and `native-data/saves/`. The launcher stages only story slot versions in a temporary profile and runs [native import validation](../../native/crates/enginehook-saves/src/import.rs). It then [backs up the destination](../../launcher/Runtime.cs) and adds each validated slot as a new version. A failed validation leaves the destination unchanged. Each slot commits independently. A disk failure during a multi-slot transfer can leave some slots copied. Compare dates before copying back. The weather fix defaults off in this path.
 
@@ -47,4 +120,18 @@ The console [profile](../../native/crates/enginehook-settings/src/profiles.rs) i
 
 On 30 December 2026 preliminary matched camera flights at 2560 × 1440 on an RX 9070 XT with a Ryzen 9 5950X used Series X settings, FSR 4 Native AA and frame generation off. Stock EngineHook ran at 46.3–49.7 FPS in three flights and regular VINT at 35.9–36.1 FPS in two. Sharpening and some effects differed. A separate PS5 Pro FSR 4 Quality comparison with motion blur off averaged 49.70 FPS for the imported executable and 47.80 for stock EngineHook in three accepted flights each. That comparison included a stock hitch. These measurements predate the integrated launcher and panels. The regular VINT Quality comparison, image parity and sustained play remain open.
 
-Run `pwsh -NoProfile -File tools/test-launcher.ps1` for [process and save fixtures](../../launcher/tests/FullRendererChecks.cs) and [layout tests](../../launcher/tests/FullRendererUi.cs). In the native workspace run `cargo test --locked --offline -p enginehook`, `-p enginehook-settings --lib`, `-p enginehook-d3d12 --lib overlay::` and `-p enginehook-adapter --lib title_settings` with the same Cargo options. The fixtures cover stop, resume, invalid game rejection, save import, path isolation and overlay layout. A separate release check reported 190 GiB remaining for a new folder and Ready for the existing converted stores. Two isolated story slots matched byte for byte after a round trip, and a destination backup existed. A physical interruption during conversion and gameplay on separate save copies require separate validation.
+Run `pwsh -NoProfile -File tools/test-launcher.ps1` for [process and save fixtures](../../launcher/tests/FullRendererChecks.cs) and [layout tests](../../launcher/tests/FullRendererUi.cs). In the native workspace run `cargo test --locked --offline -p enginehook`, `-p enginehook-settings --lib`, `-p enginehook-d3d12 --lib overlay::` and `-p enginehook-adapter --lib title_settings` with the same Cargo options. The fixtures cover stop, resume, invalid game rejection, save import, path isolation and overlay layout.
+
+For the FSR path run these focused checks in `native/` with the same offline SDK setup.
+
+```powershell
+$env:CARGO_NET_OFFLINE = "true"
+cargo test --locked --offline -p enginehook-adapter --lib fsr4::tests
+cargo test --locked --offline -p enginehook-d3d12 --lib upscale::masks
+```
+
+The [adapter tests](../../native/crates/enginehook-adapter/src/fsr4/tests.rs) check FSR field offsets, sharpening and accepted frame input conventions. The [shader tests](../../native/crates/enginehook-d3d12/src/upscale/masks_tests.rs) use D3D12 WARP to read back the generated masks and two depth and motion snapshots taken before and after reuse of the same source textures. They also check that a consumer can hold a pair past the producer fence and that releasing it permits reuse. Confirm actual AMD dispatches separately. The `upscale: fsr4 inputs` log records supplied inputs, generated masks and effective sharpening. A snapshot alone cannot confirm that a generated frame reached the display.
+
+The 30 December 2026 offscreen check `framegen::ffx::tests::signed_fsr_effects` created the 4.1.2 upscaler, 4.0.2 frame generator and 1.2.1 denoiser contexts together on an RX 9070 XT at 1920 × 1080 in SDR. This checked provider loading only. [WARP readbacks](../../native/crates/enginehook-d3d12/src/present/compose/tests.rs) check single-plane and separate UI composition and SDR fallback. [Layout tests](../../native/crates/enginehook-d3d12/src/pipeline/make/tests/root_layout.rs) check the scene replacements. End-to-end interpolation, HUD stability, lighting, display calibration and frame spacing remain unverified in play.
+
+A separate release check reported 190 GiB remaining for a new folder and Ready for the existing converted stores. Two isolated story slots matched byte for byte after a round trip, and a destination backup existed. A physical interruption during conversion and gameplay on separate save copies require separate validation.

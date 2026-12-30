@@ -2,12 +2,14 @@
 id: "hdr"
 title: "HDR display mapping and calibration"
 kind: "source"
-revision: "3e9e8c84feb243f52d4207fa80f03372d561b9a7deb9c17b1a5f120fbf1ceca8"
+revision: "41fedff7ee28ec9906cee262ccefb0b41e8d48d75f93f8c0b9e53b060dae3d46"
 tags: ["HDR10","DXGI","ST 2084","scRGB","RenoDX","PhotopicDRT","PsychoV","Vanilla+","F10"]
 symbols: ["hdr::display_info","hdr::Follow","hdr::mapping","hdr::tone::publish","Shifts::write_tail","hdr::set_swap_chain","planes::record_hdr","hdr_plane_readback","hdr_output_switch","map_scene"]
 ---
 
 # HDR display mapping and calibration
+
+See [full renderer HDR and tone mapping](full-renderer.md#hdr-and-tone-mapping) for the native implementation and its validation limits. The controls and checks below apply to regular VINT.
 
 ## Controls
 

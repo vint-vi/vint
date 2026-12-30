@@ -13,7 +13,7 @@ symbols: ["TEX_PARTS","COPY_STATS","intervals_line","perf_reports"]
 
 ## Provenance and reproduction
 
-Local `run-20261213-142722.log.err` spans about 185 minutes. SHA-256 is `54a341a390f0cca9c8bfe1e82b7ada3d4839bed23e0b18e28e7fd34f02b44bcf`. The matching stdout reports the [known master build](../../crates/vint-game/src/lib.rs#L24). Settings and startup report Ryzen 9 5950X, 32 GB RAM, RX 9070 XT 16 GB, Series X profile, 2560×1440 FSR Quality, 60 cap, FSR 2× frame generation, smooth compilation, Anti-Lag 2 and a mod menu enabled in settings. Direct heap feed was active. Eight recording threads disabled title async compute even though the host had a compute queue.
+Local `run-20261213-142722.log.err` spans about 185 minutes. SHA-256 is `54a341a390f0cca9c8bfe1e82b7ada3d4839bed23e0b18e28e7fd34f02b44bcf`. The matching stdout reports the [known master build](../../crates/vint-game/src/lib.rs#L25). Settings and startup report Ryzen 9 5950X, 32 GB RAM, RX 9070 XT 16 GB, Series X profile, 2560×1440 FSR Quality, 60 cap, FSR 2× frame generation, smooth compilation, Anti-Lag 2 and a mod menu enabled in settings. Direct heap feed was active. Eight recording threads disabled title async compute even though the host had a compute queue.
 
 The adjacent version file reads `2026.12.09.3`. Treat `66e37da` as a matching source reference, without assuming binary identity. The historical paths inside the log differ from the current installation path. No raw logs, saves or game assets are embedded here.
 

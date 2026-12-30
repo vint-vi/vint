@@ -29,6 +29,32 @@ class NativeBuildTests(unittest.TestCase):
         self.assertEqual(env["CARGO_NET_OFFLINE"], "true")
 
     @patch("build_native.subprocess.run")
+    @patch("build_native.subprocess.check_output", return_value="rustc 1.100.1 (test)")
+    @patch("build_native.shutil.which", return_value=None)
+    def test_runtime_does_not_follow_a_shared_cargo_directory(self, which, output, run):
+        shared = build_native.NATIVE.parent / "target"
+        for override in ("", "separate-output"):
+            with self.subTest(override=override), patch.dict(os.environ, {
+                "CARGO_TARGET_DIR": str(shared),
+                "CARGO_BUILD_BUILD_DIR": str(shared),
+                "VINT_NATIVE_TARGET_DIR": override,
+            }):
+                build_native.build()
+                env = run.call_args.kwargs["env"]
+                expected = Path(override or build_native.NATIVE / "target").resolve()
+                self.assertEqual(env["CARGO_TARGET_DIR"], str(expected))
+                self.assertEqual(env["CARGO_BUILD_BUILD_DIR"], str(expected))
+                self.assertEqual(os.environ["CARGO_TARGET_DIR"], str(shared))
+
+    @patch("build_native.subprocess.run")
+    def test_refuses_the_vint_target_even_as_an_explicit_override(self, run):
+        shared = build_native.NATIVE.parent / "target"
+        with patch.dict(os.environ, {"VINT_NATIVE_TARGET_DIR": str(shared)}):
+            with self.assertRaisesRegex(RuntimeError, "separate"):
+                build_native.build()
+        run.assert_not_called()
+
+    @patch("build_native.subprocess.run")
     @patch("build_native.subprocess.check_output", return_value="rustc 1.100.0 (test)")
     @patch("build_native.shutil.which", return_value=None)
     def test_refuses_wrong_standalone_toolchain(self, which, output, run):

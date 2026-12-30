@@ -3389,6 +3389,7 @@
         "VINT_GAME_DIR",
         "VINT_LANGUAGE",
         "VINT_LOG",
+        "VINT_NATIVE_TARGET_DIR",
         "VINT_QUAD_PREWARM",
         "VINT_QUAD_PREWARM_ALL",
         "VINT_SOUND_THREADS",

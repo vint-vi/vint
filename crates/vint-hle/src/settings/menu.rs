@@ -2843,7 +2843,7 @@ mod picture_tests {
             assert_eq!(s.opts[i].wanted, None);
             assert!(!s.file.entries().any(|e| e.key == key));
             let choices: &[&str] = if key == "frame_pacing" {
-                &["immediate", "smooth", "smooth+"]
+                &["immediate", "smooth", "smooth+", "enginehook"]
             } else {
                 &["off", "on"]
             };

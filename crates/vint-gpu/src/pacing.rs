@@ -113,10 +113,14 @@ pub(crate) fn display(chain: &IDXGISwapChain3) {
 
 const SMOOTH: u8 = 1;
 const PLUS: u8 = 2;
+const ENGINEHOOK: u8 = 3;
 
-/// 0 Immediate, 1 Smooth, 2 Smooth+. None restores the launcher preference.
+/// 0 Immediate, 1 Smooth, 2 Smooth+, 3 EngineHook. None restores the launcher preference.
 pub fn ask(mode: Option<u8>) {
-    OVERRIDE.store(mode.map_or(0, |v| 1 + v.min(PLUS)), Relaxed);
+    let next = mode.map_or(0, |v| 1 + v.min(ENGINEHOOK));
+    if OVERRIDE.swap(next, Relaxed) != next {
+        crate::frame::enginehook::reset();
+    }
 }
 
 fn mode() -> u8 {
@@ -131,13 +135,19 @@ fn launch(value: Option<&str>) -> u8 {
     match value {
         Some("immediate") => 0,
         Some("smooth+") => PLUS,
+        Some("enginehook") => ENGINEHOOK,
         _ => SMOOTH,
     }
 }
 
 /// Smooth or Smooth+.
 pub(crate) fn requested() -> bool {
-    mode() != 0
+    matches!(mode(), SMOOTH | PLUS)
+}
+
+/// The EngineHook cap has no buffered presentation worker.
+pub(crate) fn enginehook() -> bool {
+    mode() == ENGINEHOOK
 }
 
 /// Smooth+ is asked for. The swap chain made now gets its present queue.
@@ -165,6 +175,7 @@ pub fn status() -> &'static str {
     match ACTIVE.load(Relaxed) {
         PLUS => "Smooth+",
         SMOOTH => "Smooth",
+        _ if enginehook() => "EngineHook",
         _ => "Immediate",
     }
 }
@@ -357,6 +368,7 @@ mod tests {
             (Some("immediate"), 0),
             (Some("smooth"), SMOOTH),
             (Some("smooth+"), PLUS),
+            (Some("enginehook"), ENGINEHOOK),
         ] {
             assert_eq!(launch(value), expected);
         }

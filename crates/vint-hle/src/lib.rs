@@ -50,6 +50,7 @@ pub use host::HostPolicy;
 pub use modules::xmem::{alias_pool_pages, reserve_low_bank};
 pub use registry::{HleExport, HleModule, registry};
 pub use vint_gpu::antilag;
+pub use vint_gpu::frame::enginehook::before_input;
 pub use vint_gpu::motion;
 pub use vint_gpu::bvh;
 pub use vint_gpu::cardmem;

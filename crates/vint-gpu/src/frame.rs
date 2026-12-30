@@ -10,6 +10,8 @@
 //! the clock to presentation if a title paces by them.
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
+pub mod enginehook;
+
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -65,6 +67,7 @@ fn skip_zero_sleep() -> bool {
 
 struct Clock {
     asked: Duration,
+    enginehook: bool,
     start: Instant,
     interval: Duration,
     /// The tick number at `start` (ticks go on across interval changes).
@@ -102,6 +105,7 @@ pub(crate) extern "system" fn set_interval(
         .unwrap_or(0);
     *clock() = Some(Clock {
         asked,
+        enginehook: crate::pacing::enginehook(),
         start: Instant::now(),
         interval,
         first,
@@ -175,6 +179,7 @@ fn render_interval(asked: Duration) -> Duration {
     if let Cap::Rate(step) = cap
         && each == 2
         && asked <= SIXTIETH
+        && !crate::pacing::enginehook()
         && crate::antilag::limiting(step)
     {
         return interval - (interval / 10).min(Duration::from_millis(2));
@@ -225,16 +230,21 @@ fn last(kind: u32) -> &'static AtomicU64 {
 /// on (an event happens once per tick: a wait woken a little early must not
 /// let the next one end on the same tick), and how long until it.
 fn next_tick(kind: u32) -> (u64, Duration) {
+    let enginehook = crate::pacing::enginehook();
     let mut clock = clock();
     let c = clock.get_or_insert_with(|| Clock {
         asked: SIXTIETH,
+        enginehook,
         start: Instant::now(),
         interval: SIXTIETH,
         first: 0,
     });
     // Live generator switches and SDK fallback need no new SetFrameIntervalX.
     let interval = render_interval(c.asked);
-    if interval != c.interval {
+    // The EngineHook flip can return earlier than the grid would allow.
+    // Anchor the new mode at the last issued token, never a future tick.
+    if interval != c.interval || c.enginehook != enginehook {
+        c.enginehook = enginehook;
         c.start = Instant::now();
         c.first = LAST
             .iter()
@@ -362,7 +372,9 @@ pub(crate) extern "system" fn wait(
     // 730 ms frame (one run: "2.0 frame waits sleeping 16.8 ms"). Polls (a
     // time-out shorter than a tick) answer as before.
     let even = origin && even_pacing() && limit >= clock_interval();
-    if even {
+    if let Some(hold) = enginehook::flip(kind, timeout_ms) {
+        wait = hold;
+    } else if even {
         // Even pacing: a frame begins one interval after the last one began,
         // or at once if it is late, but never sooner. On the grid a late frame
         // is followed by one begun at once to catch up, which frame

@@ -1274,6 +1274,7 @@ extern "system" fn ingame_ticking(state: usize) -> usize {
     // SAFETY: the function as it was; its caller passes the state alone.
     let original: extern "system" fn(usize) -> usize =
         unsafe { std::mem::transmute(INGAME_TICK.load(Ordering::Acquire)) };
+    vint_hle::before_input();
     // AMD Anti-Lag 2 (VINT_ANTILAG2=1): the driver's hold, before the frame's simulation reads input.
     vint_hle::antilag::frame_start();
     // After any hold: Smooth+ times pictures by when the game began them.

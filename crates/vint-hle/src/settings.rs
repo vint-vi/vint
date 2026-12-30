@@ -494,6 +494,7 @@ fn display_choice(target: Target, text: &str) -> String {
         (Target::HdrMapper, "vanilla plus") => return "Vanilla+".to_owned(),
         (Target::HdrMapper, "psychov") => return "PsychoV".to_owned(),
         (Target::FramePacing, "smooth") => return "Smooth".to_owned(),
+        (Target::FramePacing, "enginehook") => return "EngineHook".to_owned(),
         (Target::FramePacing, "smooth+") => return "Smooth+".to_owned(),
         (Target::FrameGen, "fsr 3.1 2x") => return "FSR 3.1 2x".to_owned(),
         (Target::FrameGen, "fsr 4 2x") => return "FSR 4 2x".to_owned(),

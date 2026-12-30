@@ -427,7 +427,7 @@ impl App {
         let what = match kind {
             Kind::Play => "The game",
             Kind::Benchmark => "The benchmark",
-            Kind::Prepare | Kind::Clean => "The preparation",
+            Kind::Prepare | Kind::Pipelines | Kind::Clean => "The preparation",
         };
         self.preparing = session.map_err(|e| self.say(true, format!("{what} was not started: {e:#}"))).ok();
         self.preparing.is_some()

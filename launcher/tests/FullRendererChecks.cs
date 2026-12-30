@@ -109,6 +109,10 @@ namespace Vint.Launcher.Tests
 
         internal static void CheckDisplayAndMenus(string scratch)
         {
+            var parallel = Preferences.Load("TextureReaders=4");
+            Check(FullRenderer.NativeOptions(Preferences.Load(parallel.Serialize()), new Hardware())["texture_readers"] == "4" &&
+                !Preferences.Export(parallel).ContainsKey("TextureReaders") && Preferences.Load("TextureReaders=32")["TextureReaders"] == "1" &&
+                FullRenderer.NativeOptions(Preferences.Defaults(), new Hardware())["texture_readers"] == "1", "bounded local texture read concurrency");
             var compact = Preferences.Load("ConversionMode=Selective");
             Check(Preferences.Load(compact.Serialize())["ConversionMode"] == "Selective" &&
                 Preferences.Load("ConversionMode=unknown")["ConversionMode"] == "Full", "conversion policy persistence");
@@ -144,6 +148,14 @@ namespace Vint.Launcher.Tests
             var selection = "custom-" + new string('f', 64);
             Check(FullRenderer.MenuArguments(selection) == " --vint-vise " + selection, "explicit custom selection");
             Check(s["FullRendererCustomMods"] == "Off", "custom native code is opt-in");
+            var gates = new Values(s) { ["FullRenderer"] = "On", ["FullRendererCustomMods"] = "On", ["ModMenu"] = "Off" };
+            Check(FullRenderer.NativeMenuArguments(gates, _ => throw new InvalidOperationException("Unexpected staging")) ==
+                " --no-mods", "loader off bypasses staging even when custom files were previously allowed");
+            gates["ModMenu"] = "On";
+            string Stage(bool custom) => custom ? selection : "menu";
+            Check(FullRenderer.NativeMenuArguments(gates, Stage) == " --vint-vise " + selection, "custom digest on Play");
+            gates["FullRendererCustomMods"] = "Off";
+            Check(FullRenderer.NativeMenuArguments(gates, Stage) == " --vint-vise menu", "opt-out retains bundled menus");
         }
 
         internal static void Run(string scratch)

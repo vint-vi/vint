@@ -2,7 +2,7 @@
 id: "osd-typography"
 title: "VINT overlay typography"
 kind: "source"
-revision: "560364bcfd7ed428e71d450dd30eb8097fa71b63f7b2303503e0de82a7dbc736"
+revision: "275b5b44c3471b586221f8bb4e80efdf473a58c6f466597a4e12dd56899340d1"
 tags: ["OSD","HUD","Kumbh Sans","font","DPI","localisation","themes","Mocha","startup"]
 symbols: ["Grid","Text","Cache","text_grid","raster","pick_palette","rasterize","gauge","VINT_THEME","VINT_THEME_ACCENT","VINT_THEME_BG","overlay_blur","VINT_OVERLAY_BLUR"]
 ---
@@ -17,7 +17,7 @@ The [launcher](../../launcher/Options.cs) sets background opacity as a whole per
 
 | Surface | Regular VINT | Native renderer |
 |---|---|---|
-| F9 and notices | [`VINT_OVERLAY_OPACITY`](../../crates/vint-gpu/src/overlay/composite.rs#L138) accepts 0–100. Missing or invalid values use 80%. | [`overlay_opacity`](../../native/crates/enginehook-settings/src/file.rs#L284) accepts 0–100 in `enginehook-settings.ini`. An omitted key uses the default. The parser rejects out-of-range values. |
+| F9 and notices | [`VINT_OVERLAY_OPACITY`](../../crates/vint-gpu/src/overlay/composite.rs#L138) accepts 0–100. Missing or invalid values use 80%. | [`overlay_opacity`](../../native/crates/enginehook-settings/src/file.rs#L287) accepts 0–100 in `enginehook-settings.ini`. An omitted key uses the default. The parser rejects out-of-range values. |
 | F10 | The [full-screen settings menu](../../crates/vint-gpu/src/overlay/settings.rs#L140) uses the Dusk artwork. The smaller Picture editor uses the overlay opacity. | The [menu painter](../../native/crates/enginehook-adapter/src/title_settings/menu_picture.rs#L13) uses the same backing opacity as F9 and notices. The focused row keeps its opaque white and pink band. |
 | Blur | `VINT_OVERLAY_BLUR=1` enables scene filtering behind translucent panels. | The [launcher](../../launcher/FullRendererSettings.cs) writes `overlay_blur = on` when Background blur is selected. Both paths default to Off. |
 

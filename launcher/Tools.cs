@@ -213,6 +213,7 @@ namespace Vint.Launcher
 
         void ShaderRows()
         {
+            PipelineRow();
             if (FullSelected)
             {
                 Row("Full renderer", "Check the separate cache and prepare files in Experiments.", ButtonFor("Open setup", OpenFullRenderer));
@@ -226,7 +227,6 @@ namespace Vint.Launcher
             buttons.Children.Add(ButtonFor("Choose", PickCache));
             Row("Cache location", Settings["CacheDir"].Length > 0 ? Settings["CacheDir"] : "Auto uses the shared cache or an existing local cache.", buttons);
             Row("Shader cache", "Inspect precompiled shaders and pipeline files.", ButtonFor("Open folder", () => Open("cache"), icon:"Open", trail:true));
-            Row("Precompile shaders", "Build every known pipeline using your current graphics settings. Repeat after a graphics driver update.", ButtonFor("Compile", () => Run(ActionKind.Precompile)));
         }
 
         void DiagnosticRows()
@@ -265,7 +265,7 @@ namespace Vint.Launcher
                 return;
             }
             if (!await Ask(remove ? "Remove the lighting and recording trial?" : "Try lighting and recording changes?",
-                "This changes the lighting and recording switches. Picture settings stay the same. Precompile shaders before playing to avoid first-use stalls.",
+                "This changes the lighting and recording switches. Picture settings stay the same. Warm up known pipelines before playing to reduce first-use stalls.",
                 remove ? "Remove" : "Apply")) return;
             Settings["Extra"] = next;
             Changed(); Draw(true);

@@ -28,6 +28,9 @@ use enginehook_contract::refusal::Refusal;
 use super::precreate::unmade::UNMADE;
 
 const WALKED: &str = "walked";
+// Only a complete walk with no pipeline records can write this suffix.
+// Earlier marks have no such proof and still need a link in the prepared log.
+const EMPTY_WALK: &[u8] = b"empty-pipeline-walk = 1\n";
 /// The file that says what the driver refused ([`super::precreate`]).
 pub(in crate::pipeline) const REFUSED: &str = "refused";
 /// The pipelines a walk has in the making ([`super::precreate`]).
@@ -57,6 +60,8 @@ pub(in crate::pipeline) struct Mark {
 pub(in crate::pipeline) enum State {
     /// A walk over the whole list finished for just this.
     Finished,
+    /// The whole list contained no pipeline recipes, including derived ones.
+    FinishedEmpty,
     /// None did, or the last one that began did not end.
     None,
     OtherDriver,
@@ -101,6 +106,7 @@ impl Mark {
         }
         Ok(match read(&self.path, self.tag)? {
             Sealed::Payload(bytes) if bytes == self.covers.as_bytes() => State::Finished,
+            Sealed::Payload(bytes) if bytes.strip_prefix(self.covers.as_bytes()) == Some(EMPTY_WALK) => State::FinishedEmpty,
             Sealed::Payload(_) => State::OtherInputs,
             Sealed::Missing | Sealed::Stale | Sealed::Corrupt => State::None,
         })
@@ -109,12 +115,18 @@ impl Mark {
     /// Whether what is listed is prepared, as far as this file goes. One that
     /// cannot be read says no.
     pub(in crate::pipeline) fn finished(&self) -> bool {
-        matches!(self.state(), Ok(State::Finished))
+        matches!(self.state(), Ok(State::Finished | State::FinishedEmpty))
     }
 
     /// A walk over the whole list begins: until it ends, nothing is prepared.
     pub(in crate::pipeline) fn begin(&self) -> io::Result<()> {
         gone(&self.path)
+    }
+
+    /// A first installation can have shaders but no recipes to link yet.
+    pub(super) fn finish_empty(&self) -> io::Result<()> {
+        let payload = [self.covers.as_bytes(), EMPTY_WALK].concat();
+        write_sealed(&self.path, self.tag, &payload).map_err(named)
     }
 
     /// That walk ended.

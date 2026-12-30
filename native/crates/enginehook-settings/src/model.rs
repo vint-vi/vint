@@ -570,6 +570,8 @@ pub struct Settings {
     pub overlay_blur: bool,
     /// Read eligible CPU archive pieces from the original game in Selective mode.
     pub compact_cache: bool,
+    /// Independent synchronous readers per texture archive during preparation.
+    pub texture_readers: u8,
     pub fsr_masks: FsrMasks,
     pub fsr_sharpness: Option<u8>,
     pub frame_generation: bool,
@@ -687,6 +689,7 @@ impl Default for Settings {
             weather_variance: WeatherVariance::High,
             overlay_blur: false,
             compact_cache: false,
+            texture_readers: 1,
             fsr_masks: FsrMasks::default(),
             fsr_sharpness: None,
             frame_generation: false,

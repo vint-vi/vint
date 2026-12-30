@@ -139,6 +139,7 @@ namespace Vint.Launcher.Tests
             Assert(quickRows.Last() < rateY && rateY < pacingY, "Overview places frame pacing after the FPS cap.");
             Assert(Option.ByKey["FgScheduler"].Matches("Frame pacer"), "Frame pacer finds the existing pacing choice.");
             await VerifyMotion(shell);
+            await VerifyPipelineWarmup(shell);
             using (var controller = new Controller())
             {
                 using (var reader = new PadReader())

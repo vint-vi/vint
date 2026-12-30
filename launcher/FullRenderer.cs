@@ -15,6 +15,7 @@ namespace Vint.Launcher
         internal string Type, Stage, Message, Log;
         internal long Done, Total, RemainingBytes, AvailableBytes, UsedBytes;
         internal bool Ready, CanPrepare;
+        internal bool CanWarm => Type == "status" && (Ready || CanPrepare && (Stage == "shaders" || Stage == "pipelines"));
         internal long StageIndex, StageCount, GroupIndex, GroupCount;
 
         // A native stage may have several groups. done/total restarts at each
@@ -93,6 +94,8 @@ namespace Vint.Launcher
             Start("status", settings, hw, null);
         internal Task<FullRendererStatus> Prepare(Values settings, Hardware hw, IProgress<FullRendererStatus> progress) =>
             Start("prewarm", settings, hw, progress);
+        internal Task<FullRendererStatus> WarmPipelines(Values settings, Hardware hw, IProgress<FullRendererStatus> progress) =>
+            Start("prewarm", settings, hw, progress, pipelinesOnly: true);
         internal async Task<int> Play(Values settings, Hardware hw, IProgress<FullRendererStatus> progress = null)
         {
             var final = await Start("play", settings, hw, progress);
@@ -115,7 +118,8 @@ namespace Vint.Launcher
             catch (InvalidOperationException) { }
         }
 
-        Task<FullRendererStatus> Start(string action, Values settings, Hardware hw, IProgress<FullRendererStatus> progress)
+        Task<FullRendererStatus> Start(string action, Values settings, Hardware hw, IProgress<FullRendererStatus> progress,
+            bool pipelinesOnly = false)
         {
             var copy = new Values(settings);
             lock (gate)
@@ -145,17 +149,15 @@ namespace Vint.Launcher
                         return status;
                     }
                     var check = Check();
-                    if (action == "status" || action == "prewarm" && check.Ready) return check;
+                    if (action == "status" || action == "prewarm" && SkipWarmup(check, pipelinesOnly)) return check;
                     if (action == "play" && !check.Ready)
                         throw new IOException("Prepare the Full renderer files before playing.");
-                    if (action == "prewarm" && !check.CanPrepare) throw new IOException(check.Message);
+                    if (action == "prewarm" && !pipelinesOnly && !check.CanPrepare) throw new IOException(check.Message);
                     lock (gate)
                         if (stopping) return new FullRendererStatus { Type = "stopped", Message = "Preparation stopped." };
-                    var result = Supervise(action, title, copy, progress);
+                    var result = Supervise(action, title, copy, progress, pipelinesOnly);
                     if (action != "prewarm" || result.Type == "stopped") return result;
-                    var after = Check();
-                    if (!after.Ready) throw new IOException("Preparation is incomplete. " + after.Message);
-                    return after;
+                    return CheckedPreparation(Check(), result, pipelinesOnly);
                 }
                 finally { lock (gate) { active = false; preparing = null; } }
             });
@@ -190,6 +192,9 @@ namespace Vint.Launcher
                 ? final.Message : "Full renderer stopped (" + operation + ", code " + exit + "). Check the log.");
         }
 
+        internal static string NativeMenuArguments(Values settings, Func<bool, string> prepare) =>
+            MenuArguments(settings["ModMenu"] == "On" ? prepare(settings["FullRendererCustomMods"] == "On") : "off");
+
         internal static string MenuArguments(string mode) => mode switch {
             "off" => " --no-mods",
             "menu" or "kerosene" or "both" => " --vint-vise " + mode,
@@ -197,14 +202,34 @@ namespace Vint.Launcher
             _ => throw new IOException("Unknown VISE menu selection.")
         };
 
-        FullRendererStatus Supervise(string operation, Title title, Values settings, IProgress<FullRendererStatus> progress)
+        // Ordinary conversion stops at Ready. A manual warmup walks even a
+        // ready store, but can never substitute an archive or texture conversion.
+        internal static bool SkipWarmup(FullRendererStatus check, bool pipelinesOnly) =>
+            pipelinesOnly ? !check.CanWarm : check.Ready;
+
+        internal static FullRendererStatus CheckedPreparation(FullRendererStatus after, FullRendererStatus result, bool pipelinesOnly)
         {
-            string args = operation + " \"" + title.Executable + "\" --progress-json";
+            if (!after.Ready) throw new IOException("Preparation is incomplete. " + after.Message);
+            // Keep the authoritative storage figures from status and
+            // the walk's result, including a legitimate empty list.
+            if (pipelinesOnly && !string.IsNullOrWhiteSpace(result.Message)) after.Message = result.Message;
+            return after;
+        }
+
+        internal static string SupervisedCommand(string operation, string executable, bool pipelinesOnly)
+        {
+            if (pipelinesOnly && operation != "prewarm") throw new ArgumentException("Expected prewarm.");
+            return operation + " \"" + executable + "\"" + (pipelinesOnly ? " --pipelines-only" : "") + " --progress-json";
+        }
+
+        FullRendererStatus Supervise(string operation, Title title, Values settings, IProgress<FullRendererStatus> progress,
+            bool pipelinesOnly = false)
+        {
+            string args = SupervisedCommand(operation, title.Executable, pipelinesOnly);
             if (operation == "play")
             {
                 // Stage only for Play, after the readiness and idle checks.
-                string mode = settings["ModMenu"] == "On" ? Vise.PrepareNativeSelection(store.Root, home, settings["FullRendererCustomMods"] == "On") : "off";
-                args += MenuArguments(mode);
+                args += NativeMenuArguments(settings, custom => Vise.PrepareNativeSelection(store.Root, home, custom));
                 if (settings["Intro"] == "Skip") args += " -- -skipToIIS";
             }
             var start = Child(exe, args, home, Path.Combine(home, "enginehook.toml"));

@@ -93,7 +93,8 @@ namespace Vint.Launcher
                 ["DsStrength"] = "Strong", ["DsHaptics"] = "Auto", ["DsTouchpad"] = "Off", ["FirstPerson"] = "Off", ["Hdr"] = "Auto",
                 ["HdrMapper"] = "Game", ["HdrPeak"] = "Auto", ["HdrGame"] = "203", ["HdrUi"] = "203",
                 ["FsrVersion"] = "Auto", ["CrashData"] = "Off", ["Extra"] = "", ["Shortcut"] = "",
-                ["CacheDir"] = "", ["FullRendererFolder"] = "", ["ConversionMode"] = "Full", ["SmoothOnce"] = "6", ["Theme"] = "Purple", ["Language"] = "English",
+                ["CacheDir"] = "", ["FullRendererFolder"] = "", ["ConversionMode"] = "Full", ["TextureReaders"] = "1",
+                ["SmoothOnce"] = "6", ["Theme"] = "Purple", ["Language"] = "English",
                 ["UiScale"] = "Auto", ["CrashSeen"] = "", ["StreamBudget"] = "Auto", ["Vignette"] = "Off",
                 ["RayRegeneration"] = "Off", ["RayScope"] = "Auto", ["RayRaw"] = "Off",
                 ["RayResolution"] = "Half", ["RayRough"] = "Off", ["FsrMasks"] = "Off",
@@ -199,6 +200,7 @@ namespace Vint.Launcher
                 result[entry.Key] = value;
             }
             if (result["ConversionMode"] != "Selective") result["ConversionMode"] = "Full";
+            if (result["TextureReaders"] is not ("2" or "4" or "8")) result["TextureReaders"] = "1";
             foreach (var entry in UpgradeRuntime(source)) result[entry.Key] = entry.Value;
             result["Language"] = Regex.Replace(result["Language"], @"\s*\([^)]+\)$", "");
             result["Extra"] = CleanExtra(result["Extra"]);

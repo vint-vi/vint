@@ -49,8 +49,9 @@ namespace Vint.Launcher
             ["xinput1_4.dll"] = "539808b156bc66ad216337bf502f876e78e6137d894dee915204a5189df49e6b",
         };
 
-        internal static bool Bundled(string root) =>
-            File.Exists(Path.Combine(root, Bundle)) || File.Exists(Path.Combine(root, Seed));
+        internal static bool HasBundle(string root) => File.Exists(Path.Combine(root, Bundle));
+
+        internal static bool Bundled(string root) => HasBundle(root) || File.Exists(Path.Combine(root, Seed));
 
         static string Digest(byte[] data) => RunnerAsset.Hash(new MemoryStream(data, false));
 

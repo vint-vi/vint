@@ -95,3 +95,16 @@ fn selective_archive_conversion_is_explicit_and_persistent() {
     assert!(file::parse(&file::render(&selected)).unwrap().compact_cache);
     assert!(file::parse("compact_cache = unknown\n").is_err());
 }
+
+#[test]
+fn texture_readers_are_local_bounded_and_single_by_default() {
+    assert_eq!(file::parse("").unwrap().texture_readers, 1);
+    for n in [1, 2, 4, 8] {
+        let settings = file::parse(&format!("texture_readers = {n}")).unwrap();
+        assert_eq!(settings.texture_readers, n);
+        assert_eq!(file::parse(&file::render(&settings)).unwrap(), settings);
+    }
+    for n in ["0", "3", "-1", "9", "auto"] {
+        assert!(file::parse(&format!("texture_readers = {n}")).is_err());
+    }
+}

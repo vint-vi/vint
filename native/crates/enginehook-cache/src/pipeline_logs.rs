@@ -147,6 +147,17 @@ impl Recipes {
         self.contents.payload(record).get(BODY..).unwrap_or_default()
     }
 
+    /// A complete log can contain import marks and root signatures before
+    /// any pipelines. Require the import mark so a missing file never qualifies.
+    pub fn empty_after_import(&self, import: &str) -> bool {
+        self.marked(import)
+            && self.recipes.is_empty()
+            && self.listed.is_empty()
+            && self.unread == 0
+            && self.contents.whole()
+            && self.contents.tail == 0
+    }
+
     /// Every recipe by its key, in the order they came.
     pub fn recipes(&self) -> impl ExactSizeIterator<Item = (u128, &[u8])> {
         let mut all: Vec<(usize, u128)> = self.recipes.iter().map(|(key, n)| (*n, *key)).collect();

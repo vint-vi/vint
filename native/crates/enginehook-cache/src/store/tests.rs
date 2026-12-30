@@ -21,6 +21,77 @@ fn fill(store: &AssetStore, range: std::ops::Range<u32>) {
     }
 }
 
+// VINT, 2026-12-30. Drive the writer directly so that an incidental
+// 25 ms queue timeout cannot publish the batch and hide a missed bound.
+fn marker_writer(dir: &Path) -> Writer {
+    let file = OpenOptions::new().read(true).write(true).create_new(true).open(dir.join(DATA)).unwrap();
+    Writer {
+        shared: Arc::new(Shared::new(Base::Whole(Table::empty()), 0)),
+        file: Arc::new(file),
+        dir: dir.to_owned(),
+        generation: 0,
+        pace: Pace::default(),
+        final_len: None,
+        spot: Spot::new(0),
+        buf: Vec::new(),
+        staged: Vec::new(),
+        staged_keys: HashSet::new(),
+        gone: HashSet::new(),
+        since_checkpoint: 0,
+        last_checkpoint: Instant::now(),
+        dirty: false,
+        checkpointed: false,
+        marked: false,
+        owing: false,
+        checkpoint_failing: false,
+    }
+}
+
+fn marker(n: u32) -> Put {
+    Put { key: key(n), kind: 6, raw_len: 4096, stored: vec![1], replace: false }
+}
+
+#[test]
+fn continuous_tiny_payloads_are_published_in_bounded_batches() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut writer = marker_writer(dir.path());
+    let limit = MAX_STAGED_ENTRIES as u32;
+    for n in 0..limit - 1 {
+        writer.add(marker(n));
+    }
+    writer.add(marker(0));
+    assert!(writer.shared.fresh.read().is_empty());
+    assert_eq!(writer.staged.len(), (limit - 1) as usize);
+    writer.add(marker(limit - 1));
+    assert!(writer.staged.is_empty() && writer.staged_keys.is_empty());
+    assert_eq!(writer.shared.fresh.read().len(), limit as usize);
+    assert_eq!(writer.file.metadata().unwrap().len(), u64::from(limit));
+    assert!(writer.dirty && !writer.checkpointed);
+    writer.add(marker(0));
+    assert!(writer.buf.is_empty(), "a published key is still skipped");
+    writer.manifest(true).unwrap();
+    assert_eq!(load_final(dir.path()).unwrap().unwrap().len(), limit as usize);
+}
+
+#[test]
+fn elapsed_checkpoint_includes_buffered_markers_without_an_idle_gap() {
+    let dir = tempfile::tempdir().unwrap();
+    let writer = marker_writer(dir.path());
+    let shared = writer.shared.clone();
+    let (tx, rx) = mpsc::sync_channel(2);
+    tx.send(Msg::Put(marker(7))).unwrap();
+    tx.send(Msg::Stop).unwrap();
+    writer.run(rx, Duration::ZERO);
+    // Count only attempts during the run, excluding the stop checkpoint.
+    assert_eq!(shared.checkpoints_tried.load(std::sync::atomic::Ordering::Relaxed), 1);
+    let checkpoint = load(&dir.path().join(CHECKPOINT)).unwrap().unwrap();
+    assert_eq!(checkpoint.len(), 1);
+    let entry = checkpoint.get(key(7)).unwrap();
+    assert_eq!((entry.offset, entry.stored_len, entry.raw_len, entry.checksum), (0, 1, 4096, checksum(&[1])));
+    assert_eq!(fs::read(dir.path().join(DATA)).unwrap(), [1]);
+    assert!(!recheck::marked(dir.path()));
+}
+
 #[test]
 fn finish_writes_one_data_file_and_one_final_manifest_read_by_play() {
     let dir = tempfile::tempdir().unwrap();

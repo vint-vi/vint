@@ -137,6 +137,10 @@ enum Command {
         /// (9 to 15 minutes). Frees the compiled code of old builds.
         #[arg(long, conflicts_with_all = ["limit", "dry_run"])]
         fresh_driver_cache: bool,
+        /// Warm recorded pipelines and their shaders without converting any
+        /// archives or textures. Both converted stores must already be current.
+        #[arg(long, conflicts_with_all = ["limit", "dry_run", "fresh_driver_cache", "for_game"])]
+        pipelines_only: bool,
         /// Started by a game that waits for it: works under that game's lock.
         #[arg(long, hide = true, conflicts_with_all = ["limit", "dry_run", "fresh_driver_cache"])]
         for_game: bool,
@@ -426,8 +430,8 @@ fn run_command() -> Result<()> {
         return benchmark::start(options);
     }
     #[cfg(windows)]
-    if let Command::Prewarm { exe, limit, dry_run, fresh_driver_cache, for_game, launcher } = &cli.command {
-        return prewarm::start(exe, *limit, *dry_run, *fresh_driver_cache, *for_game, launcher.channel.as_deref());
+    if let Command::Prewarm { exe, limit, dry_run, fresh_driver_cache, pipelines_only, for_game, launcher } = &cli.command {
+        return prewarm::start(exe, *limit, *dry_run, *fresh_driver_cache, *pipelines_only, *for_game, launcher.channel.as_deref());
     }
     let config = match &cli.command {
         Command::Run { exe, .. } | Command::Precompile { exe } => Some(enginehook_host::data_folder::open_for(Some(exe))?),

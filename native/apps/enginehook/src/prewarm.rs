@@ -40,6 +40,10 @@
 //! The driver keeps its own cache per process image: run the same
 //! `enginehook.exe` the game runs for that cache to be the game's.
 //!
+//! `--pipelines-only` requires current archive and texture stamps, then skips
+//! both conversions. It still merges lists, checks shaders, walks the full set
+//! of eligible pipelines, flushes and reports the result.
+//!
 //! `--limit N` walks only the first `N` entries in walk order and
 //! precompiles only the containers they read, under a stamp of its own and
 //! without marking the walk finished: a test of the path, not a warm cache;
@@ -87,7 +91,7 @@ pub(crate) const NEW_DRIVER_CACHE: &str = "prewarm-driver-cache-new";
 /// The command: from a console, or as the child of the launcher or of a
 /// starting game (`for_game`), whose log and progress go where those of the
 /// game do.
-pub(crate) fn start(exe: &Path, limit: Option<usize>, dry_run: bool, fresh_driver_cache: bool, for_game: bool, channel: Option<&str>) -> Result<()> {
+pub(crate) fn start(exe: &Path, limit: Option<usize>, dry_run: bool, fresh_driver_cache: bool, pipelines_only: bool, for_game: bool, channel: Option<&str>) -> Result<()> {
     use crate::{play, progress::link};
     // First: until then the launcher's pipes could reach another process.
     let connected = link::connect(channel);
@@ -105,7 +109,7 @@ pub(crate) fn start(exe: &Path, limit: Option<usize>, dry_run: bool, fresh_drive
         enginehook_host::privacy::game(dir);
     }
     let lock = if for_game { play::with_the_game } else { play::one_at_a_time };
-    let done = play::check_build().and_then(|()| lock()).and_then(|()| run(exe, limit, dry_run, fresh_driver_cache));
+    let done = play::check_build().and_then(|()| lock()).and_then(|()| run(exe, limit, dry_run, fresh_driver_cache, pipelines_only));
     if by_launcher && let Err(e) = &done {
         // Nobody sees the console's line: the launcher reads the log.
         enginehook_contract::sink::urgent(&format!("Error: {e:#}\n"));
@@ -113,7 +117,7 @@ pub(crate) fn start(exe: &Path, limit: Option<usize>, dry_run: bool, fresh_drive
     done
 }
 
-fn run(exe: &Path, limit: Option<usize>, dry_run: bool, fresh_driver_cache: bool) -> Result<()> {
+fn run(exe: &Path, limit: Option<usize>, dry_run: bool, fresh_driver_cache: bool, pipelines_only: bool) -> Result<()> {
     let begun = Instant::now();
     // The launcher's child has no window of its own, and its workers are at low priority.
     enginehook_hle::runtime::stay_at_full_speed();
@@ -127,6 +131,10 @@ fn run(exe: &Path, limit: Option<usize>, dry_run: bool, fresh_driver_cache: bool
     crate::run::known_build(&title.image_hash)?;
     let cache = cfg.cache_subdir(enginehook_host::layout::CONVERTED)?;
     let title_dir = exe.parent().context("prewarm: the title's folder")?;
+    if pipelines_only {
+        let selective = enginehook_settings::hub::settings().compact_cache;
+        crate::supervision::status::Stores::inspect(&cache, title_dir, &title.image_hash, selective)?.require_converted()?;
+    }
     if dry_run {
         dry_run_textures(pool, &cache, &title.image_hash, title_dir)?;
         println!("prewarm        dry run done in {:.1} s", begun.elapsed().as_secs_f64());
@@ -138,16 +146,17 @@ fn run(exe: &Path, limit: Option<usize>, dry_run: bool, fresh_driver_cache: bool
     pipeline::merge_extra_lists(&cache, shipped_list(&title.image_hash).as_ref()).map_err(|e| anyhow::anyhow!("prewarm: extra pipeline lists: {e}"))?;
 
     let window = OnceCell::new();
+    let convert_stores = !pipelines_only && limit.is_none();
     let mut compacted = Vec::new();
     let pieces = Instant::now();
-    if limit.is_none() {
+    if convert_stores {
         let (_, c) = crate::pieces::ensure(&cache, title_dir, exe, &title.image_hash, &window)
             .map_err(|r| anyhow::anyhow!("prewarm: pieces: {}", r.name()))?;
         compacted.push(c);
     }
     let pieces = pieces.elapsed();
     let textures = Instant::now();
-    if limit.is_none() {
+    if convert_stores {
         let (_, c) = crate::convert::ensure_textures(&cache, title_dir, &title.image_hash, &window, &open, Some(pool))
             .map_err(|r| anyhow::anyhow!("prewarm: textures: {}", r.name()))?;
         compacted.push(c);
@@ -169,6 +178,9 @@ fn run(exe: &Path, limit: Option<usize>, dry_run: bool, fresh_driver_cache: bool
     let report = wait(walk, &window).map_err(tier)?;
     pipeline::flush_disk_cache().map_err(tier)?;
     let pipelines = pipelines.elapsed();
+    if pipelines_only && report.is_none() {
+        anyhow::bail!("The pipeline list could not be opened. Close other sessions and try again.");
+    }
     if report.as_ref().is_some_and(|r| r.new_driver_cache) {
         anyhow::bail!("{NEW_DRIVER_CACHE}: nearly all pipelines are new, so the driver starts an empty cache with the next process; run the preparation again");
     }

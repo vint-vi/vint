@@ -12,10 +12,10 @@
 //! left out. Another generation of the driver's cache takes the marks away
 //! first ([`super::super::prepare_driver_cache`]).
 //!
-//! The mark says that a walk ended, not what it made: that is in the prepared
-//! log, record by record ([`pipeline_logs::Prepared::made`]). A log that names no
-//! record of this build is an earlier version's, or was written anew by one: the
-//! walk is asked for once more ([`Unprepared::Unlinked`]). It rebuilds every
+//! A first run may have no pipeline recipes. Its explicit empty mark counts
+//! only while the imported recipe log is intact and still has no pipelines.
+//! Otherwise the prepared log must name a record of this build. A missing
+//! link asks for one more walk ([`Unprepared::Unlinked`]). It rebuilds every
 //! record for its driver key and asks the driver only for what the log does not
 //! say it made, so it is short. Records listed in play after a walk ask for no
 //! preparation.
@@ -76,13 +76,30 @@ impl Unprepared {
             Unprepared::StagesMissing => "listed pipelines lacked a shader",
             Unprepared::DriverEmptied => "the driver's shader cache was emptied since the last one",
             Unprepared::Unmade => "the driver had no memory left for some pipelines",
-            Unprepared::Unlinked => "the last one did not say which pipelines it made; what the driver has is not compiled again",
+            Unprepared::Unlinked => "pipeline history is missing for this build. Resume preparation to check the saved recipes",
         }
     }
 }
 
 fn io<E>(_: E) -> Error {
     Error::Unsupported { step: Step::Pipeline, shape: "pipeline-cache-io" }
+}
+
+/// An empty walk is ready to play, but no PSOs were compiled in advance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Inspection {
+    Missing(Unprepared),
+    Empty,
+    Ready,
+}
+
+impl Inspection {
+    fn missing(self) -> Option<Unprepared> {
+        match self {
+            Self::Missing(why) => Some(why),
+            Self::Empty | Self::Ready => None,
+        }
+    }
 }
 
 /// The preparation of one cache folder for the adapter the game will use.
@@ -97,25 +114,25 @@ pub struct Preparation {
 impl Preparation {
     /// VINT, 2026-12-30. Verify this image, translator, device, driver and
     /// effects without opening a writer, adopting a cache or deleting a note.
-    pub fn inspect(root: &Path, request: AdapterRequest, left_out: Effects, stamp: &str) -> Result<Option<Unprepared>> {
+    pub fn inspect(root: &Path, request: AdapterRequest, left_out: Effects, stamp: &str) -> Result<Inspection> {
         let stages = stage_store::folder(root);
         let Some(set) = sets::read(&stages, stage_set()).map_err(io)? else {
-            return Ok(Some(Unprepared::NoShaders));
+            return Ok(Inspection::Missing(Unprepared::NoShaders));
         };
         if !set.finished(&super::precompile::marker(stamp))
             || set.blobs.is_empty()
             || !enginehook_cache::blobs::covers(&stages, set.blobs.values().copied()).map_err(io)?
         {
-            return Ok(Some(Unprepared::NoShaders));
+            return Ok(Inspection::Missing(Unprepared::NoShaders));
         }
         let Some(dir) = super::old_sets::libraries(root).map_err(io)? else {
-            return Ok(Some(Unprepared::NotWalked));
+            return Ok(Inspection::Missing(Unprepared::NotWalked));
         };
         let adapter = AdapterId::chosen(request)?;
         let mark = mark(&dir, &adapter, left_out);
         let state = mark.state_with(enginehook_cache::inspect_sealed).map_err(io)?;
         let lacking = set.note(missing::NOTE).is_some_and(missing::says_due);
-        let linked = || pipeline_logs::Prepared::read(&stages, &driver_of(&adapter)).is_ok_and(|log| log.walked(super::disk::walk_tag()));
+        let linked = |state| covered(&stages, &driver_of(&adapter), state);
         Ok(verify_walk(state, Some(lacking), || unmade::pending_on_disk(mark.path()), linked))
     }
 
@@ -164,11 +181,7 @@ impl Preparation {
         // Without its lock: another process may have the store open.
         let set = sets::read(&stage_store::folder(&self.root), stage_set()).map_err(io)?;
         let lacking = set.map(|set| set.note(missing::NOTE).is_some_and(missing::says_due));
-        let linked = || {
-            let log = pipeline_logs::Prepared::read(&stage_store::folder(&self.root), &driver_of(&self.adapter));
-            // One that cannot be read is found out by the walk, which opens it to write.
-            log.is_ok_and(|log| log.walked(super::disk::walk_tag()))
-        };
+        let linked = |state| covered(&stage_store::folder(&self.root), &driver_of(&self.adapter), state);
         let missing = look(&mark(&self.dir, &self.adapter, left_out), lacking, linked).map_err(io)?;
         Ok(missing.map(|why| if self.emptied && why == Unprepared::NotWalked { Unprepared::DriverEmptied } else { why }))
     }
@@ -218,25 +231,41 @@ pub(in crate::pipeline) fn mark(dir: &Path, adapter: &AdapterId, left_out: Effec
     Mark::of(dir, &adapter.stem(), adapter.tag(), &walk_key(), &inputs(left_out))
 }
 
-/// The answer of [`Preparation::unprepared`] from its files alone. `lacking`:
-/// whether this build's shader set notes stages nobody has looked for; `None`
-/// without such a set. `linked`: whether the prepared log names records of this
-/// build, asked only when nothing else is missing.
-fn look(mark: &Mark, lacking: Option<bool>, linked: impl FnOnce() -> bool) -> std::result::Result<Option<Unprepared>, enginehook_contract::refusal::Refusal> {
-    Ok(verify_walk(mark.state()?, lacking, || unmade::due(mark.path()).is_some(), linked))
+/// Both the read-only setup check and game startup use the same evidence.
+/// Play may already have linked a newly learned recipe. Without a link,
+/// require positive evidence of an empty walk AND an intact empty list.
+fn covered(stages: &Path, driver: &pipeline_logs::Driver, state: State) -> Inspection {
+    let Ok(log) = pipeline_logs::Prepared::read(stages, driver) else { return Inspection::Missing(Unprepared::Unlinked) };
+    if log.walked(super::disk::walk_tag()) {
+        return Inspection::Ready;
+    }
+    if state == State::FinishedEmpty
+        && pipeline_logs::Recipes::read(stages).is_ok_and(|recipes| recipes.empty_after_import(super::precreate::stored::IMPORTED))
+    {
+        return Inspection::Empty;
+    }
+    Inspection::Missing(Unprepared::Unlinked)
 }
 
-fn verify_walk(state: State, lacking: Option<bool>, due: impl FnOnce() -> bool, linked: impl FnOnce() -> bool) -> Option<Unprepared> {
+/// Startup needs only the missing reason. Setup also distinguishes a completed
+/// empty list from one with driver links, without rereading the logs.
+fn look(
+    mark: &Mark, lacking: Option<bool>, linked: impl FnOnce(State) -> Inspection,
+) -> std::result::Result<Option<Unprepared>, enginehook_contract::refusal::Refusal> {
+    Ok(verify_walk(mark.state()?, lacking, || unmade::due(mark.path()).is_some(), linked).missing())
+}
+
+fn verify_walk(state: State, lacking: Option<bool>, due: impl FnOnce() -> bool, linked: impl FnOnce(State) -> Inspection) -> Inspection {
+    use Inspection::Missing;
     match state {
-        State::None => Some(Unprepared::NotWalked),
-        State::OtherDriver => Some(Unprepared::OtherDriver),
-        State::OtherInputs => Some(Unprepared::OtherInputs),
-        State::Finished => match lacking {
-            None => Some(Unprepared::NoShaders),
-            Some(true) => Some(Unprepared::StagesMissing),
-            Some(false) if due() => Some(Unprepared::Unmade),
-            Some(false) if !linked() => Some(Unprepared::Unlinked),
-            Some(false) => None,
+        State::None => Missing(Unprepared::NotWalked),
+        State::OtherDriver => Missing(Unprepared::OtherDriver),
+        State::OtherInputs => Missing(Unprepared::OtherInputs),
+        State::Finished | State::FinishedEmpty => match lacking {
+            None => Missing(Unprepared::NoShaders),
+            Some(true) => Missing(Unprepared::StagesMissing),
+            Some(false) if due() => Missing(Unprepared::Unmade),
+            Some(false) => linked(state),
         },
     }
 }

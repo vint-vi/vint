@@ -105,6 +105,9 @@ pub struct Section {
     pub unkeyed: usize,
     /// Records (walk: pages) refused, by refusal name.
     pub refused: BTreeMap<&'static str, usize>,
+    /// Actual source requests for missing units, excluding metadata probes.
+    pub source_reads: u64,
+    pub source_bytes: u64,
     /// Converted image bytes and their stored (compressed) bytes (dry run:
     /// the console bytes of the units to convert, nothing stored).
     pub raw_bytes: u64,
@@ -130,6 +133,8 @@ pub struct Report {
 #[derive(Clone, Copy, Debug, Default)]
 struct Outcome {
     converted: usize,
+    source_reads: u64,
+    source_bytes: u64,
     already: usize,
     raw: u64,
     stored: u64,
@@ -185,20 +190,30 @@ fn needed(read: &ReadId, wanted: &[(u64, u64)]) -> bool {
     wanted.iter().any(|&(lo, hi)| read.staging_offset < hi && lo < end)
 }
 
-/// The archives the records read, each opened once, under the title root.
+/// A default Windows file handle serializes synchronous offset reads. Open
+/// independent handles lazily per archive and reader, never via try_clone.
+/// A worker uses one reader for the entire record. With one reader this
+/// retains the original scheduling and handle count.
+type OpenFile = Arc<Result<std::fs::File, Refusal>>;
+type Reader = Mutex<HashMap<Vec<u16>, OpenFile>>;
+
 struct Archives {
     root: Vec<u16>,
-    open: Mutex<HashMap<Vec<u16>, Arc<Result<std::fs::File, Refusal>>>>,
+    readers: Vec<Reader>,
 }
 
 impl Archives {
-    /// The archive at `path`, if it still has the identity `archive`.
-    fn open(&self, path: &[u16], archive: u64) -> Result<Arc<Result<std::fs::File, Refusal>>, Refusal> {
-        let mut map = self.open.lock().unwrap_or_else(|p| p.into_inner());
-        let entry = map
-            .entry(path.to_vec())
-            .or_insert_with(|| Arc::new(std::fs::File::open(std::ffi::OsString::from_wide(path)).map_err(|_| ARCHIVE_MISSING)))
-            .clone();
+    fn new(root: Vec<u16>, readers: usize) -> Self {
+        Self { root, readers: (0..readers.clamp(1, 8)).map(|_| Reader::default()).collect() }
+    }
+
+    fn open(&self, reader: usize, path: &[u16], archive: u64) -> Result<OpenFile, Refusal> {
+        let mut map = self.readers[reader % self.readers.len()].lock().unwrap_or_else(|p| p.into_inner());
+        let entry = map.get(path).cloned().unwrap_or_else(|| {
+            let opened = Arc::new(std::fs::File::open(std::ffi::OsString::from_wide(path)).map_err(|_| ARCHIVE_MISSING));
+            map.insert(path.to_vec(), opened.clone());
+            opened
+        });
         drop(map);
         if let Err(refusal) = entry.as_ref() {
             return Err(*refusal);
@@ -207,6 +222,22 @@ impl Archives {
             return Err(ARCHIVE_CHANGED);
         }
         Ok(entry)
+    }
+
+    // All split chunks for a page normally identify the same file. Check
+    // every distinct run of paths and identities, even for skipped reads.
+    // Never carry a validation result across records or past the final stamp.
+    fn for_record(&self, reader: usize, reads: &[ListedRead]) -> Result<Vec<OpenFile>, Refusal> {
+        let mut files: Vec<OpenFile> = Vec::with_capacity(reads.len());
+        for (index, read) in reads.iter().enumerate() {
+            let file = if index != 0 && reads[index - 1].path == read.path && reads[index - 1].id.archive == read.id.archive {
+                files[index - 1].clone()
+            } else {
+                self.open(reader, &read.path, read.id.archive)?
+            };
+            files.push(file);
+        }
+        Ok(files)
     }
 }
 
@@ -288,7 +319,8 @@ fn convert_units(listed: &Listed, todo: &[&Unit], work: &mut Work, ctx: &Context
             return Err(KEY_MISMATCH);
         }
     }
-    let files = listed.reads.iter().map(|r| ctx.archives.open(&r.path, r.id.archive)).collect::<Result<Vec<_>, Refusal>>()?;
+    let reader = enginehook_d3d12::workers::worker_index().map_or(0, |i| i + 1);
+    let files = ctx.archives.for_record(reader, &listed.reads)?;
     let ids: Vec<ReadId> = listed.reads.iter().map(|r| r.id).collect();
     let image = usize::try_from(listed.image).map_err(|_| SIZE)?;
     let len = staging_len(&ids, image)?;
@@ -304,6 +336,8 @@ fn convert_units(listed: &Listed, todo: &[&Unit], work: &mut Work, ctx: &Context
     for (read, file) in listed.reads.iter().zip(&files).filter(|(r, _)| needed(&r.id, &wanted)) {
         let file = file.as_ref().as_ref().map_err(|r| *r)?;
         land(work, file, read)?;
+        outcome.source_reads += 1;
+        outcome.source_bytes += u64::from(read.id.source_size);
         note(Signal::Convert);
     }
     if work.codec.is_none() {
@@ -345,6 +379,8 @@ fn tally(section: &mut Section, listed: &Listed, o: &Outcome) {
     section.records += 1;
     section.units += listed.units.len();
     section.max_units = section.max_units.max(listed.units.len());
+    section.source_reads += o.source_reads;
+    section.source_bytes += o.source_bytes;
     section.converted += o.converted;
     section.already += o.already;
     section.raw_bytes += o.raw;
@@ -400,10 +436,11 @@ pub fn prewarm(
     let identity = convert_list::identity(image_hash);
     let list_path = cache.dir().join(convert_list::FILE);
     let records = convert_list::read(&list_path, &identity)?;
+    let readers = usize::from(enginehook_settings::hub::settings().texture_readers).min(pool.workers() + 1);
     let ctx = Context {
         cache: &cache,
         device: device.map(SharedDevice),
-        archives: Archives { root: title_dir.as_os_str().encode_wide().collect(), open: Mutex::new(HashMap::new()) },
+        archives: Archives::new(title_dir.as_os_str().encode_wide().collect(), readers),
         dll_dir,
     };
     let mut report = Report::default();
@@ -533,6 +570,8 @@ fn merge(into: &mut Section, from: Section) {
     into.records += from.records;
     into.units += from.units;
     into.max_units = into.max_units.max(from.max_units);
+    into.source_reads += from.source_reads;
+    into.source_bytes += from.source_bytes;
     into.converted += from.converted;
     into.already += from.already;
     into.unkeyed += from.unkeyed;

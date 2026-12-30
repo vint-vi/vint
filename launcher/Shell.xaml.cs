@@ -352,7 +352,7 @@ namespace Vint.Launcher
         }
 
         string PageStamp() => twoColumns + "|" + Running + "|" + FullSelected + "|" + HasDenoiser + "|" + (Current == Section.Display ? Settings["Extra"] : "") + "|" +
-            (Current == Section.System ? Settings["CacheDir"] : "") + "|" +
+            (Current == Section.System ? Settings["CacheDir"] + (Game != null) + (FullState?.CanWarm != false) : "") + "|" +
             string.Join("|", Option.All.Where(x => x.Page == Current).Select(x => Settings[x.Key]));
 
         void OnShortcut(object sender, KeyEventArgs e)
@@ -443,6 +443,14 @@ namespace Vint.Launcher
         {
             commitRate?.Invoke();
             if (closeWhenClean) return;
+            if (standardWarmup != null)
+            {
+                e.Cancel = true;
+                closeAfterWarmup = true;
+                if (answer != null) EndDialog(false);
+                ShowStandardWarmup();
+                return;
+            }
             if (FullWorking)
             {
                 e.Cancel = true;
@@ -478,7 +486,7 @@ namespace Vint.Launcher
             SearchPanel.IsEnabled = Nav.IsEnabled = ready;
             // Browsing, scrolling and the stop action remain available. Never
             // change the job's inputs or start a second action from another page.
-            PageHost.IsEnabled = ready && !FullWorking;
+            PageHost.IsEnabled = ready && !Preparing;
             Preparation.IsEnabled = ready;
             Retry.IsEnabled = !value && !Running;
             UpdatePlay();
@@ -486,7 +494,7 @@ namespace Vint.Launcher
 
         void UpdatePlay()
         {
-            string caption = FullWorking ? "Preparing" : Running ? "Running" : Game == null ? "Choose folder"
+            string caption = Preparing ? "Preparing" : Running ? "Running" : Game == null ? "Choose folder"
                 : FullSelected && !FullReady ? "Review setup" : "Play game";
             string icon = Game == null ? "Folder" : "Play";
             RailPlay.Content = WithIcon(icon, caption, mini ? 14 : 16, mini ? 5 : 8);

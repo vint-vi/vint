@@ -31,7 +31,9 @@ impl Files {
     }
 
     fn look(&self, tag: u64, key: &str, left_out: Effects) -> Option<Unprepared> {
-        look(&self.mark(tag, key, left_out), Some(self.lacking), || self.linked).unwrap()
+        look(&self.mark(tag, key, left_out), Some(self.lacking), |_| {
+            if self.linked { Inspection::Ready } else { Inspection::Missing(Unprepared::Unlinked) }
+        }).unwrap()
     }
 
     fn now(&self) -> Option<Unprepared> {
@@ -52,7 +54,7 @@ fn each_missing_thing_is_named() {
     assert_eq!(files.look(TAG + 1, KEY, Effects::NONE), Some(Unprepared::OtherDriver));
     assert_eq!(files.look(TAG, "bbbbbbbbbbbbbbbb", Effects::NONE), Some(Unprepared::NotWalked), "another shader set");
     assert_eq!(files.look(TAG, KEY, DOF), Some(Unprepared::OtherInputs), "an effect switched off");
-    assert_eq!(look(&files.mark(TAG, KEY, Effects::NONE), None, || true).unwrap(), Some(Unprepared::NoShaders));
+    assert_eq!(look(&files.mark(TAG, KEY, Effects::NONE), None, |_| Inspection::Ready).unwrap(), Some(Unprepared::NoShaders));
     files.lacking = true;
     assert_eq!(files.now(), Some(Unprepared::StagesMissing));
     files.lacking = false;
@@ -101,4 +103,80 @@ fn an_earlier_versions_preparation_is_asked_to_say_what_it_made() {
     files.mark(TAG, KEY, Effects::NONE).finish().unwrap();
     files.linked = true;
     assert_eq!(files.now(), None, "the walk ended and wrote it down");
+}
+
+fn driver() -> pipeline_logs::Driver {
+    pipeline_logs::Driver { card: "card".to_owned(), version: TAG, generation: "none".to_owned() }
+}
+
+fn import(stages: &Path) {
+    let (writer, _) = pipeline_logs::Writer::open(stages, Some(&driver())).unwrap();
+    writer.mark(super::super::precreate::stored::IMPORTED);
+    writer.mark("uses-by-recipe");
+}
+
+/// Use real logs and both readers. A .4 mark has no way to attest to a
+/// zero-entry walk. Resume must supply it before either reader accepts it.
+#[test]
+fn an_empty_first_walk_can_repair_an_unlinked_mark_once() {
+    let files = Files::prepared();
+    let stages = files.dir.path();
+    let mark = files.mark(TAG, KEY, Effects::NONE);
+    let check = |expected: Inspection| {
+        let linked = |state| covered(stages, &driver(), state);
+        let state = mark.state_with(enginehook_cache::inspect_sealed).unwrap();
+        assert_eq!(verify_walk(state, Some(false), || unmade::pending_on_disk(mark.path()), linked), expected);
+        assert_eq!(look(&mark, Some(false), linked).unwrap(), expected.missing());
+    };
+    import(stages);
+    check(Inspection::Missing(Unprepared::Unlinked));
+    mark.begin().unwrap();
+    check(Inspection::Missing(Unprepared::NotWalked));
+    mark.finish_empty().unwrap();
+    assert!(mark.finished());
+    check(Inspection::Empty);
+    check(Inspection::Empty);
+
+    // A root by itself is not a pipeline. As soon as a recipe arrives,
+    // require the matching link again, even when an empty mark remains.
+    let (writer, _) = pipeline_logs::Writer::open(stages, Some(&driver())).unwrap();
+    writer.root(1, vec![1]);
+    drop(writer);
+    check(Inspection::Empty);
+    let (writer, _) = pipeline_logs::Writer::open(stages, Some(&driver())).unwrap();
+    writer.recipe(2, vec![2]);
+    writer.linked(2, 3, super::super::disk::walk_tag() ^ 1);
+    drop(writer);
+    check(Inspection::Missing(Unprepared::Unlinked));
+    let (writer, _) = pipeline_logs::Writer::open(stages, Some(&driver())).unwrap();
+    writer.linked(2, 3, super::super::disk::walk_tag());
+    drop(writer);
+    check(Inspection::Ready);
+    std::fs::remove_file(driver().path(stages)).unwrap();
+    check(Inspection::Missing(Unprepared::Unlinked));
+}
+
+#[test]
+fn an_empty_mark_requires_an_intact_import_and_does_not_replace_other_checks() {
+    let files = Files::prepared();
+    let stages = files.dir.path();
+    let mark = files.mark(TAG, KEY, Effects::NONE);
+    mark.finish_empty().unwrap();
+    let linked = |state| covered(stages, &driver(), state);
+    assert_eq!(look(&mark, Some(false), linked).unwrap(), Some(Unprepared::Unlinked));
+    import(stages);
+    assert_eq!(look(&mark, None, linked).unwrap(), Some(Unprepared::NoShaders));
+    assert_eq!(look(&mark, Some(true), linked).unwrap(), Some(Unprepared::StagesMissing));
+    assert_eq!(files.look(TAG + 1, KEY, Effects::NONE), Some(Unprepared::OtherDriver));
+    assert_eq!(files.look(TAG, KEY, DOF), Some(Unprepared::OtherInputs));
+    let recipes = stages.join(pipeline_logs::RECIPES_FILE);
+    let mut bytes = std::fs::read(&recipes).unwrap();
+    bytes.push(7);
+    std::fs::write(&recipes, &bytes).unwrap();
+    assert_eq!(look(&mark, Some(false), linked).unwrap(), Some(Unprepared::Unlinked));
+    std::fs::write(&recipes, &bytes[..bytes.len() - 1]).unwrap();
+    write_sealed(&mark.path().with_extension(unmade::UNMADE), 1, &[1; 17]).unwrap();
+    assert_eq!(look(&mark, Some(false), linked).unwrap(), Some(Unprepared::Unmade));
+    mark.begin().unwrap();
+    assert_eq!(files.now(), Some(Unprepared::NotWalked));
 }

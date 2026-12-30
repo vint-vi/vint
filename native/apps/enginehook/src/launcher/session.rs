@@ -27,6 +27,8 @@ pub(crate) enum Kind {
     Benchmark,
     /// The preparation alone.
     Prepare,
+    /// Recorded pipelines and shader checks only. Leave converted stores alone.
+    Pipelines,
     /// The preparation alone, with an empty driver cache first.
     Clean,
 }

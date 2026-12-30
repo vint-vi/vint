@@ -86,11 +86,11 @@ namespace Vint.Launcher
             signal.Margin = new Thickness(-2,0,7,0);
             readiness.Children.Add(signal);
             bool anonymous = Game != null && Game.Name == System.IO.Path.GetFileNameWithoutExtension(Game.Executable);
-            string state = FullWorking ? "PREPARING" : Running ? "RUNNING" : FullSelected ? FullReady ? "FULL RENDERER" : "FULL RENDERER SETUP"
+            string state = Preparing ? "PREPARING" : Running ? "RUNNING" : FullSelected ? FullReady ? "FULL RENDERER" : "FULL RENDERER SETUP"
                 : ready ? anonymous ? "LOCAL GAME" : "READY" : Game == null ? "SETUP" : "CHECK INSTALLATION";
             readiness.Children.Add(LabelText(state, 11.5, ready ? "Accent" : "Muted", FontWeights.Bold));
             info.Children.Add(readiness);
-            var name = LabelText(Game == null ? "Connect your game" : anonymous && ready ? Running ? "Game in progress" : "Ready to play" : Game.Name,
+            var name = LabelText(Game == null ? "Connect your game" : anonymous && ready ? Running && !Preparing ? "Game in progress" : "Ready to play" : Game.Name,
                 compact ? 28 : wide ? 40 : 35, "Ink", FontWeights.SemiBold);
             name.Margin = new Thickness(-1,9,0,7);
             name.ToolTip = Game?.Name;
@@ -109,7 +109,7 @@ namespace Vint.Launcher
             path.Children.Add(pathText);
             info.Children.Add(path);
             var buttons = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            var play = ButtonFor(FullWorking ? "Preparing" : Running ? "Running" : Game == null ? "Choose game folder" : FullSelected && !FullReady ? "Review setup" : "Play game", Play, "Primary", Game == null ? "Folder" : "Play");
+            var play = ButtonFor(Preparing ? "Preparing" : Running ? "Running" : Game == null ? "Choose game folder" : FullSelected && !FullReady ? "Review setup" : "Play game", Play, "Primary", Game == null ? "Folder" : "Play");
             overviewPlay = play;
             play.ToolTip = "Ctrl Enter";
             play.Background = BrushOf("MochaPeach");
@@ -119,6 +119,9 @@ namespace Vint.Launcher
             buttons.Children.Add(play);
             if (Game != null)
             {
+                var warmup = PipelineButton("Warm up pipelines", "TextButton");
+                warmup.Margin = new Thickness(0,6,0,0);
+                buttons.Children.Add(warmup);
                 var change = ButtonFor("Change folder", PickGame, "TextButton");
                 change.Margin = new Thickness(0,6,0,0);
                 change.IsEnabled = !Running;

@@ -347,7 +347,7 @@ pub fn inspect_preparation(
     root: &std::path::Path,
     stamp: &str,
     effects: enginehook_d3d12::pipeline::Effects,
-) -> Result<Option<enginehook_d3d12::pipeline::Unprepared>, String> {
+) -> Result<enginehook_d3d12::pipeline::Inspection, String> {
     let device = open(ADAPTER, REQUIREMENTS).map_err(|e| e.to_string())?;
     if device.adapter().vendor != 0x1002 {
         return Err("The full renderer requires an AMD graphics card".to_owned());

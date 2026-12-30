@@ -11,8 +11,80 @@ namespace Vint.Launcher.Tests
 {
     internal static partial class Program
     {
+        static async Task VerifyCustomVise()
+        {
+            var store = new Store(Path.Combine(scratch, "custom-vise", "package"));
+            void Placeholder(string name)
+            {
+                var path = Path.Combine(store.Root, name);
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                File.WriteAllText(path, "Inert UI fixture");
+            }
+            Placeholder(@"bin\vint.exe");
+            Placeholder(@"bin\native\vint-native.exe");
+            Placeholder(@"vise-scripts\nofilter.luau"); // a seed alone is not the native bundle
+            var shell = new Shell();
+            var settings = store.Load();
+            settings["FullRenderer"] = "On";
+            await shell.LoadState(store, settings, Radeon());
+            shell.Game = new Title(@"D:\Games\Sample", @"D:\Games\Sample\Sample.exe", "012345AB", "Coastal Drive");
+            string Status() => Find<TextBlock>(shell, "CustomViseStatus").Text;
+            void Flip(string key)
+            {
+                var item = Find<ToggleButton>(shell, key);
+                item.IsChecked = !item.IsChecked;
+                item.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            }
+            void Setup() => shell.Navigate(Section.Experiments, true);
+            const string custom = "FullRendererCustomMods";
+            Setup();
+            Assert(Status().StartsWith("Off.") && Status().Contains("bundle is missing"),
+                "A missing native VISE bundle has its own message.");
+            Placeholder(@"addons\VISE-1.2.2.zip"); // only existence is inspected, never opened
+            shell.RefreshMods();
+            Assert(Status().Contains("VISE loader") && shell.Settings[custom] == "Off",
+                "Installing a bundle does not enable plugins.");
+            Find<Button>(shell, "FullRendererMods").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(shell.Current == Section.Mods && !Find<ToggleButton>(shell, custom).IsChecked.Value,
+                "Setup opens Mods without changing the switch.");
+            Flip("ModMenu");
+            Assert(Status().Contains("No files selected") && shell.Settings[custom] == "Off", "Menus alone need no custom code.");
+            Placeholder(@"bin\plugins\one.asi");
+            Placeholder(@"bin\plugins\vise-menu.asi");
+            Placeholder(@"bin\plugins\.disabled\skip.asi");
+            Placeholder(@"bin\scripts\two.luau");
+            Placeholder(@"bin\scripts\lib\skip.luau");
+            shell.RefreshMods();
+            Assert(Status().StartsWith("Off.") && Status().Contains("1 ASI plugin and 1 Luau script") &&
+                Status().Contains("Turn on Custom VISE plugins and scripts"), "Only selected user files count.");
+            shell.Settings["Mods"] = "On";
+            Placeholder(@"bin\mods\loose.asi");
+            Setup();
+            var limits = Tree(shell.ContentStack).OfType<TextBlock>().Single(t => t.Text.Contains("Loose DLL or ASI"));
+            Assert(!limits.Text.Contains("Custom VISE") && Find<Button>(shell, "FullRendererLooseMods").IsEnabled && Status().StartsWith("Off."),
+                "Loose plugins remain unsupported while VISE is merely switched off.");
+            await Shot(shell, "custom-vise-setup", 1110, 1800, 1);
+            shell.Navigate(Section.Mods);
+            Flip(custom);
+            Assert(Status().StartsWith("On.") && Status().Contains("next Play") &&
+                await shell.Flush() && store.Load()[custom] == "On", "Custom selection requires explicit local consent.");
+            await Shot(shell, "custom-vise-on", 700, 520, 1.5);
+            Flip("Mod:two.luau");
+            Assert(Status().Contains("1 ASI plugin selected"), "Individual switch changes refresh the count.");
+            Flip("Mod:two.luau");
+            Flip("ModMenu");
+            Assert(Status().StartsWith("On.") && Status().Contains("Turn on the VISE loader") &&
+                shell.Settings[custom] == "On", "The loader is independent from custom consent.");
+            Flip("ModMenu");
+            Setup();
+            Assert(Status().StartsWith("On.") && Status().Contains("1 ASI plugin and 1 Luau script") &&
+                !shell.Running && !shell.IsVisible, "Setup reflects both enabled file types without starting a game.");
+            await shell.Flush();
+        }
+
         static async Task VerifyFullRendererPage(Shell shell, Store store)
         {
+            await VerifyCustomVise();
             var old = Preferences.Load("Resolution=1440p");
             Assert(old["FullRenderer"] == "Off", "Old preferences retain the normal renderer.");
             old["FullRendererFolder"] = Path.Combine(store.Root, "test-cache");
@@ -76,6 +148,12 @@ namespace Vint.Launcher.Tests
             SetStatus(false, 60L << 30);
             Assert(!Find<Button>(shell, "FullRendererRebuild").IsEnabled, "Enough room to resume does not imply enough to rebuild.");
             shell.BusyRedrawFixture();
+            var checkedStatus = shell.FullState;
+            var readers = Find<ComboBox>(shell, "TextureReaders");
+            Assert((string)readers.SelectedItem == "1" && readers.Items.Count == 4, "Texture read parallelism is opt-in.");
+            readers.SelectedItem = "4";
+            Assert(shell.Settings["TextureReaders"] == "4" && shell.FullState == checkedStatus,
+                "Reader count does not invalidate readiness or require a rebuild.");
             var mode = Find<ComboBox>(shell, "ConversionMode");
             Assert(mode.IsEnabled, "Conversion choice unlocks after redrawing while the launcher is busy.");
             mode.SelectedIndex = 1;
@@ -110,6 +188,7 @@ namespace Vint.Launcher.Tests
             shell.PadAction(Pad.Cancel);
             await Dispatcher.Yield(DispatcherPriority.Background);
             SetStatus(true, 1);
+            await VerifyFullWarmup(shell);
             Assert(Find<Button>(shell, "FullRendererPlay").IsEnabled && !shell.Running &&
                 !Directory.Exists(FullRenderer.DefaultFolder(store)), "Only checked stores show Play. Cancel made no files.");
             // Many overrides can make the disclosure taller than the smallest launcher window.

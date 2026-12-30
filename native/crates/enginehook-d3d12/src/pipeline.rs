@@ -746,7 +746,7 @@ pub use variant::masked::{pixel_shader_force, with_pixel_shader, MaskedVariant, 
 pub(crate) use make::driver_key::root_key;
 pub use prepare::precreate::Report as PrecreateReport;
 pub use prepare::precreate::shipped::{Made as ShippedMade, ShippedList, make as make_shipped_list, show as show_shipped_list};
-pub use prepare::preparation::{Preparation, Unprepared};
+pub use prepare::preparation::{Inspection, Preparation, Unprepared};
 pub use prepare::prewarm::{PREWARM_WALK_PANIC, PipelineWalk, merge_extra_lists, prewarm_stage_keys};
 pub use prepare::precompile::{
     listed_forms_pending, precompile_forms, precompile_stages, FormsReport, precompile_workers, precompiled, Pass, PrecompileReport, Watch,

@@ -18,7 +18,7 @@ use crate::launcher::session::{Kind, Outcome, Session};
 use crate::progress::{Snapshot, wire};
 use crate::{Command, benchmark, play, precompile};
 
-mod status;
+pub(crate) mod status;
 
 pub(crate) fn requested(args: impl Iterator<Item = OsString>) -> bool {
     args.take_while(|s| s != "--").any(|s| s == "--progress-json")
@@ -35,11 +35,11 @@ pub(crate) fn run(command: &Command) -> Option<Result<()>> {
         Command::Benchmark(options) if options.launcher.progress_json => {
             Some(supervise(Kind::Benchmark, options.exe.as_deref(), &[], true, None))
         }
-        Command::Prewarm { launcher, exe, limit, dry_run, for_game, fresh_driver_cache } if launcher.progress_json => {
+        Command::Prewarm { launcher, exe, limit, dry_run, for_game, fresh_driver_cache, pipelines_only } if launcher.progress_json => {
             if limit.is_some() || *dry_run || *for_game {
-                return Some(Err(anyhow::anyhow!("--progress-json requires a full preparation")));
+                return Some(Err(anyhow::anyhow!("--progress-json requires an unlimited preparation")));
             }
-            let kind = if *fresh_driver_cache { Kind::Clean } else { Kind::Prepare };
+            let kind = if *pipelines_only { Kind::Pipelines } else if *fresh_driver_cache { Kind::Clean } else { Kind::Prepare };
             Some(supervise(kind, Some(exe), &[], false, None))
         }
         _ => None,
@@ -101,9 +101,11 @@ fn supervise(kind: Kind, given: Option<&Path>, title_args: &[String], no_mods: b
         Kind::Benchmark => {
             command.arg("benchmark").arg(&inputs.exe);
         }
-        Kind::Prepare | Kind::Clean => {
+        Kind::Prepare | Kind::Pipelines | Kind::Clean => {
             command.arg("prewarm").arg(&inputs.exe);
-            if kind == Kind::Clean {
+            if kind == Kind::Pipelines {
+                command.arg("--pipelines-only");
+            } else if kind == Kind::Clean {
                 command.arg("--fresh-driver-cache");
             }
         }
@@ -128,7 +130,7 @@ fn supervise(kind: Kind, given: Option<&Path>, title_args: &[String], no_mods: b
         if let Some(at) = session.at()
             && previous.as_ref() != Some(&at)
         {
-            if !output_lost && Event::progress(&at, session.pid()).send().is_err() {
+            if !output_lost && Event::progress(&at, session.pid(), kind).send().is_err() {
                 output_lost = true;
                 session.stop();
             }
@@ -214,13 +216,19 @@ impl<'a> Event<'a> {
         Self { kind, stage, message, ..Self::default() }
     }
 
-    fn progress(at: &'a Snapshot, pid: u32) -> Self {
+    fn progress(at: &'a Snapshot, pid: u32, kind: Kind) -> Self {
+        let (stage_index, stage_count) = if kind == Kind::Pipelines {
+            // The child retains boot's original step numbers for its own view.
+            (if at.stage.id == crate::progress::PIPELINES.id { 2 } else { 1 }, 2)
+        } else {
+            let steps = crate::progress::STEPS.len();
+            (at.step.saturating_add(1).min(steps), steps)
+        };
         Self {
             done: at.done, total: at.total, pid,
             // The native view indexes stages and work groups from zero.
             // Compaction belongs to the same stage as its source store.
-            stage_index: at.step.saturating_add(1).min(crate::progress::STEPS.len()),
-            stage_count: crate::progress::STEPS.len(),
+            stage_index, stage_count,
             group_index: at.index.saturating_add(1).min(at.count),
             group_count: at.count,
             ..Self::new("progress", at.stage.id, if at.name.is_empty() { at.stage.name } else { &at.name })

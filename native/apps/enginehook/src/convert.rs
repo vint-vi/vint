@@ -155,6 +155,8 @@ pub(crate) fn ensure_textures(cache: &Path, title_dir: &Path, image_hash: &str, 
     let begun = Instant::now();
     let dll_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).ok_or(NO_DLL_DIR)?;
     let unchanged = stamp::previous(cache, image_hash);
+    let readers = enginehook_settings::hub::settings().texture_readers;
+    told!("textures       at most {readers} independent reader(s) per store");
     let window = window.get_or_init(Progress::open);
     window.stage(TEXTURES, 1);
     let last = Mutex::new((String::new(), Instant::now()));
@@ -191,7 +193,11 @@ pub(crate) fn ensure_textures(cache: &Path, title_dir: &Path, image_hash: &str, 
         other => other?,
     };
     print_report(&report, true);
-    told!("textures       done in {:.1} s", begun.elapsed().as_secs_f64());
+    let reads = report.walk.source_reads + report.list.source_reads;
+    let bytes = report.walk.source_bytes + report.list.source_bytes;
+    let seconds = begun.elapsed().as_secs_f64();
+    told!("textures       {reads} source requests, {} MiB at {:.1} MiB/s across conversion", bytes >> 20, bytes as f64 / 1048576.0 / seconds.max(0.001));
+    told!("textures       done in {seconds:.1} s");
     if stamp::current_stamp(title_dir, image_hash) != stamp {
         return Err(CHANGED);
     }

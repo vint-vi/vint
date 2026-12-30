@@ -2,7 +2,7 @@
 id: "full-renderer"
 title: "Full renderer in the VINT launcher"
 kind: "source"
-revision: "560364bcfd7ed428e71d450dd30eb8097fa71b63f7b2303503e0de82a7dbc736"
+revision: "275b5b44c3471b586221f8bb4e80efdf473a58c6f466597a4e12dd56899340d1"
 tags: ["EngineHook","Windows","WPF","Full renderer","PS5 Pro","AVX2","preparation","saves","F9","F10","FSR 4","temporal masks","sharpening","frame generation","HDR10","tone mapping","pacing","Ray Regeneration","Beer","VISE","Kerosene","texture filtering","texture sharpness","weather","rain","overlay blur"]
 symbols: ["FullRenderer","FullRendererStatus","FullRendererFolder","FullRendererPage","RunFullRenderer","CopySaves","inspect_preparation","ENGINEHOOK_HOME","ENGINEHOOK_CONFIG","fsr_masks","fsr_sharpness","frame_inputs_supported","Snapshots","texture_filter","texture_bias","dynamic_weather","weather_variance","fix_dry_rain","weather_sites","overlay_blur"]
 ---
@@ -32,11 +32,46 @@ Select an ordinary local folder outside the game, VINT data, binaries and other 
 
 [Conversion mode](../../launcher/ConversionMode.cs) is local to this installation. Full stores CPU archive pieces for playback. Selective keeps the original zlib streams in the game archives and [indexes them](../../native/crates/enginehook-adapter/src/dstorage/piece_store/convert.rs) for on-demand CPU decompression. GPU pieces, textures and packed acceleration structures still need preparation. [Playback](../../native/crates/enginehook-adapter/src/dstorage/piece_store/pieces.rs) accepts only exact source markers for eligible CPU reads. A missing GPU record or a changed archive still blocks use. A mode change requires a new check. Switching to Full replaces source markers. Switching to Selective preserves completed pieces and saves space only for new work. Selective can add CPU time during streaming and needs a larger in-memory key table.
 
-New GPU pieces and texture units use [Fastest GDeflate](../../native/crates/enginehook-cache/src/store.rs). Already prepared streams remain valid. Isolated CPU compression samples ran 3.18–9.90 times as fast and used up to 3.86% more bytes. One earlier Full store held 46.06 GiB of CPU payloads. These are sample measurements. End-to-end preparation time, the net size difference on a fresh Selective conversion and gameplay costs remain unmeasured.
+New GPU pieces and texture units use [Fastest GDeflate](../../native/crates/enginehook-cache/src/store.rs). Already prepared streams remain valid. Isolated CPU compression samples ran 3.18–9.90 times as fast and used up to 3.86% more bytes. One earlier Full store held 46.06 GiB of CPU payloads. These are sample measurements. See [the later Full conversion](full-renderer.md#texture-read-concurrency) for observed stage times. The net size difference on a fresh Selective conversion and its gameplay costs remain unmeasured.
 
 **Prepare files** calls `prewarm <exe> --progress-json`. Progress, completion and errors arrive as individual JSON lines. Stop writes `stop` to standard input. Closing during preparation requests a stop. Lost input also requests a stop. [The store](../../native/crates/enginehook-cache/src/store.rs) checkpoints work as it goes. Use **Check setup → Resume** after interruption. Readiness requires the archive and texture completion stamps plus the [shader and pipeline checks](../../native/crates/enginehook-d3d12/src/pipeline/prepare/preparation.rs). A clean exit alone cannot mark the renderer ready.
 
 **Play** checks again and lists unsupported choices. It calls `play <exe> --progress-json` with either `--no-mods` or a [reviewed menu selection](full-renderer.md#vise-and-kerosene). The title starts separately after preparation. Error details and an Open log action remain in VINT. Changing renderer requires a user choice.
+
+### Warming pipelines before play
+
+**Warm up pipelines** on Overview, in System → Shaders or in Full renderer setup runs [prewarm](../../native/apps/enginehook/src/prewarm.rs) with `--pipelines-only --progress-json`. It works even when setup already reports Ready. The [worker](../../native/apps/enginehook/src/supervision/status.rs) verifies both conversion stamps against the selected title and mode under its lock. It skips both conversions and their compaction passes. It merges compatible recipe lists, checks the shaders, walks the eligible pipelines, flushes the stores and ends. The [supervisor](../../native/apps/enginehook/src/supervision.rs) reports two stages and checks readiness again. A missing list writer, lost device or unfinished walk cannot establish readiness. Stop preserves saved work.
+
+**First installation.** On 30 December 2026 build 2026.12.30.4 translated all 25,904 distinct shaders in 154.8 s. It shipped no starter list. The local list contained no recipes. The 2 ms walk created zero pipelines and reported zero skips, refusals or derived entries. The old check required a link between a recipe and a driver key, so the empty walk could never pass. Resuming that same build repeats the error.
+
+[Completion](../../native/crates/enginehook-d3d12/src/pipeline/prepare/precreate.rs) now records an [explicit sealed mark](../../native/crates/enginehook-d3d12/src/pipeline/prepare/marks.rs) for a completed, unlimited walk containing only root signatures or nothing at all, with no derived pipelines. [Setup and startup](../../native/crates/enginehook-d3d12/src/pipeline/prepare/preparation.rs) accept it without a link only while the [recipe log](../../native/crates/enginehook-cache/src/pipeline_logs.rs) has a complete import and no recipe, mapping or unreadable record. The build, adapter, driver, shader and effect checks and retries still apply. A populated or older mark requires an actual link. [Tests](../../native/crates/enginehook-d3d12/src/pipeline/prepare/tests/preparation.rs) exercise both readers before and after new recipes arrive. [Walk tests](../../native/crates/enginehook-d3d12/src/pipeline/prepare/precreate/finish_tests.rs) exclude partial, interrupted, filtered and derived work.
+
+**Recovery from .4.** With the corrected executable installed, keep the same conversion folder and mode. Choose Check and Resume once, or use Warm up pipelines when the archive and texture checks pass. No clear or rebuild is required. A first run without recipes can play and record them. A later warmup replays the learned list. Actual first-use compilation may still interrupt play.
+
+The [starter list format](../../native/crates/enginehook-d3d12/src/pipeline/prepare/precreate/shipped.rs) supports a matching `pipelines.list` beside the native executable. The [offline exporter](../../native/crates/enginehook-d3d12/examples/pipeline_list.rs) requires compatible native logs and a matching preparation. Follow the [asset policy](../../native/docs/asset-policy.md). Current VINT packages do not include a starter list. Never substitute [regular VINT history](pipeline-counts.md#offline-warmup) or a raw shader cache.
+
+### Texture read concurrency
+
+On 30 December 2026 a Full conversion in local build 2026.12.30.4 completed the archive step in 696.0 s, with 47,165 MiB of CPU data and 59,672 MiB of GPU pieces. A separate earlier run took 1,484.2 s and stored 57,092 MiB of GPU pieces with the same input counts. The new GPU payload was 4.52% larger, above the earlier sample estimate. These runs were not controlled for other activity or drive state. The .4 texture walk covered 57 stores and 357,115 pages in 669.8 s. All 1,048,079 units converted with zero refusals. The stored textures occupied 63,543 MiB.
+
+A one-minute sample during the .4 texture walk showed 94.9% physical disk busy time, 87.3 MiB/s read and 90.3 MiB/s written on the same NVMe. VINT used about 3.43 logical processors across 32 workers. The process averaged 2,017 read operations/s at 43.9 KiB per read. The time-weighted average physical read queue, estimated from the per-second read rate and mean service time, was 0.95 outstanding reads. Other processes also used the drive. The observations are consistent with a single synchronous file handle limiting overlap. [Windows serializes synchronous operations on one such file object](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nf-wdm-zwcreatefile).
+
+A separate read-only test on the same Gen3 NVMe used 32 workers and 1,280 randomized, aligned 40 or 44 KiB reads per trial against a 52 MiB file. Every variant read the same data and passed a digest comparison. Median rates across four balanced seeds were as follows.
+
+| Independent readers | Unbuffered MiB/s | Warm buffered MiB/s |
+|---|---:|---:|
+| 1 | 227 | 3,071 |
+| 2 | 450 | 4,720 |
+| 4 | 848 | 6,282 |
+| 8 | 1,412 | 5,850 |
+
+The test omitted writes, decoding, detiling and compression. Four readers are the first candidate for a matched full conversion. The isolated rates cannot predict overall preparation time.
+
+The [texture prewarm](../../native/crates/enginehook-adapter/src/dstorage/texture_store/prewarm.rs) distributes workers across independently opened file handles per store. One reader is the default. The [local setting](../../launcher/ConversionMode.cs) caps the count at eight. Split requests reuse validation for the same consecutive path and identity inside a record. The next record checks again. The [final check](../../native/apps/enginehook/src/convert.rs) rejects changed stores before publishing a completion stamp. A reader change leaves keys, bytes, existing checkpoints, gameplay and shader preparation alone. [CPU tests](../../native/crates/enginehook-adapter/src/dstorage/texture_store/tests_prewarm.rs) verify file position isolation, concurrent offsets, truncation and identity changes.
+
+The [cache writer](../../native/crates/enginehook-cache/src/store.rs) publishes after 16 MiB, 32,768 pending entries or an idle interval. Buffered data counts toward the two-minute checkpoint deadline. The entry limit protects runs of one-byte Selective markers. It does not change the payloads or the existing flush requirements. [Writer tests](../../native/crates/enginehook-cache/src/store/tests.rs) cover a busy queue and checkpoint before idle.
+
+Measure an independent Full cache for each reader count before promoting a default. Match title, hardware, free space, codec, worker count and drive temperature. Compare actual wall time, source requests and MiB/s, stored unit counts, bytes and refusals. Verify decoded content, interrupt and resume away from the primary cache. Keep storage-only read tests separate from complete conversion measurements.
 
 ## Settings and saves
 

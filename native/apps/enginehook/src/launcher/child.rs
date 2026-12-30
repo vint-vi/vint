@@ -89,6 +89,7 @@ pub(super) fn command(program: &Path, kind: Kind, game: &Path, options: &[(Strin
         Kind::Play => command.arg("play"),
         Kind::Benchmark => command.arg("benchmark"),
         Kind::Prepare => command.arg("prewarm").arg(game),
+        Kind::Pipelines => command.arg("prewarm").arg(game).arg("--pipelines-only"),
         Kind::Clean => command.arg("prewarm").arg(game).arg("--fresh-driver-cache"),
     };
     command.envs(options.iter().map(|(k, v)| (k, v)));
@@ -175,6 +176,7 @@ mod tests {
         let alone = |kind| super::command(program, kind, game, &options);
         assert_eq!(alone(Kind::Benchmark).get_args().collect::<Vec<_>>(), ["benchmark"]);
         assert_eq!(alone(Kind::Prepare).get_args().collect::<Vec<_>>(), ["prewarm", r"D:\My game\game.exe"]);
+        assert_eq!(alone(Kind::Pipelines).get_args().collect::<Vec<_>>(), ["prewarm", r"D:\My game\game.exe", "--pipelines-only"]);
         assert_eq!(alone(Kind::Clean).get_args().collect::<Vec<_>>(), ["prewarm", r"D:\My game\game.exe", "--fresh-driver-cache"]);
     }
 

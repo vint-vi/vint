@@ -15,7 +15,7 @@ namespace Vint.Launcher
     // Only an explicit Check, Prepare, Play or file action can start a child.
     internal partial class Shell
     {
-        enum FullAction { Check, Prepare, Play, CopyIn, CopyBack, Remove, Rebuild }
+        enum FullAction { Check, Prepare, WarmPipelines, Play, CopyIn, CopyBack, Remove, Rebuild }
 
         bool fullDetails, fullStarted, fullStoppable, fullStopping, closeAfterFull;
         bool standardSaves, nativeSaves;
@@ -29,6 +29,7 @@ namespace Vint.Launcher
         bool FullPage => fullDetails && Current == Section.Experiments && FullSelected;
         bool FullSelected => Settings?["FullRenderer"] == "On";
         bool FullWorking => fullJob != null && !fullStarted;
+        bool Preparing => FullWorking || standardWarmup != null;
         bool FullReady => FullState?.Ready == true;
         string FullFolder => string.IsNullOrWhiteSpace(Settings["FullRendererFolder"])
             ? FullRenderer.DefaultFolder(Files) : Settings["FullRendererFolder"];
@@ -67,6 +68,8 @@ namespace Vint.Launcher
 
         static string Space(long bytes) => (bytes / 1073741824.0).ToString("0.#") + " GiB";
 
+        const string LooseModWarning = @"Loose DLL or ASI files in bin\mods require the normal renderer";
+
         string[] FullLimitations()
         {
             var names = new List<string>(FullRenderer.Unsupported(Settings, Machine));
@@ -77,15 +80,10 @@ namespace Vint.Launcher
                 names.Add("Missing the full renderer denoiser DLL");
             try
             {
-                var mods = ModFiles;
-                if (Settings["ModMenu"] == "On")
-                {
-                    if (Settings["FullRendererCustomMods"] != "On" && mods.List(true).Concat(mods.List(false)).Any(m => m.Enabled)) names.Add("Custom VISE plugins and scripts");
-                }
                 var folder = Path.Combine(Files.Bin, "mods");
                 if (Settings["Mods"] == "On" && Directory.Exists(folder) &&
                     Directory.EnumerateFiles(folder).Any(f => new[] { ".dll", ".asi" }.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase)))
-                    names.Add("Mods folder plugins");
+                    names.Add(LooseModWarning);
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
@@ -144,7 +142,9 @@ namespace Vint.Launcher
             // Keep the result in place while reading another page. The player
             // can dismiss it or return to setup without losing the page offset.
             if (FullPage || !FullSelected) fullSummary = false;
-            Preparation.Visibility = Shown(FullPage || FullWorking || fullSummary);
+            Preparation.Visibility = Shown(FullPage || Preparing || fullSummary);
+            PrepCheck.Visibility = PrepAction.Visibility = Shown(standardWarmup == null);
+            if (standardWarmup != null) { ShowStandardWarmup(); return; }
             if (Preparation.Visibility != Visibility.Visible) return;
             PrepProgress.Visibility = Shown(FullWorking);
             PrepSummary.Visibility = Shown(!FullWorking);
@@ -203,6 +203,7 @@ namespace Vint.Launcher
 
             Heading("Converted files", FullButton("Back", "Back to Experiments", () => Navigate(Section.Experiments), "TextButton"));
             Line();
+            PipelineRow();
             DrawConversionMode();
             var folder = FullButton("Choose", "Choose", ChooseFullFolder, icon: "Folder");
             Row("Cache folder", FullFolder, folder);
@@ -233,11 +234,16 @@ namespace Vint.Launcher
             Line();
             Row("Experimental features", "FSR 2× uses FSR 4 upscaling. Frame generation and Ray Regeneration are experimental. HDR follows the primary Windows display.",
                 FullButton("Display", "Display settings", () => Navigate(Section.Display), "TextButton"));
-            Row("VISE and Kerosene", "Enable the bundled menus in Mods. Insert opens VISE and F7 opens Kerosene. With either menu active, use F10 for graphics. Opt in to custom VISE plugins and scripts in Mods.",
-                FullButton("Mods", "Manage mods", () => Navigate(Section.Mods), "TextButton"));
+            Row("VISE and Kerosene", "Insert opens VISE and F7 opens Kerosene. With either menu active, use F10 for graphics.",
+                LabelText(Settings["ModMenu"] == "On" ? "Loader on" : "Loader off", 14, "Muted"));
+            customViseStatus = Row("Custom VISE plugins and scripts", CustomViseStatus(),
+                FullButton("Mods", "Manage mods", () => { Navigate(Section.Mods); Scroll.ScrollToTop(); }, "TextButton"));
+            AutomationProperties.SetAutomationId(customViseStatus, "CustomViseStatus");
             string unavailable = string.Join("  ·  ", FullLimitations());
             if (unavailable.Length > 0)
-                Row("Your unavailable choices", unavailable, FullButton("Picture", "Picture settings", () => Navigate(Section.Picture), "TextButton"), true);
+                Row("Your unavailable choices", unavailable, unavailable == LooseModWarning
+                    ? FullButton("LooseMods", "Mods settings", () => Navigate(Section.Mods), "TextButton")
+                    : FullButton("Picture", "Picture settings", () => Navigate(Section.Picture), "TextButton"), true);
             var evidence = LabelText("At 1440p with Series X settings and FSR 4 Native AA, EngineHook measured 46.3–49.7 FPS in three flights and VINT 35.9–36.1 FPS in two on an RX 9070 XT. Effects differed. Your results may vary.",
                 13.5, "Muted", wrap: true);
             evidence.Margin = new Thickness(0,12,0,0);
@@ -429,6 +435,7 @@ namespace Vint.Launcher
                     FullAction.Check => "Checking setup",
                     FullAction.Rebuild => "Checking before rebuild",
                     FullAction.Prepare => "Preparing files",
+                    FullAction.WarmPipelines => "Warming up pipelines",
                     FullAction.Play => "Preparing to play",
                     FullAction.Remove => "Removing converted files",
                     _ => "Checking saves"
@@ -492,7 +499,7 @@ namespace Vint.Launcher
                 var progress = new Progress<FullRendererStatus>(step =>
                 {
                     if (step == null || fullJob != renderer || fullStarted || closed) return;
-                    if (step.Type == "started")
+                    if (action == FullAction.Play && step.Type == "started")
                     {
                         fullStarted = true;
                         fullStoppable = false;
@@ -507,9 +514,11 @@ namespace Vint.Launcher
                 });
                 fullStoppable = true;
                 UpdateSetupHeader();
-                if (action == FullAction.Prepare || action == FullAction.Rebuild)
+                if (action == FullAction.Prepare || action == FullAction.Rebuild || action == FullAction.WarmPipelines)
                 {
-                    var result = await renderer.Prepare(snapshot, Machine, progress);
+                    var result = action == FullAction.WarmPipelines
+                        ? await renderer.WarmPipelines(snapshot, Machine, progress)
+                        : await renderer.Prepare(snapshot, Machine, progress);
                     if (result.Type != "stopped")
                     {
                         FullState = result;
@@ -546,7 +555,7 @@ namespace Vint.Launcher
                     if (revision == persisted) Status.Text = "Settings loaded";
                     fullSummary = !FullPage && FullSelected && !closeAfterFull &&
                         (fullError != null || action == FullAction.Check || action == FullAction.Prepare ||
-                            action == FullAction.Rebuild || fullStopped);
+                            action == FullAction.Rebuild || action == FullAction.WarmPipelines || fullStopped);
                     Draw(true);
                     if (closeAfterFull)
                     {

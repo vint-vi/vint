@@ -5,7 +5,7 @@ use std::path::Path;
 use anyhow::{Result, anyhow};
 use enginehook_adapter::dstorage::piece_store::{convert, pieces};
 use enginehook_adapter::dstorage::texture_store::{stamp, stored};
-use enginehook_d3d12::pipeline::Unprepared;
+use enginehook_d3d12::pipeline::{Inspection, Unprepared};
 use enginehook_host::layout;
 
 use super::{Event, Inputs, play, precompile};
@@ -34,15 +34,16 @@ pub(super) struct Status {
 }
 
 impl Status {
-    fn of(pieces: bool, textures: bool, missing: Option<Unprepared>, archives: u64, assets: u64, selective: bool) -> Self {
-        let (stage, message) = match (pieces, textures, missing) {
+    fn of(pieces: bool, textures: bool, inspection: Inspection, archives: u64, assets: u64, selective: bool) -> Self {
+        let (stage, message) = match (pieces, textures, inspection) {
             (false, _, _) => ("pieces", "Archive pieces need preparation"),
             (_, false, _) => ("textures", "Textures need preparation"),
-            (_, _, Some(why @ (Unprepared::NoShaders | Unprepared::StagesMissing))) => ("shaders", why.text()),
-            (_, _, Some(why)) => ("pipelines", why.text()),
-            (_, _, None) => ("ready", "Preparation complete"),
+            (_, _, Inspection::Missing(why @ (Unprepared::NoShaders | Unprepared::StagesMissing))) => ("shaders", why.text()),
+            (_, _, Inspection::Missing(why)) => ("pipelines", why.text()),
+            (_, _, Inspection::Ready) => ("ready", "Preparation complete"),
+            (_, _, Inspection::Empty) => ("ready", "No pipeline recipes yet. Play once to record them."),
         };
-        let ready = pieces && textures && missing.is_none();
+        let ready = pieces && textures && !matches!(inspection, Inspection::Missing(_));
         // Only the conversion can know the final compressed sizes. Count
         // current-generation payloads, never unrelated files or stale stores.
         let stored = archives.saturating_add(assets);
@@ -76,20 +77,41 @@ pub(super) fn inspect(inputs: &Inputs) -> Result<Status> {
     let title = &inputs.title;
     let settings = enginehook_settings::file::load(&config.data_dir.join(enginehook_settings::file::FILE_NAME))
         .map_err(|e| anyhow!("Invalid full renderer settings: {e}"))?;
-    let missing = enginehook_adapter::device::inspect_preparation(
+    let inspection = enginehook_adapter::device::inspect_preparation(
         &cache, &precompile::stamp(&title.sources, &title.image_hash), precompile::left_out(&settings.effects),
     ).map_err(|e| anyhow!("{e}"))?;
-    let piece_stamp = convert::current_stamp_for(folder, &title.image_hash, settings.compact_cache).map_err(|why| anyhow!("{}", why.name()))?;
-    let texture_stamp = stamp::current_stamp(folder, &title.image_hash);
-    let current = |kind, identity| enginehook_cache::current_dir(&cache, kind, &identity).map_err(|why| anyhow!("{}", why.name()));
-    let archives = current(pieces::STORE_KIND, pieces::identity())?;
-    let textures = current(stamp::STORE_KIND, stored::identity())?;
-    Ok(Status::of(
-        archives.is_some() && convert::finished(&cache, &piece_stamp),
-        textures.is_some() && stamp::finished(&cache, &texture_stamp),
-        missing,
-        payload(archives.as_deref()), payload(textures.as_deref()), settings.compact_cache,
-    ))
+    let stores = Stores::inspect(&cache, folder, &title.image_hash, settings.compact_cache)?;
+    Ok(Status::of(stores.pieces, stores.textures, inspection, stores.archive_bytes, stores.texture_bytes, settings.compact_cache))
+}
+
+// Shared by status and the pipeline-only worker. Recheck under the worker's
+// lock, since the title or conversion policy may have changed since Check.
+pub(crate) struct Stores {
+    pieces: bool,
+    textures: bool,
+    archive_bytes: u64,
+    texture_bytes: u64,
+}
+
+impl Stores {
+    pub(crate) fn inspect(cache: &Path, folder: &Path, image_hash: &str, selective: bool) -> Result<Self> {
+        let piece_stamp = convert::current_stamp_for(folder, image_hash, selective).map_err(|why| anyhow!("{}", why.name()))?;
+        let texture_stamp = stamp::current_stamp(folder, image_hash);
+        let current = |kind, identity| enginehook_cache::current_dir(cache, kind, &identity).map_err(|why| anyhow!("{}", why.name()));
+        let archives = current(pieces::STORE_KIND, pieces::identity())?;
+        let textures = current(stamp::STORE_KIND, stored::identity())?;
+        Ok(Self {
+            pieces: archives.is_some() && convert::finished(cache, &piece_stamp),
+            textures: textures.is_some() && stamp::finished(cache, &texture_stamp),
+            archive_bytes: payload(archives.as_deref()),
+            texture_bytes: payload(textures.as_deref()),
+        })
+    }
+
+    pub(crate) fn require_converted(&self) -> Result<()> {
+        anyhow::ensure!(self.pieces && self.textures, "Prepare the archive pieces and textures before warming pipelines.");
+        Ok(())
+    }
 }
 
 fn payload(dir: Option<&Path>) -> u64 {
@@ -112,20 +134,31 @@ mod tests {
 
     #[test]
     fn every_store_must_be_current() {
-        assert_eq!(Status::of(false, true, None, 0, 0, false).remaining, INITIAL);
+        assert_eq!(Status::of(false, true, Inspection::Ready, 0, 0, false).remaining, INITIAL);
         assert_eq!(estimate(true, 0, 0), SELECTIVE);
         assert_eq!(estimate(true, 102 << 30, 15 << 30), 75 << 30);
         assert_eq!(estimate(true, u64::MAX, u64::MAX), 25 << 30);
-        assert_eq!(Status::of(true, true, None, 1, 1, true).remaining, 0);
-        assert!(!Status::of(false, true, None, 102 << 30, 65 << 30, true).ready);
-        assert_eq!(Status::of(true, false, None, 13, 0, false).remaining, INITIAL - 13);
+        assert_eq!(Status::of(true, true, Inspection::Ready, 1, 1, true).remaining, 0);
+        assert!(!Status::of(false, true, Inspection::Ready, 102 << 30, 65 << 30, true).ready);
+        assert_eq!(Status::of(true, false, Inspection::Ready, 13, 0, false).remaining, INITIAL - 13);
         for missing in [Unprepared::NoShaders, Unprepared::OtherDriver, Unprepared::NotWalked, Unprepared::Unmade] {
-            let status = Status::of(true, true, Some(missing), INITIAL, 0, false);
+            let status = Status::of(true, true, Inspection::Missing(missing), INITIAL, 0, false);
             assert!(!status.ready);
             assert_eq!(status.remaining, 0);
         }
-        assert!(Status::of(true, true, None, 42, 0, false).ready);
-        assert!(!Status::of(false, false, None, INITIAL, 0, false).ready);
+        assert!(Status::of(true, true, Inspection::Ready, 42, 0, false).ready);
+        assert!(!Status::of(false, false, Inspection::Ready, INITIAL, 0, false).ready);
+    }
+
+    #[test]
+    fn pipeline_only_requires_both_stamps_and_explains_a_first_run() {
+        for (pieces, textures) in [(false, false), (true, false), (false, true), (true, true)] {
+            let stores = Stores { pieces, textures, archive_bytes: INITIAL, texture_bytes: INITIAL };
+            assert_eq!(stores.require_converted().is_ok(), pieces && textures);
+            let status = Status::of(pieces, textures, Inspection::Empty, INITIAL, INITIAL, false);
+            assert_eq!(status.ready, pieces && textures);
+            assert_eq!(status.event("ready").message.contains("Play once"), pieces && textures);
+        }
     }
 
     #[test]

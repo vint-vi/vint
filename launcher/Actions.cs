@@ -102,7 +102,7 @@ namespace Vint.Launcher
                 return await Ask("First start",
                     "The shader cache is empty. VINT learns the game's shaders at this first start and prepares them as it loads. "
                     + "For the best experience, let the shader count finish before you load a save. "
-                    + "Afterwards, System → Precompile shaders can prepare everything else.", "Play game")
+                    + "Afterwards, use Warm up pipelines on Overview or under System → Shaders.", "Play game")
                     ? ActionKind.Play : (ActionKind?)null;
             var choice = Ask("Compile shaders first?",
                 "The shader cache is clear. We recommend compiling everything before the game starts for the best experience. "
@@ -120,8 +120,10 @@ namespace Vint.Launcher
             catch (Exception) { return CacheState.Compiled; }
         }
 
-        async void Run(ActionKind kind, bool playAfter = false)
+        async void Run(ActionKind kind)
         {
+            bool playAfter = false;
+            if (answer != null || closing || closed) return;
             if (Busy || Running) { Notify("Wait for the current session to finish."); return; }
             if (RestartForUpdate()) return;
             if (Game == null) { Notify("Choose the game folder first.", true); return; }
@@ -129,7 +131,7 @@ namespace Vint.Launcher
             {
                 if (kind == ActionKind.Play && !FullReady) OpenFullRenderer();
                 else if (kind == ActionKind.Play) await RunFullRenderer(FullAction.Play);
-                else if (kind == ActionKind.Precompile) OpenFullRenderer();
+                else if (kind == ActionKind.Precompile) await RunFullRenderer(FullAction.WarmPipelines);
                 else Notify("The isolated benchmark uses the normal renderer. Turn off Full renderer first.", true);
                 return;
             }
@@ -151,6 +153,7 @@ namespace Vint.Launcher
             CancelRunnerCheck();
             SetBusy(true);
             Status.Text = "Preparing…";
+            Task<int> warmupChild = null;
             HideNotice();
             try
             {
@@ -165,7 +168,7 @@ namespace Vint.Launcher
                     return benchmark ? Benchmark.Prepare(Files, snapshot, Machine)
                         : new Runtime(Files, snapshot, Machine, kind == ActionKind.Play, edited);
                 });
-                if (!benchmark)
+                if (!benchmark && kind != ActionKind.Precompile)
                 {
                     await Task.Run(() => Files.Save(snapshot));
                     Settings = snapshot;
@@ -174,15 +177,21 @@ namespace Vint.Launcher
                 var completion = await Task.Factory.StartNew(() => runtime.Begin(compile),
                     CancellationToken.None, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
                 if (kind == ActionKind.Play) lastSync = new Values(Settings);
+                if (compile)
+                {
+                    warmupChild = completion;
+                    standardWarmup = new PipelineProgress();
+                    playAfterWarmup = playAfter;
+                }
                 Running = true;
                 SetBusy(false);
                 Draw(true);
-                Status.Text = compile ? "Compiling shaders…" : "Game running";
-                if (compile) Notify(playAfter ? "Compiling shaders. The game starts when this finishes."
-                    : "Compiling shaders. You can continue using the launcher.");
+                Status.Text = compile ? "Warming up pipelines…" : "Game running";
                 var previousState = WindowState;
                 if (!compile) WindowState = WindowState.Minimized;
-                int exit = await completion;
+                int exit = compile ? await WatchStandardWarmup(completion, runtime.PrecompileLog) : await completion;
+                string warmupResult = standardWarmup?.Result(exit);
+                standardWarmup = null;
                 Running = false;
                 if (!compile && WindowState == WindowState.Minimized) WindowState = previousState;
                 Draw(true);
@@ -192,21 +201,34 @@ namespace Vint.Launcher
                     _ = Dispatcher.BeginInvoke(new Action(Play));
                 }
                 else if (benchmark) Notify("Benchmark stopped. Check Logs for the result or any errors.");
-                else if (compile && playAfter && exit == 0)
+                else if (compile && playAfter && exit == 0 && !closeAfterWarmup)
                     _ = Dispatcher.BeginInvoke(new Action(Play));
+                else if (compile) Notify(warmupResult, exit != 0 && exit != 3);
                 else if (exit == 0)
                 {
-                    Notify(compile ? "Shader compilation complete." : "Game closed.");
-                    if (!compile) RefreshGame();
+                    Notify("Game closed.");
+                    RefreshGame();
                 }
                 else Notify("VINT exited with code " + exit + ". Open Logs in Tools for details.", true);
             }
             catch (Exception e) { Notify(e.Message, true); }
             finally
             {
+                // A failed redraw or log read cannot release the interlock
+                // while the runner still owns its cache and process handles.
+                if (warmupChild != null && !warmupChild.IsCompleted)
+                    await Task.WhenAny(warmupChild);
                 Running = false;
+                bool redraw = standardWarmup != null;
+                standardWarmup = null;
                 SetBusy(false);
+                if (redraw) Draw(true);
                 if (revision == persisted) Status.Text = "Settings loaded";
+                if (closeAfterWarmup)
+                {
+                    closeAfterWarmup = false;
+                    _ = Dispatcher.BeginInvoke(new Action(Close));
+                }
             }
         }
     }

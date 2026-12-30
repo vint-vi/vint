@@ -46,11 +46,17 @@ namespace Vint.Launcher
         }
 
         internal CacheState CacheState => StateOf(Cache);
+        internal string PrecompileLog { get; private set; }
+
+        static bool HasRecipes(string cache)
+        {
+            var list = new FileInfo(Path.Combine(cache, @"pipelines\created-pipelines.bin"));
+            return list.Exists && list.Length != 0;
+        }
 
         internal static CacheState StateOf(string cache)
         {
-            var list = new FileInfo(Path.Combine(cache, @"pipelines\created-pipelines.bin"));
-            if (!list.Exists || list.Length == 0) return CacheState.Empty;
+            if (!HasRecipes(cache)) return CacheState.Empty;
             var compiled = new DirectoryInfo(Path.Combine(cache, @"pipelines\blobs"));
             return compiled.Exists && compiled.EnumerateFiles("*", SearchOption.AllDirectories).Any()
                 ? CacheState.Compiled : CacheState.Listed;
@@ -127,9 +133,10 @@ namespace Vint.Launcher
             Paths.CheckOutput(Cache);
             Paths.CheckOutput(Data);
             Paths.CheckOutput(Store.Logs);
+            if (precompile && !HasRecipes(Cache)) return Task.FromResult(3);
             if (!precompile) OptiScaler.Configure(Store, Plan);
-            string vise = Vise.Bundled(Store.Root)
-                ? Vise.Configure(Store.Root, !precompile && Settings["ModMenu"] == "On")
+            string vise = precompile ? "VISE unchanged during pipeline warmup" : Vise.Bundled(Store.Root)
+                ? Vise.Configure(Store.Root, Settings["ModMenu"] == "On")
                 : "VISE legacy setup";
             Directory.CreateDirectory(Store.Logs);
             Directory.CreateDirectory(Cache);
@@ -147,6 +154,7 @@ namespace Vint.Launcher
             // diagnostic summaries limited to non-sensitive settings.
             Store.Write(Path.Combine(Store.Logs, "settings-" + stamp + ".txt"), summary);
             var log = Path.Combine(Store.Logs, (precompile ? "precompile-" : "run-") + stamp + ".log");
+            if (precompile) PrecompileLog = log;
             var env = EnvironmentForRun(!precompile && Hardware.DualSensePresent(), precompile);
             benchmark?.Configure(env);
             var completion = ChildProcess.Start(Store.Engine, Command(precompile), Store.Root,

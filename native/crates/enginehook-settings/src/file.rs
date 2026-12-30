@@ -146,6 +146,9 @@ pub fn parse_all(text: &str) -> Result<(Settings, Vec<Unknown>), FileError> {
             "dynamic_weather" => settings.dynamic_weather = choice(&DynamicWeather::ALL, DynamicWeather::key, value).ok_or_else(bad)?,
             "weather_variance" => settings.weather_variance = choice(&WeatherVariance::ALL, WeatherVariance::key, value).ok_or_else(bad)?,
             "overlay_blur" => settings.overlay_blur = match value { "on" => true, "off" => false, _ => return Err(bad()) },
+            "texture_readers" => settings.texture_readers = match value {
+                "1" => 1, "2" => 2, "4" => 4, "8" => 8, _ => return Err(bad()),
+            },
             "compact_cache" => settings.compact_cache = match value { "on" => true, "off" => false, _ => return Err(bad()) },
             "fsr_masks" => settings.fsr_masks = choice(&FsrMasks::ALL, FsrMasks::key, value).ok_or_else(bad)?,
             "fsr_sharpness" => {
@@ -365,6 +368,7 @@ pub fn render(settings: &Settings) -> String {
     out.push_str(&format!("texture_filter = {floor}\ntexture_bias = {}\n", settings.texture_bias.key()));
     out.push_str(&format!("dynamic_weather = {}\nweather_variance = {}\n", settings.dynamic_weather.key(), settings.weather_variance.key()));
     out.push_str(&format!("overlay_blur = {}\n", if settings.overlay_blur { "on" } else { "off" }));
+    out.push_str(&format!("texture_readers = {}\n", settings.texture_readers));
     out.push_str(&format!("compact_cache = {}\n", if settings.compact_cache { "on" } else { "off" }));
     out.push_str(&format!("fsr_masks = {}\n", settings.fsr_masks.key()));
     let sharpness = settings.fsr_sharpness.map_or_else(|| String::from("default"), |v| v.to_string());

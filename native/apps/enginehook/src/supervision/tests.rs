@@ -19,11 +19,11 @@ fn json_stays_on_one_line_and_never_marks_progress_ready() {
         stage: crate::progress::TEXTURES, step: 1, name: "one\ntwo".into(),
         index: 1, count: 3, done: 17, total: 17, seconds: 5,
     };
-    let event = Event::progress(&at, 123).line();
+    let event = Event::progress(&at, 123, Kind::Prepare).line();
     assert_eq!(event.lines().count(), 1);
     assert!(event.contains(r#""stage_index":2,"stage_count":4,"group_index":2,"group_count":3"#));
     let compact = Snapshot { stage: crate::progress::COMPACT, count: 0, ..at };
-    let event2 = Event::progress(&compact, 123).line();
+    let event2 = Event::progress(&compact, 123, Kind::Prepare).line();
     assert!(event2.contains(r#""stage_index":2,"stage_count":4,"group_index":0,"group_count":0"#));
     assert!(event.contains("\"stage\":\"textures\",\"done\":17,\"total\":17"));
     assert!(event.contains("\"ready\":false"));
@@ -47,4 +47,23 @@ fn stop_and_lost_input_end_preparation() {
     let mut commands = io::Cursor::new(b"\r\nstop\r\nnext\n");
     wait_for_stop(&mut commands);
     wait_for_stop(io::empty());
+}
+
+#[test]
+fn pipeline_only_is_an_unlimited_non_destructive_preparation() {
+    let args = ["vint-native", "prewarm", "game.exe", "--pipelines-only"];
+    for flag in ["--progress-json", "--launcher-channel=2:3:4"] {
+        let parsed = crate::Cli::try_parse_from(args.into_iter().chain([flag])).unwrap();
+        assert!(matches!(parsed.command, Command::Prewarm { pipelines_only: true, limit: None, fresh_driver_cache: false, .. }));
+    }
+    for flag in ["--limit=0", "--dry-run", "--fresh-driver-cache", "--for-game"] {
+        assert!(crate::Cli::try_parse_from(args.into_iter().chain([flag])).is_err(), "{flag}");
+    }
+    assert!(!Kind::Pipelines.is_the_game());
+    for (step, stage) in [(2, crate::progress::SHADERS), (3, crate::progress::PIPELINES)] {
+        let at = Snapshot { stage, step, name: String::new(), index: 0, count: 1, done: 8, total: 9, seconds: 0 };
+        let event = Event::progress(&at, 42, Kind::Pipelines);
+        assert_eq!((event.stage_index, event.stage_count, event.done, event.total), (step - 1, 2, 8, 9));
+        assert!(!event.ready);
+    }
 }

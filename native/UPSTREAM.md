@@ -17,4 +17,6 @@ On 2026-12-30 VINT shared the pacing clocks and PS5 Pro table, added per-frame F
 
 On 2026-12-30 VINT also added a supervised host for the optional VISE 1.2.2 and Kerosene 0.15.0-alpha menus. It checks the mapped title and site tables, suppresses the conflicting graphics tab and gives Kerosene its own hotkey. Menu binaries are staged separately from the original VISE bundle. See the [integration and verification limits](../docs/engineering/full-renderer.md#vise-and-kerosene).
 
+On 2026-12-30 VINT added an explicit completion mark for a full walk with zero pipeline recipes and a pipeline-only warmup. Setup and play share the same checks. See [preparation and first launch](../docs/engineering/full-renderer.md#warming-pipelines-before-play).
+
 Keep [LICENSE](LICENSE), [NOTICE](NOTICE), [third-party notices](THIRD-PARTY-NOTICES.txt) and [file provenance](docs/provenance.tsv) with this source. The two stuck-weather files identified in NOTICE are GPL version 3 only. Distribute a build containing those files under GPL version 3 and preserve the existing per-file notices. Supply complete matching source with any binary release. SDK files are separate and subject to their own redistribution terms. No SDK files or play data are part of this import.

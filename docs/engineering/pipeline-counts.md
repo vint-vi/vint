@@ -2,7 +2,7 @@
 id: "pipeline-counts"
 title: "Pipeline counts and warm starts"
 kind: "source"
-revision: "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a"
+revision: "275b5b44c3471b586221f8bb4e80efdf473a58c6f466597a4e12dd56899340d1"
 tags: ["startup","cache","OSD","HUD","precompile","mesh","compute","variants","prewarming","learning","stutter"]
 symbols: ["Catalog","Progress","StartupWatch","TRANSLATING","SHADERS_QUEUED","SHADERS_FINISHED","VINT_HOLD_MAX_S","Usage","Candidate","History","Batch","progress_panel","pipeline_rows","SUBMITTED","FINISHED","MAX_AUTO_MASKS","VINT_COMPUTE_PREWARM","VINT_QUAD_PREWARM_ALL","VINT_QUAD_PREWARM","VINT_PREWARM_SEEN_QUADS","VINT_LAZY_COMPUTE","pipeline_learning_device_restart"]
 ---
@@ -19,6 +19,14 @@ The [launch panel](../../crates/vint-gpu/src/pipeline/make.rs#L2171) and [perfor
 | Preparing in the HUD | Active jobs and the waiting backlog, shown only while outstanding work exists. |
 
 The [scanner](../../crates/vint-gpu/src/pipeline/make.rs#L1532) reports raw records, resolved records, known keys and jobs submitted so far. Counts grow as the scanner and the running title discover states. The hold-release log reports the batch total. The [offline precompile command](../../crates/vint-gpu/src/pipeline/make.rs) includes jobs completed before enumeration finished. Its final scheduled count can include deferred work after a timeout. Neither HUD reads nor counting a recorded variant trigger compilation. With `VINT_PRELOAD=0` the title supplies live keys and there is no initial list scan.
+
+## Offline warmup
+
+Use **Warm up pipelines** on Overview or in System → Shaders. The [launcher](../../launcher/PipelineWarmup.cs) reports recognized counts from the selected renderer. Regular VINT’s [precompile command](../../apps/vint/src/main.rs) replays [creation records](../../crates/vint-gpu/src/pipeline/created.rs) and their saved shader containers. A first play session supplies these files. Exit code 3 means no scheduled work. If the driver stops making progress, some jobs can remain for play even on exit code 0.
+
+A 29 December 2026 regular warmup saw 94,053 resolved creation records and 749 mask variants. It reported 94,802 known pipelines and finished 93,577 scheduled jobs including cache checks in 15 seconds. On 30 December, a later play log showed 94,137 records, 777 masks and 93,701 jobs. The subsequent on-disk inventory contained 94,152 records and 19,185 shader containers. These observations depend on the selected cache, build and settings. No count is a fixed target.
+
+The [full renderer](full-renderer.md#warming-pipelines-before-play) uses its own stage keys, root signatures and graphics states. A historical native session reported 78,292 prepared variants. The count in a log does not provide the recipes. Copying regular pipeline files to the native cache cannot seed it.
 
 ## Translation progress during startup
 

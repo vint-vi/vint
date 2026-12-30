@@ -8,7 +8,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Shapes;
+using System.Globalization;
 
 namespace Vint.Launcher
 {
@@ -141,9 +141,9 @@ namespace Vint.Launcher
         // The transparent layer remains for shoulder shortcuts and slider hints.
         Canvas padLayer;
         bool sonyPrompts;
-        readonly Dictionary<Pad, Border> glyphs = new Dictionary<Pad, Border>();
+        readonly Dictionary<Pad, (Border Frame, bool OnLight)> glyphs = new();
 
-        Border PadGlyph(Pad key)
+        internal Border PadGlyph(Pad key, bool onLight = false)
         {
             string label = key switch
             {
@@ -158,31 +158,61 @@ namespace Vint.Launcher
             };
             string outline = key switch
             {
-                Pad.Search when sonyPrompts => "M1,11 L6,2 11,11 Z",
-                Pad.Cancel when sonyPrompts => "M1,6 A5,5 0 1 0 11,6 A5,5 0 1 0 1,6",
-                Pad.Select when sonyPrompts => "M2,2 L10,10 M2,10 L10,2",
-                Pad.Delete when sonyPrompts => "M2,2 H10 V10 H2 Z",
-                Pad.Start when sonyPrompts => "M2,3 L3,6 M6,2 L6,6 M10,3 L9,6",
-                Pad.Start => "M1,3 H11 M1,6 H11 M1,9 H11",
-                Pad.Left => "M4,3 L1,6 4,9 M8,3 L11,6 8,9",
+                Pad.Search when sonyPrompts => "M0,7.8 L4.5,0 9,7.8 Z",
+                Pad.Cancel when sonyPrompts => "M0,4.2 A4.2,4.2 0 1 0 8.4,4.2 A4.2,4.2 0 1 0 0,4.2 Z",
+                Pad.Select when sonyPrompts => "M0,0 L7.2,7.2 M0,7.2 L7.2,0",
+                Pad.Delete when sonyPrompts => "M0,0 H7.4 V7.4 H0 Z",
+                Pad.Start when sonyPrompts => "M0,1.5 L1.2,6 M4,0 V5 M8,1.5 L6.8,6",
+                Pad.Start => "M0,0 H8 M0,3 H8 M0,6 H8",
+                Pad.Left => "M3,0 L0,3 3,6 M7,0 L10,3 7,6",
                 _ => null
             };
+
+            // Draw the ring and the mark in one coordinate system. Rounding
+            // them separately moves the centre at fractional display scales.
             bool shoulder = key == Pad.Prev || key == Pad.Next;
-            var frame = new Border
-            {
-                Width = shoulder ? 26 : 18, Height = 18,
-                BorderBrush = BrushOf("Accent"), Background = BrushOf("Paper"), BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(shoulder ? 4 : 9), IsHitTestVisible = false
-            };
+            double width = shoulder ? 26 : 18;
+            const double height = 18, weight = 1.75, inset = weight / 2;
+            var centre = new Point(width / 2, height / 2);
+            // Light primary and selected buttons need a dark ring. Let
+            // their own gradient or selection colour show through it.
+            var accent = BrushOf(onLight ? "Paper" : "Accent");
+            Geometry rim = shoulder
+                ? new RectangleGeometry(new Rect(inset, inset, width - weight, height - weight), 3.5, 3.5)
+                : new EllipseGeometry(centre, centre.X - inset, centre.Y - inset);
+            var art = new DrawingGroup();
+            art.Children.Add(new GeometryDrawing(onLight ? null : BrushOf("Paper"), new Pen(accent, weight), rim));
+
+            GeometryDrawing mark;
             if (outline == null)
             {
-                var text = LabelText(label, 11, "Accent", FontWeights.Bold);
-                text.HorizontalAlignment = HorizontalAlignment.Center;
-                frame.Child = text;
+                var face = new Typeface((FontFamily)FindResource("Kumbh"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+                var text = new FormattedText(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, 11, accent, 1);
+                mark = new GeometryDrawing(accent, null, text.BuildGeometry(new Point()));
             }
-            else frame.Child = new Path {
-                Width = 12, Height = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                Data = Geometry.Parse(outline), Stroke = BrushOf("Accent"), StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round
+            else
+            {
+                var pen = new Pen(accent, 1.65) {
+                    LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+                };
+                mark = new GeometryDrawing(null, pen, Geometry.Parse(outline));
+            }
+            // Centre the actual ink, independent of bearings, baseline and
+            // path origin. Lift the triangle slightly to balance its base.
+            var ink = mark.Bounds;
+            double lift = sonyPrompts && key == Pad.Search ? 0.55 : 0;
+            var symbol = new DrawingGroup {
+                Transform = new TranslateTransform(centre.X - ink.Left - ink.Width / 2, centre.Y - ink.Top - ink.Height / 2 - lift)
+            };
+            symbol.Children.Add(mark);
+            art.Children.Add(symbol);
+            var brush = new DrawingBrush(art) {
+                ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, width, height)
+            };
+            brush.Freeze();
+            var frame = new Border {
+                Width = width, Height = height, Background = brush, IsHitTestVisible = false,
+                UseLayoutRounding = false, SnapsToDevicePixels = false
             };
             AutomationProperties.SetName(frame, label);
             AutomationProperties.SetAutomationId(frame, "Pad" + key);
@@ -193,7 +223,7 @@ namespace Vint.Launcher
         {
             if (padLayer != null && (!connected || sonyPrompts != sony))
             {
-                foreach (var glyph in glyphs.Values) (glyph.Parent as Panel)?.Children.Remove(glyph);
+                foreach (var glyph in glyphs.Values) (glyph.Frame.Parent as Panel)?.Children.Remove(glyph.Frame);
                 Root.Children.Remove(padLayer);
                 Shortcut.Visibility = Shown(!mini && !Search.IsKeyboardFocusWithin && Search.Text.Length == 0);
                 padLayer = null;
@@ -215,7 +245,14 @@ namespace Vint.Launcher
                     !Root.IsAncestorOf(anchor) || anchor.ActualWidth == 0) return;
                 Panel slot = anchor == SearchPanel ? PadSearchSlot : anchor is Control control
                     ? control.Template?.FindName("PadSlot", control) as Panel : null;
-                if (!glyphs.TryGetValue(key, out var glyph)) glyphs[key] = glyph = PadGlyph(key);
+                bool onLight = anchor is ButtonBase button && button.Foreground is SolidColorBrush foreground &&
+                    BrushOf("Paper") is SolidColorBrush paper && foreground.Color == paper.Color;
+                if (!glyphs.TryGetValue(key, out var saved) || saved.OnLight != onLight)
+                {
+                    (saved.Frame?.Parent as Panel)?.Children.Remove(saved.Frame);
+                    glyphs[key] = saved = (PadGlyph(key, onLight), onLight);
+                }
+                var glyph = saved.Frame;
                 Panel parent = slot ?? (Panel)padLayer;
                 if (glyph.Parent != parent)
                 {
@@ -283,7 +320,7 @@ namespace Vint.Launcher
                     Place(Pad.Next, Main, 40, 6);
                 }
                 var play = Current == Section.Overview ? overviewPlay : RailPlay;
-                if (!FullWorking) Place(Pad.Start, play);
+                if (!Preparing) Place(Pad.Start, play);
             }
             if (focus != null && editor == null && focus != Cancel && focus != Search &&
                 focus != RailPlay && focus != overviewPlay && (focus is ButtonBase || focus is TextBox || focus is ComboBox || focus is Slider))
@@ -291,7 +328,7 @@ namespace Vint.Launcher
                 Place(focus is Slider || focus is ComboBox ? Pad.Left : Pad.Select, focus,
                     -22, focus.ActualHeight / 2 - 9);
             }
-            foreach (var pair in glyphs) pair.Value.Visibility = Shown((shown & pair.Key) != 0);
+            foreach (var pair in glyphs) pair.Value.Frame.Visibility = Shown((shown & pair.Key) != 0);
         }
     }
 }

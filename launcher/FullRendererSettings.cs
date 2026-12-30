@@ -96,6 +96,7 @@ namespace Vint.Launcher
                 ["weather_variance"] = s["WeatherVariance"].ToLowerInvariant(),
                 ["fix_dry_rain"] = On("RainFix"),
                 ["overlay_blur"] = On("OverlayBlur"),
+                ["texture_readers"] = s["TextureReaders"] is "2" or "4" or "8" ? s["TextureReaders"] : "1",
                 ["compact_cache"] = s["ConversionMode"] == "Selective" ? "on" : "off",
                 ["fsr_masks"] = s["FsrMasks"].ToLowerInvariant(),
                 ["render_scale"] = preset switch { "Quality" => "67", "Balanced" => "59", "Native" => "100", _ => "50" },
@@ -150,7 +151,7 @@ namespace Vint.Launcher
                 if (wanted.ContainsKey(key))
                 {
                     // Generation requires the selected FSR path even after a live F10 upscaler change.
-                    if (Changed(key) || key is "compact_cache" or "texture_filter" or "texture_bias" or "dynamic_weather" or "weather_variance" or
+                    if (Changed(key) || key is "texture_readers" or "compact_cache" or "texture_filter" or "texture_bias" or "dynamic_weather" or "weather_variance" or
                         "fix_dry_rain" or "overlay_blur" or "fix_weather" or "hdr" or "wide_output" or "frame_pacing" or "frame_generation" ||
                         (key == "upscaler" && wanted[key] == "fsr" && (wanted["frame_generation"] == "fsr-2x" ||
                             wanted["ray_regeneration"] == "on" || wanted["fsr_masks"] != "off"))) continue;

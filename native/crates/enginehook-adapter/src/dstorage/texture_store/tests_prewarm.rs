@@ -36,12 +36,12 @@ fn an_archive_is_read_only_under_the_identity_play_keyed_on() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.rpf");
     std::fs::write(&path, (0..=255u8).collect::<Vec<_>>()).unwrap();
-    let archives = Archives { root: wide(dir.path()), open: Mutex::new(HashMap::new()) };
+    let archives = Archives::new(wide(dir.path()), 1);
     let (len, written) = crate::dstorage::texture_store::stored::file_stamp(&wide(&path));
     let identity = crate::dstorage::texture_store::stored::archive_identity(&wide(std::path::Path::new("a.rpf")), len, written);
-    assert!(archives.open(&wide(&path), identity).is_ok());
-    assert_eq!(archives.open(&wide(&path), identity ^ 1).err(), Some(ARCHIVE_CHANGED));
-    assert_eq!(archives.open(&wide(&dir.path().join("none.rpf")), 0).err(), Some(ARCHIVE_MISSING));
+    assert!(archives.open(0, &wide(&path), identity).is_ok());
+    assert_eq!(archives.open(0, &wide(&path), identity ^ 1).err(), Some(ARCHIVE_CHANGED));
+    assert_eq!(archives.open(0, &wide(&dir.path().join("none.rpf")), 0).err(), Some(ARCHIVE_MISSING));
 }
 
 #[test]
@@ -141,4 +141,64 @@ fn only_the_reads_that_touch_a_missing_unit_are_done() {
     let done: Vec<u64> = (0..8).map(|i| i * 64).filter(|&at| needed(&id(at, 64), &wanted)).collect();
     assert_eq!(done, vec![0, 64, 256, 320, 384]);
     assert!(!needed(&id(0, 64), &[]));
+}
+
+#[test]
+fn texture_readers_are_bounded_and_have_independent_file_positions() {
+    use std::io::{Seek, SeekFrom};
+    let dir = tempfile::tempdir().unwrap();
+    let path = wide(&dir.path().join("split.ttpf"));
+    let bytes: Vec<_> = (0..16384usize).map(|i| (i.wrapping_mul(2711) >> 5) as u8).collect();
+    std::fs::write(dir.path().join("split.ttpf"), &bytes).unwrap();
+    let root = wide(dir.path());
+    let identity = file_identity_under(&root, &path);
+    for readers in [1, 2, 4, 8] {
+        let archives = Archives::new(root.clone(), readers);
+        let handles: Vec<_> = (0..32).map(|i| archives.open(i, &path, identity).unwrap()).collect();
+        for (i, handle) in handles.iter().enumerate() {
+            assert!(Arc::ptr_eq(handle, &handles[i % readers]));
+            if i < readers {
+                let mut file = handle.as_ref().as_ref().unwrap();
+                file.seek(SeekFrom::Start(100 + i as u64)).unwrap();
+            }
+        }
+        for (i, handle) in handles.iter().take(readers).enumerate() {
+            let mut file = handle.as_ref().as_ref().unwrap();
+            assert_eq!(file.stream_position().unwrap(), 100 + i as u64);
+        }
+        std::thread::scope(|scope| {
+            for (worker, handle) in handles.iter().enumerate() {
+                let source = &bytes;
+                scope.spawn(move || {
+                    let mut buffer = [0; 2048];
+                    for request in 0..32 {
+                        let offset = (worker * 509 + request * 197) % (source.len() - buffer.len());
+                        read_at(handle.as_ref().as_ref().unwrap(), offset as u64, &mut buffer).unwrap();
+                        assert_eq!(buffer, source[offset..offset + buffer.len()]);
+                    }
+                });
+            }
+        });
+    }
+}
+
+#[test]
+fn split_requests_share_validation_only_within_a_record_and_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("split.ttpf");
+    std::fs::write(&file, [4; 128]).unwrap();
+    let root = wide(dir.path());
+    let path = wide(&file);
+    let archive = file_identity_under(&root, &path);
+    let archives = Archives::new(root, 4);
+    let read = ListedRead { path, id: ReadId { archive, ..id(0, 32) } };
+    let mut reads = vec![read; 8];
+    let handles = archives.for_record(1, &reads).unwrap();
+    assert!(handles.iter().all(|file| Arc::ptr_eq(file, &handles[0])));
+    reads[7].id.archive ^= 1;
+    assert_eq!(archives.for_record(1, &reads).err(), Some(ARCHIVE_CHANGED));
+    reads[7].id.archive = archive;
+    std::fs::write(file, [9; 64]).unwrap();
+    assert_eq!(archives.for_record(1, &reads).err(), Some(ARCHIVE_CHANGED));
+    assert_eq!(archives.for_record(2, &reads).err(), Some(ARCHIVE_CHANGED));
 }

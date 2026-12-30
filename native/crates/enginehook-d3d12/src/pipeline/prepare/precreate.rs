@@ -258,6 +258,9 @@ pub(in crate::pipeline) fn start(
                 tracing::warn!(%error, "pipeline: mark of the last preparation not removed");
             }
         }
+        // Look before filtering. Masked entries and a limited pass are not
+        // evidence that a first installation had no recipes.
+        let no_recipes = roots_only(&listed);
         let records = kind.of(limited(super::super::variant::interface::without_masked(listed), limit));
         // The generation is in the application's name, which AGS alone gives.
         if kind == Kind::Whole
@@ -313,8 +316,7 @@ pub(in crate::pipeline) fn start(
         if kind == Kind::Whole {
             note_missing(&report);
         }
-        let ended = Ended { lost: report.lost, unmade: &report.unmade };
-        match unmade::end(mark.path(), &kind, &ended, || mark.finish()) {
+        match finish_walk(mark, &kind, no_recipes, &report) {
             Ok(Some(left)) if left > 0 => {
                 tracing::warn!(pipelines = left, "pipeline: the driver had no room for these, asked twice; the next launch asks for them again");
             }
@@ -324,6 +326,27 @@ pub(in crate::pipeline) fn start(
         report
     })
 }
+
+fn roots_only(records: &[Record]) -> bool {
+    records.iter().all(|record| matches!(record, Record::Root(_)))
+}
+
+fn finish_walk(mark: &Mark, kind: &Kind, no_recipes: bool, report: &Report) -> std::io::Result<Option<usize>> {
+    let ended = Ended { lost: report.lost, unmade: &report.unmade };
+    unmade::end(mark.path(), kind, &ended, || {
+        if no_recipes && report.listed == 0 && report.derived == 0 && report.unmade.is_empty() {
+            mark.finish_empty()?;
+            tracing::info!("pipeline: no pipeline recipes yet. Play records them for future preparation.");
+            Ok(())
+        } else {
+            mark.finish()
+        }
+    })
+}
+
+#[cfg(test)]
+#[path = "precreate/finish_tests.rs"]
+mod finish_tests;
 
 /// What the walk goes over: just the pipelines the last one could not make, when
 /// the rest is prepared.

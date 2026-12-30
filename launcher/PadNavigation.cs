@@ -105,7 +105,7 @@ namespace Vint.Launcher
                 return;
             }
             if (Busy || Settings == null) return;
-            if (FullWorking && action.HasFlag(Pad.Start)) return;
+            if (Preparing && action.HasFlag(Pad.Start)) return;
             if ((action & Pad.Start) != 0) { usingPad = true; try { Play(); } finally { usingPad = false; } return; }
             if ((action & Pad.Search) != 0) { TypeWithPad(Search); return; }
             if ((action & (Pad.Prev | Pad.Next)) != 0)
@@ -113,11 +113,11 @@ namespace Vint.Launcher
                 int count = tabs.Count;
                 Navigate((Section)(((int)(Current == Section.Search ? previous : Current) +
                     (action.HasFlag(Pad.Next) ? 1 : -1) + count) % count));
-                if (!FullWorking) ContentStack.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+                if (!Preparing) ContentStack.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
                 else tabs[Current].Focus();
                 return;
             }
-            if (FullWorking && (action & (Pad.Up | Pad.Down)) != 0)
+            if (Preparing && (action & (Pad.Up | Pad.Down)) != 0)
             {
                 if (action.HasFlag(Pad.Down)) Scroll.PageDown();
                 else Scroll.PageUp();
@@ -127,7 +127,7 @@ namespace Vint.Launcher
 
             if (focus == null || !focus.IsVisible || !focus.IsEnabled || !IsKeyboardFocusWithin)
             {
-                if (FullPage || FullWorking) FocusSetupAction();
+                if (FullPage || Preparing) FocusSetupAction();
                 else ContentStack.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
                 return;
             }

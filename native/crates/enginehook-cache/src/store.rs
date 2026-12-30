@@ -95,6 +95,10 @@ pub const CHUNK: usize = 16 << 20;
 pub const CHECKPOINT_BYTES: u64 = 4 << 30;
 pub const CHECKPOINT_EVERY: Duration = Duration::from_secs(120);
 const PUBLISH_DELAY: Duration = Duration::from_millis(25);
+/// VINT, 2026-12-30. A selective CPU marker occupies one payload byte but
+/// still needs a whole entry and key. Bound pending metadata as well as
+/// payload bytes, even when producers keep the queue busy.
+const MAX_STAGED_ENTRIES: usize = 32 * 1024;
 
 struct Put {
     key: Key,
@@ -488,7 +492,7 @@ impl AssetStore {
             owing: damaged != 0,
             checkpoint_failing: false,
         };
-        let handle = std::thread::spawn(move || state.run(rx));
+        let handle = std::thread::spawn(move || state.run(rx, CHECKPOINT_EVERY));
         let store = Self { dir, data_path, shared, data: Some(file), tx: Some(tx), handle: Some(handle), _lock: Some(lock) };
         if old_layout(&store.dir) {
             store.migrate(&|e| on(Opening::Migrate(e)))?;
@@ -738,7 +742,7 @@ impl Writer {
         self.staged_keys.insert(p.key);
         count!(STORE_WRITE);
         count!(STORE_WRITE_BYTES, p.stored.len());
-        if self.buf.len() >= self.pace.chunk {
+        if self.buf.len() >= self.pace.chunk || self.staged.len() >= MAX_STAGED_ENTRIES {
             self.write_out();
         }
     }
@@ -849,7 +853,7 @@ impl Writer {
         self.spot.set_ranges(crate::table::places(image).collect(), self.pace.range);
     }
 
-    fn run(mut self, rx: Receiver<Msg>) {
+    fn run(mut self, rx: Receiver<Msg>, checkpoint_every: Duration) {
         loop {
             let wait = if self.staged.is_empty() { Duration::from_secs(1) } else { PUBLISH_DELAY };
             match rx.recv_timeout(wait) {
@@ -878,7 +882,10 @@ impl Writer {
                     return;
                 }
             }
-            if self.dirty && (self.since_checkpoint >= self.pace.checkpoint || self.last_checkpoint.elapsed() >= CHECKPOINT_EVERY) {
+            // A continuous stream of tiny entries may never idle or reach a
+            // full chunk before the deadline. The manifest drains them first.
+            let pending = self.dirty || !self.buf.is_empty();
+            if pending && (self.since_checkpoint >= self.pace.checkpoint || self.last_checkpoint.elapsed() >= checkpoint_every) {
                 #[cfg(test)]
                 self.shared.checkpoints_tried.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 match self.manifest(false) {

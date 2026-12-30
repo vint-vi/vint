@@ -172,7 +172,7 @@ class Build(unittest.TestCase):
                     release.build(args)
                 git.assert_not_called()
 
-    def build(self, folder, profile=None, content=b"clean"):
+    def build(self, folder, profile=None, content=b"clean", runtime=None):
         output, steps = folder/"release", []
 
         read = Path.read_text
@@ -190,8 +190,17 @@ class Build(unittest.TestCase):
                                stamp=lambda *a: None, check_stamp=lambda *a: None, step=step), patch("builtins.print"), \
                 patch.object(Path, "read_text", builder):
             release.build(SimpleNamespace(version=VERSION, checks_only=False, output=output, profile=profile,
-                                          generated_profile=not profile))
+                                          generated_profile=not profile, runtime=runtime))
+        self.assertEqual("Pinned runtime" in dict(steps), runtime is None)
+        if runtime:
+            args = dict(steps)["Package"]
+            self.assertEqual(args[args.index("--runtime")+1],runtime)
         return output, dict(steps)["PGO runner"]
+
+    def test_local_runtime_goes_to_the_same_packager_without_network(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.build(Path(tmp), runtime=Path(tmp)/"local")
+
 
     def test_passes_the_recorded_profile_and_records_only_its_digest(self):
         with tempfile.TemporaryDirectory(prefix="profile tests ") as tmp:

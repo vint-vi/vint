@@ -20,6 +20,7 @@ import uuid
 from zipfile import ZipFile
 
 import package_vint
+from package_vint import local_paths
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVER = "https://git.gtahub.st/"
@@ -179,19 +180,6 @@ def generated_cache():
     return base/"vint"/"build"/("release-" + digest(str(ROOT).lower().encode())[:12])
 
 
-def local_paths(data, folders):
-    """Private folders that appear in data, with either slash and in UTF-16 text."""
-    data = data.lower()
-    views = [data, data.replace(b"\0", b"")]
-    found = []
-    for label, folder in folders.items():
-        plain = str(folder).lower()
-        forms = {plain, plain.replace("\\", "/"), plain.replace("\\", "\\\\")}
-        if any(form.encode() in view for form in forms for view in views):
-            found.append(label)
-    return found
-
-
 def check_private(archive, folders):
     """Stop before a release that names a folder on this PC. The runner asset is the ZIP's own copy."""
     found = []
@@ -238,8 +226,12 @@ def build(args):
         exe = ROOT/"target/release/vint.exe"
         check_stamp(stamp(exe, env), args.version)
         step("Runner starts", exe, "--help", env=env, capture=True)
-        step("Pinned runtime", sys.executable, "-B", "tools/fetch_runtime.py", "--output", tmp/"bin", env=env)
-        step("Package", sys.executable, "-B", "tools/package_vint.py", "--runtime", tmp/"bin", "--output",
+        # package_vint checks the pinned hashes for both sources.
+        runtime = args.runtime
+        if runtime is None:
+            runtime = tmp/"bin"
+            step("Pinned runtime", sys.executable, "-B", "tools/fetch_runtime.py", "--output", runtime, env=env)
+        step("Package", sys.executable, "-B", "tools/package_vint.py", "--runtime", runtime, "--output",
              output, "--version", args.version, "--release-assets", env=env)
     if git("status", "--porcelain") or git("rev-parse", "HEAD") != commit:
         raise ValueError("the checkout changed during the build. Do not publish these files")
@@ -386,6 +378,7 @@ def main():
     b = actions.add_parser("build", help="test this checkout and write the release files")
     b.add_argument("--checks-only", action="store_true", help="stop after the tests")
     b.add_argument("--profile", type=Path, help="private recorded profile named SHA256.profdata")
+    b.add_argument("--runtime", type=Path, help="use an existing runtime directory verified by the packager")
     b.add_argument("--generated-profile", action="store_true", help="train on the generated offline workload")
     p = actions.add_parser("publish", help="upload release files with the token in VINT_RELEASE_TOKEN_FILE")
     p.add_argument("--notes", type=Path, help="Markdown file with changes and known issues for the release page")

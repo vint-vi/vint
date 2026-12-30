@@ -1,6 +1,8 @@
 """Build a local Windows release ZIP from a Vint release build and a trusted runtime bin.
 
-The launcher consumes bin/fsr. Never copy an entire installed directory into a release.
+Use --runtime for the regular package or --native-runtime for the matching
+optional EngineHook add-on. Supply matching source with any binary release.
+Never copy an entire installed directory into a release.
 """
 import argparse
 from datetime import datetime
@@ -42,6 +44,23 @@ RUNTIME = {
     'SDL3.dll': '66844f10251cc1c10619ed5d8e4e3224f564900ee6d69ba87d63de782addae40',
     'D3D12/D3D12Core.dll': '156098a8827828f378fc62d1a148b44cd062429e7dec14f109540f7b5b2048df',
     'D3D12/d3d12SDKLayers.dll': 'c88965578df1e99c12beb178c77aee0c0359c85f0f50e506cb08afe12ec10cdd',
+}
+# The plain D3D12 native build stages its own libraries beside vint-native.exe.
+# Keep this list in step with native/crates/enginehook-d3d12/build_vendor.rs.
+# No debug layers, compiler, AGS, profiles, plugins or converted game data.
+NATIVE_RUNTIME = {
+    'D3D12/D3D12Core.dll': RUNTIME['D3D12/D3D12Core.dll'],
+    'licenses/D3D12/LICENSE.txt': VENDORED['bin/licenses/DirectX-1.621.0.txt'],
+    'dstorage.dll': '7f8d110fff4aaba15ba50135daf0584faa098942dc24f5853abfc66bd617e19d',
+    'dstoragecore.dll': '7a5d3c9b5dee9ac9ac10af6761f5bb46b498f57c45b87bfa50aaf95210490cd8',
+    'licenses/DirectStorage/LICENSE.txt': 'bb689acff3c600d66216dab91dfcec34016cb0b7dffd7a19bd8b761df7932803',
+    'licenses/DirectStorage/NOTICES.txt': 'f4fa68f4ac01bc7ec29c589fb819225f0c360f710ee53d6066c356f2b18cdd90',
+    'amd_fidelityfx_loader_dx12.dll': RUNTIME['fsr/amd_fidelityfx_loader_dx12.dll'],
+    'amd_fidelityfx_upscaler_dx12.dll': RUNTIME['fsr/amd_fidelityfx_upscaler_dx12.dll'],
+    'amd_fidelityfx_framegeneration_dx12.dll': RUNTIME['fsr/amd_fidelityfx_framegeneration_dx12.dll'],
+    'amd_fidelityfx_denoiser_dx12.dll': VENDORED['bin/' + DENOISER],
+    'licenses/FidelityFX/license.md': VENDORED['bin/fsr/FidelityFX-SDK-LICENSE.md'],
+    'licenses/FidelityFX/3rdpartynotice.md': VENDORED['bin/fsr/FidelityFX-SDK-3rdpartynotice.md'],
 }
 # Only VINT_D3D12_DEBUG loads the debug layer. Developers get it from fetch_runtime.py.
 NOT_PACKAGED = {'D3D12/d3d12SDKLayers.dll'}
@@ -98,6 +117,22 @@ def training_source(src):
     return out.getvalue()
 
 
+def shader_and_font_notices(src, prefix):
+    yield prefix + 'RenoDX.txt', read_file(src, 'shaders/renodx/LICENSE.txt')
+    yield prefix + 'Bebas-Neue-OFL.txt', read_file(
+        src, 'assets/fonts/bebas-neue/OFL.txt',
+        '72082f6cb4d04be2ecf7cc7d9e1e7d73787f0af8a5a278a47cade70c16b78341',
+    )
+    yield prefix + 'VINT-Figures-OFL.txt', read_file(
+        src, 'assets/fonts/vint-figures/OFL.txt',
+        'c676351bf8576b9aba743cd5eaa8c0e7ee0d51f805d720447b4df4ddb6a2e416',
+    )
+    yield prefix + 'Kumbh-Sans-OFL.txt', read_file(
+        src, 'assets/fonts/kumbh-sans/OFL.txt',
+        'b7057fc68425720a92830bbd18b39f070d784a4551de7b0b7e1ad3cc6747d3fc',
+    )
+
+
 def release_files(src, runtime):
     release = src / 'release'
     # AMD can discover providers in the executable directory as well as the loader folder.
@@ -118,19 +153,7 @@ def release_files(src, runtime):
     yield 'tools/play_profile.py', read_file(src, 'tools/play_profile.py')
     yield 'bin/vint.exe', read_file(src, 'target/release/vint.exe')
     yield 'vint-launcher.exe', read_file(src, 'target/release/vint-launcher.exe')
-    yield 'bin/licenses/RenoDX.txt', read_file(src, 'shaders/renodx/LICENSE.txt')
-    yield 'bin/licenses/Bebas-Neue-OFL.txt', read_file(
-        src, 'assets/fonts/bebas-neue/OFL.txt',
-        '72082f6cb4d04be2ecf7cc7d9e1e7d73787f0af8a5a278a47cade70c16b78341',
-    )
-    yield 'bin/licenses/VINT-Figures-OFL.txt', read_file(
-        src, 'assets/fonts/vint-figures/OFL.txt',
-        'c676351bf8576b9aba743cd5eaa8c0e7ee0d51f805d720447b4df4ddb6a2e416',
-    )
-    yield 'bin/licenses/Kumbh-Sans-OFL.txt', read_file(
-        src, 'assets/fonts/kumbh-sans/OFL.txt',
-        'b7057fc68425720a92830bbd18b39f070d784a4551de7b0b7e1ad3cc6747d3fc',
-    )
+    yield from shader_and_font_notices(src, 'bin/licenses/')
 
     # Mirror build.rs. Ignore stale compiled files with no corresponding source.
     shaders = src / 'shaders/replace'
@@ -187,6 +210,22 @@ def compress(files, date):
         return out.read_bytes()
 
 
+def check_zip(data, files):
+    # Check against the selected build inputs, not a manifest supplied by the archive.
+    with ZipFile(io.BytesIO(data)) as check:
+        if sorted(check.namelist()) != sorted(files):
+            raise ValueError('Unexpected archive entries')
+        for name, expected in files.items():
+            if check.getinfo(name).file_size != len(expected) or check.read(name) != expected:
+                raise ValueError(f'Corrupt archive entry: {name}')
+
+
+def checked_zip(files, date):
+    data = compress(files, date)
+    check_zip(data, files)
+    return data
+
+
 def write_release(files, training, output, version):
     """Write the full ZIP and the separate CPU training sources for the launcher's Train VINT."""
     date = release_date(version)
@@ -199,16 +238,8 @@ def write_release(files, training, output, version):
     # The launcher checks the sources against this line after a player adds them.
     listed = dict(checksums, **{TRAINING: hashlib.sha256(training).hexdigest()})
     files['SHA256SUMS.txt'] = ''.join(f'{digest}  {name}\n' for name, digest in sorted(listed.items())).encode()
-    checksums['SHA256SUMS.txt'] = hashlib.sha256(files['SHA256SUMS.txt']).hexdigest()
 
-    # Round-trip the archive before creating a release file.
-    data = compress(files, date)
-    with ZipFile(io.BytesIO(data)) as check:
-        if sorted(check.namelist()) != sorted(checksums):
-            raise ValueError('Unexpected archive entries')
-        for name, digest in checksums.items():
-            if hashlib.sha256(check.read(name)).hexdigest() != digest:
-                raise ValueError(f'Corrupt archive entry: {name}')
+    data = checked_zip(files, date)
     sources = io.BytesIO()
     with ZipFile(sources, 'w') as archive:
         archive.writestr(ZipInfo(TRAINING, date.timetuple()[:6]), training)
@@ -227,6 +258,81 @@ def package(src, runtime, output, version):
             raise ValueError('Duplicate release path')
         files[name] = data
     return write_release(files, training_source(src.resolve()), output, version)
+
+
+def local_paths(data, folders):
+    """Private folders that appear in data, with either slash and in UTF-16 text."""
+    data = data.lower()
+    views = [data, data.replace(b"\0", b"")]
+    found = []
+    for label, folder in folders.items():
+        plain = str(folder).lower()
+        forms = {plain, plain.replace("\\", "/"), plain.replace("\\", "\\\\")}
+        if any(form.encode() in view for form in forms for view in views):
+            found.append(label)
+    return found
+
+
+def native_files(src, runtime, version):
+    """An independent overlay. Even its version and manifest live under bin/native."""
+    release_date(version)
+    exe = read_file(runtime, 'vint-native.exe')
+    if (not exe.startswith(b'MZ') or b'--progress-json' not in exe or b'run/camera-bench' in exe
+            or (runtime / 'amd_ags_x64.dll').exists()):
+        raise ValueError('Use the plain D3D12 VINT native release build')
+    folders = {'checkout': src, 'home': Path.home(), 'build': runtime}
+    if local_paths(exe, folders):
+        raise ValueError('Local paths in vint-native.exe. Rebuild with tools/build_native.py --for-package')
+
+    root = 'bin/native/'
+    files = {root + 'vint-native.exe': exe, root + 'version.txt': (version + '\r\n').encode('ascii')}
+    for name, digest in NATIVE_RUNTIME.items():
+        files[root + name] = read_file(runtime, name, digest)
+    for name in ('LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.txt'):
+        staged = 'licenses/EngineHook/' + name
+        source = read_file(src / 'native', name)
+        if source != read_file(runtime, staged):
+            raise ValueError(f'Stale native notice: {name}')
+        files[root + staged] = source
+
+    licenses = root + 'licenses/'
+    files[licenses + 'EngineHook/UPSTREAM.md'] = read_file(src, 'native/UPSTREAM.md')
+    files[licenses + 'EngineHook/provenance.tsv'] = read_file(src, 'native/docs/provenance.tsv')
+    files[licenses + 'RenoDX-SOURCE.txt'] = read_file(src, 'shaders/renodx/SOURCE.txt')
+    files.update(shader_and_font_notices(src, licenses))
+    for name in ('VINT-OSD.txt', 'DirectX-1.621.0-distributable-files.txt'):
+        source = 'bin/licenses/' + name
+        files[licenses + name] = read_file(src / 'release', source, VENDORED[source])
+    files[root + 'SHA256SUMS.txt'] = ''.join(
+        f'{hashlib.sha256(data).hexdigest()}  {name}\n' for name, data in sorted(files.items())
+    ).encode('ascii')
+    return files
+
+
+def package_native(src, runtime, output, version, *, verify=False):
+    date = release_date(version)
+    dest = output / f'vint-v{version}-native.zip'
+    sums = dest.with_suffix('.zip.sha256')
+    if not verify and any(path.exists() or path.is_symlink() for path in (dest, sums)):
+        raise FileExistsError('Native archive or checksum already exists')
+    files = native_files(src.resolve(), runtime.resolve(), version)
+    if verify:
+        data = read_file(output.resolve(), dest.name)
+        check_zip(data, files)
+    else:
+        data = checked_zip(files, date)
+    if len(data) > MAX_UPLOAD:
+        raise ValueError('Native archive is too large for the release server')
+    digest = f'{hashlib.sha256(data).hexdigest()}  {dest.name}\n'.encode('ascii')
+    if verify:
+        if read_file(output.resolve(), sums.name) != digest:
+            raise ValueError('Native archive checksum mismatch')
+    else:
+        output.mkdir(parents=True, exist_ok=True)
+        for path, payload in ((dest, data), (sums, digest)):
+            with path.open('xb') as stream:
+                stream.write(payload)
+    return dest
 
 
 def release_assets(zip_path):
@@ -250,12 +356,22 @@ def release_assets(zip_path):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--runtime', type=Path, required=True, help='Approved bin directory containing fsr, D3D12 and SDL3')
+    runtime = parser.add_mutually_exclusive_group(required=True)
+    runtime.add_argument('--runtime', type=Path, help='Approved bin directory containing fsr, D3D12 and SDL3')
+    runtime.add_argument('--native-runtime', type=Path, help='Separate release directory from build_native.py --for-package')
+    parser.add_argument('--verify-native', action='store_true', help='Check the existing native ZIP against this build')
     parser.add_argument('--output', type=Path, required=True, help='Destination directory for a new archive')
     parser.add_argument('--version', required=True, help='Release number YYYY.MM.DD.N')
     parser.add_argument('--release-assets', action='store_true', help='Also export runner and SHA256SUMS.txt')
     args = parser.parse_args()
-    path = package(ROOT, args.runtime, args.output, args.version)
-    if args.release_assets:
-        release_assets(path)
+    if args.native_runtime:
+        if args.release_assets:
+            parser.error('--release-assets applies only to the regular runtime')
+        path = package_native(ROOT, args.native_runtime, args.output, args.version, verify=args.verify_native)
+    else:
+        if args.verify_native:
+            parser.error('--verify-native needs --native-runtime')
+        path = package(ROOT, args.runtime, args.output, args.version)
+        if args.release_assets:
+            release_assets(path)
     print(f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}')

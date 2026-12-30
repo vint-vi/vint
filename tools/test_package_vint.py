@@ -1,6 +1,7 @@
 """Offline checks for the Vint release layout. No device, network or DLL execution."""
 import hashlib
 import io
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -207,3 +208,106 @@ class Release(unittest.TestCase):
                 package, runner, self.out / 'vint-v2026.12.14.1-cpu-training.zip']])
         with self.assertRaises(FileExistsError):
             pack.release_assets(package)
+
+
+class NativeRelease(unittest.TestCase):
+    """Only fake executables and SDK bytes. No native build, installs or game data."""
+
+    def setUp(self):
+        storage = tempfile.TemporaryDirectory()
+        self.addCleanup(storage.cleanup)
+        base = Path(storage.name).resolve()
+        self.runtime = base / 'native target' / 'release'
+        self.exe = self.runtime / 'vint-native.exe'
+        self.version = '2026.12.30.1'
+        self.out = base / 'out'
+        write(self.exe, b'MZ fixture --progress-json')
+        for name in pack.NATIVE_RUNTIME:
+            write(self.runtime / name, name.encode())
+        for name in ('LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.txt'):
+            write(self.runtime / 'licenses/EngineHook' / name, (pack.ROOT / 'native' / name).read_bytes())
+
+    def build(self, *, verify=False):
+        pins = {name: hashlib.sha256(name.encode()).hexdigest() for name in pack.NATIVE_RUNTIME}
+        with patch.object(pack, 'NATIVE_RUNTIME', pins):
+            return pack.package_native(pack.ROOT, self.runtime, self.out, self.version, verify=verify)
+
+    def test_pins_match_the_native_build_manifest(self):
+        source = (pack.ROOT / 'native/crates/enginehook-d3d12/build_vendor.rs').read_text('utf-8')
+        beside = {name: digest for digest, name in re.findall(
+            r'"([a-f0-9]{64})",\s*Some\("([^"]+)"\)', source)}
+        for name in ('D3D12/d3d12SDKLayers.dll', 'amd_ags_x64.dll', 'licenses/AGS/LICENSE.txt'):
+            del beside[name]
+        self.assertEqual(pack.NATIVE_RUNTIME, beside)
+
+    def test_isolated_overlay_round_trip_with_its_own_notices_and_checksums(self):
+        for name in ('D3D12/d3d12SDKLayers.dll', 'dxcompiler.dll', 'vint-native.pdb', 'licenses/private.txt',
+                     'amd_fidelityfx_unapproved.dll', 'enginehook.toml', 'data/saves/story', 'cache/log.txt'):
+            write(self.runtime / name, b'private')
+        standard = ['SHA256SUMS.txt', 'vint-v2026.12.30.1.zip', 'vint-v2026.12.30.1-windows-x64.exe']
+        for name in standard:
+            write(self.out / name, b'standard')
+        result = self.build()
+        self.assertEqual(result.name, 'vint-v2026.12.30.1-native.zip')
+        self.assertEqual(self.build(verify=True), result)
+        with self.assertRaises(FileExistsError):
+            self.build()
+        for name in standard:
+            self.assertEqual((self.out / name).read_bytes(), b'standard')
+        digest = hashlib.sha256(result.read_bytes()).hexdigest()
+        self.assertEqual(result.with_suffix('.zip.sha256').read_bytes(), f'{digest}  {result.name}\n'.encode())
+        prefix = 'bin/native/'
+        with ZipFile(result) as archive:
+            names = archive.namelist()
+            self.assertTrue(all(name.startswith(prefix) for name in names))
+            self.assertEqual(len(names), len(set(n.lower() for n in names)))
+            self.assertEqual(archive.read(prefix + 'vint-native.exe'), self.exe.read_bytes())
+            self.assertEqual(archive.read(prefix + 'version.txt'), (self.version + '\r\n').encode('ascii'))
+            for name in pack.NATIVE_RUNTIME:
+                self.assertEqual(archive.read(prefix + name), name.encode())
+            for name in ('EngineHook/UPSTREAM.md', 'EngineHook/provenance.tsv', 'EngineHook/LICENSE',
+                         'EngineHook/NOTICE', 'EngineHook/THIRD-PARTY-NOTICES.txt', 'RenoDX.txt',
+                         'RenoDX-SOURCE.txt', 'Kumbh-Sans-OFL.txt', 'VINT-Figures-OFL.txt',
+                         'Bebas-Neue-OFL.txt', 'VINT-OSD.txt', 'DirectX-1.621.0-distributable-files.txt'):
+                self.assertIn(prefix + 'licenses/' + name, names)
+            self.assertNotIn(b'private', [archive.read(name) for name in names])
+            sums = prefix + 'SHA256SUMS.txt'
+            self.assertEqual(archive.read(sums).decode().splitlines(), [
+                f'{hashlib.sha256(archive.read(name)).hexdigest()}  {name}' for name in sorted(names) if name != sums])
+
+    def test_rejects_bad_sdk_stale_notice_and_wrong_binary_before_writing(self):
+        for name in ('dstoragecore.dll', 'licenses/FidelityFX/license.md', 'licenses/EngineHook/NOTICE',
+                     'amd_fidelityfx_framegeneration_dx12.dll', 'amd_fidelityfx_denoiser_dx12.dll'):
+            path = self.runtime / name
+            original = path.read_bytes()
+            with self.subTest(name=name):
+                path.write_bytes(b'stale')
+                with self.assertRaises(ValueError):
+                    self.build()
+                path.unlink()
+                with self.assertRaises(FileNotFoundError):
+                    self.build()
+                path.write_bytes(original)
+        write(self.runtime / 'amd_ags_x64.dll', b'wrong flavour')
+        with self.assertRaises(ValueError):
+            self.build()
+        (self.runtime / 'amd_ags_x64.dll').unlink()
+        for content in (b'MZ other', b'MZ --progress-json run/camera-bench',
+                        b'MZ --progress-json ' + str(Path.home()).encode('utf-16-le')):
+            self.exe.write_bytes(content)
+            with self.assertRaises(ValueError):
+                self.build()
+        self.assertFalse(self.out.exists())
+
+    def test_verification_does_not_trust_a_modified_zip_or_checksum(self):
+        result = self.build()
+        sums = result.with_suffix('.zip.sha256')
+        sums.write_bytes(b'wrong')
+        with self.assertRaisesRegex(ValueError, 'checksum'):
+            self.build(verify=True)
+        with ZipFile(result, 'a') as archive:
+            archive.writestr('bin/vint.exe', b'wrong location')
+        digest = hashlib.sha256(result.read_bytes()).hexdigest()
+        sums.write_bytes(f'{digest}  {result.name}\n'.encode())
+        with self.assertRaisesRegex(ValueError, 'entries'):
+            self.build(verify=True)

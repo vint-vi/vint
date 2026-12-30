@@ -47,6 +47,22 @@ class NativeBuildTests(unittest.TestCase):
                 self.assertEqual(os.environ["CARGO_TARGET_DIR"], str(shared))
 
     @patch("build_native.subprocess.run")
+    @patch("build_native.subprocess.check_output", return_value="rustc 1.100.1 (test)")
+    @patch("build_native.shutil.which", return_value=None)
+    def test_package_build_remaps_paths_and_keeps_native_cpu_flags(self, which, output, run):
+        target = (build_native.NATIVE.parent.parent / "separate native target").resolve()
+        with patch.dict(os.environ, {"VINT_NATIVE_TARGET_DIR": str(target), "RUSTFLAGS": "untrusted"}):
+            build_native.build(for_package=True)
+        env = run.call_args.kwargs["env"]
+        self.assertNotIn("RUSTFLAGS", env)
+        flags = env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
+        self.assertEqual(flags[:2], ["-C", "target-cpu=x86-64-v3"])
+        for old, new in ((target, "/build"), (build_native.NATIVE.parent, "/vint"), (Path.home(), "/builder")):
+            self.assertIn(f"--remap-path-prefix={old}={new}", flags)
+        self.assertEqual(env["CARGO_PROFILE_RELEASE_DEBUG"], "0")
+        self.assertEqual(env["CARGO_NET_OFFLINE"], "true")
+
+    @patch("build_native.subprocess.run")
     def test_refuses_the_vint_target_even_as_an_explicit_override(self, run):
         shared = build_native.NATIVE.parent / "target"
         with patch.dict(os.environ, {"VINT_NATIVE_TARGET_DIR": str(shared)}):

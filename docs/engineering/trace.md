@@ -2,9 +2,9 @@
 id: "trace"
 title: "Tracing streaming and pipeline creation across a title frame"
 kind: "runbook"
-revision: "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a"
+revision: "80db28ad7160decbbc52b2cce19f010408952912b48d2e83616f63b536e6ba08"
 tags: ["streaming","dstorage","trace","pipeline","queue","freeze","bench","driving"]
-symbols: ["VINT_STREAM_TRACE","VINT_DRIVE_BENCH","VINT_DRIVE_MANUAL","VINT_HOUSE_WALK","track_walk","trace_pipeline","texture_send"]
+symbols: ["VINT_STREAM_TRACE","VINT_DRIVE_BENCH","VINT_DRIVE_MANUAL","VINT_FREECAM","VINT_HOUSE_WALK","track_walk","trace_pipeline","texture_send"]
 ---
 
 # Tracing streaming and pipeline creation across a title frame
@@ -66,3 +66,13 @@ The [descriptor comparison](descriptors.md) adds `desc_registry` for elapsed tim
 ## Current comparison route
 
 Use [the indoor route](walking.md) for routine profiling. Flight tools remain for historical analysis and separately requested streaming investigations. The GPU and producer readers use the validated indoor start, turn and return. A mixed trace is invalid. Record the separate diagnostic flags for CPU calls, producer timing, recording detail, copy timestamps, render audit, uploads and streaming. Never compare its FPS with a clean control as an optimisation.
+
+## Matched free-camera flight
+
+Use the [EngineHook 3.2.0 camera port](../../crates/vint-hle/src/freecam.rs) to compare route 1 across renderers. It starts in the city with the opening scripts suppressed. The player follows the camera at 15:00 in clear weather. Traffic and pedestrians can differ across flights.
+
+Build with `cargo build --locked --release -p vint --features bench --target-dir target/bench`. The [installer](../../apps/vint/src/run.rs#L249) is absent from ordinary builds. Set `VINT_FREECAM` only on the bench child, to a fresh absolute folder outside all checkouts. Leave `VINT_DRIVE_BENCH` unset. Give the process its own working directory, `VINT_DATA_DIR` with settings only and a separate warmed `VINT_CACHE_DIR`. The camera does not isolate saves. Disable mods and frame generation. For clean runs use `VINT_FRAME_CSV=1`, `VINT_PERF_LOG=1` and `VINT_CARD_CLOCK=1` with detailed timers off. Collect pictures and [GPU profiles](gpupasses.md) in separate flights.
+
+The [flight](../../crates/vint-hle/src/freecam/flight.rs) settles for 10 seconds, flies the route for 60, returns for 5 and repeats it for 60. Wait for `done.txt`, allow the logs to flush and close the child normally. For GPU profiles allow at least seven seconds of post-roll. Require `measured ended, spoiled None` and inspect file waits, driver compilation, dropped work and timing coverage. A pause or more than 30 [presents](../../crates/vint-gpu/src/queue.rs#L999) between script updates spoils the measurement. A failed flight also writes a completion marker.
+
+In `freecam.txt` take the Unix seconds at `next part Measured` and `measured ended`. Use frame rows whose `unix_us` falls after the first marker through the last. The `measured started` line follows the first measured update. Check the actual FSR dispatch sizes and effective graphics settings in each log. A named console profile alone does not establish equal picture quality. Keep these results separate from the driving and indoor routes.

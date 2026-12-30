@@ -2660,7 +2660,7 @@
         "crates/vint-hle/src/settings.rs#L488": "(Target::FsrVersion, version @ (\"3.1\" | \"4.1\")) => return format!(\"FSR {version}\"),",
         "crates/vint-hle/src/settings/menu.rs#L1607": "fn show(s: &mut State) {",
         "crates/vint-hle/src/settings.rs#L426": "// The default leaves frame generation as the launcher started it (its own switches).",
-        "crates/vint-gpu/src/queue.rs#L1049": "crate::picture::frame_boundary(frame);",
+        "crates/vint-gpu/src/queue.rs#L1055": "crate::picture::frame_boundary(frame);",
         "crates/vint-gpu/src/picture.rs": "",
         "crates/vint-gpu/src/ray_regeneration.rs": "",
         "crates/vint-gpu/src/pipeline/make.rs": "",
@@ -3429,7 +3429,7 @@
         "crates/vint-gpu/src/host.rs#L11149": "};",
         "crates/vint-gpu/src/frame.rs#L84": "pub(crate) extern \"system\" fn set_interval(",
         "crates/vint-gpu/src/frame.rs#L329": "}",
-        "crates/vint-gpu/src/queue.rs#L1008": "extern \"system\" fn present(",
+        "crates/vint-gpu/src/queue.rs#L1014": "extern \"system\" fn present(",
         "crates/vint-gpu/src/host.rs#L17367": "stage_sub(s_bld {:.1} s_wrk {:.1} misc {:.1}) | \\",
         "crates/vint-hle/src/modules/dstorage.rs#L650": "fn workers() -> usize {",
         "crates/vint-hle/src/modules/dstorage.rs#L1658": "fn unpack(",
@@ -3769,7 +3769,7 @@
       "id": "trace",
       "title": "Tracing streaming and pipeline creation across a title frame",
       "kind": "runbook",
-      "revision": "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a",
+      "revision": "80db28ad7160decbbc52b2cce19f010408952912b48d2e83616f63b536e6ba08",
       "tags": [
         "streaming",
         "dstorage",
@@ -3784,6 +3784,7 @@
         "VINT_STREAM_TRACE",
         "VINT_DRIVE_BENCH",
         "VINT_DRIVE_MANUAL",
+        "VINT_FREECAM",
         "VINT_HOUSE_WALK",
         "track_walk",
         "trace_pipeline",
@@ -3795,11 +3796,14 @@
         "Interpreting the event file",
         "Texture submission breakdown",
         "Texture cleanup and retained memory",
-        "Current comparison route"
+        "Current comparison route",
+        "Matched free-camera flight"
       ],
       "switches": [
+        "VINT_CACHE_DIR",
         "VINT_CARD_CLOCK",
         "VINT_CARD_TIMES",
+        "VINT_DATA_DIR",
         "VINT_DRIVE_BENCH",
         "VINT_DRIVE_DIR",
         "VINT_DRIVE_DONE",
@@ -3812,6 +3816,7 @@
         "VINT_DRIVE_TAPS",
         "VINT_DRIVE_UP",
         "VINT_FRAME_CSV",
+        "VINT_FREECAM",
         "VINT_HOUSE_WALK",
         "VINT_PERF_LOG",
         "VINT_STREAM_TRACE"
@@ -3822,7 +3827,8 @@
         "flight",
         "tuning",
         "descriptors",
-        "adaptive"
+        "adaptive",
+        "gpupasses"
       ],
       "sources": {
         "crates/vint-gpu/src/streamtrace.rs#L23": "fn start() -> Option<mpsc::SyncSender<Event>> {",
@@ -3871,7 +3877,11 @@
         "crates/vint-gpu/src/streamtrace.rs#L142": "pub(crate) fn descriptors(number: u64) -> Option<DescriptorBatch> {",
         "crates/vint-gpu/src/descriptor/host.rs#L1927": "let desc = D3D12_UNORDERED_ACCESS_VIEW_DESC {",
         "crates/vint-gpu/src/descriptor/host.rs#L2262": "// is not asked.)",
-        "crates/vint-gpu/src/mips.rs#L2903": "self.measured.emit(frame, f, self.limit, self.kept_bytes);"
+        "crates/vint-gpu/src/mips.rs#L2903": "self.measured.emit(frame, f, self.limit, self.kept_bytes);",
+        "crates/vint-hle/src/freecam.rs": "",
+        "apps/vint/src/run.rs#L249": "unsafe { vint_hle::freecam::install(&hash, image.base()) }.map_err(anyhow::Error::msg)?;",
+        "crates/vint-hle/src/freecam/flight.rs": "",
+        "crates/vint-gpu/src/queue.rs#L999": "pub fn benchmark_presents() -> u64 {"
       }
     },
     {

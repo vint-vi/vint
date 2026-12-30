@@ -244,6 +244,9 @@ pub fn run(args: &RunArgs) -> Result<()> {
     // The moving benchmark (`VINT_DRIVE_BENCH=1`; unset: nothing installed or started).
     // SAFETY: the image is mapped at its base and no title code runs yet.
     unsafe { vint_hle::benchfly::install(image.base()) };
+    #[cfg(feature = "bench")]
+    // SAFETY: the image is mapped and no title code runs yet.
+    unsafe { vint_hle::freecam::install(&hash, image.base()) }.map_err(anyhow::Error::msg)?;
     upscaler(&hash, &image)?;
     crate::hooks::view_pool_free(&hash, image.base());
     crate::hooks::stream_band_choice(&hash, image.base());

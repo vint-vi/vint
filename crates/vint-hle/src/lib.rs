@@ -31,6 +31,8 @@ macro_rules! assert_layout {
 /// `VINT_DRIVE_BENCH=1`: the unattended teleport + noclip benchmark route (off by default).
 pub mod benchfly;
 pub mod firstperson;
+#[cfg(feature = "bench")]
+pub mod freecam;
 mod host;
 pub mod iconswap;
 pub mod joinwake;

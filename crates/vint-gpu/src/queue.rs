@@ -994,6 +994,12 @@ pub fn on_present(hook: fn()) {
     let _ = ON_PRESENT.set(hook);
 }
 
+/// Count actual presents between benchmark camera updates to detect stalls.
+#[cfg(feature = "bench")]
+pub fn benchmark_presents() -> u64 {
+    presented()
+}
+
 /// Frames presented so far ([`FRAMES`]).
 pub(crate) fn presented() -> u64 {
     FRAMES.load(Ordering::Relaxed)

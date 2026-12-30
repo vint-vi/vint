@@ -115,7 +115,8 @@ pub(super) fn build(browse: &Browse, s: &mut Scene, area: Rect) {
         Folder::Data => words::browse_title_data(),
         Folder::Cache => words::browse_title_cache(),
     };
-    s.text(Rect::new(area.x, area.y, area.w, 36), title, HEAD, Fit::Left, p::TEXT);
+    // VINT, 2026-12-30. Use the shared high-DPI heading height.
+    s.text(Rect::new(area.x, area.y, area.w, super::scene::HEAD_HEIGHT), title, HEAD, Fit::Left, p::TEXT);
     let here = browse.at.as_ref().map_or_else(|| words::browse_drives().to_owned(), |at| at.display().to_string());
     s.text(Rect::new(area.x, area.y + 42, area.w, 22), here, BODY, Fit::Path, p::DIM);
     let foot = area.bottom() - 44;

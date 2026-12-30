@@ -1,0 +1,14 @@
+# EngineHook 3.2.0
+
+VINT imported EngineHook on 2026-12-30. Commit `420ce78` contains the unmodified source. Its `native/` tree has 2,598 files.
+
+| Source identity | Value |
+|---|---|
+| ZIP | `EngineHook-main.zip` |
+| SHA-256 | `13361eee58737be25f8d59701327602857c8bf3563a745f77af29830d630144d` |
+| Archive commit comment | `ff14144ae74740e0b66f99b34e160cd39e8e7a1f` |
+| Imported tree (Git SHA-256) | `6502c3986ee34d2537fba6939f17dbaa341e56888a298430809a425caac0793b` |
+
+VINT changed the executable name, binary tests, offline SDK handling, repository path checks and nested Git checks on 2026-12-30. The preparation page allows two lines at 192 DPI, the native headings fit 288 DPI and the Windows folder test checks case aliases. The Cargo packages retain their upstream names. Compare with `git diff 420ce78 -- native` from the VINT root. Upstream documentation describing `enginehook.exe` refers to `vint-native.exe` here. See the [VINT build guide](../docs/engineering/runtime.md#separate-enginehook-build).
+
+Keep [LICENSE](LICENSE), [NOTICE](NOTICE), [third-party notices](THIRD-PARTY-NOTICES.txt) and [file provenance](docs/provenance.tsv) with this source. The two stuck-weather files identified in NOTICE are GPL version 3 only. Distribute a build containing those files under GPL version 3 and preserve the existing per-file notices. Supply complete matching source with any binary release. SDK files are separate and subject to their own redistribution terms. No SDK files or play data are part of this import.

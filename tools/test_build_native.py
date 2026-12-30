@@ -1,0 +1,41 @@
+"""Check the independent build without installing toolchains or touching the title."""
+import os
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+import build_native
+
+
+class NativeBuildTests(unittest.TestCase):
+    @patch("build_native.subprocess.run")
+    @patch("build_native.subprocess.check_output")
+    @patch("build_native.shutil.which", return_value="rustup")
+    def test_uses_native_workspace_pinned_compiler_and_config(self, which, output, run):
+        cargo = Path("toolchain/bin/cargo.exe")
+        output.side_effect = [str(cargo) + "\n", "rustc 1.100.1 (test)"]
+        run.return_value.returncode = 17
+        with patch.dict(os.environ, {"RUSTFLAGS": "other", "CARGO_ENCODED_RUSTFLAGS": "other"}):
+            self.assertEqual(build_native.build(), 17)
+            self.assertEqual(os.environ["RUSTFLAGS"], "other")
+        self.assertEqual(output.call_args_list[0].args[0], ["rustup", "which", "--toolchain", "1.100.1", "cargo"])
+        cmd, options = run.call_args.args[0], run.call_args.kwargs
+        self.assertEqual(cmd, [str(cargo), "build", "--release", "--offline", "--locked", "--bin", "vint-native"])
+        self.assertEqual(options["cwd"], Path(__file__).resolve().parents[1] / "native")
+        env = options["env"]
+        self.assertNotIn("RUSTFLAGS", env)
+        self.assertNotIn("CARGO_ENCODED_RUSTFLAGS", env)
+        self.assertEqual(env["RUSTC"], str(cargo.with_name("rustc.exe")))
+        self.assertEqual(env["CARGO_NET_OFFLINE"], "true")
+
+    @patch("build_native.subprocess.run")
+    @patch("build_native.subprocess.check_output", return_value="rustc 1.100.0 (test)")
+    @patch("build_native.shutil.which", return_value=None)
+    def test_refuses_wrong_standalone_toolchain(self, which, output, run):
+        with self.assertRaisesRegex(RuntimeError, "native requires Rust"):
+            build_native.build()
+        run.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

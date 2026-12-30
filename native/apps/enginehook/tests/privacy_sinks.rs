@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Exercise the renamed binary.
 //! Every place text leaves the process, sent known fake personal values.
 //!
 //! The values are made up, and each test runs a child process whose
@@ -249,7 +250,7 @@ fn the_names_the_system_tells() {
     // `user=` and `computer=`: replaced there even if it is an ordinary word.
     // The argument is one too many, so the program repeats it in its error.
     let extra = format!("user={user} computer={computer} end");
-    let mut command = with_fake_machine(Command::new(env!("CARGO_BIN_EXE_enginehook")), &place);
+    let mut command = with_fake_machine(Command::new(env!("CARGO_BIN_EXE_vint-native")), &place);
     let out = command.args(["play", "a.exe", &extra]).stdin(std::process::Stdio::null()).output().unwrap();
     let text = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned();
     assert!(text.contains("user=<user> computer=<pc> end"), "a name the system tells is not replaced");
@@ -273,7 +274,7 @@ fn the_program() {
     // Where the test's program is, a cargo folder, it wants one named.
     let data = place.home.join("Giochi di Zelmira").join("data");
     for (args, says) in runs {
-        let mut command = with_fake_machine(Command::new(env!("CARGO_BIN_EXE_enginehook")), &place);
+        let mut command = with_fake_machine(Command::new(env!("CARGO_BIN_EXE_vint-native")), &place);
         let out = command.env("ENGINEHOOK_HOME", &data).args(args).stdin(std::process::Stdio::null()).output().unwrap();
         assert_clean(says, &out.stdout);
         assert_clean(says, &out.stderr);

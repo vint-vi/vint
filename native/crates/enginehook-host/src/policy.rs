@@ -1,7 +1,12 @@
+//! Modified by VINT on 2026-12-30 to protect both checkouts when EngineHook
+//! is nested under VINT, including output paths that cross directory links.
+
 use std::ffi::OsStr;
+use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 pub const ROOT_MARKER: &str = ".enginehook-root";
+const REPO_MARKERS: [&str; 2] = [ROOT_MARKER, ".vint-root"];
 
 #[cfg(test)]
 fn compiled_workspace_root() -> PathBuf {
@@ -11,7 +16,7 @@ fn compiled_workspace_root() -> PathBuf {
 #[derive(Debug, thiserror::Error)]
 pub enum PolicyError {
     #[error(
-        "refusing to use {path} for game-derived data: it is inside the EngineHook source tree \
+        "refusing to use {path} for game-derived data: it is inside a source tree \
          ({root}). Keep game files, caches and outputs outside the repository \
          (see docs/asset-policy.md)"
     )]
@@ -23,16 +28,41 @@ pub enum PolicyError {
     },
 }
 
+/// Like VINT's output policy, check both names of the deepest existing
+/// ancestor. A link can lead out of a checkout as well as into one.
 pub fn ensure_outside_repo(path: &Path) -> Result<(), PolicyError> {
-    let resolved = resolve(path)?;
-
-    for ancestor in resolved.ancestors() {
-        if ancestor.join(ROOT_MARKER).is_file() {
-            return Err(PolicyError::InsideRepo {
-                path: path.to_path_buf(),
-                root: ancestor.to_path_buf(),
-            });
+    let io = |source| PolicyError::Io { path: path.to_path_buf(), source };
+    let absolute = std::path::absolute(path).map_err(io)?;
+    let mut existing = absolute.as_path();
+    // Only missing children may be skipped. A dangling link is itself an
+    // existing entry whose destination must resolve before any write.
+    while let Err(error) = existing.symlink_metadata() {
+        if error.kind() != ErrorKind::NotFound || existing.file_name().is_none() {
+            return Err(io(error));
         }
+        existing = existing.parent().ok_or_else(|| io(error))?;
+    }
+    let entered = normalize(existing);
+    let resolved = existing.canonicalize().map_err(io)?;
+    let check = |dir: &Path| {
+        for root in dir.ancestors() {
+            for marker in REPO_MARKERS {
+                match root.join(marker).metadata() {
+                    Ok(meta) if meta.is_file() => {
+                        return Err(PolicyError::InsideRepo { path: path.to_path_buf(), root: root.to_path_buf() });
+                    }
+                    Err(error) if !matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                        return Err(io(error));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    };
+    check(&entered)?;
+    if resolved != entered {
+        check(&resolved)?;
     }
     Ok(())
 }
@@ -72,7 +102,7 @@ pub fn play_folder(program: &Path) -> PathBuf {
     let program = std::path::absolute(program).unwrap_or_else(|_| program.to_path_buf());
     let mut folder = program.clone();
     for above in program.ancestors() {
-        if made_by_cargo(above) || above.join(ROOT_MARKER).is_file() {
+        if made_by_cargo(above) || REPO_MARKERS.iter().any(|marker| above.join(marker).is_file()) {
             folder = above.with_file_name(crate::layout::PLAY);
         }
     }
@@ -184,6 +214,68 @@ mod tests {
         assert_eq!(play_folder(&release), tmp.path().join("source/EngineHook-play"), "a target folder elsewhere");
         std::fs::write(tmp.path().join("source").join(ROOT_MARKER), "").unwrap();
         assert_eq!(play_folder(&release), tmp.path().join("EngineHook-play"));
+    }
+
+    #[test]
+    fn a_nested_build_plays_outside_both_checkouts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let vint = tmp.path().join("vint");
+        let native = vint.join("native");
+        let release = native.join("target/release");
+        std::fs::create_dir_all(&release).unwrap();
+        std::fs::write(native.join("target/.rustc_info.json"), "").unwrap();
+        std::fs::write(native.join(ROOT_MARKER), "").unwrap();
+        std::fs::write(vint.join(".vint-root"), "").unwrap();
+
+        let play = play_folder(&release);
+        assert_eq!(play, tmp.path().join("EngineHook-play"));
+        ensure_outside_repo(&play.join("data")).unwrap();
+        for dir in [&vint, &native] {
+            let output = dir.join("EngineHook-play/data");
+            assert!(matches!(ensure_outside_repo(&output), Err(PolicyError::InsideRepo { .. })));
+            assert!(!output.exists());
+        }
+    }
+
+    #[test]
+    #[cfg(any(unix, windows))]
+    fn output_links_check_both_trees_and_refuse_dangling_destinations() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        let target = real.join("target");
+        let alias = tmp.path().join("alias");
+        let link = alias.join("link");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::create_dir(&alias).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        #[cfg(windows)]
+        {
+            // A junction needs no elevated privileges or Developer Mode.
+            let made = std::process::Command::new("cmd")
+                .current_dir(tmp.path())
+                .args(["/d", "/c", "mklink", "/J", r"alias\link", r"real\target"])
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+        }
+        assert_eq!(link.canonicalize().unwrap(), target.canonicalize().unwrap());
+        let output = link.join("new/cache");
+        ensure_outside_repo(&output).unwrap();
+        for root in [&alias, &real] {
+            let marker = root.join(".vint-root");
+            std::fs::write(&marker, "").unwrap();
+            assert!(matches!(ensure_outside_repo(&output), Err(PolicyError::InsideRepo { .. })));
+            std::fs::remove_file(marker).unwrap();
+        }
+        std::fs::remove_dir(&target).unwrap();
+        assert!(matches!(ensure_outside_repo(&output), Err(PolicyError::Io { .. })));
+    }
+
+    #[test]
+    fn invalid_paths_are_not_treated_as_missing_folders() {
+        let invalid = std::env::temp_dir().join("invalid\0path/data");
+        assert!(matches!(ensure_outside_repo(&invalid), Err(PolicyError::Io { .. })));
     }
 
     #[test]

@@ -7,6 +7,11 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+# VINT, 2026-12-30. Keep the upstream package and lockfile identities.
+[[bin]]
+name = "vint-native"
+path = "src/main.rs"
+
 [dependencies]
 enginehook-host.workspace = true
 enginehook-keys.workspace = true

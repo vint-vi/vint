@@ -99,7 +99,8 @@ pub(super) fn hints(app: &App, item: Item) -> Vec<(Sign, &'static str)> {
 pub(super) fn build(app: &App, view: &View<'_>, s: &mut Scene, area: Rect) {
     let Some(group) = &listed(app, view.group, &view.find, view.unsupported) else { return };
     let help = help_width(area.w);
-    s.text(Rect::new(area.x, area.y, area.w, 36), group.name, HEAD, Fit::Left, p::TEXT);
+    // VINT, 2026-12-30. Use the shared high-DPI heading height.
+    s.text(Rect::new(area.x, area.y, area.w, super::scene::HEAD_HEIGHT), group.name, HEAD, Fit::Left, p::TEXT);
     s.text(Rect::new(area.x, area.y + 40, area.w, 20), &*group.note, BODY, Fit::Left, if group.warns { p::WARNING } else { p::DIM });
     let mut top = area.y + 72;
     if let (Err(why), true) = (&app.settings, group.items.iter().any(|i| in_settings_file(*i))) {

@@ -3344,7 +3344,7 @@
       "id": "runtime",
       "title": "From title startup to a presented frame",
       "kind": "source",
-      "revision": "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a",
+      "revision": "420ce78664d0a20edbebc040fbdd4122bf279be35ccea90efaab0776e80b2032",
       "tags": [
         "architecture",
         "build",
@@ -3378,7 +3378,8 @@
         "Startup, profile changes and shutdown",
         "Audio under CPU load",
         "Build and compare like with like",
-        "Windows release checks"
+        "Windows release checks",
+        "Separate EngineHook build"
       ],
       "switches": [
         "VINT_AUDIO_TIMER",
@@ -3461,10 +3462,10 @@
         "tools/build-launcher.ps1": "",
         "tools/package_vint.py": "",
         "rust-toolchain.toml": "",
-        "Cargo.toml#L72": "# gigabytes of game data; keep them fast even in debug builds.",
+        "Cargo.toml#L76": "[profile.release]",
         "apps/vint/Cargo.toml#L29": "[features]",
         "crates/vint-gpu/build.rs": "",
-        "Cargo.toml#L85": "[profile.iterate]",
+        "Cargo.toml#L86": "[profile.iterate]",
         "apps/vint/build.rs#L230": "fn replacements() {",
         "crates/vint-gpu/dxc.rs#L4": "pub fn dxc() -> PathBuf {",
         "crates/vint-core/src/config.rs#L22": "pub fn load() -> Result<Self> {",
@@ -3476,7 +3477,15 @@
         "crates/vint-formats/src/bcpack/avx2.rs#L12": "pub(super) fn enabled() -> bool {",
         "crates/vint-loader/src/callhook.rs": "",
         "crates/vint-loader/src/callhook.rs#L71": "fn before_thunk(before: usize, replaced: &[u8], resume: usize) -> Vec<u8> {",
-        "crates/vint-game/src/prompts/font.rs": ""
+        "crates/vint-game/src/prompts/font.rs": "",
+        "native/UPSTREAM.md": "",
+        "native/Cargo.toml": "",
+        "native/rust-toolchain.toml": "",
+        "native/crates/enginehook-d3d12/build_vendor.rs": "",
+        "tools/build_native.py": "",
+        "native/.cargo/config.toml": "",
+        "native/tools/README.md": "",
+        "native/crates/enginehook-host/src/policy.rs": ""
       },
       "references": [
         "https://learn.microsoft.com/en-us/cpp/build/stack-usage?view=msvc-170"

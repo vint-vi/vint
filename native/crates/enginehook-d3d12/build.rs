@@ -37,6 +37,8 @@ fn main() {
     }
     println!("cargo:rerun-if-changed=../enginehook-cache/build_workspace.rs");
     println!("cargo:rerun-if-changed=build_vendor.rs");
+    // VINT, 2026-12-30. Recheck library availability when the network policy changes.
+    println!("cargo:rerun-if-env-changed=CARGO_NET_OFFLINE");
     if let Err(error) = libraries() {
         println!("cargo::error={}", error.replace(['\r', '\n'], " "));
         return;

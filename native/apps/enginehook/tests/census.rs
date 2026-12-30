@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Exercise the renamed binary.
 use std::path::Path;
 use std::process::Command;
 
@@ -7,7 +8,7 @@ fn census_fails_when_a_requested_path_is_missing() {
     let missing = valid.with_extension("missing-census-input");
     assert!(!missing.exists());
 
-    let output = Command::new(env!("CARGO_BIN_EXE_enginehook"))
+    let output = Command::new(env!("CARGO_BIN_EXE_vint-native"))
         .arg("census")
         .args([&valid, &missing])
         .output()
@@ -24,7 +25,7 @@ fn census_fails_when_a_requested_path_is_missing() {
 #[test]
 fn census_accepts_a_valid_path_with_no_pe_images() {
     let valid = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
-    let output = Command::new(env!("CARGO_BIN_EXE_enginehook"))
+    let output = Command::new(env!("CARGO_BIN_EXE_vint-native"))
         .arg("census")
         .arg(valid)
         .output()

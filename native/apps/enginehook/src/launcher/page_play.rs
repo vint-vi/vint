@@ -17,7 +17,8 @@ use super::words;
 
 const GAP: i32 = 12;
 const ALERT: i32 = 118;
-const HEADLINE: i32 = 36;
+// VINT, 2026-12-30. Use the shared high-DPI heading height.
+const HEADLINE: i32 = super::scene::HEAD_HEIGHT;
 const PLAY: i32 = 76;
 const GAME: i32 = 160;
 const CARDS: i32 = 172;

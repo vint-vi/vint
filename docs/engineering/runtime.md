@@ -2,7 +2,7 @@
 id: "runtime"
 title: "From title startup to a presented frame"
 kind: "source"
-revision: "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a"
+revision: "420ce78664d0a20edbebc040fbdd4122bf279be35ccea90efaab0776e80b2032"
 tags: ["architecture","build","windows","rust","d3d12x","loader","hle","shader","recording","audio","opus","xma"]
 symbols: ["run","identify","HleResolver","with_state","State::bind","submit_cut","Host::submit","relay_land","XApuEnqueueCommand","Xma::round","pacer"]
 ---
@@ -98,7 +98,7 @@ The translator's own [sources](../../crates/vint-shader/src/lib.rs#L51) all coun
 
 Use [build-launcher.ps1](../../tools/build-launcher.ps1) and a standard release CLI build for the [offline ZIP packager](../../tools/package_vint.py). Its `--runtime` input is a trusted runtime bin directory with the reviewed DLLs. It takes the launcher, runner and shader replacements from the current build, pins the [AMD bundle](ray-regeneration.md) and includes the [font notices](osd-typography.md). It excludes cache, data, launch preferences and logs. Verify the exported `SHA256SUMS.txt` after extraction.
 
-[Toolchain](../../rust-toolchain.toml) pins Rust 1.100.0 and `x86_64-pc-windows-msvc`. Verify the compiler actually selected by PATH. [Cargo profiles](../../Cargo.toml#L72) set code generation. [Application features](../../apps/vint/Cargo.toml#L29) select instrumentation separately. Commands below run from the checkout root in PowerShell. Use the [release checks](releases.md) when producing a public build.
+[Toolchain](../../rust-toolchain.toml) pins Rust 1.100.0 and `x86_64-pc-windows-msvc`. Verify the compiler actually selected by PATH. [Cargo profiles](../../Cargo.toml#L76) set code generation. [Application features](../../apps/vint/Cargo.toml#L29) select instrumentation separately. Commands below run from the checkout root in PowerShell. Use the [release checks](releases.md) when producing a public build.
 
 ```powershell
 git rev-parse HEAD
@@ -114,7 +114,7 @@ cargo build --locked --profile tracy -p vint --features tracy,bench
 
 The [GPU build](../../crates/vint-gpu/build.rs) also uses DXC to embed the [presentation shaders](hdr.md) into Windows builds, including library tests.
 
-For implementation work, `cargo build --locked --profile iterate -p vint --features bench` builds [the incremental profile](../../Cargo.toml#L85) at `target/iterate/vint.exe`. It keeps release assertions and overflow settings, uses optimization level 2 and 16 code generation units, and turns off link-time optimization. Use it to reproduce an issue and check integration. Rebuild both arms in release before scoring. For a matched compiler experiment use [profile-guided builds](walking.md). On the 32-thread indoor host, one initial bench build took about 93 s. A second build after changes in the loader and GPU crate took 12.96 s and rebuilt five workspace crates. Other builds were active during these observations. Treat them as iteration examples.
+For implementation work, `cargo build --locked --profile iterate -p vint --features bench` builds [the incremental profile](../../Cargo.toml#L86) at `target/iterate/vint.exe`. It keeps release assertions and overflow settings, uses optimization level 2 and 16 code generation units, and turns off link-time optimization. Use it to reproduce an issue and check integration. Rebuild both arms in release before scoring. For a matched compiler experiment use [profile-guided builds](walking.md). On the 32-thread indoor host, one initial bench build took about 93 s. A second build after changes in the loader and GPU crate took 12.96 s and rebuilt five workspace crates. Other builds were active during these observations. Treat them as iteration examples.
 
 Keep each binary and its matching symbols. The bench executable above is `target/bench/release/vint.exe`. [build.rs](../../apps/vint/build.rs#L230) still writes replacements to the repository's `target/shader-replace`. Check [DXC selection](../../crates/vint-gpu/dxc.rs#L4), replacement hashes, runtime DLLs and the working directory when staging a comparison. A Cargo binary alone does not reproduce a launcher profile.
 
@@ -131,3 +131,13 @@ Check `rustc --print target-cpus` for the native CPU name. Compare `rustc --prin
 ## Windows release checks
 
 Run `cargo test --workspace --lib --bins --locked` before publishing. The [loader tests](../../crates/vint-loader/src/callhook.rs) exercise callbacks, return slots and register preservation. The [shared callback](../../crates/vint-loader/src/callhook.rs#L71) saves the original stack pointer, aligns its call per the [Windows x64 ABI](https://learn.microsoft.com/en-us/cpp/build/stack-usage?view=msvc-170) and restores that exact pointer. A callback inside a frame can start eight bytes away from the alignment seen on function entry. A fixed adjustment caused an aligned load to fault in the producer logger on the profile-use build. The synthetic two-entry regression test reproduced that mismatch without a title. The loader owns the saved register layout used by mouse input, controller icons, screen effects and CPU worker wakeups. [Keyboard prompts](../../crates/vint-game/src/prompts/font.rs) fall back to built-in Enter and Backspace outlines when the corresponding Windows glyphs are missing.
+
+## Separate EngineHook build
+
+The optional [EngineHook 3.2.0 source](../../native/UPSTREAM.md) is a [separate Cargo workspace](../../native/Cargo.toml). The root workspace excludes it. Building `vint` does not build or launch the second executable. The launcher still starts the standard renderer.
+
+On Windows x64 install the Rust version in [the native toolchain file](../../native/rust-toolchain.toml), MSVC and the Windows SDK. Use a populated offline Cargo cache and place the verified SDK files listed in [the vendor manifest](../../native/crates/enginehook-d3d12/build_vendor.rs) under `native/vendor/`. Keep this folder local. From the VINT root run `python -B tools/build_native.py` with Python 3.11 or newer.
+
+The [helper](../../tools/build_native.py) selects the pinned compiler, clears both Rust flag overrides so Cargo reads [the native CPU flags](../../native/.cargo/config.toml), and builds the locked standard release offline. It refuses missing or mismatched SDK files before any download. The default output is `native/target/release/vint-native.exe` with its own runtime DLLs and notices. An external `CARGO_TARGET_DIR` changes that output root. Keep the complete runtime together and separate from the VINT binary directory.
+
+Run the three [upstream checks](../../native/tools/README.md) inside `native/`. Use `cargo test --locked --offline` there for the application and `cargo test --locked --offline -p enginehook-host` for [output isolation](../../native/crates/enginehook-host/src/policy.rs). Set `CARGO_NET_OFFLINE=true` when invoking Cargo directly to prevent SDK downloads too. Use a dedicated `ENGINEHOOK_HOME` for test data and an existing prepared `ENGINEHOOK_CACHE_DIR` outside both source trees. Do not point the native executable at VINT's saves. The benchmark uses a separate new game. For comparison keep the game, driver, settings, cache state and camera route fixed, with profiling and pictures disabled during scored flights.

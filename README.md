@@ -3,6 +3,8 @@
 An Xbox Series compatibility layer for Windows, for AMD Radeon cards only (RX 6000 and newer).
 It offers FSR upscaling, FSR Frame Generation and FSR Ray Regeneration. XeSS Frame Generation is optional.
 
+The [second renderer](native/UPSTREAM.md) is based on EngineHook 3.2.0. It currently builds as a separate experimental executable for testing. The launcher and normal release still use VINT's existing renderer.
+
 See the [engineering guide](docs/engineering/README.md) for the source map, profiling counters and five-step performance investigation.
 
 Releases are checked, built and published from a Windows PC with [release.py](tools/release.py).

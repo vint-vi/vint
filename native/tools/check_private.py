@@ -161,9 +161,10 @@ def mask(line, spans, width=120):
     return text if len(text) <= width else text[: width - 3] + "..."
 
 
+# Changed by VINT on 2026-12-30 to limit staged checks to this workspace.
 def staged_added_lines():
     path, number = None, 0
-    diff = git("diff", "--cached", "--unified=0", "--no-color", "--no-ext-diff", "--text")
+    diff = git("diff", "--cached", "--relative", "--unified=0", "--no-color", "--no-ext-diff", "--text")
     for raw in diff.splitlines():
         if raw.startswith("+++ "):
             path = raw[6:] if raw.startswith("+++ b/") else None
@@ -176,7 +177,7 @@ def staged_added_lines():
 
 
 def staged_names():
-    out = git("diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z")
+    out = git("diff", "--cached", "--relative", "--name-only", "--diff-filter=ACMR", "-z")
     return [p for p in out.split("\0") if p]
 
 

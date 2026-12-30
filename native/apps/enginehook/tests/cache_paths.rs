@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Exercise the renamed binary.
 use std::{fs, process::Command};
 
 #[cfg(windows)]
@@ -7,7 +8,7 @@ fn a_play_error_before_tracing_is_saved_under_the_configured_home() {
     let home = tmp.path().join("EngineHook 空 é");
     // In a folder of its own: the data folder may not be in the game's.
     let title = tmp.path().join("game").join("missing.exe");
-    let output = Command::new(env!("CARGO_BIN_EXE_enginehook"))
+    let output = Command::new(env!("CARGO_BIN_EXE_vint-native"))
         .current_dir(tmp.path())
         .arg("play")
         .arg(&title)

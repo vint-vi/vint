@@ -263,7 +263,14 @@ fn a_data_folder_in_the_game_folder_stops_everything_until_another_is_chosen() {
     assert_eq!(files, [settings.clone()], "nothing is written, renamed or deleted");
     assert_eq!(std::fs::read_to_string(&settings).unwrap(), "fps_cap = 61fps\n");
 
-    app.set_folder(Folder::Data, Some(&dir.path().join("mine")));
+    // VINT, 2026-12-30. A different spelling of the Windows game folder stays blocked.
+    #[cfg(windows)]
+    {
+        app.set_folder(Folder::Data, Some(&dir.path().join("mine")));
+        assert!(app.misplaced.is_some() && app.notice.as_ref().is_some_and(|n| n.bad));
+        assert_eq!(std::fs::read_to_string(&settings).unwrap(), "fps_cap = 61fps\n");
+    }
+    app.set_folder(Folder::Data, Some(&dir.path().join("separate")));
     assert!(app.misplaced.is_none() && app.notice.as_ref().is_some_and(|n| !n.bad && n.text.contains("Nothing was moved")), "{:?}", app.notice);
     app.game = State::Found("1.0");
     assert_eq!(app.blocked(), None);

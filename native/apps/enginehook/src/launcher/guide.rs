@@ -169,7 +169,8 @@ pub(super) fn facts(app: &App) -> Vec<Fact> {
 
 fn head(step: Step, s: &mut Scene, area: Rect, intro: &str) -> i32 {
     s.text(Rect::new(area.x, area.y, area.w, 20), words::guide_step_of(step.at() + 1, Step::ALL.len()), STRONG, Fit::Left, p::ACCENT);
-    s.text(Rect::new(area.x, area.y + 22, area.w, 36), step.name(), HEAD, Fit::Left, p::TEXT);
+    // VINT, 2026-12-30. Use the shared high-DPI heading height.
+    s.text(Rect::new(area.x, area.y + 22, area.w, super::scene::HEAD_HEIGHT), step.name(), HEAD, Fit::Left, p::TEXT);
     s.text(Rect::new(area.x, area.y + 64, area.w, 38), intro, BODY, Fit::Wrap, p::DIM);
     area.y + 112
 }

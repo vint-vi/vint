@@ -181,6 +181,8 @@ pub(super) const STRONG: Font = Font { size: 14, bold: true };
 pub(super) const TITLE: Font = Font { size: 18, bold: true };
 /// The page's name, and the state in large words on the Play page.
 pub(super) const HEAD: Font = Font { size: 26, bold: true };
+/// VINT, 2026-12-30. Segoe UI headings can measure 110 physical pixels at 288 DPI.
+pub(super) const HEAD_HEIGHT: i32 = 38;
 
 #[derive(Default)]
 pub(super) struct Scene {

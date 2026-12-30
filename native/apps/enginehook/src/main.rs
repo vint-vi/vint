@@ -62,7 +62,8 @@ pub(crate) use d3d12_runtime::{check_d3d12_beside, match_d3d12_core};
 
 #[derive(Parser)]
 #[command(
-    name = "enginehook",
+    // VINT, 2026-12-30. Match the standalone executable.
+    name = "vint-native",
     version,
     about = "Run a console title natively on Windows"
 )]

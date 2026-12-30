@@ -125,6 +125,10 @@ pub fn provide(library: &Library, vendor: &Path) -> Result<bool, String> {
     if all(library.files, right)? {
         return Ok(false);
     }
+    // VINT, 2026-12-30. Cargo offline mode alone cannot stop an external downloader.
+    if std::env::var("CARGO_NET_OFFLINE").as_deref() == Ok("true") {
+        return Err(format!("offline build needs verified {} files in {}", library.name, vendor.join(library.folder).display()));
+    }
     // One cargo at a time: checkouts can share a vendor folder.
     let work = vendor.join("download").join(library.folder);
     fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;

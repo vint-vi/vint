@@ -239,9 +239,10 @@ def git(*args):
                           encoding="utf-8", errors="replace", check=True).stdout
 
 
+# Changed by VINT on 2026-12-30 to resolve diffs and Git objects relative to this workspace.
 def added_lines(base):
     # --no-renames: a file moved into the scope is all added lines, not a rename with none.
-    args = ["diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-renames"]
+    args = ["diff", "--relative", "--unified=0", "--no-color", "--no-ext-diff", "--no-renames"]
     args += [base] if base else ["--cached"]
     args += ["--", *EVERYWHERE]
     path, number = None, 0
@@ -272,7 +273,7 @@ def checked_text(base, path):
     """`path` in the checked version (index, or work tree with --base); empty if it is not there."""
     try:
         return (ROOT / path).read_text(encoding="utf-8", errors="replace") if base \
-            else git("show", f":{path}")
+            else git("show", f":./{path}")
     except (OSError, subprocess.CalledProcessError):
         return ""
 
@@ -296,7 +297,7 @@ def state_writes(lines, text):
 def old_line_count(base, path):
     """Lines of `path` before the change (0 for a new file)."""
     try:
-        return git("show", f"{base or 'HEAD'}:{path}").count("\n")
+        return git("show", f"{base or 'HEAD'}:./{path}").count("\n")
     except subprocess.CalledProcessError:
         return 0
 
@@ -336,7 +337,7 @@ def unknown_lines(text):
 
 
 def changed_contracts(base):
-    args = ["diff", "--name-only", "--no-color", "--no-ext-diff", "--diff-filter=d"]
+    args = ["diff", "--relative", "--name-only", "--no-color", "--no-ext-diff", "--diff-filter=d"]
     args += [base] if base else ["--cached"]
     args += ["--", CONTRACTS]
     return [p for p in git(*args).splitlines() if p.endswith(".md")]
@@ -345,7 +346,7 @@ def changed_contracts(base):
 def read_contract(base, path):
     try:
         return (ROOT / path).read_text(encoding="utf-8", errors="replace") if base \
-            else git("show", f":{path}")
+            else git("show", f":./{path}")
     except (OSError, subprocess.CalledProcessError):
         return ""
 

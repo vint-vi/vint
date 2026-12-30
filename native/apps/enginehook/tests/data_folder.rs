@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Exercise the renamed binary.
 //! The program's folders from outside: the built executable, in temporary
 //! program folders, with temporary `%LOCALAPPDATA%` and `%USERPROFILE%`.
 #![cfg(windows)]
@@ -18,7 +19,7 @@ impl Pc {
         let root = tmp.path().join("PC 空 é");
         let program = root.join("Engine Hook");
         fs::create_dir_all(&program).unwrap();
-        let built = Path::new(env!("CARGO_BIN_EXE_enginehook"));
+        let built = Path::new(env!("CARGO_BIN_EXE_vint-native"));
         let exe = program.join("enginehook.exe");
         if fs::hard_link(built, &exe).is_err() {
             fs::copy(built, &exe).unwrap();
@@ -66,7 +67,7 @@ fn a_start_without_a_game_says_so_and_logs_beside_the_program() {
 #[test]
 fn a_build_keeps_its_files_out_of_the_build_folder() {
     let pc = Pc::new();
-    let built = Path::new(env!("CARGO_BIN_EXE_enginehook"));
+    let built = Path::new(env!("CARGO_BIN_EXE_vint-native"));
     let output = pc.run(built, &["config"]);
     let said = text(&output);
     assert!(output.status.success() && said.contains("EngineHook-play"), "{said}");

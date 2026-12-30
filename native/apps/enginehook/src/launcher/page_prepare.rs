@@ -86,7 +86,8 @@ fn step(i: usize, now: usize) -> Step {
 /// The page inside `area`, its buttons at the area's lower edge.
 pub(super) fn build(view: &Preparing<'_>, s: &mut Scene, area: Rect) {
     s.text(Rect::new(area.x, area.y, area.w - 180, 26), if view.at.is_some() { TITLE_TEXT } else { LOADING }, TITLE, Fit::Left, p::TEXT);
-    s.text(Rect::new(area.x, area.y + 32, area.w, 36), INTRO, BODY, Fit::Wrap, p::DIM);
+    // VINT, 2026-12-30. Two wrapped lines can take 74 physical pixels at 192 DPI.
+    s.text(Rect::new(area.x, area.y + 32, area.w, 38), INTRO, BODY, Fit::Wrap, p::DIM);
     if let Some(at) = view.at {
         let time = Rect::new(area.right() - 180, area.y, 180, 26);
         s.text(time, format!("Elapsed: {}", elapsed(at.seconds)), BODY, Fit::Right, p::DIM);

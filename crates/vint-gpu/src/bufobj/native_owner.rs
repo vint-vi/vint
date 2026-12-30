@@ -10,7 +10,7 @@ use std::sync::{
 
 pub(crate) fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VINT_NATIVE_OWNER").is_some_and(|s| s == "1"))
+    cfg!(test) && *ON.get_or_init(|| std::env::var_os("VINT_NATIVE_OWNER").is_some_and(|s| s == "1"))
 }
 
 static ELIGIBLE: AtomicU64 = AtomicU64::new(0);

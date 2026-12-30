@@ -337,7 +337,7 @@ impl Module {
             && hash == by_hash::current_hash()
             && let Some(plan) = Check(self).fixed_rows()
         {
-            let planes = matches!(
+            let planes = cfg!(test) && matches!(
                 std::env::var("VINT_NATIVE_LIGHT_ROWS").as_deref(),
                 Ok("3" | "4")
             );
@@ -346,7 +346,7 @@ impl Module {
             } else {
                 Vec::new()
             };
-            if planes && std::env::var_os("VINT_NATIVE_AUDIT").is_some_and(|v| v == "1") {
+            if planes && cfg!(test) && std::env::var_os("VINT_NATIVE_AUDIT").is_some_and(|v| v == "1") {
                 eprintln!("light planes {hash:016x} groups={}", extra.len());
             }
             self.apply_light_rows(plan, extra);

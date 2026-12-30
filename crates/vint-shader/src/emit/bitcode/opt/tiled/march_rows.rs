@@ -20,7 +20,7 @@ const REQUIRED: u32 = DEAD | FOLD | REUSE | FIXED;
 const DECODE: usize = 10;
 
 fn selected(hash: u64) -> bool {
-    if !matches!(hash, CLASS_3 | CLASS_19) {
+    if !cfg!(test) || !matches!(hash, CLASS_3 | CLASS_19) {
         return false;
     }
     static ON: OnceLock<bool> = OnceLock::new();

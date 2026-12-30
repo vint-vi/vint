@@ -13,7 +13,7 @@ static DIFFERENT: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VINT_NATIVE_BIND").is_some_and(|s| s == "1"))
+    cfg!(test) && *ON.get_or_init(|| std::env::var_os("VINT_NATIVE_BIND").is_some_and(|s| s == "1"))
 }
 
 pub(crate) fn report() {

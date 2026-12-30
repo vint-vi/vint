@@ -108,7 +108,7 @@ fn variant(hash: u64, mode: Mode) -> Option<Mode> {
 fn selected(hash: u64) -> Option<Mode> {
     static MODE: OnceLock<Option<Mode>> = OnceLock::new();
     let mode =
-        (*MODE.get_or_init(
+        cfg!(test).then(|| *MODE.get_or_init(
             || match std::env::var("VINT_NATIVE_MESH_ALLOCATION").as_deref() {
                 Ok("1") => Some(Mode::Counts),
                 Ok("2") => Some(Mode::Exports),
@@ -118,7 +118,7 @@ fn selected(hash: u64) -> Option<Mode> {
                 Ok("6") => Some(Mode::Suffix),
                 _ => None,
             },
-        )).or_else(|| outdoor::mode(hash))?;
+        )).flatten().or_else(|| outdoor::mode(hash))?;
     let mode = variant(hash, mode)?;
     (compatible(emit::shader_opt() | tuning::extra(hash))
         && emit::host_is_amd_vendor()

@@ -12,7 +12,7 @@ fn enabled(request: &str, passes: u32, amd: bool, recent_rdna: bool) -> bool {
 }
 
 fn selected(hash: u64) -> bool {
-    if hash != CHECKERBOARD {
+    if !cfg!(test) || hash != CHECKERBOARD {
         return false;
     }
     static ASKED: OnceLock<String> = OnceLock::new();

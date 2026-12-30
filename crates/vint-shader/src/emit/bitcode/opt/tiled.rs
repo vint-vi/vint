@@ -46,7 +46,7 @@ fn candidate(hash: u64) -> bool {
 }
 
 fn selected(hash: u64) -> u8 {
-    if !candidate(hash) {
+    if !cfg!(test) || !candidate(hash) {
         return 0;
     }
     static ASKED: OnceLock<u8> = OnceLock::new();

@@ -169,30 +169,25 @@ fn route(kernel: LightingKernel) -> Route {
     static GATHER: OnceLock<Route> = OnceLock::new();
     match kernel {
         LightingKernel::Probe => *PROBES.get_or_init(|| {
-            let placement = std::env::var_os("VINT_NATIVE_PLACEMENT");
-            let lighting = std::env::var_os("VINT_NATIVE_LIGHTING");
-            let automatic = placement.is_none()
-                && lighting.is_none()
-                && (crate::runtime_v5::lighting() || crate::runtime_v7::probes() || crate::runtime_v6::probes());
-            probe_route(
-                emit::host_is_amd_vendor(),
-                automatic || placement.is_some_and(|s| s == "1"),
-                automatic || lighting.is_some_and(|s| s == "1"),
-            )
+            let automatic = crate::runtime_v5::lighting()
+                || crate::runtime_v7::probes()
+                || crate::runtime_v6::probes();
+            probe_route(emit::host_is_amd_vendor(), automatic, automatic)
         }),
-        LightingKernel::Gather => {
-            *GATHER.get_or_init(|| match std::env::var("VINT_NATIVE_GATHER") {
-                Ok(s) => Route::parse(&s),
-                Err(std::env::VarError::NotPresent) if crate::runtime_v7::gathers() => Route::SharedDepth,
-                Err(std::env::VarError::NotPresent) if crate::runtime_v6::gathers() => {
-                    Route::PrefetchBatch
-                }
-                Err(std::env::VarError::NotPresent) if crate::runtime_v5::lighting() => {
-                    Route::Prefetch
-                }
-                Err(_) => Route::Original,
-            })
-        }
+        LightingKernel::Gather => *GATHER.get_or_init(|| {
+            if cfg!(test) && let Ok(value) = std::env::var("VINT_NATIVE_GATHER") {
+                return Route::parse(&value);
+            }
+            if crate::runtime_v7::gathers() {
+                Route::SharedDepth
+            } else if crate::runtime_v6::gathers() {
+                Route::PrefetchBatch
+            } else if crate::runtime_v5::lighting() {
+                Route::Prefetch
+            } else {
+                Route::Original
+            }
+        }),
     }
 }
 

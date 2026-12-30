@@ -23,7 +23,8 @@ const REQUIRED: u32 = DEAD | FOLD | REUSE;
 
 fn selected(hash: u64) -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    TARGETS.contains(&hash)
+    cfg!(test)
+        && TARGETS.contains(&hash)
         && *ON.get_or_init(chains::enabled)
         && (emit::shader_opt() | tuning::extra(hash)) & REQUIRED == REQUIRED
         && emit::host_is_amd_vendor()
@@ -50,7 +51,7 @@ impl Module {
         if passes & REQUIRED == REQUIRED && selected(hash) {
             let (shared, total) = self.combine_shared_zero_pairs();
             chains::run(self, hash);
-            if std::env::var_os("VINT_NATIVE_AUDIT").is_some_and(|v| v == "1") {
+            if cfg!(test) && std::env::var_os("VINT_NATIVE_AUDIT").is_some_and(|v| v == "1") {
                 eprintln!("zero tests {hash:016x} shared={shared} total={total}");
             }
         }

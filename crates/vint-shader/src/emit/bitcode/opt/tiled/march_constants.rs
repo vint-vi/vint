@@ -19,7 +19,7 @@ fn enabled(value: &str, passes: u32, amd: bool, rdna: bool) -> bool {
 }
 
 fn selected(hash: u64) -> bool {
-    if !matches!(hash, CLASS_3 | CLASS_19) {
+    if !cfg!(test) || !matches!(hash, CLASS_3 | CLASS_19) {
         return false;
     }
     static ASKED: OnceLock<String> = OnceLock::new();

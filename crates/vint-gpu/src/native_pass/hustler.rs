@@ -13,7 +13,7 @@ struct Settings {
 }
 
 static ACTIVE: LazyLock<Settings> = LazyLock::new(|| {
-    let on = |name| std::env::var(name).as_deref() == Ok("1");
+    let on = |name| cfg!(test) && std::env::var(name).as_deref() == Ok("1");
     Settings {
         gi: on("VINT_HUSTLER_GI") && on("VINT_NATIVE_TEMPORAL"),
         reflections: on("VINT_HUSTLER_REFLECTIONS") && on("VINT_NATIVE_MASKS"),

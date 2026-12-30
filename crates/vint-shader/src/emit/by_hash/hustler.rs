@@ -3,7 +3,7 @@
 //! few_rays,code}.rs. The denoisers are from Tempo 0.6.2 by sethwololo.
 //! The mask change is from larp-more-better PR 552 by Bionov.
 //!
-//! Native temporal and mask kernels retain their pinned reference translation.
+//! Gameplay always applies these rules to the translated temporal and mask kernels.
 //! For translated kernels rules_for hashes the exact words emitted below.
 
 use super::Code;
@@ -75,8 +75,8 @@ pub(super) fn rules(len: usize, fnv: u64) -> impl Iterator<Item = &'static Code>
         Settings {
             gi: on("VINT_HUSTLER_GI"),
             reflections: on("VINT_HUSTLER_REFLECTIONS"),
-            native_gi: on("VINT_NATIVE_TEMPORAL"),
-            native_masks: on("VINT_NATIVE_MASKS"),
+            native_gi: false,
+            native_masks: false,
         }
     });
     selected((len, fnv), *SETTINGS).chain(

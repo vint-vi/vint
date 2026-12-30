@@ -68,7 +68,6 @@ PRESET = dict(
     DESCRIPTOR_REINDEX="0")
 PROFILE = dict(GPU_PROFILE="1", CARD_TIMES="1", CPU_PROFILE="1", PRODUCER_PROFILE="1",
                RENDER_AUDIT="1", UPLOAD_PROFILE="1", COPY_TIMESTAMPS="1")
-ALTERNATING_KERNELS = ("TEMPORAL", "MASKS", "LUMINANCE", "BLUR", "RADIANCE", "RECONSTRUCTION", "DISOCCLUSION", "DEFERRED", "LIGHT_ROWS", "RESOLVED", "COMPACT")
 
 
 def require(ok, message):
@@ -189,15 +188,14 @@ def switches(mode, options, preset=DEFAULT_PRESET):
         key, _, value = item.partition("=")
         require(key not in seen, "duplicate switch")
         seen.add(key)
+        require(key != "VINT_PIECES_SHARED_GRAPHICS" and
+                (not key.startswith("VINT_NATIVE_") or key in ("VINT_NATIVE_OUTPUT", "VINT_NATIVE_MOUSE", "VINT_NATIVE_SIZE")),
+                "the experimental hybrid renderer has been retired")
         require(key != "VINT_PICTURE_CAPTURES", "use pictures mode for image sequences")
         if key == "VINT_DRAW_WORK":
             require(mode == "profile" and value in ("0", "1"), "draw work requires profile mode and 0 or 1")
         elif key == "VINT_LIGHTING_PROFILE":
             require(mode == "profile" and value in ("0", "1", "2", "3"), "lighting detail requires profile mode and 0 to 3")
-        elif key == "VINT_NATIVE_MATERIAL_AUDIT":
-            require(mode == "profile" and value in ("0", "1"), "material readback requires profile mode")
-        elif key == "VINT_NATIVE_OVERLAP_AUDIT":
-            require(mode == "profile" and value in ("0", "1"), "queue overlap diagnostics require profile mode")
         elif key == "VINT_PRECOMPILE_IDLE_SECONDS":
             require(mode == "precompile" and re.fullmatch("[0-9]{2,3}", value)
                     and 60 <= int(value) <= 600, "use 60 to 600 seconds during precompile only")
@@ -235,12 +233,6 @@ def switches(mode, options, preset=DEFAULT_PRESET):
         env[key] = value
     require(env.get("VINT_LIGHTING_PROFILE") not in ("2", "3") or env.get("VINT_DRAW_WORK") != "1",
             "capture lighting and sampled draw statistics separately")
-    if env.get("VINT_NATIVE_MATERIAL_AUDIT") == "1":
-        require(env.get("VINT_NATIVE_RESOLVED") == "7", "material readback needs direct constant views")
-    if (env.get("VINT_NATIVE_RESOLVED") in ("4", "6", "8") or env.get("VINT_NATIVE_BLUR") == "4"
-            or any(env.get("VINT_NATIVE_" + name) == "2" for name in ALTERNATING_KERNELS)):
-        require(mode == "profile" and env.get("VINT_LIGHTING_PROFILE") in ("1", "2"),
-                "alternating native kernels require a lighting command or counter profile")
     return env
 
 

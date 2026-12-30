@@ -19,7 +19,8 @@ static FALLBACK: AtomicU64 = AtomicU64::new(0);
 fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        hustler::enabled() || std::env::var_os("VINT_NATIVE_CONSTANTS").is_some_and(|s| s == "1")
+        hustler::enabled()
+            || (cfg!(test) && std::env::var_os("VINT_NATIVE_CONSTANTS").is_some_and(|s| s == "1"))
     })
 }
 

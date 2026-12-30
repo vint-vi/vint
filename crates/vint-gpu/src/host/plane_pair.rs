@@ -9,7 +9,7 @@ const FORMAT: DXGI_FORMAT = DXGI_FORMAT_D24_UNORM_S8_UINT;
 pub(super) fn enabled() -> bool {
     static ON: LazyLock<bool> =
         LazyLock::new(|| std::env::var("VINT_NATIVE_PLANE_PAIR").as_deref() == Ok("1"));
-    *ON
+    cfg!(test) && *ON
 }
 
 // The depth function is exactly the original PLANE_STEPS, including the

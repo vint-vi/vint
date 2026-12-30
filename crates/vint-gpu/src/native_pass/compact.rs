@@ -16,18 +16,21 @@ use std::sync::{
 use windows::Win32::Graphics::Direct3D12::*;
 
 fn mode() -> Mode {
+    if !cfg!(test) {
+        return Mode::Off;
+    }
     static ON: OnceLock<Mode> = OnceLock::new();
     *ON.get_or_init(|| Mode::parse(&std::env::var("VINT_NATIVE_COMPACT").unwrap_or_default()))
 }
 
 fn tile_order() -> bool {
     static TILED: OnceLock<bool> = OnceLock::new();
-    *TILED.get_or_init(|| std::env::var("VINT_NATIVE_TILE_ORDER").as_deref() == Ok("1"))
+    cfg!(test) && *TILED.get_or_init(|| std::env::var("VINT_NATIVE_TILE_ORDER").as_deref() == Ok("1"))
 }
 
 pub(crate) fn gi_constants_enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| {
+    cfg!(test) && *ON.get_or_init(|| {
         mode() != Mode::Off && std::env::var("VINT_NATIVE_GI_CONSTANTS").as_deref() == Ok("1")
     })
 }

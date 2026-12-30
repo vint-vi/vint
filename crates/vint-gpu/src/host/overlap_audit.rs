@@ -20,7 +20,7 @@ static SAMPLES: AtomicUsize = AtomicUsize::new(0);
 #[inline]
 fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VINT_NATIVE_OVERLAP_AUDIT").is_some_and(|v| v == "1"))
+    cfg!(test) && *ON.get_or_init(|| std::env::var_os("VINT_NATIVE_OVERLAP_AUDIT").is_some_and(|v| v == "1"))
         && SAMPLES.load(Relaxed) < MAX_SAMPLES
 }
 

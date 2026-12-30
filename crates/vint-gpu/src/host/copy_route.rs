@@ -37,7 +37,7 @@ pub(super) fn policy() -> &'static Policy {
 /// Standalone buffers keep using the ordinary byte limits.
 pub(super) fn shared_graphics() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VINT_PIECES_SHARED_GRAPHICS").is_some_and(|v| v == "1"))
+    cfg!(test) && *ON.get_or_init(|| std::env::var_os("VINT_PIECES_SHARED_GRAPHICS").is_some_and(|v| v == "1"))
 }
 
 impl Policy {

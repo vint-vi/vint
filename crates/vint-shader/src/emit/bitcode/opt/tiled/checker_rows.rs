@@ -242,7 +242,7 @@ pub(super) fn apply(m: &mut Module, hash: u64, table: V, words: &[ResolvedWord])
     if per_slot.contains(&0) {
         return;
     }
-    if std::env::var_os("VINT_NATIVE_AUDIT").is_some_and(|v| v == "1") {
+    if cfg!(test) && std::env::var_os("VINT_NATIVE_AUDIT").is_some_and(|v| v == "1") {
         eprintln!(
             "checker rows groups={} merged={}+{}",
             groups.len(),

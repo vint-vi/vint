@@ -37,7 +37,7 @@ fn enabled(value: &str, passes: u32, amd: bool, rdna: bool) -> bool {
 }
 
 fn selected(hash: u64) -> bool {
-    if !TARGETS.contains(&hash) {
+    if !cfg!(test) || !TARGETS.contains(&hash) {
         return false;
     }
     static ON: OnceLock<String> = OnceLock::new();
@@ -252,7 +252,7 @@ impl Module {
         let hash = by_hash::current_hash();
         if passes & REQUIRED == REQUIRED && selected(hash) {
             let (dropped, narrowed) = self.simplify_products();
-            if std::env::var_os("VINT_NATIVE_AUDIT").is_some_and(|v| v == "1") {
+            if cfg!(test) && std::env::var_os("VINT_NATIVE_AUDIT").is_some_and(|v| v == "1") {
                 eprintln!("products {hash:016x} dropped={dropped} narrowed={narrowed}");
             }
         }

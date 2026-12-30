@@ -84,6 +84,10 @@ pub(super) fn allocation_source() -> &'static str {
     static BEFORE: OnceLock<String> = OnceLock::new();
     BEFORE.get_or_init(|| {
         let mut source = super::outdoor::allocation().to_string();
+        // The replay-only selector leaves the V5/V6/V7 geometry code unchanged.
+        source = source
+            .replacen("cfg!(test).then(|| *MODE.get_or_init(", "(*MODE.get_or_init(", 1)
+            .replacen(")).flatten()?;", "))?;", 1);
         let newline = if source.contains("\r\n") { "\r\n" } else { "\n" };
         for hook in [
             "#[path = \"mesh_suffix.rs\"]\nmod suffix;\n",
@@ -106,6 +110,15 @@ pub(super) fn allocation_source() -> &'static str {
             1,
         )
     })
+}
+
+#[test]
+fn replay_gate_does_not_change_geometry_rule_keys() {
+    let source = allocation_source();
+    assert!(source.contains("(*MODE.get_or_init("));
+    assert!(source.contains("))?;"));
+    assert!(!source.contains("cfg!(test).then("));
+    assert!(!source.contains(")).flatten()?;"));
 }
 
 pub(super) fn grouped_source() -> &'static str {

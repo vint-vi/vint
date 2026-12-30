@@ -28,6 +28,9 @@ static CONTROL: [AtomicU64; SOURCES.len()] = [const { AtomicU64::new(0) }; SOURC
 static FALLBACK: [AtomicU64; SOURCES.len()] = [const { AtomicU64::new(0) }; SOURCES.len()];
 
 fn rows() -> Mode {
+    if !cfg!(test) {
+        return Mode::Off;
+    }
     static MODE: OnceLock<Mode> = OnceLock::new();
     *MODE.get_or_init(|| match std::env::var("VINT_NATIVE_LIGHT_ROWS").as_deref() {
         Ok("3") => Mode::Native,

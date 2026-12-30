@@ -38,7 +38,8 @@ fn enabled(hash: u64, passes: u32, value: &str, amd: bool, rdna: bool) -> bool {
 
 fn selected(hash: u64) -> bool {
     static MODE: OnceLock<String> = OnceLock::new();
-    matches!(hash, 0x915e_d81e_a580_a276 | 0x87df_9971_1607_dd60)
+    cfg!(test)
+        && matches!(hash, 0x915e_d81e_a580_a276 | 0x87df_9971_1607_dd60)
         && enabled(
             hash,
             emit::shader_opt(),

@@ -328,15 +328,17 @@ impl Program {
     fn choice(&self) -> Choice {
         static MODES: [OnceLock<Choice>; PROGRAMS.len()] =
             [const { OnceLock::new() }; PROGRAMS.len()];
-        *MODES[self.index].get_or_init(|| match std::env::var(self.switch) {
-            Ok(value) => self.setting(&value),
-            Err(std::env::VarError::NotPresent)
-                if std::ptr::eq(self, &RECONSTRUCTION)
-                    && (crate::runtime_v5::lighting() || crate::runtime_v6::opaque()) =>
+        *MODES[self.index].get_or_init(|| {
+            if cfg!(test) && let Ok(value) = std::env::var(self.switch) {
+                return self.setting(&value);
+            }
+            if std::ptr::eq(self, &RECONSTRUCTION)
+                && (crate::runtime_v5::lighting() || crate::runtime_v6::opaque())
             {
                 self.setting("1")
+            } else {
+                (Mode::Off, None)
             }
-            Err(_) => self.setting(""),
         })
     }
 

@@ -162,49 +162,15 @@ class IndoorRunTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 runner.switches("profile", bad)
 
-    def test_material_readback_requires_profile_and_proven_direct_views(self):
-        key = "VINT_NATIVE_MATERIAL_AUDIT"
-        both = [key + "=1", "VINT_NATIVE_RESOLVED=7"]
-        for mode in ("precompile", "train", "score", "screen"):
-            with self.assertRaises(ValueError):
-                runner.switches(mode, both)
-        for bad in ([key+"=1"], [key+"=2"], [key+"=1", "VINT_NATIVE_RESOLVED=1"]):
-            with self.assertRaises(ValueError):
-                runner.switches("profile", bad)
-        self.assertEqual(runner.switches("profile", both)[key], "1")
-
-    def test_native_dispatch_sampling_needs_command_profile(self):
-        audit = "VINT_NATIVE_OVERLAP_AUDIT"
-        self.assertEqual(runner.switches("profile", [audit+"=1"])[audit], "1")
-        for key in ("TEMPORAL", "MASKS", "LUMINANCE", "BLUR", "RADIANCE", "RECONSTRUCTION", "DISOCCLUSION", "DEFERRED", "LIGHT_ROWS", "RESOLVED", "COMPACT"):
-            switch = "VINT_NATIVE_" + key
-            for mode in ("score", "screen", "train", "precompile"):
-                self.assertEqual(runner.switches(mode, [switch+"=1"])[switch], "1")
-                for bad in (switch+"=2", audit+"=1"):
-                    with self.assertRaises(ValueError):
-                        runner.switches(mode, [bad])
-            for value in ("1", "2"):
-                self.assertEqual(runner.switches("profile", [switch+"=2", "VINT_LIGHTING_PROFILE="+value])[switch], "2")
-            for extra in ([], ["VINT_LIGHTING_PROFILE=3"]):
-                with self.assertRaises(ValueError):
-                    runner.switches("profile", extra + [switch+"=2"])
-        for mode in ("score", "screen", "train", "precompile", "profile"):
-            self.assertEqual(runner.switches(mode, ["VINT_NATIVE_BLUR=3"])["VINT_NATIVE_BLUR"], "3")
-            with self.assertRaises(ValueError):
-                runner.switches(mode, ["VINT_NATIVE_BLUR=4"])
-            for fixed, alternating in (("3", "4"), ("5", "6"), ("7", "8")):
-                name = "VINT_NATIVE_RESOLVED"
-                self.assertEqual(runner.switches(mode, [f"{name}={fixed}"])[name], fixed)
-                with self.assertRaises(ValueError):
-                    runner.switches(mode, [f"{name}={alternating}"])
-        for profile in ("1", "2"):
-            env = runner.switches("profile", ["VINT_NATIVE_BLUR=4", "VINT_LIGHTING_PROFILE=" + profile])
-            self.assertEqual(env["VINT_NATIVE_BLUR"], "4")
-            for alternating in ("4", "6", "8"):
-                env = runner.switches("profile", ["VINT_NATIVE_RESOLVED=" + alternating, "VINT_LIGHTING_PROFILE=" + profile])
-                self.assertEqual(env["VINT_NATIVE_RESOLVED"], alternating)
-        # Mode 2 of a compiler experiment is a fixed shader variant.
-        self.assertEqual(runner.switches("score", ["VINT_NATIVE_MARCH=2"])["VINT_NATIVE_MARCH"], "2")
+    def test_retired_hybrid_switches_cannot_label_an_indoor_run(self):
+        for mode in ("precompile", "train", "score", "screen", "pictures", "profile"):
+            for key in ("VINT_NATIVE_MATERIAL_AUDIT", "VINT_NATIVE_RESOLVED", "VINT_NATIVE_TEMPORAL",
+                        "VINT_NATIVE_OVERLAP_AUDIT", "VINT_NATIVE_MARCH", "VINT_PIECES_SHARED_GRAPHICS"):
+                with self.subTest(mode=mode, key=key), self.assertRaisesRegex(ValueError, "hybrid"):
+                    runner.switches(mode, [f"{key}=1"])
+        for key in ("VINT_NATIVE_OUTPUT", "VINT_NATIVE_MOUSE", "VINT_NATIVE_SIZE",
+                    "VINT_HUSTLER_GI", "VINT_HUSTLER_REFLECTIONS"):
+            self.assertEqual(runner.switches("screen", [f"{key}=1"])[key], "1")
 
     def test_per_program_address_passes(self):
         key = "VINT_SHADER_TUNE"

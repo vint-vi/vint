@@ -111,6 +111,9 @@ fn parse(s: &str) -> (Mode, Layout) {
 }
 
 fn setting() -> (Mode, Layout) {
+    if !cfg!(test) {
+        return (Mode::Off, Layout::Indices);
+    }
     static MODE: OnceLock<(Mode, Layout)> = OnceLock::new();
     *MODE.get_or_init(|| parse(&std::env::var("VINT_NATIVE_RESOLVED").unwrap_or_default()))
 }
@@ -200,7 +203,8 @@ pub(crate) fn enabled() -> bool {
 /// descriptors have been reproduced. Each group fits one aligned span.
 pub(crate) fn checker_rows() -> bool {
     static REQUESTED: OnceLock<bool> = OnceLock::new();
-    enabled()
+    cfg!(test)
+        && enabled()
         && *REQUESTED
             .get_or_init(|| std::env::var("VINT_NATIVE_CHECKER_ROWS").as_deref() == Ok("1"))
 }

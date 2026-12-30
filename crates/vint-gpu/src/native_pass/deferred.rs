@@ -23,6 +23,9 @@ static CONTROL: AtomicU64 = AtomicU64::new(0);
 static SKIPPED: AtomicU64 = AtomicU64::new(0);
 
 fn mode() -> Mode {
+    if !cfg!(test) {
+        return Mode::Off;
+    }
     static MODE: OnceLock<Mode> = OnceLock::new();
     *MODE.get_or_init(|| Mode::parse(&std::env::var("VINT_NATIVE_DEFERRED").unwrap_or_default()))
 }

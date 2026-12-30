@@ -35,13 +35,17 @@ fn parse(value: &str) -> Mode {
 fn mode() -> Mode {
     static MODE: OnceLock<Mode> = OnceLock::new();
     *MODE.get_or_init(|| {
-        let native = std::env::var("VINT_NATIVE_MESH_CONSTANTS");
-        if native.is_err() && (crate::runtime_v6::geometry() || crate::runtime_v7::geometry() || crate::runtime_v8::geometry() || crate::runtime_v9::geometry()) {
+        if cfg!(test) && let Ok(value) = std::env::var("VINT_NATIVE_MESH_CONSTANTS") {
+            return parse(&value);
+        }
+        if crate::runtime_v6::geometry() || crate::runtime_v7::geometry()
+            || crate::runtime_v8::geometry() || crate::runtime_v9::geometry()
+        {
             Mode::Retain
-        } else if native.is_err() && crate::runtime_v5::geometry() {
+        } else if crate::runtime_v5::geometry() {
             Mode::Foliage
         } else {
-            parse(&native.unwrap_or_default())
+            Mode::Off
         }
     })
 }

@@ -1,5 +1,9 @@
 //! Evidence for candidate compute passes. No replacement is selected by a
 //! short shader name or a matching dispatch extent.
+//!
+//! The hybrid renderer is retired. Its environment switches are confined
+//! to isolated replay tests, including in builds with the bench feature.
+//! Runtime profiles still use some of the same passes independently.
 #[cfg(all(test, windows))]
 mod blur_replay;
 #[cfg(all(test, windows))]
@@ -93,12 +97,12 @@ pub(crate) fn record_v8(p: &crate::pipeline::host::HostPipeline) {
 
 pub(crate) fn audit() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VINT_NATIVE_AUDIT").is_some_and(|s| s == "1"))
+    cfg!(test) && *ON.get_or_init(|| std::env::var_os("VINT_NATIVE_AUDIT").is_some_and(|s| s == "1"))
 }
 
 fn tiles() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VINT_NATIVE_DEPTH_TILES").is_some_and(|s| s == "1"))
+    cfg!(test) && *ON.get_or_init(|| std::env::var_os("VINT_NATIVE_DEPTH_TILES").is_some_and(|s| s == "1"))
 }
 
 /// One optional companion PSO, tied to the lifetime of the original. This

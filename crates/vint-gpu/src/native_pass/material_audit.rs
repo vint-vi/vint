@@ -24,7 +24,7 @@ const COUNT: usize = super::light_records::SOURCES.len();
 
 pub(crate) fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| {
+    cfg!(test) && *ON.get_or_init(|| {
         std::env::var_os("VINT_NATIVE_MATERIAL_AUDIT").is_some_and(|v| v == "1")
             && super::resolved::wants_payload()
     })

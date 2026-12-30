@@ -21,6 +21,9 @@ fn parse(value: &str) -> Mode {
 }
 
 fn requested() -> Mode {
+    if !cfg!(test) {
+        return Mode::Off;
+    }
     static MODE: OnceLock<Mode> = OnceLock::new();
     *MODE.get_or_init(|| parse(&std::env::var("VINT_NATIVE_ZERO_TESTS").unwrap_or_default()))
 }
@@ -77,7 +80,7 @@ pub(super) fn digest(hash: u64, pairs: &'static str) -> blake3::Hash {
 pub(super) fn run(m: &mut Module, hash: u64) {
     if chained(requested(), hash) {
         let links = m.combine_zero_chains();
-        if std::env::var_os("VINT_NATIVE_AUDIT").is_some_and(|v| v == "1") {
+        if cfg!(test) && std::env::var_os("VINT_NATIVE_AUDIT").is_some_and(|v| v == "1") {
             eprintln!("zero chains {hash:016x} links={links}");
         }
     }

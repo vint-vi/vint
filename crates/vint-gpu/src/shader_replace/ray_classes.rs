@@ -29,6 +29,9 @@ struct Options {
 }
 
 fn options() -> Options {
+    if !cfg!(test) {
+        return Options { classes: false, routes: false };
+    }
     static OPTIONS: OnceLock<Options> = OnceLock::new();
     *OPTIONS.get_or_init(|| Options {
         classes: std::env::var("VINT_NATIVE_RAY_CLASSES").as_deref() == Ok("1"),

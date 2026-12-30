@@ -37,7 +37,7 @@ const PROGRAMS: [u64; 17] = [
 const REQUIRED: u32 = DEAD | FOLD | REUSE | FIXED;
 
 fn selected(hash: u64) -> bool {
-    if PROGRAMS.binary_search(&hash).is_err() {
+    if !cfg!(test) || PROGRAMS.binary_search(&hash).is_err() {
         return false;
     }
     static ON: OnceLock<bool> = OnceLock::new();

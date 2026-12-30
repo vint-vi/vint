@@ -46,6 +46,14 @@ pub fn cache_root() -> Option<&'static std::path::Path> {
 /// cache's identity.
 static IMAGE_BLAKE3: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
+/// VINT, 2026-12-30. Supplemental image-relative ranges for the mod host.
+/// Empty until all eleven Seasonal writes or the one Varied tick succeeded.
+pub fn weather_sites() -> Vec<(usize, usize)> {
+    let mut sites = vint_weather::seasonal::installed_ranges();
+    sites.extend(vint_weather::varied_site());
+    sites
+}
+
 /// The image identity [`install`] recorded.
 pub fn image_blake3() -> Option<&'static str> {
     IMAGE_BLAKE3.get().map(String::as_str)
@@ -92,6 +100,9 @@ pub fn install(image_base: usize, observed: &ImageIdentity, cache: &std::path::P
     // when it was not started); the cap and the output size are boot facts.
     let settings = enginehook_settings::hub::settings();
     enginehook_contract::display::choose_client(settings.output_size())?;
+    enginehook_d3d12::overlay::set_blur(settings.overlay_blur);
+    enginehook_d3d12::descriptor::sampler::set_policy(settings.texture_filter, settings.texture_bias)
+        .map_err(Refusal::new)?;
     if settings.frame_generation {
         if settings.upscaler != enginehook_settings::model::Upscaler::Temporal {
             tracing::warn!("FSR frame generation disabled: select FSR 4 upscaling");
@@ -253,7 +264,7 @@ pub fn install(image_base: usize, observed: &ImageIdentity, cache: &std::path::P
     // effects are left out of the shaders, before this point).
     crate::screen_effects::install(image_base, observed, settings.effects)?;
     // Faults of the title itself, each behind its own settings key.
-    crate::title_fixes::install(image_base, observed, settings.fixes)?;
+    crate::title_fixes::with_weather(image_base, observed, &settings)?;
     crate::script_fixes::install(image_base, observed, settings.fixes)?;
     // The mods' data files, when this start has some (`mod_files::plan`).
     crate::mod_files::install(image_base, observed)?;

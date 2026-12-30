@@ -29,8 +29,14 @@ impl Walked {
 
     /// What [`look`] finds when the walk finds `packed`.
     fn work(&self, packed: Vec<Vec<Located>>) -> Work {
+        let mut work = self.empty_work();
+        plan(&mut work, &self.archive, 0, Vec::new(), packed, Vec::new());
+        work
+    }
+
+    fn empty_work(&self) -> Work {
         let types = FileTypes { offset: 0, cpu: Vec::new(), facts: vec![0x0F] };
-        let mut work = Work {
+        Work {
             cache_root: self.dir.path().to_path_buf(),
             store: self.open(),
             types,
@@ -41,9 +47,7 @@ impl Walked {
             report: Report::default(),
             new: 0,
             freed: 0,
-        };
-        plan(&mut work, &self.archive, 0, Vec::new(), packed, Vec::new());
-        work
+        }
     }
 
     /// Does the work; how many times it computed resources of an archive.
@@ -143,4 +147,83 @@ fn an_entry_whose_bytes_changed_is_computed_again() {
     assert!(!work.is_done());
     assert_eq!(w.convert(work).1, 1);
     assert_eq!(w.entry().1, good);
+}
+
+// VINT, 2026-12-30. Exercise actual writer, resume, stamps and playback
+// indexes on a synthetic piece without opening a graphics device.
+#[test]
+fn selective_then_full_then_selective_keeps_existing_payloads() {
+    let w = Walked::new();
+    let root = w.dir.path();
+    let cpu = w.pieces[0];
+    let key = piece_key(w.archive.identity, &cpu);
+    let make = |compact| {
+        let mut work = w.empty_work();
+        work.stamp = stamp_text_for("img", &work.types, &work.archives, compact);
+        plan(&mut work, &w.archive, 0, vec![cpu], Vec::new(), Vec::new());
+        work
+    };
+    let go = |work| convert(work, root, 1, &AtomicBool::new(false), &|_, _, _, _, _| {}).unwrap();
+    let first = make(true);
+    let compact = first.stamp.clone();
+    let full = stamp_text("img", &first.types, &first.archives);
+    assert_eq!(first.new, 1);
+    assert!(selective(&compact) && !selective(&full));
+    assert!(converted_before(&compact, &first.types).is_empty());
+    assert!(converted_before_for(&full, &first.types, true).is_empty());
+    assert_eq!(converted_before_for(&compact, &first.types, true), [w.archive.identity]);
+    let r = go(first);
+    assert_eq!((r.source, r.source_bytes, r.raw + r.lz4), (1, u64::from(cpu.piece.destination), 0));
+    assert!(finished(root, &compact) && !finished(root, &full));
+    let (store, _) = open_store(root, &compact).unwrap();
+    let marker = store.get(key).unwrap();
+    assert_eq!((marker.kind, marker.raw_len, marker.stored_len), (KIND_CPU_SOURCE, cpu.piece.destination, 1));
+    assert!(store.entries().unwrap().any(|(k, _)| k == key), "selective uses the exact-key table");
+    let mut bytes = Vec::new();
+    store.read_stored(key, &mut bytes).unwrap();
+    assert_eq!(bytes, [1]);
+    drop(store);
+    let resumed = make(true);
+    assert!(resumed.is_done());
+    assert_eq!(resumed.report.already, 1);
+    drop(resumed);
+
+    // A mode switch stopped before any replacement must not leave the
+    // previous policy stamp promising that the next work has finished.
+    let switch = make(false);
+    assert!(switch.new > 1 && !switch.is_done());
+    let stopped = convert(switch, root, 1, &AtomicBool::new(true), &|_, _, _, _, _| {});
+    assert_eq!(stopped.err(), Some(CANCELLED));
+    assert!(!finished(root, &full) && !finished(root, &compact));
+    assert_eq!(w.open().get(key), Some(marker));
+    let r = go(make(false));
+    assert_eq!((r.source, r.raw + r.lz4, r.superseded), (0, 1, 1));
+    assert!(finished(root, &full) && !finished(root, &compact));
+    let stored = w.open().get(key).unwrap();
+    assert!(fits(Target::Cpu, stored.kind));
+
+    // Full -> Selective only refreshes the rule stamp. Re-encoding or
+    // removing an existing LZ4/raw entry would cost time and lose data.
+    let again = make(true);
+    assert!(again.is_done());
+    assert_eq!(again.report.already, 1);
+    assert_eq!(go(again).source, 0);
+    assert_eq!(w.open().get(key), Some(stored));
+    assert!(finished(root, &compact) && !finished(root, &full));
+}
+
+#[test]
+fn selective_never_issues_a_marker_for_a_damaged_zlib_stream() {
+    let w = Walked::new();
+    let cpu = w.pieces[0];
+    let mut bytes = std::fs::read(&w.archive.path).unwrap();
+    bytes[cpu.offset as usize + cpu.piece.source as usize - 1] ^= 1;
+    std::fs::write(&w.archive.path, bytes).unwrap();
+    let mut work = w.empty_work();
+    work.stamp = stamp_text_for("img", &work.types, &work.archives, true);
+    plan(&mut work, &w.archive, 0, vec![cpu], Vec::new(), Vec::new());
+    let result = convert(work, w.dir.path(), 1, &AtomicBool::new(false), &|_, _, _, _, _| {});
+    assert_eq!(result.err(), Some(INFLATE_FAILED));
+    assert!(!w.open().contains(piece_key(w.archive.identity, &cpu)));
+    assert!(stamp_on_disk(w.dir.path()).is_none());
 }

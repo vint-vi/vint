@@ -15,7 +15,7 @@ namespace Vint.Launcher
         CancellationTokenSource runnerCheck;
         Button checkButton;
         TextBlock runnerNote;
-        string runnerStatus;
+        string runnerStatus, updatedLauncher;
         bool closed;
         internal bool AutomaticUpdates => string.Equals(Settings["AutoUpdate"], "On", StringComparison.OrdinalIgnoreCase);
 
@@ -28,7 +28,7 @@ namespace Vint.Launcher
 
         void RunnerControls()
         {
-            Heading("Runner updates");
+            Heading("VINT updates");
             Line();
             var toggle = new ToggleButton { Style = StyleOf("Switch"), IsChecked = AutomaticUpdates };
             AutomationProperties.SetAutomationId(toggle, "AutoUpdate");
@@ -39,13 +39,16 @@ namespace Vint.Launcher
                 if (!AutomaticUpdates) CancelRunnerCheck();
                 Changed();
             };
-            Row("Update on startup", "Get the standard runner from GitHub. Update the launcher and full renderer manually from matching ZIPs.", toggle);
-            checkButton = ButtonFor("Check and update", () => _ = CheckRunnerAsync(false));
+            Row("Update on startup", "Update VINT, the launcher and installed renderer files from GitHub. Keep your settings, saves, mods and converted files.", toggle);
+            checkButton = ButtonFor(updatedLauncher != null ? "Restart launcher" : "Check and update", () =>
+            {
+                if (!RestartForUpdate()) _ = CheckRunnerAsync(false);
+            });
             AutomationProperties.SetAutomationId(checkButton, "CheckRunner");
             checkButton.IsEnabled = !Running && runnerCheck == null && EnginePresent;
             runnerNote = Row("Windows x64", runnerStatus ?? (Running ? "Finish the session before updating."
                 : !EnginePresent ? @"Missing bin\vint.exe." : string.IsNullOrEmpty(Files.Version) ?
-                "Local build" : "Standard runner " + Files.Version), checkButton);
+                "Local build" : "Installed package " + Files.PackageVersion), checkButton);
         }
 
         void RunnerStatus(string message)
@@ -57,16 +60,44 @@ namespace Vint.Launcher
             if (checkButton != null) checkButton.IsEnabled = !Running && runnerCheck == null && EnginePresent;
         }
 
+        bool RestartForUpdate()
+        {
+            if (updatedLauncher == null) return false;
+            if (!Busy && !Running && answer == null) _ = OfferRestart();
+            return true;
+        }
+
+        async Task OfferRestart()
+        {
+            if (!await Ask("Restart VINT?", "The update is installed. Restart the launcher before using the new files.", "Restart")) return;
+            commitRate?.Invoke();
+            SetBusy(true);
+            try
+            {
+                if (!await Flush()) return;
+                string path = PackageFiles.PathAt(Files.Root, PackageFiles.Launcher);
+                using var input = File.OpenRead(path);
+                if (RunnerAsset.Hash(input) != updatedLauncher) throw new InvalidDataException();
+                using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path)
+                    { WorkingDirectory = Files.Root, UseShellExecute = false });
+                if (process == null) throw new IOException();
+                closeWhenClean = true;
+                Close();
+            }
+            catch (Exception) { Notify("Couldn’t restart VINT. Reopen the updated launcher manually.", true); }
+            finally { if (!closed) SetBusy(false); }
+        }
+
         internal void CancelRunnerCheck() => runnerCheck?.Cancel();
 
         internal async Task CheckRunnerAsync(bool startup, HttpMessageHandler handler = null, Func<string,string> versionReader = null)
         {
-            if (runnerCheck != null || closed || closing || Busy || Running || !EnginePresent || answer != null ||
+            if (updatedLauncher != null || runnerCheck != null || closed || closing || Busy || Running || !EnginePresent || answer != null ||
                 (startup && !AutomaticUpdates)) return;
             var store = Files;
             using var cancel = new CancellationTokenSource();
             runnerCheck = cancel;
-            RunnerStatus("Checking for a newer runner…");
+            RunnerStatus("Checking for a newer VINT package…");
             var progress = new Progress<string>(message =>
             {
                 if (runnerCheck == cancel && !cancel.IsCancellationRequested && !closed) RunnerStatus(message);
@@ -76,12 +107,12 @@ namespace Vint.Launcher
             try
             {
                 using var feed = new ReleaseFeed(handler);
-                var update = await Task.Run(() => RunnerUpdate.PrepareAsync(store, feed, cancel.Token, progress, versionReader));
+                using var update = await Task.Run(() => RunnerUpdate.PrepareAsync(store, feed, cancel.Token, progress, versionReader));
                 if (closed || closing || cancel.IsCancellationRequested || Files != store || Busy || Running ||
                     answer != null || (startup && !AutomaticUpdates)) return;
                 if (update == null)
                 {
-                    result = "Standard runner " + store.Version + " is up to date.";
+                    result = "VINT " + store.PackageVersion + " is up to date.";
                     return;
                 }
 
@@ -91,7 +122,9 @@ namespace Vint.Launcher
                 SetBusy(true);
                 RunnerStatus("Installing VINT " + update.Version + "…");
                 await Task.Run(update.Install);
-                result = "Updated the runner to VINT " + update.Version + ".";
+                updatedLauncher = update.LauncherDigest;
+                if (checkButton != null) checkButton.Content = "Restart launcher";
+                result = "Updated VINT to " + update.Version + ". Reopen the launcher to use the new version.";
                 if (Notice.Visibility != Visibility.Visible) Notify(result);
             }
             catch (InvalidDataException e) { result = e.Message; }
@@ -101,16 +134,17 @@ namespace Vint.Launcher
             {
                 result = "Couldn’t reach the latest release. You can still play offline.";
             }
-            catch (UnauthorizedAccessException) { result = "Windows denied write access to the runner folder."; }
+            catch (UnauthorizedAccessException) { result = "Windows denied write access to the VINT folder."; }
             catch (Exception) { result = "Couldn’t verify or install the update. Check again later."; }
             finally
             {
                 runnerCheck = null;
                 if (installing)
                 {
-                    store.RefreshVersion();
-                    ShowVersion();
-                    SetBusy(false);
+                    try { store.RefreshVersion(); ShowVersion(); }
+                    catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+                    { result = "Couldn’t read the package version. Reopen the launcher."; }
+                    finally { SetBusy(false); }
                 }
                 if (!closed && Files == store)
                     RunnerStatus(cancel.IsCancellationRequested ? "Update cancelled." : result);

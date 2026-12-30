@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Graphics::Direct3D12::{ID3D12Device, ID3D12GraphicsCommandList};
+use windows::Win32::Graphics::Direct3D12::ID3D12Device;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
 
 use crate::pipeline::prepare::compile_progress;
@@ -55,7 +55,7 @@ pub struct Source {
     pub folder: fn() -> &'static [u16],
 }
 
-static FRONT: show::Front = show::Front::new();
+pub(super) static FRONT: show::Front = show::Front::new();
 static TIMES: times::Ring = times::Ring::new();
 /// The output's width and height, as the last present drew it.
 static OUTPUT: AtomicU64 = AtomicU64::new(0);
@@ -65,7 +65,7 @@ static ASLEEP: AtomicBool = AtomicBool::new(false);
 static WORKER: OnceLock<Option<std::thread::Thread>> = OnceLock::new();
 
 /// One present while the panel shows: notes the frame's time and answers
-/// the picture to [`paint`] into back buffer `image`, if one is ready.
+/// the picture to draw into back buffer `image`, if one is ready.
 pub(super) fn present(
     source: &Source,
     (device, format): (&ID3D12Device, DXGI_FORMAT),
@@ -90,11 +90,6 @@ pub(super) fn present(
         worker.unpark();
     }
     FRONT.take(image).filter(|&slot| FRONT.tag(slot) == (source.stamp)())
-}
-
-/// Draws the picture [`present`] answered into the bound render target.
-pub(super) fn paint(list: &ID3D12GraphicsCommandList, picture: usize, inv: [f32; 2]) {
-    FRONT.draw(list, picture, inv);
 }
 
 /// The build as the panel's corner names it.

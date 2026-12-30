@@ -2,9 +2,9 @@
 id: "osd-typography"
 title: "VINT overlay typography"
 kind: "source"
-revision: "778fa5939b60170ab7092f888a0b7ae8ec77a8dabf70430c4d0ebf46b42caeff"
+revision: "560364bcfd7ed428e71d450dd30eb8097fa71b63f7b2303503e0de82a7dbc736"
 tags: ["OSD","HUD","Kumbh Sans","font","DPI","localisation","themes","Mocha","startup"]
-symbols: ["Grid","Text","Cache","text_grid","raster","pick_palette","rasterize","gauge","VINT_THEME","VINT_THEME_ACCENT","VINT_THEME_BG"]
+symbols: ["Grid","Text","Cache","text_grid","raster","pick_palette","rasterize","gauge","VINT_THEME","VINT_THEME_ACCENT","VINT_THEME_BG","overlay_blur","VINT_OVERLAY_BLUR"]
 ---
 
 # VINT overlay typography
@@ -17,13 +17,13 @@ The [launcher](../../launcher/Options.cs) sets background opacity as a whole per
 
 | Surface | Regular VINT | Native renderer |
 |---|---|---|
-| F9 and notices | [`VINT_OVERLAY_OPACITY`](../../crates/vint-gpu/src/overlay/composite.rs#L138) accepts 0–100. Missing or invalid values use 80%. | [`overlay_opacity`](../../native/crates/enginehook-settings/src/file.rs#L275) accepts 0–100 in `enginehook-settings.ini`. An omitted key uses the default. The parser rejects out-of-range values. |
+| F9 and notices | [`VINT_OVERLAY_OPACITY`](../../crates/vint-gpu/src/overlay/composite.rs#L138) accepts 0–100. Missing or invalid values use 80%. | [`overlay_opacity`](../../native/crates/enginehook-settings/src/file.rs#L284) accepts 0–100 in `enginehook-settings.ini`. An omitted key uses the default. The parser rejects out-of-range values. |
 | F10 | The [full-screen settings menu](../../crates/vint-gpu/src/overlay/settings.rs#L140) uses the Dusk artwork. The smaller Picture editor uses the overlay opacity. | The [menu painter](../../native/crates/enginehook-adapter/src/title_settings/menu_picture.rs#L13) uses the same backing opacity as F9 and notices. The focused row keeps its opaque white and pink band. |
-| Blur | `VINT_OVERLAY_BLUR=1` enables scene filtering behind translucent panels. | The [launcher mapping](../../launcher/FullRendererSettings.cs) reports that overlay blur is off. |
+| Blur | `VINT_OVERLAY_BLUR=1` enables scene filtering behind translucent panels. | The [launcher](../../launcher/FullRendererSettings.cs) writes `overlay_blur = on` when Background blur is selected. Both paths default to Off. |
 
 The regular [rasterizer](../../crates/vint-gpu/src/overlay.rs#L639) preserves glyph coverage separately from panel colour. The [compositor](../../crates/vint-gpu/src/overlay/composite.rs) leases a private GPU buffer per in-flight panel. Its [compute shader](../../crates/vint-gpu/src/overlay/composite.hlsl) blends in the output format with an optional 5×5 binomial filter clamped to panel bounds. If pipeline creation or scratch allocation fails, the panel uses its direct copy.
 
-The native [canvas](../../native/crates/enginehook-d3d12/src/overlay/panel/canvas.rs) blends greyscale coverage into premultiplied RGBA pixels. Workers prepare the [buffered pictures](../../native/crates/enginehook-d3d12/src/overlay/panel/show.rs) outside the present thread. The [present pass](../../native/crates/enginehook-d3d12/src/overlay.rs) draws performance, notices and menu in that order. The launcher currently requests SDR on this path.
+The native [canvas](../../native/crates/enginehook-d3d12/src/overlay/panel/canvas.rs) blends greyscale coverage into premultiplied RGBA pixels. Workers prepare the [buffered pictures](../../native/crates/enginehook-d3d12/src/overlay/panel/show.rs) outside the present thread. The [present pass](../../native/crates/enginehook-d3d12/src/overlay.rs) draws performance, notices and menu in that order. When blur is enabled, the [native pass](../../native/crates/enginehook-d3d12/src/overlay/blur.rs) copies each visible panel rectangle into a separate reusable buffer per layer and back buffer. Each layer therefore sees previously drawn layers. The [pixel shader](../../native/crates/enginehook-d3d12/shaders/overlay_panel.hlsl) filters only translucent pixels with the same 5×5 weights and edge clamp. On [HDR10 output](full-renderer.md#hdr-and-tone-mapping) it decodes PQ, filters and blends in linear light, then encodes once. Disabling blur skips these background copies.
 
 ## F9 timing and readings
 
@@ -31,7 +31,7 @@ Both renderers cycle through compact, expanded and hidden. Each draws game FPS, 
 
 | Reading | Regular VINT | Native renderer |
 |---|---|---|
-| Rate and variance | Refresh every 500 ms. Walk back through at most 152 game intervals until they cover about one second. `FRAME VAR` follows the FPS group. | [Refresh every 250 ms](../../native/crates/enginehook-d3d12/src/overlay/panel.rs#L192). [Use the latest interval and preceding intervals that fit in one second](../../native/crates/enginehook-d3d12/src/overlay/panel/times.rs#L76). System readings and lows refresh once a second. |
+| Rate and variance | Refresh every 500 ms. Walk back through at most 152 game intervals until they cover about one second. `FRAME VAR` follows the FPS group. | [Refresh every 250 ms](../../native/crates/enginehook-d3d12/src/overlay/panel.rs#L187). [Use the latest interval and preceding intervals that fit in one second](../../native/crates/enginehook-d3d12/src/overlay/panel/times.rs#L76). System readings and lows refresh once a second. |
 | Graph | Up to 152 recent frame times. | One bar per interval in the rate window. Expanded adds a separate ten-second trace of the longest frame in each slice. |
 | GPU | The [host meter](../../crates/vint-gpu/src/overlay/perf.rs#L228) supplies the busy percentage. | The [system reader](../../native/crates/enginehook-d3d12/src/overlay/panel/system.rs) reports the busiest GPU engine. |
 | Generated frames | A parenthesised rate includes generated presents while generation is active. The expanded `FRAME PACING` row reflects the [active presentation path](../../crates/vint-gpu/src/pacing.rs). | The native launcher disables generation. Only the game rate is shown. |

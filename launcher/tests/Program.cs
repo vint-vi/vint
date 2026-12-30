@@ -112,6 +112,7 @@ namespace Vint.Launcher.Tests
         static async Task VerifyUi()
         {
             var shell = new Shell();
+            FullRendererChecks.CheckDisplayAndMenus(Path.Combine(scratch, "ui"));
             var store = new Store(Path.Combine(scratch, "ui", "package"));
             Directory.CreateDirectory(store.Bin);
             File.WriteAllText(store.Engine, "Synthetic placeholder");
@@ -209,6 +210,18 @@ namespace Vint.Launcher.Tests
             await VerifyEditorPrompts(shell);
             shell.PadAction(Pad.Select);
             shell.PadAction(Pad.Delete);
+            shell.PadAction(Pad.Search);
+            Assert(Tree(shell.PadContent).OfType<TextBlock>().Any(t => t.Text == " ▏"), "Space has a dedicated shortcut.");
+            shell.PadAction(Pad.Delete);
+            shell.PadAction(Pad.Prev);
+            shell.PadAction(Pad.Select);
+            shell.PadAction(Pad.Next);
+            shell.PadAction(Pad.Select);
+            Assert(Tree(shell.PadContent).OfType<TextBlock>().Any(t => t.Text == "Q-▏"), "Shift and symbols follow the selected QWERTY key.");
+            shell.PadAction(Pad.Delete);
+            shell.PadAction(Pad.Delete);
+            shell.PadAction(Pad.Next);
+            shell.PadAction(Pad.Prev);
             shell.PadAction(Pad.Down);
             shell.PadAction(Pad.Select);
             shell.PadAction(Pad.Start);
@@ -216,6 +229,12 @@ namespace Vint.Launcher.Tests
             Assert(shell.Current == Section.Search && shell.Search.Text == "a", "Triangle opens the keyboard and Options submits.");
             shell.PadAction(Pad.Cancel);
             Assert(shell.Current == Section.Profiles && shell.Search.Text == "", "Circle leaves search on the starting page.");
+            shell.PadAction(Pad.Search);
+            shell.PadAction(Pad.Select);
+            shell.PadAction(Pad.Cancel);
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+            Assert(shell.Current == Section.Profiles && shell.Search.Text == "" && shell.Shade.Visibility != Visibility.Visible,
+                "Cancel discards the keyboard draft and returns to the original page.");
             shell.Navigate(Section.Overview);
             await VerifyQuickSettings(shell, store);
             Assert(!Tree(shell.ContentStack).OfType<Image>().Any(), "Overview has no backdrop artwork.");
@@ -243,7 +262,20 @@ namespace Vint.Launcher.Tests
             Assert(store.Load()["RayRough"] == "On", "Temporal choices persist.");
             Assert(store.Load()["RayScope"] == "Opaque", "Persisted setting can be reopened.");
             await Shot(shell, "picture-on",1110,768,1);
-            double pictureRow = RowHeight(shell, "RayRegeneration");
+            Assert(shell.Backdrop.Effect is System.Windows.Media.Effects.BlurEffect blur && blur.Radius >= 10,
+                "Only the background image is blurred.");
+            shell.Scroll.ScrollToVerticalOffset(220);
+            shell.Root.UpdateLayout();
+            double position = shell.Scroll.VerticalOffset;
+            shell.Navigate(Section.Display);
+            shell.Root.UpdateLayout();
+            shell.Navigate(Section.Picture);
+            shell.Root.UpdateLayout();
+            Assert(position > 0 && Math.Abs(shell.Scroll.VerticalOffset - position) < 1, "Reopening a page restores its scroll position.");
+            shell.Scroll.ScrollToTop();
+            shell.Root.UpdateLayout();
+            double pictureRow = RowHeight(shell, "D_motion_blur");
+            Assert(RowHeight(shell, "RayRegeneration") >= pictureRow, "Ray Regeneration can wrap at larger type sizes.");
             shell.Navigate(Section.Display);
             Find<ComboBox>(shell, "FsrMasks").SelectedIndex = 3;
             Assert(await shell.Flush() && store.Load()["FsrMasks"] == "Both", "Temporal choices persist.");
@@ -562,7 +594,8 @@ namespace Vint.Launcher.Tests
         }
 
         static T Find<T>(Shell shell, string id) where T : FrameworkElement =>
-            Tree(shell.ContentStack).OfType<T>().Single(x => AutomationProperties.GetAutomationId(x) == id);
+            Tree(shell.ContentStack).Concat(Tree(shell.Preparation)).OfType<T>()
+                .Single(x => AutomationProperties.GetAutomationId(x) == id);
 
         static async Task Shot(Shell shell, string name, int width, int height, double scale, Action beforeCapture = null)
         {

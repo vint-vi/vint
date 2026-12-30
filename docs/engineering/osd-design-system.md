@@ -2,7 +2,7 @@
 id: "osd-design-system"
 title: "VINT on-screen display design system"
 kind: "source"
-revision: "41fedff7ee28ec9906cee262ccefb0b41e8d48d75f93f8c0b9e53b060dae3d46"
+revision: "560364bcfd7ed428e71d450dd30eb8097fa71b63f7b2303503e0de82a7dbc736"
 tags: ["OSD","design system","UI","moodboard","typography","HUD","F9","F10","settings","notifications","Bebas Neue","Kumbh Sans"]
 symbols: ["Panel","Band","Grid","show_controls","show_hud","show_pad","summary","gauge","PerfOverlay","progress_panel","show_at_top_numbered"]
 ---
@@ -28,7 +28,7 @@ The [regular summary](../../crates/vint-gpu/src/overlay/perf.rs#L1099) honours t
 
 The [native panel](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L173) reuses the entire compact image at the top of expanded. It includes controller power when known. Expanded adds render dimensions, upscaler and version, a ten-second graph, an explanation of frame limits, CPU and busiest thread, memory and page file use, pipeline counts and hardware names. The GPU gauge uses the busiest engine on native and the host busy reading on regular VINT. See [F9 timing and readings](osd-typography.md#f9-timing-and-readings) before comparing captures.
 
-The [launcher](../../launcher/FullRendererSettings.cs#L99) maps its three choices to `perf_overlay=off`, `compact` or `full` in `enginehook-settings.ini`. The [native settings hub](../../native/crates/enginehook-settings/src/hub.rs#L411) saves a mode change immediately during play or on closing F10 if the menu is open. An unchanged launcher choice preserves the saved native selection.
+The [launcher](../../launcher/FullRendererSettings.cs#L103) maps its three choices to `perf_overlay=off`, `compact` or `full` in `enginehook-settings.ini`. The [native settings hub](../../native/crates/enginehook-settings/src/hub.rs#L411) saves a mode change immediately during play or on closing F10 if the menu is open. An unchanged launcher choice preserves the saved native selection.
 
 ## F10 settings
 
@@ -67,7 +67,7 @@ The [input hub](../../crates/vint-hle/src/modules/gameinput.rs) reserves R3 and 
 
 ## Launcher
 
-Keep the [desktop sidebar](../../launcher/Shell.xaml#L20) solid `#26263D` at all opacity settings. Left-align the unfilled Bebas Neue VINT outlines with a 2 DIP `#FEB5ED` stroke on a 155 × 55 DIP canvas. Keep the 148.5 DIP outline width and use a 49 DIP cap height, 70% of the original. Scale the whole outline to 120 DIP wide for short windows and 92 DIP for the compact rail. Left-align “Launcher” below in white Kumbh Sans Medium at 17, 15 or 11 DIP respectively.
+Keep the [desktop sidebar](../../launcher/Shell.xaml#L24) solid `#26263D` at all opacity settings. Left-align the unfilled Bebas Neue VINT outlines with a 2 DIP `#FEB5ED` stroke on a 155 × 55 DIP canvas. Keep the 148.5 DIP outline width and use a 49 DIP cap height, 70% of the original. Scale the whole outline to 120 DIP wide for short windows and 92 DIP for the compact rail. Left-align “Launcher” below in white Kumbh Sans Medium at 17, 15 or 11 DIP respectively.
 
 Build launcher screens with [Theme.xaml](../../launcher/Theme.xaml) and [Pages.cs](../../launcher/Pages.cs). Keep headings condensed, align editable controls to the value column and invert the focused row with FocusBand. Keep tab order complete in compact mode. The [pad router](../../launcher/PadNavigation.cs) uses the D-pad or left stick to traverse, left/right to adjust and a keyboard or file picker for controller-only input.
 

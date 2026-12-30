@@ -239,6 +239,7 @@ dependencies = [
  "tempfile",
  "toml",
  "tracing",
+ "vint-weather",
  "windows",
  "windows-sys 0.101.0",
  "xxhash-rust",
@@ -1082,6 +1083,48 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
+name = "vint-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "thiserror",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "vint-formats"
+version = "0.1.0"
+
+[[package]]
+name = "vint-game"
+version = "0.1.0"
+dependencies = [
+ "memchr",
+ "thiserror",
+ "tracing",
+ "vint-core",
+ "vint-formats",
+ "vint-loader",
+ "windows-sys 0.61.2",
+ "zlib-rs",
+]
+
+[[package]]
+name = "vint-loader"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "iced-x86",
+ "thiserror",
+ "tracing",
+ "vint-core",
+ "vint-pe",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "vint-osd"
 version = "0.1.0"
 dependencies = [
@@ -1092,6 +1135,25 @@ dependencies = [
 [[package]]
 name = "vint-pacing"
 version = "0.1.0"
+
+[[package]]
+name = "vint-pe"
+version = "0.1.0"
+dependencies = [
+ "object",
+ "thiserror",
+]
+
+[[package]]
+name = "vint-weather"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "tracing",
+ "vint-game",
+ "vint-loader",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "walkdir"

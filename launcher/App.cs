@@ -31,7 +31,10 @@ namespace Vint.Launcher
             }
             catch (Exception e)
             {
-                MessageBox.Show(e.GetBaseException().Message, "VINT Launcher", MessageBoxButton.OK, MessageBoxImage.Error);
+                var log = LauncherFault.Record(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs"), e);
+                var message = e.GetBaseException().Message;
+                if (log != null) message += "\n\nDiagnostic details saved in logs/" + log;
+                MessageBox.Show(message, "VINT Launcher", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
     }

@@ -25,6 +25,8 @@
 
 #![cfg_attr(not(windows), allow(dead_code))]
 
+#[cfg(windows)]
+pub mod seasonal;
 pub mod brain;
 mod game;
 mod hook;
@@ -128,6 +130,13 @@ impl Dev {
 pub struct NotStarted(pub String);
 
 static STARTED: AtomicBool = AtomicBool::new(false);
+static VARIED_SITE: std::sync::OnceLock<(usize, usize)> = std::sync::OnceLock::new();
+
+/// Image-relative range of the installed script tick, for the host's checks
+/// around loading other mods. A refused installation publishes no range.
+pub fn varied_site() -> Option<(usize, usize)> {
+    VARIED_SITE.get().copied()
+}
 
 /// Starts the varied weather on the title image mapped at `base`: binds the script commands,
 /// checks the engine sites and detours `PLAYER_PED_ID` for the tick. Call once, after the image
@@ -203,12 +212,11 @@ pub unsafe fn start(base: usize, settings: Settings) -> Result<(), NotStarted> {
         return fail("nothing the varied weather can do in this build");
     }
     runtime::install(rt);
-    if let Err(e) = hook::install(target) {
+    let len = hook::install(target).map_err(|e| {
         runtime::uninstall();
-        return Err(NotStarted(format!(
-            "the PLAYER_PED_ID hook did not go in: {e}"
-        )));
-    }
+        NotStarted(format!("the PLAYER_PED_ID hook did not go in: {e}"))
+    })?;
+    let _ = VARIED_SITE.set((target - base, len));
     tracing::info!(
         "weather: varied weather hooked at title+{:#x}: running on the game's script threads from the first frame",
         target - base

@@ -166,7 +166,7 @@ pub fn moved_entry(entry: &[u8], target: u64) -> Option<(usize, Vec<u8>, &'stati
 
 /// Detours the handler at `target` (mapped title code that no thread runs yet).
 #[cfg(windows)]
-pub fn install(target: usize) -> Result<(), String> {
+pub fn install(target: usize) -> Result<usize, String> {
     // SAFETY: `target` is a bound handler inside the mapped image; sixteen bytes of a function that
     // is at least 0x10 long (the scan's minimum).
     let entry: [u8; 16] = unsafe { std::ptr::read_unaligned(target as *const [u8; 16]) };
@@ -200,12 +200,13 @@ pub fn install(target: usize) -> Result<(), String> {
     // SAFETY: `entry[..len]` is whole instructions (one of the shapes checked above); no title
     // thread runs yet; the detour has the handler's signature and runs its copy.
     unsafe { vint_loader::replace(target, &entry[..len], detour as *const () as usize) }
+        .map(|()| len)
         .map_err(|e| e.to_string())
 }
 
 /// Only a Windows target runs the title: nothing to detour here.
 #[cfg(not(windows))]
-pub fn install(_target: usize) -> Result<(), String> {
+pub fn install(_target: usize) -> Result<usize, String> {
     Err("the title runs on Windows only".into())
 }
 

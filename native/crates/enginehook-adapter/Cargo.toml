@@ -8,6 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# VINT, 2026-12-30. One seasonal/varied weather implementation.
+vint-weather.workspace = true
 enginehook-seam.workspace = true
 enginehook-contract.workspace = true
 enginehook-core.workspace = true

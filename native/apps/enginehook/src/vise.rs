@@ -1,6 +1,7 @@
 // VINT, 2026-12-30. Reviewed VISE 1.2.2 menus for supervised Windows play.
 //! This path never searches for add-ons. It admits only the bundled VISE
-//! core and the exact menu combination staged by the desktop launcher.
+//! core and the exact menu or custom selection staged by the desktop launcher.
+mod custom;
 use anyhow::{Context, Result, bail, ensure};
 use std::fs::{self, File};
 use std::io::Read;
@@ -54,26 +55,44 @@ const KEROSENE: (&str, &str) = (
     "335348ea0b443be24574f6a138d1695b9da120f1c2eb24f9baf3473f7a07940d",
 );
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mode {
     Menu,
     Kerosene,
     Both,
+    Custom([u8; 71]),
 }
+
+impl std::str::FromStr for Mode {
+    type Err = &'static str;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "menu" => Ok(Self::Menu),
+            "kerosene" => Ok(Self::Kerosene),
+            "both" => Ok(Self::Both),
+            _ if s.strip_prefix("custom-").is_some_and(custom::valid_hash) => Ok(Self::Custom(
+                s.as_bytes().try_into().map_err(|_| "invalid VISE digest")?,
+            )),
+            _ => Err("unknown VISE selection"),
+        }
+    }
+}
+
 impl Mode {
-    pub(crate) fn key(self) -> &'static str {
+    pub(crate) fn key(&self) -> &str {
         match self {
             Self::Menu => "menu",
             Self::Kerosene => "kerosene",
             Self::Both => "both",
+            Self::Custom(key) => std::str::from_utf8(key).expect("validated ASCII selection"),
         }
     }
     fn files(self) -> Vec<(&'static str, &'static str)> {
         let mut files = CORE.to_vec();
-        if self != Self::Kerosene {
+        if matches!(self, Self::Menu | Self::Both) {
             files.push(MENU);
         }
-        if self != Self::Menu {
+        if matches!(self, Self::Kerosene | Self::Both) {
             files.push(KEROSENE);
         }
         files
@@ -82,6 +101,8 @@ impl Mode {
 
 pub(crate) struct Bundle {
     root: PathBuf,
+    plugins: u32,
+    kerosene: bool,
     // Hold executable files open without write/delete sharing during startup.
     _files: Vec<File>,
 }
@@ -146,7 +167,23 @@ pub(crate) fn validate(data: &Path, mode: Mode) -> Result<Bundle> {
     for dir in [data, &parent, &root] {
         plain(dir)?;
     }
-    let expected = mode.files();
+    let mut held = Vec::new();
+    let mut expected = mode.files();
+    let mut selection = None;
+    let mut plugins = (expected.len() - CORE.len()) as u32;
+    let mut kerosene = expected.contains(&KEROSENE);
+    if let Some(hash) = mode.key().strip_prefix("custom-") {
+        let custom = custom::Selection::read(&root, hash, &mut held)?;
+        if custom.menu {
+            expected.push(MENU);
+        }
+        if custom.kerosene {
+            expected.push(KEROSENE);
+        }
+        kerosene = custom.kerosene;
+        plugins = custom.plugins;
+        selection = Some(custom);
+    }
     for item in walkdir::WalkDir::new(&root).follow_links(false) {
         let item = item?;
         plain(item.path())?;
@@ -158,6 +195,11 @@ pub(crate) fn validate(data: &Path, mode: Mode) -> Result<Bundle> {
             .strip_prefix(&root)?
             .to_string_lossy()
             .replace('\\', "/");
+        if let Some(ref mut chosen) = selection
+            && chosen.check(&name, item.path(), &mut held)?
+        {
+            continue;
+        }
         ensure!(
             expected.iter().any(|(p, _)| p.eq_ignore_ascii_case(&name))
                 || name == "vise.ini"
@@ -166,7 +208,9 @@ pub(crate) fn validate(data: &Path, mode: Mode) -> Result<Bundle> {
             "unreviewed file in VISE folder: {name}"
         );
     }
-    let mut held = Vec::new();
+    if let Some(chosen) = selection {
+        chosen.complete()?;
+    }
     for (name, hash) in expected {
         held.push(
             pinned(&root.join(name), hash).with_context(|| format!("verify bundled {name}"))?,
@@ -178,7 +222,12 @@ pub(crate) fn validate(data: &Path, mode: Mode) -> Result<Bundle> {
                 .with_context(|| format!("verify launcher-managed {name}"))?,
         );
     }
-    Ok(Bundle { root, _files: held })
+    Ok(Bundle {
+        root,
+        plugins,
+        kerosene,
+        _files: held,
+    })
 }
 
 fn wide(path: &Path) -> Vec<u16> {
@@ -259,7 +308,7 @@ impl Core {
         })
     }
 
-    fn wait(&self, base: usize, mode: Mode) -> Result<()> {
+    fn wait(&self, base: usize, expected: u32) -> Result<()> {
         let begin = Instant::now();
         loop {
             let mut status = Status {
@@ -271,7 +320,7 @@ impl Core {
                 unsafe { (self.status)(&mut status) } == 1,
                 "VISE status unavailable"
             );
-            if status.accepted(base, mode)? {
+            if status.accepted(base, expected)? {
                 return Ok(());
             }
             ensure!(
@@ -284,7 +333,7 @@ impl Core {
 }
 
 impl Status {
-    fn accepted(&self, base: usize, mode: Mode) -> Result<bool> {
+    fn accepted(&self, base: usize, expected: u32) -> Result<bool> {
         if self.state == 1 {
             return Ok(false);
         }
@@ -292,7 +341,6 @@ impl Status {
             self.state == 2 && self.base == base as u64,
             "VISE failed to recognize the mapped game"
         );
-        let expected = if mode == Mode::Both { 2 } else { 1 };
         ensure!(
             self.failed == 0 && self.loaded == expected,
             "VISE plugin mismatch (loaded {}, failed {}, expected {expected})",
@@ -333,6 +381,10 @@ fn bytes(base: usize, rva: usize, len: usize) -> Result<Vec<u8>> {
 fn fingerprint(base: usize) -> Result<blake3::Hash> {
     let mut h = blake3::Hasher::new();
     for &(rva, len, _) in SITES {
+        h.update(&bytes(base, rva, len)?);
+    }
+    // VINT weather hooks may own sites beyond EngineHook's static table.
+    for (rva, len) in enginehook_adapter::boot::weather_sites() {
         h.update(&bytes(base, rva, len)?);
     }
     Ok(h.finalize())
@@ -391,7 +443,7 @@ pub(crate) fn start(
             "VISE bootstrap refused"
         );
     }
-    let ready = core.wait(base, mode).and_then(|_| {
+    let ready = core.wait(base, bundle.plugins).and_then(|_| {
         ensure!(
             fingerprint(base)? == before,
             "a VISE plugin changed an EngineHook site"
@@ -411,7 +463,7 @@ pub(crate) fn start(
         plugins = mode.key(),
         "VISE 1.2.2 active, native sites unchanged"
     );
-    if mode != Mode::Menu {
+    if bundle.kerosene {
         enginehook_hle::modules::lifecycle::reserve_kerosene_key();
     }
     Ok(Active(core))

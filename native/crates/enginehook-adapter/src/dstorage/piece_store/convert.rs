@@ -1,7 +1,10 @@
 //! Seam `content/stored-reencoded-reads`, conversion side: every zlib piece of every RPF9 archive under
 //! the title's folder that lands in CPU memory (class A, fiDevice range
 //! reads) is inflated once and stored per [`super::pieces::codec_for`] in the
-//! `pieces` store. The boot runs it before the title starts when the stamp
+//! `pieces` store. VINT, 2026-12-30. Selective preparation verifies the same
+//! CPU zlib streams but records eligibility for source reads instead of
+//! re-encoding missing CPU payloads. Existing CPU payloads are kept.
+//! The boot runs it before the title starts when the stamp
 //! does not match or the store is not whole ([`finished`]); `enginehook
 //! prewarm` runs it too.
 //!
@@ -19,8 +22,8 @@
 //!   the engine's key of the streaming module it registers the entry with)
 //!   is one the site table keeps in CPU memory
 //!   ([`crate::streamed_chunks::store_file_types`]) lands in RAM, so its
-//!   zlib pieces are stored as class A's are (raw or LZ4); its stored pieces
-//!   stay the title's plain read ([`target`]).
+//!   zlib pieces use the class A policy (raw, LZ4 or a verified source
+//!   marker). Its uncompressed pieces stay plain reads ([`target`]).
 //! - Prebuilt acceleration structures ([`super::facts`]): their class-B
 //!   pieces are not stored, and entries an earlier rule wrote leave the store.
 //!   The archive's one entry of facts is computed only when the store has none
@@ -58,7 +61,7 @@ use enginehook_formats::rpf9::walk::{self, Census, Class, Located};
 use libdeflater::Decompressor;
 
 use super::facts::{self, facts_only};
-use super::pieces::{CONVERTER_VERSION, KIND_GDEFLATE, KIND_LZ4, KIND_RAW, STORE_KIND, codec_for, identity, key};
+use super::pieces::{CONVERTER_VERSION, KIND_CPU_SOURCE, KIND_GDEFLATE, KIND_LZ4, KIND_RAW, STORE_KIND, codec_for, identity, key};
 use crate::dstorage::texture_store::stamp;
 use crate::dstorage::title::decode_pool::{INFLATE_FAILED, INFLATE_SIZE, inflate_exact};
 use crate::packed_bvh::table::Table;
@@ -79,9 +82,20 @@ pub const CANCELLED: Refusal = Refusal::new("stored-pieces-cancelled");
 /// cheap: the caller stores atomics.
 pub type Progress<'a> = &'a (dyn Fn(&str, usize, usize, u64, u64) + Sync);
 
-/// GDeflate level of the class-B pieces: nothing waits for the conversion
-/// in play, and the GPU decompresses every level at the same cost.
-pub const GPU_LEVEL: Level = Level::Default;
+/// VINT, 2026-12-30. All levels share the GDeflate wire format. Faster
+/// preparation for new GPU pieces never invalidates an existing payload.
+pub const GPU_LEVEL: Level = Level::Fastest;
+
+// Separate rule stamp. A Full reader (including older releases) must walk
+// this store and replace source markers before declaring it complete.
+fn version_line(compact: bool) -> String {
+    let policy = if compact { " selective-v1" } else { "" };
+    format!("version {CONVERTER_VERSION}{policy}")
+}
+
+pub(super) fn selective(stamp: &str) -> bool {
+    stamp.lines().next() == Some(version_line(true).as_str())
+}
 
 /// One archive to convert: its path and identity.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,7 +143,11 @@ fn wide(path: &Path) -> Vec<u16> {
 /// pieces whose target moved are converted again and supersede their
 /// entries ([`fits`]); no version bump has to remember it.
 pub fn stamp_text(image_hash: &str, types: &FileTypes, archives: &[Archive]) -> String {
-    let mut s = format!("version {CONVERTER_VERSION}\n{}\nimage {image_hash}\n", rules_line(types));
+    stamp_text_for(image_hash, types, archives, false)
+}
+
+pub(super) fn stamp_text_for(image_hash: &str, types: &FileTypes, archives: &[Archive], compact: bool) -> String {
+    let mut s = format!("{}\n{}\nimage {image_hash}\n", version_line(compact), rules_line(types));
     for a in archives {
         s.push_str(&format!("archive {:016x} {}\n", a.identity, a.relative));
     }
@@ -139,8 +157,13 @@ pub fn stamp_text(image_hash: &str, types: &FileTypes, archives: &[Archive]) -> 
 /// The stamp the conversion of the current archives under `title_dir` for
 /// the image `image_hash` writes (the boot's check).
 pub fn current_stamp(title_dir: &Path, image_hash: &str) -> Result<String, Refusal> {
+    current_stamp_for(title_dir, image_hash, false)
+}
+
+/// VINT, 2026-12-30. A mode change must revalidate the target of every key.
+pub fn current_stamp_for(title_dir: &Path, image_hash: &str, compact: bool) -> Result<String, Refusal> {
     let types = crate::streamed_chunks::store_file_types()?;
-    Ok(stamp_text(image_hash, &types, &archives(title_dir)))
+    Ok(stamp_text_for(image_hash, &types, &archives(title_dir), compact))
 }
 
 /// The stamp line of the conversion's rule inputs (pure): the file types of
@@ -177,7 +200,7 @@ pub fn stamp_matches(cache_root: &Path, stamp: &str) -> bool {
 
 /// Whether nothing is left to convert under `stamp`: it is the one on disk
 /// and the store it speaks of is there, whole, last written by a program that
-/// takes another rule's stamp away first ([`spared`]).
+/// takes another rule's stamp away first ([`spared_for`]).
 pub fn finished(cache_root: &Path, stamp: &str) -> bool {
     stamp_matches(cache_root, stamp) && AssetStore::finished_stamped(cache_root, STORE_KIND, &identity())
 }
@@ -187,8 +210,13 @@ pub fn finished(cache_root: &Path, stamp: &str) -> bool {
 /// ([`AssetStore::damaged`]) or an earlier program wrote it last
 /// ([`AssetStore::stamped`]: 2.1 supersedes entries by its own rule and, when
 /// stopped before its end, leaves the stamp of ours beside them).
+#[cfg(test)]
 pub(super) fn spared(cache_root: &Path, store: &AssetStore, types: &FileTypes) -> Vec<u64> {
-    stamp_on_disk(cache_root).filter(|_| store.stamped() && !store.is_empty() && store.damaged() == 0).map(|t| converted_before(&t, types)).unwrap_or_default()
+    spared_for(cache_root, store, types, false)
+}
+
+fn spared_for(cache_root: &Path, store: &AssetStore, types: &FileTypes, compact: bool) -> Vec<u64> {
+    stamp_on_disk(cache_root).filter(|_| store.stamped() && !store.is_empty() && store.damaged() == 0).map(|t| converted_before_for(&t, types, compact)).unwrap_or_default()
 }
 
 /// Opens the finished store for play with the records of the archives `stamp`
@@ -196,7 +224,11 @@ pub(super) fn spared(cache_root: &Path, store: &AssetStore, types: &FileTypes) -
 /// ([`stamp::forget_damaged`]).
 pub(super) fn open_store(cache_root: &Path, stamp: &str) -> Result<(AssetStore, Table), Refusal> {
     let open = || {
-        let store = AssetStore::open_read(cache_root, STORE_KIND, &identity())?;
+        let store = if selective(stamp) {
+            AssetStore::open_read_exact(cache_root, STORE_KIND, &identity())?
+        } else {
+            AssetStore::open_read(cache_root, STORE_KIND, &identity())?
+        };
         let table = facts::read(&store, stamped_archives(stamp))?;
         Ok((store, table))
     };
@@ -206,8 +238,12 @@ pub(super) fn open_store(cache_root: &Path, stamp: &str) -> Result<(AssetStore, 
 /// The archive identities an earlier finished stamp lists (same version and
 /// rule inputs, any image: a piece's key and bytes are the archive's).
 pub fn converted_before(text: &str, types: &FileTypes) -> Vec<u64> {
+    converted_before_for(text, types, false)
+}
+
+fn converted_before_for(text: &str, types: &FileTypes, compact: bool) -> Vec<u64> {
     let mut lines = text.lines();
-    if lines.next() != Some(&format!("version {CONVERTER_VERSION}")) || lines.next() != Some(&rules_line(types)) {
+    if lines.next() != Some(&version_line(compact)) || lines.next() != Some(&rules_line(types)) {
         return Vec::new();
     }
     stamped_archives(text)
@@ -248,6 +284,9 @@ pub struct Report {
     /// Class-B destination bytes converted and GDeflate bytes written.
     pub gpu_raw_bytes: u64,
     pub gpu_stored_bytes: u64,
+    /// VINT, 2026-12-30. New CPU source markers and their decoded bytes.
+    pub source: u64,
+    pub source_bytes: u64,
     pub raw: u64,
     pub lz4: u64,
     /// Destination bytes converted and bytes written.
@@ -258,7 +297,8 @@ pub struct Report {
 /// What the conversion does with a located piece.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
-    /// A zlib piece bound for CPU memory: raw or LZ4 ([`codec_for`]).
+    /// CPU zlib piece. Full stores raw or LZ4 ([`codec_for`]). Selective
+    /// may store a verified source marker for a missing piece.
     Cpu,
     /// A class-B piece of a GPU store: one GDeflate stream.
     Gpu,
@@ -332,6 +372,12 @@ struct Job {
 /// `image` is the title image file, `image_hash` its BLAKE3. A set `cancel`
 /// is [`CANCELLED`].
 pub fn look(cache_root: &Path, title_dir: &Path, image: &[u8], image_hash: &str, cancel: &AtomicBool, progress: Progress) -> Result<Work, Refusal> {
+    look_for(cache_root, title_dir, image, image_hash, false, cancel, progress)
+}
+
+/// VINT, 2026-12-30. Full and selective share a store. The selected rule
+/// controls both the walk and the stamp written after all work is durable.
+pub fn look_for(cache_root: &Path, title_dir: &Path, image: &[u8], image_hash: &str, compact: bool, cancel: &AtomicBool, progress: Progress) -> Result<Work, Refusal> {
     let keys = super::rpf9_keys::material(image, image_hash)?;
     let types = crate::streamed_chunks::store_file_types()?;
     let archives = archives(title_dir);
@@ -340,11 +386,11 @@ pub fn look(cache_root: &Path, title_dir: &Path, image: &[u8], image_hash: &str,
             stamp::rechecked("pieces", r, progress);
         }
     })?;
-    let before = spared(cache_root, &store, &types);
+    let before = spared_for(cache_root, &store, &types, compact);
     let mut work = Work {
         cache_root: cache_root.to_path_buf(),
         store,
-        stamp: stamp_text(image_hash, &types, &archives),
+        stamp: stamp_text_for(image_hash, &types, &archives, compact),
         new_rule: before.is_empty(),
         jobs: Vec::new(),
         report: Report { archives: archives.len(), ..Report::default() },
@@ -403,6 +449,7 @@ pub fn convert(work: Work, dll_dir: &Path, threads: usize, cancel: &AtomicBool, 
         stamp::remove(&stamp_path(&cache_root)?).map_err(|_| STAMP_WRITE)?;
     }
     let threads = threads.max(1);
+    let compact = selective(&text);
     for job in jobs {
         if cancel.load(Ordering::Relaxed) {
             return Err(CANCELLED);
@@ -422,7 +469,7 @@ pub fn convert(work: Work, dll_dir: &Path, threads: usize, cancel: &AtomicBool, 
             report.facts_structures += facts::convert(&store, &file, archive.identity, packed, threads, cancel, &|done, total| progress(&archive.relative, position.0, position.1, done, total)).inspect_err(told)?;
         }
         if !job.todo.is_empty() {
-            convert_pieces(&store, &file, archive, dll_dir, &types, position, &job.todo, threads, cancel, &mut report, progress).inspect_err(told)?;
+            convert_pieces(&store, &file, archive, dll_dir, &types, compact, position, &job.todo, threads, cancel, &mut report, progress).inspect_err(told)?;
         }
     }
     if cancel.load(Ordering::Relaxed) {
@@ -430,8 +477,10 @@ pub fn convert(work: Work, dll_dir: &Path, threads: usize, cancel: &AtomicBool, 
     }
     boot_step::at("finishing the store", 0, 0);
     store.finish()?;
-    drop(store);
+    // VINT, 2026-12-30. Keep the writer lock until the mode stamp has
+    // landed. A second preparer may use this cache with a different policy.
     write_atomic(&stamp_path(&cache_root)?, text.as_bytes()).map_err(|_| STAMP_WRITE)?;
+    drop(store);
     Ok(report)
 }
 
@@ -453,10 +502,13 @@ fn piece_key(archive: u64, l: &Located) -> enginehook_cache::Key {
     key(archive, l.offset, l.piece.source, l.piece.destination)
 }
 
-/// Stored bytes of a piece, about: what the whole game's pieces came to, 42 %
-/// of their size for the CPU's and 28 % for the GPU's.
-fn stored_about(target: Target, destination: u32) -> u64 {
-    u64::from(destination) * if target == Target::Gpu { 28 } else { 42 } / 100
+/// VINT, 2026-12-30. Measured CPU 44%, GPU 49% before Fastest. Allow
+/// headroom for the new codec level. The writer also checks actual free space.
+fn stored_about(target: Target, destination: u32, compact: bool) -> u64 {
+    if compact && target == Target::Cpu {
+        return 1;
+    }
+    u64::from(destination) * if target == Target::Gpu { 56 } else { 48 } / 100
 }
 
 /// Walks `archive` and adds its work to `work`.
@@ -504,6 +556,7 @@ fn look_at(work: &mut Work, keys: &KeyMaterial, archive: &Archive, index: usize)
 /// the facts of its resources `packed`, and of the entries `gone` those that
 /// are still there.
 fn plan(work: &mut Work, archive: &Archive, index: usize, mut todo: Vec<Located>, packed: Vec<Vec<Located>>, mut gone: Vec<Key>) {
+    let compact = selective(&work.stamp);
     let Work { store, types, jobs, report, new, freed, .. } = work;
     let types = &*types;
     gone.retain(|k| {
@@ -521,14 +574,17 @@ fn plan(work: &mut Work, archive: &Archive, index: usize, mut todo: Vec<Located>
     todo.retain(|l| {
         let t = target(l, types);
         if let Some(entry) = store.get(piece_key(archive.identity, l)) {
-            if fits(t, entry.kind) {
+            let marker = compact && t == Target::Cpu && entry.kind == KIND_CPU_SOURCE && entry.stored_len == 1;
+            if (fits(t, entry.kind) || marker) && entry.raw_len == l.piece.destination && entry.stored_len != 0
+                && (entry.kind != KIND_RAW || entry.stored_len == entry.raw_len)
+            {
                 if t == Target::Gpu { gpu_done += 1 } else { cpu_done += 1 }
                 return false;
             }
             superseded += 1;
             *freed += u64::from(entry.stored_len);
         }
-        *new += stored_about(t, l.piece.destination);
+        *new += stored_about(t, l.piece.destination, compact);
         true
     });
     report.already += cpu_done;
@@ -543,13 +599,13 @@ fn plan(work: &mut Work, archive: &Archive, index: usize, mut todo: Vec<Located>
 /// Converts `todo` (sorted pieces of `archive`, each [`Target::Cpu`] or
 /// [`Target::Gpu`] by `types`) on `threads` workers.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn convert_pieces(store: &AssetStore, file: &std::fs::File, archive: &Archive, dll_dir: &Path, types: &FileTypes, position: (usize, usize), todo: &[Located], threads: usize, cancel: &AtomicBool, report: &mut Report, progress: Progress) -> Result<(), Refusal> {
+pub(super) fn convert_pieces(store: &AssetStore, file: &std::fs::File, archive: &Archive, dll_dir: &Path, types: &FileTypes, compact: bool, position: (usize, usize), todo: &[Located], threads: usize, cancel: &AtomicBool, report: &mut Report, progress: Progress) -> Result<(), Refusal> {
     let total = todo.len() as u64;
     progress(&archive.relative, position.0, position.1, 0, total);
     let next = AtomicUsize::new(0);
     let done = AtomicUsize::new(0);
     let failed: Mutex<Option<Refusal>> = Mutex::new(None);
-    let sums = Mutex::new((0u64, 0u64, 0u64, 0u64, 0u64, 0u64));
+    let sums = Mutex::new(Report::default());
     const GRAB: usize = 64;
     std::thread::scope(|scope| {
         for _ in 0..threads {
@@ -558,27 +614,31 @@ pub(super) fn convert_pieces(store: &AssetStore, file: &std::fs::File, archive: 
                 let mut inflater = Decompressor::new();
                 let mut gdeflate = None;
                 let mut source = Vec::new();
-                let (mut raw, mut lz4, mut raw_bytes, mut stored_bytes) = (0u64, 0u64, 0u64, 0u64);
-                let (mut gpu_raw, mut gpu_stored) = (0u64, 0u64);
+                let mut own = Report::default();
                 loop {
                     let start = next.fetch_add(GRAB, Ordering::Relaxed);
                     if start >= todo.len() || cancel.load(Ordering::Relaxed) || failed.lock().is_ok_and(|f| f.is_some()) {
                         break;
                     }
                     for l in &todo[start..(start + GRAB).min(todo.len())] {
-                        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| one(store, file, archive.identity, l, target(l, types), dll_dir, &mut inflater, &mut gdeflate, &mut source)))
+                        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| one(store, file, archive.identity, l, target(l, types), compact, dll_dir, &mut inflater, &mut gdeflate, &mut source)))
                             .unwrap_or(Err(PANICKED));
                         match result {
                             Ok((KIND_GDEFLATE, stored)) => {
                                 note(Signal::Convert);
-                                gpu_raw += u64::from(l.piece.destination);
-                                gpu_stored += stored;
+                                own.gpu_raw_bytes += u64::from(l.piece.destination);
+                                own.gpu_stored_bytes += stored;
+                            }
+                            Ok((KIND_CPU_SOURCE, _)) => {
+                                note(Signal::Convert);
+                                own.source += 1;
+                                own.source_bytes += u64::from(l.piece.destination);
                             }
                             Ok((kind, stored)) => {
                                 note(Signal::Convert);
-                                if kind == KIND_LZ4 { lz4 += 1 } else { raw += 1 }
-                                raw_bytes += u64::from(l.piece.destination);
-                                stored_bytes += stored;
+                                if kind == KIND_LZ4 { own.lz4 += 1 } else { own.raw += 1 }
+                                own.raw_bytes += u64::from(l.piece.destination);
+                                own.stored_bytes += stored;
                             }
                             Err(r) => {
                                 if let Ok(mut f) = failed.lock() {
@@ -592,12 +652,7 @@ pub(super) fn convert_pieces(store: &AssetStore, file: &std::fs::File, archive: 
                     progress(&archive.relative, position.0, position.1, (now as u64).min(total), total);
                 }
                 if let Ok(mut s) = sums.lock() {
-                    s.0 += raw;
-                    s.1 += lz4;
-                    s.2 += raw_bytes;
-                    s.3 += stored_bytes;
-                    s.4 += gpu_raw;
-                    s.5 += gpu_stored;
+                    s.add_written(&own);
                 }
             });
         }
@@ -608,15 +663,22 @@ pub(super) fn convert_pieces(store: &AssetStore, file: &std::fs::File, archive: 
     if cancel.load(Ordering::Relaxed) {
         return Err(CANCELLED);
     }
-    let s = sums.into_inner().unwrap_or_default();
-    report.raw += s.0;
-    report.lz4 += s.1;
-    report.raw_bytes += s.2;
-    report.stored_bytes += s.3;
-    report.gpu_raw_bytes += s.4;
-    report.gpu_stored_bytes += s.5;
+    report.add_written(&sums.into_inner().unwrap_or_default());
     progress(&archive.relative, position.0, position.1, total, total);
     Ok(())
+}
+
+impl Report {
+    fn add_written(&mut self, other: &Self) {
+        self.raw += other.raw;
+        self.lz4 += other.lz4;
+        self.raw_bytes += other.raw_bytes;
+        self.stored_bytes += other.stored_bytes;
+        self.gpu_raw_bytes += other.gpu_raw_bytes;
+        self.gpu_stored_bytes += other.gpu_stored_bytes;
+        self.source += other.source;
+        self.source_bytes += other.source_bytes;
+    }
 }
 
 /// Starts the line of an archive with a piece that does not unpack; the
@@ -652,7 +714,7 @@ pub(super) fn unpack(file: &std::fs::File, l: &Located, inflater: &mut Decompres
 /// codec, loaded at its first class-B piece). An entry already under the
 /// key (one whose kind did not fit, see [`fits`]) is superseded.
 #[allow(clippy::too_many_arguments)]
-fn one(store: &AssetStore, file: &std::fs::File, archive: u64, l: &Located, target: Target, dll_dir: &Path, inflater: &mut Decompressor, gdeflate: &mut Option<GDeflate>, source: &mut Vec<u8>) -> Result<(u8, u64), Refusal> {
+fn one(store: &AssetStore, file: &std::fs::File, archive: u64, l: &Located, target: Target, compact: bool, dll_dir: &Path, inflater: &mut Decompressor, gdeflate: &mut Option<GDeflate>, source: &mut Vec<u8>) -> Result<(u8, u64), Refusal> {
     // Only what the buffer grows by is zeroed.
     enginehook_telemetry::zeroed!(ARCHIVE_READ, (l.piece.source as usize).saturating_sub(source.len()), source.resize(l.piece.source as usize, 0));
     read_exact_at(file, l.offset, source).map_err(|_| ARCHIVE_IO)?;
@@ -681,6 +743,12 @@ fn one(store: &AssetStore, file: &std::fs::File, archive: u64, l: &Located, targ
     }
     let mut raw = enginehook_telemetry::zeroed!(INFLATE_PIECE, l.piece.destination, vec![0u8; l.piece.destination as usize]);
     unpack(file, l, inflater, source, &mut raw)?;
+    // VINT, 2026-12-30. Never authorize an unchecked read. Only the TOC's
+    // CPU zlib class, after the same exact inflate as Full, earns a marker.
+    if compact && target == Target::Cpu && l.piece.codec == CODEC_ZLIB {
+        put(KIND_CPU_SOURCE, l.piece.destination, vec![1])?;
+        return Ok((KIND_CPU_SOURCE, 1));
+    }
     let block = super::lz4::encode(&raw)?;
     let kind = codec_for(raw.len() as u64, block.len() as u64);
     let stored = if kind == KIND_LZ4 { block } else { raw };

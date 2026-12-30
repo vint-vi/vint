@@ -49,19 +49,19 @@ fn both_plugins_must_match_the_active_image() {
         state: 1,
         ..Default::default()
     };
-    assert!(!state.accepted(1, Mode::Both).unwrap());
+    assert!(!state.accepted(1, 2).unwrap());
     state.state = 2;
     state.base = 1;
     state.loaded = 1;
-    assert!(state.accepted(1, Mode::Menu).unwrap());
-    assert!(state.accepted(1, Mode::Both).is_err());
+    assert!(state.accepted(1, 1).unwrap());
+    assert!(state.accepted(1, 2).is_err());
     state.loaded = 2;
-    assert!(state.accepted(1, Mode::Both).unwrap());
-    assert!(state.accepted(2, Mode::Both).is_err());
+    assert!(state.accepted(1, 2).unwrap());
+    assert!(state.accepted(2, 2).is_err());
     state.failed = 1;
-    assert!(state.accepted(1, Mode::Both).is_err());
+    assert!(state.accepted(1, 2).is_err());
     state.state = 3;
-    assert!(state.accepted(1, Mode::Menu).is_err());
+    assert!(state.accepted(1, 1).is_err());
 }
 
 #[test]
@@ -79,6 +79,9 @@ fn only_play_accepts_reviewed_menu_modes() {
         };
         assert_eq!(play.vint_vise, Some(mode));
     }
+    let key = format!("custom-{}", "a".repeat(64));
+    assert!(read(&["play", "--vint-vise", &key]).is_ok());
+    assert!(read(&["play", "--vint-vise", "custom-../bad"]).is_err());
     assert!(read(&["play", "--vint-vise", "unreviewed"]).is_err());
     assert!(read(&["play", "--no-mods", "--vint-vise", "menu"]).is_err());
     assert!(read(&["prewarm", "game.exe", "--vint-vise", "menu"]).is_err());
@@ -102,6 +105,20 @@ fn staged_core_matches_the_launcher_and_exports_the_host_abi() {
     for mode in [Mode::Menu, Mode::Kerosene, Mode::Both] {
         validate(&dir, mode).unwrap();
     }
+    let mut snapshots = 0;
+    for entry in fs::read_dir(dir.join("vise")).unwrap() {
+        let key = entry.unwrap().file_name().into_string().unwrap();
+        if key.starts_with("custom-") {
+            let mode = key.parse::<Mode>().unwrap();
+            let chosen = validate(&dir, mode).unwrap();
+            assert!(chosen.plugins > 0);
+            snapshots += 1;
+        }
+    }
+    assert!(
+        snapshots > 0,
+        "stage the custom fixture with tools/test-vise.ps1"
+    );
     let bundle = validate(&dir, Mode::Both).unwrap();
     let core = Core::open(&bundle).unwrap();
     let mut status = Status {

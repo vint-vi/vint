@@ -18,7 +18,7 @@ namespace Vint.Launcher
         TextBlock LabelText(string value, double size = 14, string ink = "Ink", FontWeight? weight = null, bool wrap = false)
             => new TextBlock
             {
-                Text = value, Foreground = BrushOf(ink), FontSize = size, FontWeight = weight ?? FontWeights.Normal,
+                Text = value, Foreground = BrushOf(ink), FontSize = size, FontWeight = weight ?? FontWeights.Medium,
                 VerticalAlignment = VerticalAlignment.Center,
                 TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis
             };
@@ -53,7 +53,7 @@ namespace Vint.Launcher
                 DockPanel.SetDock(action, Dock.Right);
                 panel.Children.Add(action);
             }
-            var heading = LabelText(text, 25);
+            var heading = LabelText(text, 27);
             heading.FontFamily = (FontFamily)FindResource("Display");
             panel.Children.Add(heading);
             ContentStack.Children.Add(panel);
@@ -86,7 +86,7 @@ namespace Vint.Launcher
             signal.Margin = new Thickness(-2,0,7,0);
             readiness.Children.Add(signal);
             bool anonymous = Game != null && Game.Name == System.IO.Path.GetFileNameWithoutExtension(Game.Executable);
-            string state = Running ? "RUNNING" : FullSelected ? FullReady ? "FULL RENDERER" : "FULL RENDERER SETUP"
+            string state = FullWorking ? "PREPARING" : Running ? "RUNNING" : FullSelected ? FullReady ? "FULL RENDERER" : "FULL RENDERER SETUP"
                 : ready ? anonymous ? "LOCAL GAME" : "READY" : Game == null ? "SETUP" : "CHECK INSTALLATION";
             readiness.Children.Add(LabelText(state, 11.5, ready ? "Accent" : "Muted", FontWeights.Bold));
             info.Children.Add(readiness);
@@ -109,7 +109,7 @@ namespace Vint.Launcher
             path.Children.Add(pathText);
             info.Children.Add(path);
             var buttons = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            var play = ButtonFor(Running ? "Running" : Game == null ? "Choose game folder" : FullSelected && !FullReady ? "Review setup" : "Play game", Play, "Primary", Game == null ? "Folder" : "Play");
+            var play = ButtonFor(FullWorking ? "Preparing" : Running ? "Running" : Game == null ? "Choose game folder" : FullSelected && !FullReady ? "Review setup" : "Play game", Play, "Primary", Game == null ? "Folder" : "Play");
             overviewPlay = play;
             play.ToolTip = "Ctrl Enter";
             play.Background = BrushOf("MochaPeach");
@@ -328,12 +328,12 @@ namespace Vint.Launcher
             panel.ColumnDefinitions.Add(new ColumnDefinition());
             panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0,10,22,10) };
-            text.Children.Add(LabelText(label,15,"Ink",FontWeights.SemiBold,true));
+            text.Children.Add(LabelText(label,16,"Ink",FontWeights.SemiBold,true));
             TextBlock muted = null;
             if (!string.IsNullOrWhiteSpace(description))
             {
-                muted = LabelText(description,13.5,warning ? "Error" : "Muted",null,true);
-                muted.LineHeight = 18;
+                muted = LabelText(description,14.5,warning ? "Error" : "Muted",null,true);
+                muted.LineHeight = 21;
                 muted.Margin = new Thickness(0,4,0,0);
                 text.Children.Add(muted);
             }

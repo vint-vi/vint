@@ -474,7 +474,7 @@
       "id": "effects",
       "title": "Picture controls, temporal history and FSR Ray Regeneration",
       "kind": "observation",
-      "revision": "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a",
+      "revision": "560364bcfd7ed428e71d450dd30eb8097fa71b63f7b2303503e0de82a7dbc736",
       "tags": [
         "image quality",
         "texture filtering",
@@ -553,6 +553,7 @@
         "picture-design",
         "capture",
         "ray-regeneration",
+        "full-renderer",
         "streaming",
         "walking"
       ],
@@ -794,7 +795,7 @@
       "id": "full-renderer",
       "title": "Full renderer in the VINT launcher",
       "kind": "source",
-      "revision": "94336e0b53c008c557e5193433bdac0c33db6b3fc22f3d89d4f02a4bb534252e",
+      "revision": "560364bcfd7ed428e71d450dd30eb8097fa71b63f7b2303503e0de82a7dbc736",
       "tags": [
         "EngineHook",
         "Windows",
@@ -816,7 +817,12 @@
         "Ray Regeneration",
         "Beer",
         "VISE",
-        "Kerosene"
+        "Kerosene",
+        "texture filtering",
+        "texture sharpness",
+        "weather",
+        "rain",
+        "overlay blur"
       ],
       "symbols": [
         "FullRenderer",
@@ -831,7 +837,14 @@
         "fsr_masks",
         "fsr_sharpness",
         "frame_inputs_supported",
-        "Snapshots"
+        "Snapshots",
+        "texture_filter",
+        "texture_bias",
+        "dynamic_weather",
+        "weather_variance",
+        "fix_dry_rain",
+        "weather_sites",
+        "overlay_blur"
       ],
       "path": "docs/engineering/full-renderer.md",
       "sections": [
@@ -846,7 +859,9 @@
         "releases",
         "runtime",
         "full-renderer",
-        "osd-design-system"
+        "osd-design-system",
+        "effects",
+        "osd-typography"
       ],
       "sources": {
         "native/UPSTREAM.md": "",
@@ -861,6 +876,9 @@
         "native/apps/enginehook/src/supervision.rs": "",
         "native/crates/enginehook-adapter/src/device/mod.rs": "",
         "native/apps/enginehook/src/supervision/status.rs": "",
+        "launcher/ConversionMode.cs": "",
+        "native/crates/enginehook-adapter/src/dstorage/piece_store/convert.rs": "",
+        "native/crates/enginehook-adapter/src/dstorage/piece_store/pieces.rs": "",
         "native/crates/enginehook-cache/src/store.rs": "",
         "native/crates/enginehook-d3d12/src/pipeline/prepare/preparation.rs": "",
         "launcher/FullRendererSettings.cs": "",
@@ -872,6 +890,12 @@
         "native/crates/enginehook-settings/src/knobs.rs": "",
         "native/crates/enginehook-text/lang/en.ftl": "",
         "native/crates/enginehook-settings/src/profiles_tests.rs": "",
+        "native/crates/enginehook-d3d12/src/descriptor/sampler.rs": "",
+        "native/crates/enginehook-adapter/src/title_fixes/install.rs": "",
+        "crates/vint-weather/src/seasonal.rs": "",
+        "crates/vint-weather/src/lib.rs": "",
+        "native/crates/enginehook-adapter/src/title_fixes/rain.rs": "",
+        "native/crates/enginehook-adapter/src/boot.rs": "",
         "native/crates/enginehook-adapter/src/fsr4/hooks.rs": "",
         "launcher/LaunchPlan.cs": "",
         "native/crates/enginehook-adapter/src/fsr4/decode.rs": "",
@@ -882,7 +906,6 @@
         "native/crates/enginehook-d3d12/src/framegen/generator.rs": "",
         "native/crates/enginehook-d3d12/src/present/lane/generated.rs": "",
         "native/crates/enginehook-d3d12/src/overlay/panel/draw.rs": "",
-        "native/crates/enginehook-adapter/src/boot.rs": "",
         "native/crates/enginehook-d3d12/src/present/monitor.rs": "",
         "native/crates/enginehook-d3d12/src/present/swapchain.rs": "",
         "native/crates/enginehook-d3d12/src/hdr.rs": "",
@@ -898,6 +921,7 @@
         "native/crates/enginehook-d3d12/src/present/pacer/playback.rs": "",
         "native/crates/enginehook-d3d12/src/ray_regeneration.rs": "",
         "launcher/ViseNative.cs": "",
+        "native/apps/enginehook/src/vise/custom.rs": "",
         "native/apps/enginehook/src/vise.rs": "",
         "native/crates/enginehook-hle/src/modules/lifecycle.rs": "",
         "tools/test-vise.ps1": "",
@@ -907,6 +931,8 @@
         "launcher/Runtime.cs": "",
         "launcher/tests/FullRendererChecks.cs": "",
         "launcher/tests/FullRendererUi.cs": "",
+        "native/crates/enginehook-d3d12/src/descriptor/tests_sampler.rs": "",
+        "native/crates/enginehook-d3d12/src/overlay/panel/tests.rs": "",
         "native/crates/enginehook-adapter/src/fsr4/tests.rs": "",
         "native/crates/enginehook-d3d12/src/upscale/masks_tests.rs": "",
         "native/crates/enginehook-d3d12/src/present/compose/tests.rs": "",
@@ -1911,7 +1937,7 @@
       "id": "launcher",
       "title": "VINT desktop launcher",
       "kind": "source",
-      "revision": "94336e0b53c008c557e5193433bdac0c33db6b3fc22f3d89d4f02a4bb534252e",
+      "revision": "560364bcfd7ed428e71d450dd30eb8097fa71b63f7b2303503e0de82a7dbc736",
       "tags": [
         "launcher",
         "Windows",
@@ -1948,7 +1974,8 @@
         "TrySeparateMemory",
         "VINT_ALIAS_SHARE",
         "FullRenderer",
-        "FullRendererPage",
+        "UpdateSetupHeader",
+        "ClearForRebuild",
         "MotionEffects",
         "PadPrompts",
         "WheelGoal"
@@ -2026,6 +2053,7 @@
         "osd-design-system",
         "effects",
         "ray-regeneration",
+        "releases",
         "streaming",
         "shader-translation",
         "idle",
@@ -2033,7 +2061,6 @@
         "runtime",
         "pipeline-counts",
         "indoor",
-        "releases",
         "walking"
       ],
       "sources": {
@@ -2048,10 +2075,13 @@
         "launcher/Theme.xaml": "",
         "launcher/FullRendererPage.cs": "",
         "launcher/Preferences.cs": "",
+        "launcher/FullRenderer.cs": "",
+        "launcher/ConversionMode.cs": "",
+        "launcher/FullRendererFiles.cs": "",
         "crates/vint-shader/src/emit/by_hash/tree_edges.rs": "",
         "crates/vint-shader/src/emit/by_hash/code.rs": "",
         "crates/vint-shader/src/emit/by_hash/tree_hold.rs": "",
-        "launcher/Options.cs#L256": "Add(\"FgReserve\", \"FSR pacing reserve\", \"Hold early frames for up to 4 ms to reduce jitter. May add input delay. Requires an FPS cap, Smooth pacing and FSR 2x on the AMD swap chain. Switch live in F10.\");",
+        "launcher/Options.cs#L257": "Add(\"FgReserve\", \"FSR pacing reserve\", \"Hold early frames for up to 4 ms to reduce jitter. May add input delay. Requires an FPS cap, Smooth pacing and FSR 2x on the AMD swap chain. Switch live in F10.\");",
         "crates/vint-hle/src/settings/menu.rs#L187": "TAB_EXPERIMENTS => Page::Experiments,",
         "launcher/LaunchPlan.cs#L93": "if (On(\"FgReserve\")) e[\"VINT_FG_RESERVE\"] = \"1\";",
         "launcher/GameSettings.cs#L30": "new GameLink(\"FgReserve\", \"fg_reserve\", \"Off|On\"),",
@@ -2074,6 +2104,7 @@
         "launcher/Controller.cs": "",
         "launcher/PadNavigation.cs": "",
         "launcher/Actions.cs": "",
+        "crates/vint-weather/src/seasonal.rs": "",
         "apps/vint/src/weather.rs": "",
         "crates/vint-weather/src/lib.rs": "",
         "crates/vint-weather/src/brain.rs": "",
@@ -2123,6 +2154,8 @@
         "launcher/tests/Checks.cs": "",
         "launcher/tests/MotionChecks.cs": "",
         "launcher/tests/FullRendererUi.cs": "",
+        "launcher/tests/PreparationChecks.cs": "",
+        "launcher/LauncherFault.cs": "",
         "launcher/tests/FullRendererChecks.cs": "",
         "launcher/Tools.cs#L199": "Row(\"Lighting and recording\", \"Try the RX 9070 XT and Ryzen 9 5950X indoor settings for eight lighting shaders and command recording.\",",
         "launcher/Preferences.cs#L144": "internal const string LightingSelection =",
@@ -2461,7 +2494,7 @@
       "id": "osd-design-system",
       "title": "VINT on-screen display design system",
       "kind": "source",
-      "revision": "41fedff7ee28ec9906cee262ccefb0b41e8d48d75f93f8c0b9e53b060dae3d46",
+      "revision": "560364bcfd7ed428e71d450dd30eb8097fa71b63f7b2303503e0de82a7dbc736",
       "tags": [
         "OSD",
         "design system",
@@ -2517,7 +2550,7 @@
         "crates/vint-gpu/src/overlay/perf.rs#L1099": "fn summary(",
         "crates/vint-hle/src/settings/menu.rs#L1785": "/// Reads which of the F9 panel's parts show from hud.ini beside the settings file at `settings`: every part",
         "native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L173": "pub fn draw(canvas: &mut Canvas, ink: &mut Ink, f: &Figures, version: &str, scale: f32) {",
-        "launcher/FullRendererSettings.cs#L99": "[\"perf_overlay\"] = s[\"Overlay\"] switch { \"Expanded\" => \"full\", \"On\" => \"compact\", _ => \"off\" },",
+        "launcher/FullRendererSettings.cs#L103": "[\"perf_overlay\"] = s[\"Overlay\"] switch { \"Expanded\" => \"full\", \"On\" => \"compact\", _ => \"off\" },",
         "native/crates/enginehook-settings/src/hub.rs#L411": "pub fn key(code: u32, shift: bool, repeat: bool) -> bool {",
         "crates/vint-gpu/src/overlay/settings.rs#L140": "pub(super) fn full(panel: &Panel, page: usize, sony: bool, width: u32, height: u32) -> Picture {",
         "native/crates/enginehook-settings/src/menu_view.rs#L362": "pub fn build(view: &MenuView<'_>, s: &mut Scene) {",
@@ -2530,7 +2563,7 @@
         "crates/vint-hle/src/modules/gameinput.rs": "",
         "crates/vint-hle/src/settings/menu.rs": "",
         "crates/vint-hle/src/mousehook.rs": "",
-        "launcher/Shell.xaml#L20": "<Grid Background=\"{StaticResource Paper}\" Name=\"Rail\">",
+        "launcher/Shell.xaml#L24": "<Grid Background=\"{StaticResource Paper}\" Name=\"Rail\">",
         "launcher/Theme.xaml": "",
         "launcher/Pages.cs": "",
         "launcher/PadNavigation.cs": "",
@@ -2560,7 +2593,7 @@
       "id": "osd-typography",
       "title": "VINT overlay typography",
       "kind": "source",
-      "revision": "778fa5939b60170ab7092f888a0b7ae8ec77a8dabf70430c4d0ebf46b42caeff",
+      "revision": "560364bcfd7ed428e71d450dd30eb8097fa71b63f7b2303503e0de82a7dbc736",
       "tags": [
         "OSD",
         "HUD",
@@ -2583,7 +2616,9 @@
         "gauge",
         "VINT_THEME",
         "VINT_THEME_ACCENT",
-        "VINT_THEME_BG"
+        "VINT_THEME_BG",
+        "overlay_blur",
+        "VINT_OVERLAY_BLUR"
       ],
       "path": "docs/engineering/osd-typography.md",
       "sections": [
@@ -2601,14 +2636,15 @@
         "VINT_THEME_BG"
       ],
       "related": [
-        "osd-design-system"
+        "osd-design-system",
+        "full-renderer"
       ],
       "sources": {
         "crates/vint-gpu/src/overlay.rs": "",
         "native/crates/enginehook-d3d12/src/overlay.rs": "",
         "launcher/Options.cs": "",
         "crates/vint-gpu/src/overlay/composite.rs#L138": "fn opacity(value: Option<&str>) -> u8 {",
-        "native/crates/enginehook-settings/src/file.rs#L275": "\"overlay_opacity\" => {",
+        "native/crates/enginehook-settings/src/file.rs#L284": "\"overlay_opacity\" => {",
         "crates/vint-gpu/src/overlay/settings.rs#L140": "pub(super) fn full(panel: &Panel, page: usize, sony: bool, width: u32, height: u32) -> Picture {",
         "native/crates/enginehook-adapter/src/title_settings/menu_picture.rs#L13": "fn paint(tone: Tone, focused: bool) -> Paint {",
         "launcher/FullRendererSettings.cs": "",
@@ -2617,9 +2653,11 @@
         "crates/vint-gpu/src/overlay/composite.hlsl": "",
         "native/crates/enginehook-d3d12/src/overlay/panel/canvas.rs": "",
         "native/crates/enginehook-d3d12/src/overlay/panel/show.rs": "",
+        "native/crates/enginehook-d3d12/src/overlay/blur.rs": "",
+        "native/crates/enginehook-d3d12/shaders/overlay_panel.hlsl": "",
         "crates/vint-gpu/src/overlay/perf.rs#L1099": "fn summary(",
         "native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L173": "pub fn draw(canvas: &mut Canvas, ink: &mut Ink, f: &Figures, version: &str, scale: f32) {",
-        "native/crates/enginehook-d3d12/src/overlay/panel.rs#L192": "fn picture(&mut self) -> crate::error::Result<()> {",
+        "native/crates/enginehook-d3d12/src/overlay/panel.rs#L187": "fn picture(&mut self) -> crate::error::Result<()> {",
         "native/crates/enginehook-d3d12/src/overlay/panel/times.rs#L76": "pub fn now(&self, out: &mut Frames, slices: usize) {",
         "crates/vint-gpu/src/overlay/perf.rs#L228": "/// the first): the card's busy share in percent, and the megabytes of title",
         "native/crates/enginehook-d3d12/src/overlay/panel/system.rs": "",
@@ -3358,7 +3396,7 @@
       "id": "releases",
       "title": "Windows releases",
       "kind": "runbook",
-      "revision": "94336e0b53c008c557e5193433bdac0c33db6b3fc22f3d89d4f02a4bb534252e",
+      "revision": "560364bcfd7ed428e71d450dd30eb8097fa71b63f7b2303503e0de82a7dbc736",
       "tags": [
         "Windows",
         "releases",
@@ -3386,12 +3424,11 @@
         "Reproduce a package",
         "Check and publish",
         "Local release checks",
-        "Runner updates"
+        "Package updates"
       ],
       "switches": [
         "VINT_BUILD_VERSION",
-        "VINT_D3D12_DEBUG",
-        "VINT_RELEASE"
+        "VINT_D3D12_DEBUG"
       ],
       "related": [
         "runtime",
@@ -3416,7 +3453,7 @@
         "launcher/Updates.cs": "",
         "launcher/ReleaseFeed.cs": "",
         "launcher/RunnerUpdate.cs": "",
-        "crates/vint-gpu/src/hdr/tone.rs": "",
+        "launcher/PackageFiles.cs": "",
         "launcher/Preferences.cs": "",
         "launcher/tests/Updates.cs": ""
       },
@@ -3520,7 +3557,7 @@
       "id": "runtime",
       "title": "From title startup to a presented frame",
       "kind": "source",
-      "revision": "94336e0b53c008c557e5193433bdac0c33db6b3fc22f3d89d4f02a4bb534252e",
+      "revision": "560364bcfd7ed428e71d450dd30eb8097fa71b63f7b2303503e0de82a7dbc736",
       "tags": [
         "architecture",
         "build",
@@ -3670,6 +3707,7 @@
         "tools/release.py": "",
         "tools/test_package_vint.py": "",
         "launcher/RunnerUpdate.cs": "",
+        ".github/workflows/windows.yml": "",
         "launcher/ViseNative.cs": "",
         "native/apps/enginehook/src/vise.rs": "",
         "native/crates/enginehook-adapter/src/boot.rs": "",

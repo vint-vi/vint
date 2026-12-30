@@ -4,7 +4,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="VINT Launcher" Background="{StaticResource Paper}" Foreground="{StaticResource Ink}"
         Width="1110" Height="768" MinWidth="680" MinHeight="510" WindowStartupLocation="CenterScreen"
-        FontFamily="{StaticResource Body}" FontSize="14" UseLayoutRounding="True"
+        FontFamily="{StaticResource Body}" FontSize="15" UseLayoutRounding="True"
         SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Ideal"
         WindowStyle="SingleBorderWindow" ResizeMode="CanResize">
   <WindowChrome.WindowChrome>
@@ -12,11 +12,15 @@
                   NonClientFrameEdges="Left,Right,Bottom" GlassFrameThickness="0,1,0,0"/>
   </WindowChrome.WindowChrome>
   <Grid Name="Root">
-    <Grid.Background><ImageBrush ImageSource="/dusk.png" Stretch="UniformToFill"/></Grid.Background>
     <Grid.ColumnDefinitions>
       <ColumnDefinition Name="RailWidth" Width="426"/>
       <ColumnDefinition Width="*"/>
     </Grid.ColumnDefinitions>
+    <Grid Grid.ColumnSpan="2" ClipToBounds="True" IsHitTestVisible="False">
+      <Image Name="Backdrop" Margin="-22" Source="/dusk.png" Stretch="UniformToFill" CacheMode="BitmapCache">
+        <Image.Effect><BlurEffect Radius="18" KernelType="Gaussian" RenderingBias="Performance"/></Image.Effect>
+      </Image>
+    </Grid>
     <Grid Background="{StaticResource Paper}" Name="Rail">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/>
@@ -52,8 +56,8 @@
       </StackPanel>
     </Grid>
 
-    <Grid Grid.Column="1" Name="Main" Background="#56211A39">
-      <Grid.RowDefinitions><RowDefinition Height="32"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+    <Grid Grid.Column="1" Name="Main" Background="#9A1B1634">
+      <Grid.RowDefinitions><RowDefinition Height="32"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
       <Grid Grid.Row="1" Name="Head" Margin="38,10,38,24">
         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <TextBlock Name="PageTitle" Text="Overview" FontSize="39" FontFamily="{StaticResource Display}"
@@ -64,6 +68,7 @@
           <Path Margin="13,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False"
                 Data="M12 6 A6 6 0 1 1 0 6 A6 6 0 1 1 12 6 M10.4 10.4L15 15" Stroke="{StaticResource Muted}" StrokeThickness="1.5" StrokeEndLineCap="Round"/>
           <TextBlock Name="SearchHint" Text="Find a setting" IsHitTestVisible="False" Foreground="{StaticResource Muted}" Margin="37,0,0,0"/>
+          <StackPanel Name="PadSearchSlot" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,11,0" IsHitTestVisible="False"/>
           <TextBlock Name="Shortcut" Text="Ctrl K" IsHitTestVisible="False" Foreground="{StaticResource Muted}" FontSize="12"
                      HorizontalAlignment="Right" Margin="0,0,12,0"/>
           <Button Name="ClearSearch" Style="{StaticResource TextButton}" Visibility="Collapsed" ToolTip="Clear search"
@@ -81,7 +86,39 @@
           <TextBlock Name="Message" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
         </DockPanel>
       </Border>
-      <ScrollViewer Grid.Row="3" Name="Scroll" Style="{StaticResource PageScroll}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+      <!-- A single pair of controls for the whole setup flow. The summary
+           and the two progress bars occupy the same space above the scroll. -->
+      <Border Name="Preparation" Grid.Row="3" Visibility="Collapsed" Background="{StaticResource Panel}" Padding="16,12"
+              Focusable="True" KeyboardNavigation.IsTabStop="False" MaxWidth="1360">
+        <Grid>
+          <Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="48"/></Grid.RowDefinitions>
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+              <TextBlock Name="PrepTitle" FontSize="13" FontWeight="Bold" Foreground="{StaticResource Accent}" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Name="PrepStage" FontSize="17" FontWeight="SemiBold" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"
+                         AutomationProperties.AutomationId="FullRendererStatus" AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
+            <Button Name="PrepCheck" Grid.Column="1" Width="108" Height="40" Padding="4,5" Margin="0,0,8,0"/>
+            <Button Name="PrepAction" Grid.Column="2" Style="{StaticResource Primary}" Width="116" MinHeight="40" Height="40"
+                    FontSize="14" Padding="5,5"/>
+          </Grid>
+          <TextBlock Name="PrepSummary" Grid.Row="1" VerticalAlignment="Center" Foreground="{StaticResource Muted}"
+                     FontSize="14" LineHeight="20" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                     AutomationProperties.AutomationId="FullRendererStep" AutomationProperties.LiveSetting="Polite"/>
+          <StackPanel Grid.Row="1" Name="PrepProgress" VerticalAlignment="Bottom">
+            <UniformGrid Name="PrepSegments" Rows="1" Margin="-2,0,-2,0"
+                         AutomationProperties.Name="Overall preparation by stage"/>
+            <DockPanel Margin="0,8,0,6">
+              <TextBlock Name="PrepCount" DockPanel.Dock="Right" FontSize="14" FontWeight="SemiBold" Margin="10,0,0,0"/>
+              <TextBlock Name="PrepStep" FontSize="14" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+            <ProgressBar Name="PrepBar" AutomationProperties.Name="Current work progress" Style="{StaticResource PreparationBar}"
+                         Foreground="{StaticResource MochaGreen}"/>
+          </StackPanel>
+        </Grid>
+      </Border>
+      <ScrollViewer Grid.Row="4" Name="Scroll" Style="{StaticResource PageScroll}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                     CanContentScroll="False" PanningMode="VerticalOnly" Focusable="False">
         <StackPanel Name="PageHost" Margin="38,0,38,32" MaxWidth="1360"/>
       </ScrollViewer>

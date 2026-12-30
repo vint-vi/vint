@@ -73,7 +73,7 @@ namespace Vint.Launcher
                 };
                 try
                 {
-                    current.Process = Process.Start(info);
+                    current.Process = Process.Start(info) ?? throw new InvalidOperationException("Controller reader did not start.");
                     session = current;
                     current.Process.OutputDataReceived += (_, e) =>
                     {
@@ -90,16 +90,24 @@ namespace Vint.Launcher
                 }
                 return 0;
             }
-            int last = session.Last;
+            // An STA process wait can pump window messages. Deactivation may
+            // release the reader during HasExited. Never use a stale sample or
+            // stop a replacement reader in that case.
+            var active = session;
             int now = Environment.TickCount;
-            if (Stalled(now, last) || session.Process.HasExited)
+            bool failed;
+            try { failed = Stalled(now, active.Last) || active.Process.HasExited; }
+            catch (InvalidOperationException) { failed = true; }
+            catch (Win32Exception) { failed = true; }
+            if (session != active) return 0;
+            if (failed)
             {
                 Dispose();
                 disabled = xinputOnly;
                 xinputOnly = true;
                 return 0;
             }
-            int value = session.Sample;
+            int value = active.Sample;
             if (value < 0) return 0;
             Connected = (value & ConnectedBit) != 0;
             Sony = (value & SonyBit) != 0;
@@ -114,7 +122,8 @@ namespace Vint.Launcher
             Connected = Sony = UsesSdl = false;
             edges.Edge(0, Environment.TickCount, false);
             if (child == null) return;
-            child.StandardInput.Close();
+            try { child.StandardInput.Close(); }
+            catch (IOException) { } // The helper may already have closed its pipe.
             _ = Task.Run(() =>
             {
                 using (child)

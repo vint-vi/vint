@@ -4,11 +4,11 @@
   <FontFamily x:Key="Kumbh">pack://application:,,,/Fonts/#Kumbh Sans</FontFamily>
   <FontFamily x:Key="Body">pack://application:,,,/Figures/#VINT Figures, pack://application:,,,/Fonts/#Kumbh Sans</FontFamily>
   <SolidColorBrush x:Key="Ink" Color="#FFFFFF"/>
-  <SolidColorBrush x:Key="Muted" Color="#F2E7FA"/>
-  <SolidColorBrush x:Key="Hairline" Color="#51FFFFFF"/>
+  <SolidColorBrush x:Key="Muted" Color="#F5EEFD"/>
+  <SolidColorBrush x:Key="Hairline" Color="#45FFFFFF"/>
   <SolidColorBrush x:Key="Border" Color="#7BFFFFFF"/>
   <SolidColorBrush x:Key="Paper" Color="#26263D"/>
-  <SolidColorBrush x:Key="Surface" Color="#E32B2943"/>
+  <SolidColorBrush x:Key="Surface" Color="#F52B2943"/>
   <SolidColorBrush x:Key="Accent" Color="#FFD3FF"/>
   <SolidColorBrush x:Key="Soft" Color="#F535304B"/>
   <SolidColorBrush x:Key="Rail" Color="#DA222238"/>
@@ -17,7 +17,7 @@
   <SolidColorBrush x:Key="Light" Color="#FFFFFF"/>
   <SolidColorBrush x:Key="Error" Color="#FFFA94"/>
   <SolidColorBrush x:Key="Warning" Color="#F33C283F"/>
-  <SolidColorBrush x:Key="Panel" Color="#BC25233C"/>
+  <SolidColorBrush x:Key="Panel" Color="#E125233C"/>
   <FontFamily x:Key="Display">pack://application:,,,/Display/#Bebas Neue</FontFamily>
   <LinearGradientBrush x:Key="FocusBand" StartPoint="0,0" EndPoint="1,0.22">
     <GradientStop Color="White" Offset="0.74"/>
@@ -63,6 +63,13 @@
     </Setter>
   </Style>
 
+  <Style x:Key="PreparationBar" TargetType="ProgressBar">
+    <Setter Property="Height" Value="7"/>
+    <Setter Property="Maximum" Value="1"/>
+    <Setter Property="Background" Value="{StaticResource RailActive}"/>
+    <Setter Property="BorderThickness" Value="0"/>
+  </Style>
+
   <Style TargetType="Button">
     <Setter Property="FontFamily" Value="{StaticResource Body}"/>
     <Setter Property="FontSize" Value="14"/>
@@ -84,9 +91,11 @@
             <Border x:Name="Back" CornerRadius="0" Background="{TemplateBinding Background}"
                     BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}"/>
             <Border x:Name="Hover" CornerRadius="0"/>
-            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                              Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"/>
+            <DockPanel Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                       VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+              <StackPanel Name="PadSlot" DockPanel.Dock="Right" VerticalAlignment="Center"/>
+              <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
+            </DockPanel>
             <Border x:Name="Focus" CornerRadius="0" BorderThickness="2" IsHitTestVisible="False"/>
           </Grid>
           <ControlTemplate.Triggers>
@@ -171,9 +180,10 @@
           <Grid Background="Transparent">
             <Border Name="Hover" Background="#35FFFFFF" Opacity="0"/>
             <Border Name="Selected" Background="{StaticResource FocusBand}" Opacity="0"/>
-            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                              Margin="{TemplateBinding Padding}"/>
+            <DockPanel Margin="{TemplateBinding Padding}" VerticalAlignment="Center">
+              <StackPanel Name="PadSlot" DockPanel.Dock="Right" VerticalAlignment="Center"/>
+              <ContentPresenter VerticalAlignment="Center"/>
+            </DockPanel>
             <Border Name="Focus" BorderThickness="2" IsHitTestVisible="False"/>
           </Grid>
           <ControlTemplate.Triggers>
@@ -213,7 +223,10 @@
         <ControlTemplate TargetType="TextBox">
           <Border Name="Edge" Background="{TemplateBinding Background}" CornerRadius="0"
                   BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
-            <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
+            <DockPanel>
+              <StackPanel Name="PadSlot" DockPanel.Dock="Right" VerticalAlignment="Center"/>
+              <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
+            </DockPanel>
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsKeyboardFocusWithin" Value="True">
@@ -264,7 +277,10 @@
             <Border Name="Edge" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="0" Background="{TemplateBinding Background}"/>
             <Grid Margin="12,0,11,0" IsHitTestVisible="False">
               <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="18"/></Grid.ColumnDefinitions>
-              <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{TemplateBinding SelectionBoxItem}"/>
+              <DockPanel>
+                <StackPanel Name="PadSlot" DockPanel.Dock="Left" VerticalAlignment="Center"/>
+                <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{TemplateBinding SelectionBoxItem}"/>
+              </DockPanel>
               <Path Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Stroke="{StaticResource Muted}"
                     Data="M0 0 L4.5 4.5 L9 0" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
             </Grid>
@@ -310,7 +326,10 @@
         <ControlTemplate TargetType="ToggleButton">
           <Grid Background="Transparent">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="49"/></Grid.ColumnDefinitions>
-            <TextBlock Name="Value" Text="Off" Margin="2,0,10,0"/>
+            <StackPanel Orientation="Horizontal">
+              <StackPanel Name="PadSlot" VerticalAlignment="Center"/>
+              <TextBlock Name="Value" Text="Off" Margin="2,0,10,0"/>
+            </StackPanel>
             <Border Grid.Column="1" Name="Focus" Height="30" CornerRadius="15" BorderThickness="1"/>
             <Border Grid.Column="1" Name="Track" Width="43" Height="24" CornerRadius="13" Background="#808080">
               <Border Name="Knob" Background="White" Width="18" Height="18" CornerRadius="9"

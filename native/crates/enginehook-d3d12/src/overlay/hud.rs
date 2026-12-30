@@ -55,7 +55,7 @@ pub struct Source {
     pub draw: fn(&mut Canvas, &mut Ink, &Look) -> Drawn,
 }
 
-static FRONT: Front = Front::new();
+pub(super) static FRONT: Front = Front::new();
 /// The output's width and height, as the last present drew it.
 static OUTPUT: AtomicU64 = AtomicU64::new(0);
 /// The loading frame's silence, as the last present had it.
@@ -95,11 +95,6 @@ pub(super) fn present(
         worker.unpark();
     }
     FRONT.take(image)
-}
-
-/// Draws the picture [`present`] answered into the bound render target.
-pub(super) fn paint(list: &windows::Win32::Graphics::Direct3D12::ID3D12GraphicsCommandList, picture: usize, inv: [f32; 2]) {
-    FRONT.draw(list, picture, inv);
 }
 
 fn work(source: Source, device: &ID3D12Device, format: DXGI_FORMAT) -> Result<(), &'static str> {

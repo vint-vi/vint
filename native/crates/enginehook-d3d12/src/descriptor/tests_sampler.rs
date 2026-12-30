@@ -176,3 +176,31 @@ fn mip_none_is_the_base_level() {
     let native = sampler_desc(&desc, false).unwrap();
     assert_eq!((native.Filter.0, native.MinLOD, native.MaxLOD), (0x14, 0.0, 0.0));
 }
+
+// VINT, 2026-12-30. Launcher sampler choices on the native path.
+#[test]
+fn vint_filter_only_raises_plain_multi_tap_anisotropy() {
+    for (filter, level, floor, expected) in [
+        (0x55, 4, 0, 4), (0x55, 2, 16, 16), (0x54, 2, 8, 8), (0x55, 8, 4, 8),
+        (0x55, 1, 16, 1), (0x15, 1, 16, 1), (0xd5, 4, 16, 4), (0x155, 4, 16, 4), (0x1d5, 4, 16, 4),
+    ] {
+        let desc = built(filter, [1; 3], level, 4, 0.0);
+        let host = configured(&desc, true, floor, table::TextureBias::Off).unwrap();
+        assert_eq!(host.MaxAnisotropy, expected, "{filter:#x}");
+        assert_eq!(host.Filter.0 as u32, filter);
+    }
+}
+
+#[test]
+fn vint_bias_preserves_primary_and_matches_regular_sharpness() {
+    use table::TextureBias::*;
+    for (value, policy, expected) in [
+        (-1.58, Off, 0.0), (-1.58, Match, -0.58), (-1.58, Full, -1.58),
+        (-0.8, Match, 0.0), (0.4, Match, 0.4), (-3.0, Full, -2.0), (-3.0, Console, -1.9375),
+    ] {
+        let mut desc = built(0x55, [1; 3], 8, 1, value);
+        desc.mip_lod_bias = 0.25;
+        let host = configured(&desc, false, 0, policy).unwrap();
+        assert!((host.MipLODBias - (expected + 0.25)).abs() < 1e-5);
+    }
+}

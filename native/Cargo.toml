@@ -17,6 +17,7 @@ publish = false
 vint-osd = { path = "../crates/vint-osd" }
 # VINT, 2026-12-30. Shared presentation and frame cap clocks.
 vint-pacing = { path = "../crates/vint-pacing" }
+vint-weather = { path = "../crates/vint-weather" }
 enginehook-host = { path = "crates/enginehook-host" }
 enginehook-pads = { path = "crates/enginehook-pads" }
 enginehook-rt-gather = { path = "crates/enginehook-rt-gather" }

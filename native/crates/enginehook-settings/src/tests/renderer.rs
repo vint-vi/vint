@@ -58,3 +58,40 @@ fn hdr_controls_round_trip_with_foreign_profiles_and_independent_frame_generatio
         assert!(file::parse(bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn launch_overrides_preserve_legacy_defaults_and_round_trip() {
+    use crate::model::{DynamicWeather, TextureBias, WeatherVariance};
+    let old = file::parse("fps_cap = 60").unwrap();
+    assert_eq!((old.texture_filter, old.texture_bias), (0, TextureBias::Console));
+    assert_eq!((old.dynamic_weather, old.overlay_blur), (DynamicWeather::Off, false));
+    for (wire, floor) in [("game", 0), ("2", 2), ("4", 4), ("8", 8), ("16", 16)] {
+        for bias in TextureBias::ALL {
+            let text = format!("texture_filter = {wire}\ntexture_bias = {}", bias.key());
+            let settings = file::parse(&text).unwrap();
+            assert_eq!((settings.texture_filter, settings.texture_bias), (floor, bias));
+            assert_eq!(file::parse(&file::render(&settings)).unwrap(), settings);
+        }
+    }
+    for mode in DynamicWeather::ALL {
+        for level in WeatherVariance::ALL {
+            let text = format!("dynamic_weather = {}\nweather_variance = {}\nfix_weather = off\nfix_dry_rain = on\noverlay_blur = on", mode.key(), level.key());
+            let settings = file::parse(&text).unwrap();
+            assert_eq!((settings.dynamic_weather, settings.weather_variance), (mode, level));
+            assert!(settings.overlay_blur && settings.fixes.on(crate::fixes::Fix::DryRain));
+            assert_eq!(file::parse(&file::render(&settings)).unwrap(), settings);
+        }
+    }
+    for bad in ["texture_filter = 5", "texture_bias = high", "dynamic_weather = true", "weather_variance = all", "overlay_blur = 2"] {
+        assert!(file::parse(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn selective_archive_conversion_is_explicit_and_persistent() {
+    assert!(!file::parse("").unwrap().compact_cache);
+    let selected = file::parse("compact_cache = on\n").unwrap();
+    assert!(selected.compact_cache);
+    assert!(file::parse(&file::render(&selected)).unwrap().compact_cache);
+    assert!(file::parse("compact_cache = unknown\n").is_err());
+}

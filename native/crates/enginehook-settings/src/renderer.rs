@@ -98,3 +98,47 @@ impl HdrMapper {
         }
     }
 }
+
+pub use enginehook_contract::sampler::TextureBias;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DynamicWeather {
+    #[default]
+    Off,
+    Seasonal,
+    Varied,
+}
+
+impl DynamicWeather {
+    pub const ALL: [Self; 3] = [Self::Off, Self::Seasonal, Self::Varied];
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Seasonal => "seasonal",
+            Self::Varied => "varied",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WeatherVariance {
+    #[default]
+    High,
+    Low,
+    Medium,
+    Extreme,
+}
+
+impl WeatherVariance {
+    pub const ALL: [Self; 4] = [Self::High, Self::Low, Self::Medium, Self::Extreme];
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::High => "high",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::Extreme => "extreme",
+        }
+    }
+}

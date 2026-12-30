@@ -19,7 +19,7 @@ namespace Vint.Launcher
         internal readonly string[] Switches;
         internal bool IsToggle => Values.Length == 2 && Values.Contains("Off") && Values.Contains("On");
         internal bool IsSlider => Key == "FrameRate" || Key == "D_upscaler_sharpening" || Key == "D_exposure";
-        internal bool Portable => Key != "MenuGuide" && Key != "Theme" && Key != "FullRenderer";
+        internal bool Portable => Key != "MenuGuide" && Key != "Theme" && Key != "FullRenderer" && Key != "FullRendererCustomMods";
 
         private Option(Section page, string group, string key, string label, string help, string choices, string switches)
         {
@@ -199,6 +199,7 @@ namespace Vint.Launcher
             page = Section.Mods;
             group = "Mods";
             Add("ModMenu", "VISE loader", "Load ASI plugins, Luau scripts, the VISE menu and No Filter offline on Play.");
+            Add("FullRendererCustomMods", "Custom VISE plugins and scripts", "Run enabled ASI plugins and Luau scripts with the full renderer. Use only code you trust.");
             Add("Mods", "Mods folder loader", "VINT's own loader for .dll and .asi files in the mods folder.");
 
             page = Section.System;
@@ -217,7 +218,7 @@ namespace Vint.Launcher
             Add("DebugMode", "Debug logging", "Collect extra timing and stack data. This can slow down play.");
             page = Section.Experiments;
             group = "Full renderer";
-            Add("FullRenderer", "Use the full renderer", "Based on EngineHook. Opens setup for a separate cache and saves. Preparation needs about 190 GiB. Keep the original game installed.");
+            Add("FullRenderer", "Use the full renderer", "Based on EngineHook. Opens setup for a separate cache and saves. Allow 190 GiB for Full or 150 GiB for Selective conversion. Keep the original game installed.");
 
             group = "Runtime";
             Add("RuntimeSubmission", "Work submission", "Sends finished work to the graphics card sooner and in smaller groups.", toggle,

@@ -107,8 +107,48 @@ namespace Vint.Launcher.Tests
             Check(Directory.GetFiles(Path.Combine(saves, "auto-backups"), "*.zip").Length == 1, "backup before copy");
         }
 
+        internal static void CheckDisplayAndMenus(string scratch)
+        {
+            var compact = Preferences.Load("ConversionMode=Selective");
+            Check(Preferences.Load(compact.Serialize())["ConversionMode"] == "Selective" &&
+                Preferences.Load("ConversionMode=unknown")["ConversionMode"] == "Full", "conversion policy persistence");
+            Check(FullRenderer.NativeOptions(compact, new Hardware())["compact_cache"] == "on" &&
+                FullRenderer.NativeOptions(Preferences.Defaults(), new Hardware())["compact_cache"] == "off", "conversion policy bridge");
+            var estimate = new FullRendererStatus { Type = "status" };
+            estimate.CheckSpace(150L << 30, 0, true);
+            Check(estimate.CanPrepare && estimate.RemainingBytes == 150L << 30, "selective fresh capacity");
+            estimate.CheckSpace(150L << 30, 0, false);
+            Check(!estimate.CanPrepare && estimate.RemainingBytes == 190L << 30, "full capacity after mode change");
+
+            var sample = new FullRendererStatus { Stage = "textures", Done = 142840, Total = 357115,
+                Message = "private input text", StageIndex = 2, StageCount = 4 };
+            var view = new PreparationDisplay();
+            string reports = Path.Combine(scratch, "display-errors-" + Guid.NewGuid().ToString("N"));
+            void BrokenView() => throw new NullReferenceException("private exception message");
+            view.Update(sample, BrokenView, reports);
+            view.Update(sample, BrokenView, reports);
+            bool painted = false;
+            view.Update(sample, () => painted = true, reports);
+            var trace = File.ReadAllText(Directory.GetFiles(reports, "launcher-error-*.log").Single());
+            Check(painted && trace.Contains("NullReferenceException") && trace.Contains("PreparationDisplay.Update") &&
+                trace.Contains("142840/357115") && !trace.Contains("private") && !trace.Contains(scratch),
+                "a failed progress paint logs once without private values and the next update still works");
+            Refuses(() => view.Update(sample, () => throw new IOException("real transfer failure"), reports));
+
+            var s = Preferences.Defaults();
+            Check(FullRenderer.MenuArguments("off") == " --no-mods", "ordinary native play has all mods off");
+            foreach (var menu in new[] { "menu", "kerosene", "both" })
+                Check(FullRenderer.MenuArguments(menu) == " --vint-vise " + menu, "request only reviewed native menus");
+            Refuses(() => FullRenderer.MenuArguments("menu --anything"));
+            Refuses(() => FullRenderer.MenuArguments("custom-../bad"));
+            var selection = "custom-" + new string('f', 64);
+            Check(FullRenderer.MenuArguments(selection) == " --vint-vise " + selection, "explicit custom selection");
+            Check(s["FullRendererCustomMods"] == "Off", "custom native code is opt-in");
+        }
+
         internal static void Run(string scratch)
         {
+            CheckDisplayAndMenus(scratch);
             var root = Path.Combine(scratch, "n");
             var store = new Store(Path.Combine(root, "p"));
             var game = Path.Combine(root, "game");
@@ -125,10 +165,6 @@ namespace Vint.Launcher.Tests
             var command = normal.Command(false);
             var block = ChildProcess.EnvironmentBlock(normal.EnvironmentForRun(false));
             s["FullRenderer"] = "On";
-            Check(FullRenderer.MenuArguments("off") == " --no-mods", "ordinary native play has all mods off");
-            foreach (var menu in new[] { "menu", "kerosene", "both" })
-                Check(FullRenderer.MenuArguments(menu) == " --vint-vise " + menu, "request only reviewed native menus");
-            Refuses(() => FullRenderer.MenuArguments("menu --anything"));
             var menus = new Values(s) { ["ModMenu"] = "On" };
             Check(!FullRenderer.Unsupported(menus, hw).Any(x => x.Contains("VISE")), "the VISE menu works on both paths");
             var options = FullRenderer.NativeOptions(s, hw);
@@ -141,6 +177,21 @@ namespace Vint.Launcher.Tests
             var skipped = FullRenderer.Unsupported(custom, hw);
             Check(skipped.Contains("Exposure override stays in normal VINT") && !skipped.Any(x => x.Contains("Beer")),
                 "identify individual exceptions to the chosen profile");
+            foreach (string filter in new[] { "Game", "2x", "4x", "8x", "16x" })
+            foreach (string bias in new[] { "Off", "Match output", "Full" })
+            foreach (string weather in new[] { "Off", "Seasonal", "Varied" })
+            {
+                var chosen = new Values(s) { ["TextureFilter"] = filter, ["TextureBias"] = bias,
+                    ["Weather"] = weather, ["WeatherVariance"] = "Extreme", ["RainFix"] = "On", ["OverlayBlur"] = "On" };
+                var mapped = FullRenderer.NativeOptions(chosen, hw);
+                Check(mapped["texture_filter"] == filter.TrimEnd('x').ToLowerInvariant() &&
+                    mapped["texture_bias"] == (bias == "Match output" ? "match" : bias.ToLowerInvariant()) &&
+                    mapped["dynamic_weather"] == weather.ToLowerInvariant() && mapped["weather_variance"] == "extreme" &&
+                    mapped["fix_weather"] == "off" && mapped["fix_dry_rain"] == "on" && mapped["overlay_blur"] == "on",
+                    "native sampler, independent weather and rain, and blur settings");
+                Check(!FullRenderer.Unsupported(chosen, hw).Any(x => x.Contains("filtering") || x.Contains("weather") || x.Contains("blur")),
+                    "mapped options stay out of the unsupported list");
+            }
             foreach (string pacing in new[] { "Immediate", "Smooth", "Smooth+", "EngineHook" })
             foreach (string masks in new[] { "Off", "Reactive", "Composition", "Both" })
             {

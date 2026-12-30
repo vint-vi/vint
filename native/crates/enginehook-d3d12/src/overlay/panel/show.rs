@@ -91,20 +91,28 @@ impl Front {
         self.slots[slot].tag.load(Ordering::Relaxed)
     }
 
+    // VINT, 2026-12-30. The current image pins this slot through submission.
+    pub(crate) fn bounds(&self, slot: usize) -> (u32, u32) {
+        let held = &self.slots[slot];
+        (held.at.load(Ordering::Relaxed), held.size.load(Ordering::Relaxed))
+    }
+
     /// Draws picture `slot` ([`Front::take`]) into the bound render target.
-    pub fn draw(&self, list: &ID3D12GraphicsCommandList, slot: usize, inv: [f32; 2]) {
+    pub(crate) fn draw(&self, list: &ID3D12GraphicsCommandList, slot: usize, inv: [f32; 2], bg: crate::overlay::blur::View) {
         let Some(drawer) = DRAWER.get() else { return };
         let slot = &self.slots[slot];
         let load = |v: &AtomicU32| v.load(Ordering::Relaxed);
         let pq = drawer.pq.as_ref().filter(|_| crate::overlay::output_pq());
         let white = pq.and_then(|_| crate::overlay::hdr10_white(drawer.format)).unwrap_or_default();
-        let constants = [inv[0].to_bits(), inv[1].to_bits(), load(&slot.at), load(&slot.size), white.to_bits()];
+        let constants = [inv[0].to_bits(), inv[1].to_bits(), load(&slot.at), load(&slot.size), white.to_bits(), bg.pitch, bg.format, bg.size];
         // SAFETY: a recording list with its target, viewport and topology set;
         // the buffer behind the address stays while the back buffer names it.
         unsafe {
             list.SetGraphicsRootSignature(&drawer.root);
             list.SetPipelineState(pq.unwrap_or(&drawer.pso));
-            list.SetGraphicsRoot32BitConstants(0, 5, constants.as_ptr().cast(), 0);
+            list.SetGraphicsRoot32BitConstants(0, 8, constants.as_ptr().cast(), 0);
+            let background = if bg.pitch == 0 { slot.address.load(Ordering::Relaxed) } else { bg.address };
+            list.SetGraphicsRootShaderResourceView(1, background);
             list.SetGraphicsRootShaderResourceView(2, slot.address.load(Ordering::Relaxed));
             list.DrawInstanced(4, 1, 0, 0);
         }

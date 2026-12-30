@@ -1,7 +1,9 @@
 //! Seam `content/stored-reencoded-reads`, play side: the archive zlib pieces
 //! bound for CPU memory are served from the `pieces` store the conversion
 //! ([`super::convert`]) filled before play, so no zlib inflate runs for
-//! them.
+//! them. VINT, 2026-12-30. Selective mode can instead keep a verified
+//! CPU-source marker under the same exact key. Only these entries admit
+//! source zlib reads into RAM. GPU tokens still require GDeflate.
 //!
 //! - **Decision**: the CPU read sites that walk an RPF9 range table: the streamer's page-list read
 //!   ([`crate::dstorage::title::hooks::read_cpu_pages`]) and the compressed-range fiDevice read
@@ -51,6 +53,8 @@ counters! {
     pub LZ4_BYTES = "dstorage/stored-lz4-bytes";
     pub RAW_HITS = "dstorage/stored-raw-hits";
     pub RAW_BYTES = "dstorage/stored-raw-bytes";
+    pub SOURCE_HITS = "dstorage/cpu-source-hits";
+    pub SOURCE_BYTES = "dstorage/cpu-source-bytes";
     // Zlib pieces that keep the title's read: class B of a GPU store, read
     // into a fiDevice buffer or into a slab block.
     pub ZLIB_CLASS_B = "dstorage/pieces-zlib-class-b";
@@ -93,6 +97,11 @@ pub const KIND_GDEFLATE: u8 = 4;
 /// ([`super::facts::kept`]): a change of its layout, or of what its records
 /// hold, takes a new kind.
 pub const KIND_FACTS: u8 = 5;
+/// VINT, 2026-12-30. A verified zlib range for CPU memory. The checked
+/// manifest carries the kind, full piece key and destination size. A byte
+/// of padding gives the writer a real extent to checkpoint and reclaim.
+/// Older conversion rules do not accept this kind and rebuild that piece.
+pub(super) const KIND_CPU_SOURCE: u8 = 6;
 /// A piece is stored raw when its LZ4-HC block is larger than this share
 /// (in percent) of its raw size, LZ4 otherwise. Measured:
 /// cold, HC9 reads faster than raw at every size (69 vs 44,
@@ -235,12 +244,39 @@ pub fn on_entry(producer: Producer, read: Read, entry: Place) -> Result<Option<R
 /// [`on_entry`] of its entry; no entry is [`PIECE_MISSING`] (zlib is no
 /// producer for a required piece).
 pub fn from_store(store: &AssetStore, archive: u64, producer: Producer, read: Read) -> Result<Option<Read>, Refusal> {
+    match cpu_read(store, false, archive, producer, read)? {
+        CpuRead::Existing(result) => Ok(result),
+        CpuRead::Source => Err(CLASS_MISMATCH),
+    }
+}
+
+/// A source request is distinct from a class-B slab or device exception.
+/// Missing or malformed entries are never permission to read the archive.
+fn cpu_read(store: &AssetStore, compact: bool, archive: u64, producer: Producer, read: Read) -> Result<CpuRead, Refusal> {
     let entry = store.get(key(archive, read.offset, read.source_size, read.destination_size)).ok_or(PIECE_MISSING)?;
-    on_entry(producer, read, entry)
+    if entry.kind == KIND_CPU_SOURCE {
+        if !compact || !matches!(producer, Producer::Chunk | Producer::Device | Producer::Slab) {
+            return Err(CLASS_MISMATCH);
+        }
+        if read.codec != Codec::Zlib || read.source_size == 0 || read.destination_size == 0
+            || entry.stored_len != 1 || entry.raw_len != read.destination_size
+        {
+            return Err(ENTRY_SHAPE);
+        }
+        return Ok(CpuRead::Source);
+    }
+    Ok(CpuRead::Existing(on_entry(producer, read, entry)?))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum CpuRead {
+    Source,
+    Existing(Option<Read>),
 }
 
 struct Pieces {
     store: AssetStore,
+    compact: bool,
     /// The store's data file, opened once; its reference is never released.
     data: *const File,
 }
@@ -277,9 +313,14 @@ pub fn install(cache_root: &std::path::Path, stamp: &str) -> Result<(), Refusal>
         return Err(INCOMPLETE);
     }
     let (store, table) = super::convert::open_store(cache_root, stamp)?;
+    // The selected policy may have changed before the play lock was taken.
+    if !super::convert::finished(cache_root, stamp) {
+        return Err(INCOMPLETE);
+    }
     crate::packed_bvh::set_table(table)?;
     let data = crate::dstorage::title::com::open_host_file(&store.data_path()).map_err(|_| DATA_OPEN)?;
-    PIECES.set(Pieces { store, data }).map_err(|_| INSTALLED_TWICE)
+    let compact = super::convert::selective(stamp);
+    PIECES.set(Pieces { store, compact, data }).map_err(|_| INSTALLED_TWICE)
 }
 
 /// What `EnqueueRequest` does for the decoded `read` of `file`: a GPU load
@@ -333,10 +374,16 @@ fn serve_cpu(read: Read, file: *const File, producer: Producer) -> Result<(Read,
     let pieces = PIECES.get().ok_or(NOT_INSTALLED)?;
     // SAFETY: our file object (checked by the caller).
     let archive = unsafe { &*file }.identity();
-    let stored = match from_store(&pieces.store, archive, producer, read) {
+    let stored = match cpu_read(&pieces.store, pieces.compact, archive, producer, read) {
         // A prebuilt acceleration structure into the caller's buffer.
         Err(refusal) if refusal == PIECE_MISSING && producer == Producer::Device && crate::packed_bvh::holds(archive, read.offset) => None,
-        other => other?,
+        Err(refusal) => return Err(refusal),
+        Ok(CpuRead::Source) => {
+            count!(SOURCE_HITS);
+            count!(SOURCE_BYTES, read.destination_size);
+            return Ok((read, file));
+        }
+        Ok(CpuRead::Existing(stored)) => stored,
     };
     let Some(stored) = stored else {
         if producer == Producer::Slab {

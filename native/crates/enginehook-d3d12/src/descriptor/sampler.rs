@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Apply VINT filtering to dynamic title samplers only.
 //! Device slot `0x1E8` (`CreateSamplerX`): the title's one sampler create,
 //! decoded once into a desktop `D3D12_SAMPLER_DESC` and written at the
 //! engine's destination.
@@ -180,10 +181,24 @@ pub fn aniso_point_mip(device: &ID3D12Device) -> bool {
         && options.AnisoFilterWithPointMipSupported.as_bool()
 }
 
+static POLICY: std::sync::OnceLock<(u8, table::TextureBias)> = std::sync::OnceLock::new();
+
+/// Boot preference, before the first title descriptor. Immediate shader
+/// samplers are part of their pipeline's identity and remain untouched.
+pub fn set_policy(floor: u8, bias: table::TextureBias) -> Result<(), &'static str> {
+    POLICY.set((floor, bias)).map_err(|_| "sampler-policy-installed-twice")
+}
+
 /// The desktop sampler desc of the console desc on a device that does
 /// (`aniso_point_mip`) or does not take the anisotropic point-mip filter.
 /// Device-free.
 pub fn sampler_desc(desc: &ConsoleSamplerDesc, aniso_point_mip: bool) -> Result<D3D12_SAMPLER_DESC, &'static str> {
+    let (floor, bias) = POLICY.get().copied().unwrap_or_default();
+    configured(desc, aniso_point_mip, floor, bias)
+}
+
+pub(super) fn configured(desc: &ConsoleSamplerDesc, aniso_point_mip: bool, floor: u8, policy: table::TextureBias) -> Result<D3D12_SAMPLER_DESC, &'static str> {
+    use table::TextureBias;
     if desc.unused_00 != 0 {
         return Err(SAMPLER_UNUSED_00);
     }
@@ -202,8 +217,27 @@ pub fn sampler_desc(desc: &ConsoleSamplerDesc, aniso_point_mip: bool) -> Result<
     let mut filter = filter(desc)?;
     filter.word = table::device_filter(filter.word, aniso_point_mip)?;
     let comparison = table::comparison(desc.comparison_func)?;
-    let secondary = secondary_bias(desc.mip_lod_bias_secondary)?;
-    let bias = table::host_bias(desc.mip_lod_bias + secondary)?;
+    let value = desc.mip_lod_bias_secondary;
+    // Console keeps the upstream s1.4 quantization. Match and Full use
+    // VINT's floating-point bias before the title's secondary field clamps.
+    let console = secondary_bias(value)?;
+    let bias = if policy == TextureBias::Console {
+        table::host_bias(desc.mip_lod_bias + console)?
+    } else {
+        let secondary = match policy {
+            _ if !value.is_finite() => 0.0,
+            TextureBias::Off => 0.0,
+            TextureBias::Match if value < 0.0 => (value + 1.0).min(0.0),
+            _ => value,
+        };
+        let primary = table::host_bias(desc.mip_lod_bias)?;
+        (primary + secondary.clamp(-2.0, 31.0 / 16.0)).clamp(table::BIAS_MIN, table::BIAS_MAX)
+    };
+    let level = if matches!(filter.word, table::ANISOTROPIC | table::ANISOTROPIC_MIP_POINT) && desc.max_anisotropy > 1 {
+        desc.max_anisotropy.max(u32::from(floor)).min(16)
+    } else {
+        desc.max_anisotropy
+    };
     if desc.min_lod.is_nan() || desc.max_lod.is_nan() {
         return Err(SAMPLER_LOD);
     }
@@ -212,7 +246,7 @@ pub fn sampler_desc(desc: &ConsoleSamplerDesc, aniso_point_mip: bool) -> Result<
         table::console_address(desc.address_v)?,
         table::console_address(desc.address_w)?,
     ];
-    Ok(native(filter, address, bias, desc.max_anisotropy, comparison, desc.border_color, (desc.min_lod, desc.max_lod)))
+    Ok(native(filter, address, bias, level, comparison, desc.border_color, (desc.min_lod, desc.max_lod)))
 }
 
 /// Device-free.

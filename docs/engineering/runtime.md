@@ -2,7 +2,7 @@
 id: "runtime"
 title: "From title startup to a presented frame"
 kind: "source"
-revision: "94336e0b53c008c557e5193433bdac0c33db6b3fc22f3d89d4f02a4bb534252e"
+revision: "560364bcfd7ed428e71d450dd30eb8097fa71b63f7b2303503e0de82a7dbc736"
 tags: ["architecture","build","windows","rust","d3d12x","loader","hle","shader","recording","audio","opus","xma"]
 symbols: ["run","identify","HleResolver","with_state","State::bind","submit_cut","Host::submit","relay_land","XApuEnqueueCommand","Xma::round","pacer"]
 ---
@@ -157,11 +157,11 @@ python -B tools/package_vint.py --native-runtime $NativeBin --output $LocalStage
 
 The [packager](../../tools/package_vint.py) verifies the native SDK hashes, EngineHook notices and local build paths. It includes the signed FidelityFX providers, DirectStorage, Agility Core, provenance, RenoDX and font notices. It omits the D3D12 debug layer, DXC, AGS and user files. `--verify-native` compares the native ZIP entries with the selected build and checks the adjacent `.zip.sha256` file. The [packaging tests](../../tools/test_package_vint.py) compare SDK pins with the native build manifest and check tampered archives.
 
-Use the [combined full ZIP](releases.md) for one extraction. For a split install extract `vint-v<version>.zip` first and the matching `vint-v<version>-native.zip` into the same root beside `vint-launcher.exe`. All native entries, including `version.txt` and `SHA256SUMS.txt`, live under `bin/native/`. The [portable runner updater](../../launcher/RunnerUpdate.cs) replaces only `bin/vint.exe`. The native ZIP is a separate manual install and has no automatic publication step. Supply complete matching source with any binary release and retain [EngineHook's notices](../../native/UPSTREAM.md). The native build includes GPL version 3-only files.
+Use the [combined full ZIP](releases.md) for one extraction. For a split install extract `vint-v<version>.zip` first and the matching `vint-v<version>-native.zip` into the same root beside `vint-launcher.exe`. All native entries, including `version.txt` and `SHA256SUMS.txt`, live under `bin/native/`. The [package updater](../../launcher/RunnerUpdate.cs) keeps an installed native runtime in sync. The [release workflow](../../.github/workflows/windows.yml) includes the native ZIP and the combined package. Supply complete matching source with any binary release and retain [EngineHook's notices](../../native/UPSTREAM.md). The native build includes GPL version 3-only files.
 
 ### Review experimental menu compatibility
 
-For the full renderer, enable **Mods → VISE loader**. **Insert** opens VISE 1.2.2 and **F7** opens the optional Kerosene 0.15.0-alpha menu. The [launcher](../../launcher/ViseNative.cs) prepares only the selected bundled menus with separate settings. The [native host](../../native/apps/enginehook/src/vise.rs) checks the pinned files, title and site tables for supervised play. Use the normal renderer for custom plugins and scripts.
+For the full renderer, enable **Mods → VISE loader**. **Insert** opens VISE 1.2.2 and **F7** opens the optional Kerosene 0.15.0-alpha menu. The [launcher](../../launcher/ViseNative.cs) prepares the selected bundled menus with separate settings. The [native host](../../native/apps/enginehook/src/vise.rs) checks the pinned files, title and site tables for supervised play. For trusted ASI plugins and Luau scripts, opt into [custom VISE selections](full-renderer.md#vise-and-kerosene).
 
 With either menu active the [adapter](../../native/crates/enginehook-adapter/src/boot.rs) skips the extra Graphics tab. VISE checks the original bytes for `settings.row_visibility` where the tab would install `row_state`. Use **F10** for graphics settings.
 

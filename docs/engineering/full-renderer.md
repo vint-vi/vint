@@ -2,9 +2,9 @@
 id: "full-renderer"
 title: "Full renderer in the VINT launcher"
 kind: "source"
-revision: "94336e0b53c008c557e5193433bdac0c33db6b3fc22f3d89d4f02a4bb534252e"
-tags: ["EngineHook","Windows","WPF","Full renderer","PS5 Pro","AVX2","preparation","saves","F9","F10","FSR 4","temporal masks","sharpening","frame generation","HDR10","tone mapping","pacing","Ray Regeneration","Beer","VISE","Kerosene"]
-symbols: ["FullRenderer","FullRendererStatus","FullRendererFolder","FullRendererPage","RunFullRenderer","CopySaves","inspect_preparation","ENGINEHOOK_HOME","ENGINEHOOK_CONFIG","fsr_masks","fsr_sharpness","frame_inputs_supported","Snapshots"]
+revision: "560364bcfd7ed428e71d450dd30eb8097fa71b63f7b2303503e0de82a7dbc736"
+tags: ["EngineHook","Windows","WPF","Full renderer","PS5 Pro","AVX2","preparation","saves","F9","F10","FSR 4","temporal masks","sharpening","frame generation","HDR10","tone mapping","pacing","Ray Regeneration","Beer","VISE","Kerosene","texture filtering","texture sharpness","weather","rain","overlay blur"]
+symbols: ["FullRenderer","FullRendererStatus","FullRendererFolder","FullRendererPage","RunFullRenderer","CopySaves","inspect_preparation","ENGINEHOOK_HOME","ENGINEHOOK_CONFIG","fsr_masks","fsr_sharpness","frame_inputs_supported","Snapshots","texture_filter","texture_bias","dynamic_weather","weather_variance","fix_dry_rain","weather_sites","overlay_blur"]
 ---
 
 # Full renderer in the VINT launcher
@@ -20,7 +20,7 @@ Use the [full ZIP](releases.md) for one extraction or [matching standard and opt
 - `amd_fidelityfx_framegeneration_dx12.dll` and `amd_fidelityfx_denoiser_dx12.dll`
 - The complete native `D3D12/` and `licenses/` folders, including the FidelityFX licence and third-party notices, plus [the RenoDX licence](../../shaders/renodx/LICENSE.txt) in `licenses/RenoDX.txt`
 
-Keep the normal runner and its libraries in `bin/`. The VINT updater updates only that runner. The [native build](../../tools/build_native.py) requires a separate Cargo target and a populated offline vendor directory. The [SDK manifest](../../native/crates/enginehook-d3d12/build_vendor.rs) pins Agility SDK 1.621.0, DirectStorage 1.4.0, DXC 1.10.2611.19 and FidelityFX SDK 2.4.0. The build stages all four signed FidelityFX DLLs from the same SDK with `license.md` and `3rdpartynotice.md`. DXC compiles [the embedded shaders](../../native/crates/enginehook-d3d12/build.rs) at build time. Native cache tests also need the DirectStorage headers. The standard build omits the optional AGS dependency. Keep SDK files out of Git. See the [source and distribution notices](../../native/UPSTREAM.md) before packaging.
+Keep the normal runner and its libraries in `bin/`. The [package updater](releases.md#package-updates) also updates an installed native runtime. The [native build](../../tools/build_native.py) requires a separate Cargo target and a populated offline vendor directory. The [SDK manifest](../../native/crates/enginehook-d3d12/build_vendor.rs) pins Agility SDK 1.621.0, DirectStorage 1.4.0, DXC 1.10.2611.19 and FidelityFX SDK 2.4.0. The build stages all four signed FidelityFX DLLs from the same SDK with `license.md` and `3rdpartynotice.md`. DXC compiles [the embedded shaders](../../native/crates/enginehook-d3d12/build.rs) at build time. Native cache tests also need the DirectStorage headers. The standard build omits the optional AGS dependency. Keep SDK files out of Git. See the [source and distribution notices](../../native/UPSTREAM.md) before packaging.
 
 ## Compatibility and preparation
 
@@ -28,7 +28,11 @@ Keep the normal runner and its libraries in `bin/`. The VINT updater updates onl
 
 **Check setup** runs the native [supervisor](../../native/apps/enginehook/src/supervision.rs) with `status <exe> --progress-json`. It verifies the executable identity, game package and archive checks before launching work. The [adapter check](../../native/crates/enginehook-adapter/src/device/mod.rs) tests AMD and GPU upload heap support, including the Resizable BAR requirement. The launcher warns below 32 GB of RAM. An unknown image stops setup. Existing converted data stays in place.
 
-Select an ordinary local folder outside the game, VINT data, binaries and other caches. The default is `native-cache/`. A first preparation requires 190 GiB free. [Status](../../native/apps/enginehook/src/supervision/status.rs) estimates remaining conversion space from the current generation of both payloads. Old versions and unrelated files cannot reduce the estimate. Space used on the page counts recognized files in all converted generations. Shader and pipeline work can remain after both payloads are complete.
+Select an ordinary local folder outside the game, VINT data, binaries and other caches. The default is `native-cache/`. Allow 190 GiB for a new **Full** conversion or 150 GiB for **Selective**. [Status](../../native/apps/enginehook/src/supervision/status.rs) estimates remaining conversion space from the current generation of both payloads. Old versions and unrelated files cannot reduce the estimate. Space used on the page counts recognized files in all converted generations. Shader and pipeline work can remain after both payloads are complete.
+
+[Conversion mode](../../launcher/ConversionMode.cs) is local to this installation. Full stores CPU archive pieces for playback. Selective keeps the original zlib streams in the game archives and [indexes them](../../native/crates/enginehook-adapter/src/dstorage/piece_store/convert.rs) for on-demand CPU decompression. GPU pieces, textures and packed acceleration structures still need preparation. [Playback](../../native/crates/enginehook-adapter/src/dstorage/piece_store/pieces.rs) accepts only exact source markers for eligible CPU reads. A missing GPU record or a changed archive still blocks use. A mode change requires a new check. Switching to Full replaces source markers. Switching to Selective preserves completed pieces and saves space only for new work. Selective can add CPU time during streaming and needs a larger in-memory key table.
+
+New GPU pieces and texture units use [Fastest GDeflate](../../native/crates/enginehook-cache/src/store.rs). Already prepared streams remain valid. Isolated CPU compression samples ran 3.18–9.90 times as fast and used up to 3.86% more bytes. One earlier Full store held 46.06 GiB of CPU payloads. These are sample measurements. End-to-end preparation time, the net size difference on a fresh Selective conversion and gameplay costs remain unmeasured.
 
 **Prepare files** calls `prewarm <exe> --progress-json`. Progress, completion and errors arrive as individual JSON lines. Stop writes `stop` to standard input. Closing during preparation requests a stop. Lost input also requests a stop. [The store](../../native/crates/enginehook-cache/src/store.rs) checkpoints work as it goes. Use **Check setup → Resume** after interruption. Readiness requires the archive and texture completion stamps plus the [shader and pipeline checks](../../native/crates/enginehook-d3d12/src/pipeline/prepare/preparation.rs). A clean exit alone cannot mark the renderer ready.
 
@@ -80,6 +84,31 @@ Explicit launcher overrides use these native title controls.
 
 The native reader accepts the named numeric choices exactly, including `1` for world detail. The Play confirmation lists ignored overrides individually. Exposure, texture resolution limits, grass detail and the overall volumetrics override stay with regular VINT. Native texture detail distance controls where detail changes. VINT's texture limit drops the finest levels at every distance.
 
+### Texture filtering and sharpness
+
+Both runners read **World detail → Geometry and textures** at startup. The [launcher](../../launcher/FullRendererSettings.cs) writes `texture_filter` and `texture_bias` directly to the native file. [Native sampler creation](../../native/crates/enginehook-d3d12/src/descriptor/sampler.rs) applies them to dynamically created samplers.
+
+- **Texture filtering** defaults to 16x. Game keeps the title's request. 2x, 4x, 8x and 16x set a minimum for plain anisotropic filtering above 1x. Point, ordinary linear, comparison, minimum, maximum and fixed shader samplers keep their original filters.
+- **Texture sharpness** keeps the primary level bias. Off drops the upscaler's secondary bias. Match output removes one extra level of negative bias, down to zero. Full keeps that bias within the console field's range. This is separate from FSR sharpening. See [the image quality notes](effects.md#texture-filtering) for the trade-offs.
+
+Standalone native files with no entries keep the original Game filtering and quantized console bias. The [launcher defaults](../../launcher/Preferences.cs) select 16x and Off.
+
+### Dynamic weather and rain
+
+**World → Dynamic weather** selects a single schedule for the next launch. The [native installer](../../native/crates/enginehook-adapter/src/title_fixes/install.rs) checks the supported image before enabling a VINT schedule. The launcher keeps EngineHook's separate save-writing `fix_weather` off. A native file enabling it alongside either VINT schedule stops startup.
+
+| Choice | Behaviour |
+| --- | --- |
+| Seasonal | The launcher default uses the [shared cycle fixes](../../crates/vint-weather/src/seasonal.rs). All eleven sites must match before installation. A partial placement rolls back. |
+| Varied | The [Beer weather scheduler](../../crates/vint-weather/src/lib.rs) alternates title weather and unsettled spells outside missions. `weather_variance` accepts low, medium, high (default) or extreme. |
+| Off | The title keeps its own story schedule. This is the standalone default for `dynamic_weather`. |
+
+**Rain fix** is independent and starts off. With `fix_dry_rain = on`, the [rain handler](../../native/crates/enginehook-adapter/src/title_fixes/rain.rs) restores drops during wet free-roam weather, follows the blend and leaves scripted rain alone. Seasonal runs this handler after its own weather update so the two features share one hook. Varied runs on a separate script tick. [Boot](../../native/crates/enginehook-adapter/src/boot.rs) reports the installed weather ranges for mod compatibility checks.
+
+### Background blur
+
+**Background blur** starts off. When selected, `overlay_blur = on` applies the [same 5×5 filter](osd-typography.md#background-and-composition) as regular VINT behind translucent pixels in the performance panel, notices and menu. Set panel opacity below 100% to see it. The renderer takes each background from the current picture immediately before drawing that layer.
+
 ### FSR 4 inputs and presentation
 
 [The dispatch hook](../../native/crates/enginehook-adapter/src/fsr4/hooks.rs) operates on a private copy of the title's FSR request with a verified native direct list and booked resources. The shipped provider supports these controls. A custom upscaler bypasses the overrides.
@@ -112,19 +141,23 @@ Overview and Display select Immediate, Smooth, Smooth+ or EngineHook. Smooth rem
 
 ### VISE and Kerosene
 
-Use the existing **Mods → VISE loader** switch. Enable the VISE menu for **Insert**, Kerosene for **F7**, or both. When the loader or both menus are off, Play skips the plugin host. The separate loose-file and generic DLL/ASI loaders, custom plugins, Luau scripts, texture and VFS add-ons remain on the normal renderer. A custom Kerosene build must be disabled or replaced with the bundled version for this path.
+Use the existing **Mods → VISE loader** switch. Enable the VISE menu for **Insert**, Kerosene for **F7**, or both. Play skips the plugin host when the loader is off or nothing is selected. The separate loose-file and generic mod loaders, texture and VFS add-ons remain on the normal renderer. A custom Kerosene build must be disabled or replaced with the bundled version for this path.
 
 [The launcher](../../launcher/ViseNative.cs) reads the pinned VISE 1.2.2 archive, including its Kerosene 0.15.0-alpha payload. It stages the selected set under `native-data/vise/menu`, `kerosene` or `both`. Each selection keeps separate menu settings. Some upstream bookmarks and favourites use shared per-user storage. The regular XInput proxy stays out of the native folder. Check setup, preparation and benchmarks do not activate VISE.
 
-The [supervisor](../../native/apps/enginehook/src/supervision.rs) accepts `--vint-vise` only for Play. The [host](../../native/apps/enginehook/src/vise.rs) verifies the staged core, ViceHook, selected plugins, profiles and configuration again in the game process. It gives VISE the mapped image after EngineHook has installed its own hooks. Only the VISE plugin manager loads the ASIs. Before title entry the host requires a matching image, the exact plugin count, zero failures and unchanged bytes at all 1,060 recorded EngineHook sites. A failed check stops startup. See the selection's `vise.log` and the VINT launch log. The worker shuts down before the title mapping is released.
+**Custom VISE plugins and scripts** starts off and stays out of portable presets. With VISE enabled, it stages enabled ASI files and Luau scripts from Mods, including their Luau libraries and the pinned interpreter. The selection lives in a folder named after its SHA-256 manifest under `native-data/vise/`. The [native selection reader](../../native/apps/enginehook/src/vise/custom.rs) verifies the command digest, exact list and file contents and holds the files during startup. The checks bind the selected files to the launch. They cannot guarantee compatibility or safety. Only select trusted code. Changing a selection leaves the old data in place.
 
-The [tagged source review](runtime.md#review-experimental-menu-compatibility) found a shared function. VISE checks the original settings row visibility entry and EngineHook's extra Graphics tab rewrites it. [Boot](../../native/crates/enginehook-adapter/src/boot.rs) leaves that tab disabled when a menu is active. Use F10 for graphics. [The native input handler](../../native/crates/enginehook-hle/src/modules/lifecycle.rs) leaves F7 to Kerosene during those sessions. The default native weather fix stays off.
+The [supervisor](../../native/apps/enginehook/src/supervision.rs) accepts `--vint-vise` only for Play. The [host](../../native/apps/enginehook/src/vise.rs) verifies the staged core, ViceHook, selected plugins, profiles and configuration again in the game process. It gives VISE the mapped image after EngineHook has installed its own hooks. Only the VISE plugin manager loads the ASIs. Before title entry the host requires a matching image, the exact plugin count, zero failures and unchanged bytes at all recorded EngineHook sites, including the active VINT weather hooks. A failed check stops startup. See the selection's `vise.log` and the VINT launch log. The worker shuts down before the title mapping is released.
+
+The [tagged source review](runtime.md#review-experimental-menu-compatibility) found a shared function. VISE checks the original settings row visibility entry and EngineHook's extra Graphics tab rewrites it. [Boot](../../native/crates/enginehook-adapter/src/boot.rs) leaves that tab disabled when a menu is active. Use F10 for graphics. [The native input handler](../../native/crates/enginehook-hle/src/modules/lifecycle.rs) leaves F7 to Kerosene during those sessions. EngineHook’s save-writing `fix_weather` stays off. VINT controls the weather schedule and rain independently.
 
 On 30 December 2026 the audit covered 75 tables and 7,092 static checks. A different table digest blocks plugin activation until reviewed. [Launcher tests](../../tools/test-vise.ps1) covered isolated installation and refusal of altered or linked files. [The ABI check](../../native/apps/enginehook/src/vise/tests.rs) validated three staged selections, resolved the pinned DLL exports and read its stopped status without bootstrapping the game. This does not verify either menu in play. The 85 dynamic profile locators and hooks installed after startup require separate validation. Check inputs, menu rendering under HDR and generation, plugin exit and title restarts on a private save copy.
 
 ### Save transfer and removal
 
-[Save transfer and removal](../../launcher/FullRendererFiles.cs) run only while both renderers are idle. The first play offers a copy if there are standard story saves and no full renderer slots. The two stores live in `data/` and `native-data/saves/`. The launcher stages only story slot versions in a temporary profile and runs [native import validation](../../native/crates/enginehook-saves/src/import.rs). It then [backs up the destination](../../launcher/Runtime.cs) and adds each validated slot as a new version. A failed validation leaves the destination unchanged. Each slot commits independently. A disk failure during a multi-slot transfer can leave some slots copied. Compare dates before copying back. The weather fix defaults off in this path.
+[Save transfer and removal](../../launcher/FullRendererFiles.cs) run only while both renderers are idle. The first play offers a copy if there are standard story saves and no full renderer slots. The two stores live in `data/` and `native-data/saves/`. The launcher stages only story slot versions in a temporary profile and runs [native import validation](../../native/crates/enginehook-saves/src/import.rs). It then [backs up the destination](../../launcher/Runtime.cs) and adds each validated slot as a new version. A failed validation leaves the destination unchanged. Each slot commits independently. A disk failure during a multi-slot transfer can leave some slots copied. Compare dates before copying back. EngineHook’s save-writing `fix_weather` stays off in this path.
+
+**Clear & rebuild** shows the folder, conversion mode and size before confirmation. It checks the title, recognized stores and available space again before deletion, checks the resulting empty cache and starts normal supervised preparation. Clearing is irreversible. A stop during conversion preserves the new checkpoints. A VINT package update never clears a cache automatically.
 
 **Remove files** previews the folder and size. It validates both store families, their versioned directories, producer markers and individual paths before deleting recognized converted files. It refuses junctions. It leaves the game, shader caches, settings, saves and other files in place. Recheck setup after changing the game or runtime.
 
@@ -134,10 +167,12 @@ On 30 December 2026 preliminary matched camera flights at 2560 × 1440 on an RX 
 
 Run `pwsh -NoProfile -File tools/test-launcher.ps1` for [process and save fixtures](../../launcher/tests/FullRendererChecks.cs) and [layout tests](../../launcher/tests/FullRendererUi.cs). In the native workspace run `cargo test --locked --offline -p enginehook`, `-p enginehook-settings --lib`, `-p enginehook-d3d12 --lib overlay::` and `-p enginehook-adapter --lib title_settings` with the same Cargo options. The fixtures cover stop, resume, invalid game rejection, save import, path isolation and overlay layout.
 
-For the FSR path run these focused checks in `native/` with the same offline SDK setup.
+The 30 December 2026 checks covered [sampler selection](../../native/crates/enginehook-d3d12/src/descriptor/tests_sampler.rs), the [shared weather library](../../crates/vint-weather/src/lib.rs), conflicting schedules and the shared rain update. The [panel readback](../../native/crates/enginehook-d3d12/src/overlay/panel/tests.rs) checked original and blurred SDR pixels across a colour boundary on D3D12 WARP. These checks leave gameplay, HDR blur, frame generation and timing unverified. Run `cargo test --locked -p vint-weather --lib` from the repository root. For the native checks run the following in `native/` with the same offline SDK setup.
 
 ```powershell
 $env:CARGO_NET_OFFLINE = "true"
+cargo test --locked --offline -p enginehook-adapter --lib -- title_fixes::install::vint_weather_tests title_fixes::tests::a_dry_rain title_fixes::tests::the_rain title_fixes::tests::a_rain_level
+cargo test --locked --offline -p enginehook-d3d12 --lib -- descriptor::tests_sampler overlay::blur::tests overlay::panel::tests::the_picture_lands_pixel_for_pixel
 cargo test --locked --offline -p enginehook-adapter --lib fsr4::tests
 cargo test --locked --offline -p enginehook-d3d12 --lib upscale::masks
 ```

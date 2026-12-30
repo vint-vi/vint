@@ -59,10 +59,9 @@ use super::stored::{KIND_TEXTURE_MIPS, ReadId, file_identity_under};
 use super::units::{unit_bytes, unit_key};
 use super::walk::{self, Walked};
 
-/// GDeflate level of the prewarm. Nothing waits for it in play, so it takes
-/// the ratio (BC-like input: ratio 4.03 vs 3.89 at
-/// `Fastest`); the GPU decompresses either at the same cost.
-pub const PREWARM_LEVEL: Level = Level::Default;
+/// VINT, 2026-12-30. Prefer faster preparation for new entries. Every
+/// GDeflate level has the same lossless stream format. Keep prior units.
+pub const PREWARM_LEVEL: Level = Level::Fastest;
 
 /// An archive the record read is no longer where play opened it.
 pub const ARCHIVE_MISSING: Refusal = Refusal::new("stored-convert-archive-missing");

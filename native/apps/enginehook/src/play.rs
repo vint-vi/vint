@@ -16,8 +16,8 @@ pub(crate) struct Play {
     #[arg(long)]
     pub(crate) no_mods: bool,
     #[cfg(windows)]
-    /// Only the VINT desktop launcher supplies a reviewed plugin selection.
-    #[arg(long, hide = true, value_enum, conflicts_with = "no_mods")]
+    /// Only the VINT desktop launcher supplies an explicit plugin selection.
+    #[arg(long, hide = true, conflicts_with = "no_mods")]
     pub(crate) vint_vise: Option<crate::vise::Mode>,
     /// The title's own arguments, after `--`.
     #[arg(last = true)]

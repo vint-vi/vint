@@ -300,7 +300,7 @@ fn the_picture_lands_pixel_for_pixel() {
     assert!(shelf.show(&picture, (10, 20), 7).expect("written"));
     let slot = FRONT.take(0).expect("shown");
     assert_eq!(FRONT.tag(slot), 7, "whose it is");
-    let bytes = draw_alone(&device, SIZE, &FRONT, slot);
+    let bytes = draw_alone(&device, SIZE, &FRONT, slot, false);
     for y in 0..SIZE.1 as usize {
         for x in 0..SIZE.0 as usize {
             let got = bytes[y * 64 + x];
@@ -321,10 +321,24 @@ fn the_picture_lands_pixel_for_pixel() {
     assert!(shelf.show(&picture, (0, 0), 7).unwrap(), "the first is free again");
     FRONT.hide();
     assert_eq!((FRONT.take(0), FRONT.take(1)), (None, None));
+
+    // VINT, 2026-12-30. WARP: half-opacity black over a red/blue edge.
+    // At x=13 the binomial kernel reads 11/16 red and 5/16 blue.
+    picture.pixels.fill(0x8000_0000);
+    picture.pixels[0] = 0;
+    picture.pixels[1] = 0xff00_ff00;
+    assert!(shelf.show(&picture, (10, 20), 7).unwrap());
+    let slot = FRONT.take(0).unwrap();
+    let bytes = draw_alone(&device, SIZE, &FRONT, slot, true);
+    assert_eq!(bytes[20 * 64 + 10], 0xff00_00ff);
+    assert_eq!(bytes[20 * 64 + 11], 0xff00_ff00);
+    let edge = bytes[22 * 64 + 13];
+    assert!((edge & 255).abs_diff(87) <= 1, "expected softened red, got {edge:#x}");
+    assert!(((edge >> 16) & 255).abs_diff(40) <= 1, "expected softened blue, got {edge:#x}");
 }
 
 /// Picture `slot` over a red target of `size` (64 wide: rows of 256 bytes).
-fn draw_alone(device: &ID3D12Device, size: (u32, u32), front: &show::Front, slot: usize) -> Vec<u32> {
+fn draw_alone(device: &ID3D12Device, size: (u32, u32), front: &show::Front, slot: usize, blur: bool) -> Vec<u32> {
     let texture = D3D12_RESOURCE_DESC {
         Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
         Width: u64::from(size.0),
@@ -371,8 +385,16 @@ fn draw_alone(device: &ID3D12Device, size: (u32, u32), front: &show::Front, slot
         list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
         list.RSSetViewports(&[D3D12_VIEWPORT { Width: size.0 as f32, Height: size.1 as f32, MaxDepth: 1.0, ..Default::default() }]);
         list.RSSetScissorRects(&[windows::Win32::Foundation::RECT { left: 0, top: 0, right: size.0 as i32, bottom: size.1 as i32 }]);
+        let mut scratch = None;
+        let bg = if blur {
+            let right = windows::Win32::Foundation::RECT { left: 14, top: 0, right: size.0 as i32, bottom: size.1 as i32 };
+            list.ClearRenderTargetView(rtv, &[0.0, 0.0, 1.0, 1.0], Some(&[right]));
+            crate::overlay::blur::capture(&mut scratch, device, &list, &target, size, front.bounds(slot)).unwrap()
+        } else {
+            Default::default()
+        };
         list.OMSetRenderTargets(1, Some(&rtv), false, None);
-        front.draw(&list, slot, [2.0 / size.0 as f32, 2.0 / size.1 as f32]);
+        front.draw(&list, slot, [2.0 / size.0 as f32, 2.0 / size.1 as f32], bg);
         list.ResourceBarrier(&[crate::present::transition(&target, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
         let from = D3D12_TEXTURE_COPY_LOCATION {
             pResource: std::mem::transmute_copy(&target),

@@ -6,7 +6,7 @@
 
 On the RX 9070 XT, the tested settings were **2560 × 1440**, **FSR 4.1 Quality** and **frame generation off**. The frame limit is a cap. Native AA uses more GPU time.
 
-With the optional EngineHook 3.2.0 runtime installed, **Experiments → Use the full renderer** opens setup. Check game support and choose a separate folder with 190 GiB free before preparing files. Keep the original game installed. Copying story saves in either direction is optional. Select **Use normal renderer** to switch back. The full renderer offers experimental FSR 4 upscaling with 2× frame generation, temporal masks, Ray Regeneration and Beer. HDR10 uses the same tone mapper and brightness controls for original and generated frames. Enable HDR in Windows before starting. The bundled [VISE and Kerosene menus](#optional-vise-mods) are experimental on the full renderer.
+With the optional EngineHook 3.2.0 runtime installed, **Experiments → Use the full renderer** opens setup. Check game support and choose a separate folder. Allow 190 GiB for Full or 150 GiB for Selective. Selective reads CPU data from the game archives and may use more CPU during play. Switching modes preserves completed work. **Clear & rebuild** permanently removes converted files before starting over. You can browse other pages while preparation runs. Keep the original game installed. Copying story saves in either direction is optional. Select **Use normal renderer** to switch back. The full renderer offers experimental FSR 4 upscaling with 2× frame generation, temporal masks, Ray Regeneration and Beer. HDR10 uses the same tone mapper and brightness controls for original and generated frames. Enable HDR in Windows before starting. The bundled [VISE and Kerosene menus](#optional-vise-mods) are experimental on the full renderer.
 
 **Overview → Quick settings**, **Display** and search all edit the same choices. Find **Frame pacing** just below **FPS cap** on Overview. Both renderers offer Immediate, Smooth, Smooth+ and EngineHook. Smooth is the default. Auto follows the active profile. The summary explains when frame generation requires FSR. The window has square corners and keeps the native Windows frame and shadow.
 
@@ -46,9 +46,9 @@ The runner defaults to bounded graphics uploads, local upload staging on support
 
 ## Updates
 
-The desktop launcher checks [public GitHub releases](https://github.com/vint-vi/vint/releases/latest) in the background on startup. No sign-in is needed. **Tools → Runner updates** shows the result, turns automatic updates off and offers **Check and update**. To opt out before first launch, set `AutoUpdate=Off` in `vint.ini`. Play works offline. Starting a session during a download cancels the update.
+The desktop launcher checks [public GitHub releases](https://github.com/vint-vi/vint/releases/latest) in the background on startup. No sign-in is needed. **Tools → VINT updates** shows the result, turns automatic updates off and offers **Check and update**. To opt out before first launch, set `AutoUpdate=Off` in `vint.ini`. Play works offline. Starting a session during a download cancels the update.
 
-Only `bin\vint.exe` is replaced after verification. Your saves, settings, add-ons and pipeline cache stay in place. The launcher shows the current runner version. The original `version.txt` and `SHA256SUMS.txt` still describe the extracted package. For launcher, shader or runtime changes, extract a fresh standard ZIP. To update the full renderer, add the matching native ZIP to the same folder. Runner updates leave `bin/native/` unchanged. Keep your existing cache folder selected.
+Updates include the launcher, standard runner, shaders, supporting libraries and installed optional components. Your settings, mods, converted files, saves and pipeline cache stay in place. Reopen VINT to use the new launcher. Previous versions of changed files are kept under `backups`. If you modified a packaged file, restore the original before updating. Older runner-only launchers need one manual package refresh.
 
 ## Train VINT for your gameplay
 
@@ -56,7 +56,7 @@ In the desktop launcher open **Tools → Train VINT**. The full ZIP includes the
 
 1. Choose **Build and play**. The trainer uses a separate copy of your saves with mods off. Changes in that session do not carry over.
 2. Reach the area you want to optimize. Press **Shift+F9**, play a typical route for a few minutes, press **Shift+F9** again and wait for the save message. Exit normally. Only the first recording is used.
-3. After compilation choose **Install** to replace the runner. Use **Tools → Restore** to switch back. Restore the stock runner before applying a runner-only update.
+3. After compilation choose **Install** to replace the runner. Use **Tools → Restore** to switch back. Restore the stock runner before applying a package update.
 
 Earlier performance reports lack compiler counts. A personal build trains CPU code and cannot increase the GPU memory budget. Results vary. Profiles stay local. The trainer, private save copy, recordings and build cache are under `%LOCALAPPDATA%\vint\tune`. You can remove this folder after closing VINT and the launcher. The previous runner is stored separately in `bin`.
 
@@ -80,7 +80,7 @@ The optional offline reader needs Python 3.10 or later. From this folder run `py
 2. Choose **Play game**. Only the bundled VISE 1.2.2 and Kerosene 0.15.0-alpha versions are supported. If you installed a different Kerosene ZIP, disable that copy or restore the bundled version first.
 3. With either menu enabled, use **F10** for graphics settings. The extra EngineHook Graphics tab stays hidden because it changes a function VISE checks at startup.
 
-The full renderer keeps separate menu settings. Custom ASI plugins, loose file overrides and Luau scripts including No Filter require the normal renderer.
+The full renderer keeps separate menu settings. Turn on **Custom VISE plugins and scripts** to include enabled ASI plugins and Luau scripts such as No Filter from Mods. Only enable trusted code. Loose file overrides still require the normal renderer.
 
 **Normal renderer**
 

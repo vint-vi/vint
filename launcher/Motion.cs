@@ -137,8 +137,8 @@ namespace Vint.Launcher
             scrollTime.Stop();
         }
 
-        // Draw prompts outside the controls so connection changes never reflow a
-        // setting or steal focus. Shapes and labels follow the active pad family.
+        // Buttons and fields reserve their own prompt space in the template.
+        // The transparent layer remains for shoulder shortcuts and slider hints.
         Canvas padLayer;
         bool sonyPrompts;
         readonly Dictionary<Pad, Border> glyphs = new Dictionary<Pad, Border>();
@@ -193,7 +193,9 @@ namespace Vint.Launcher
         {
             if (padLayer != null && (!connected || sonyPrompts != sony))
             {
+                foreach (var glyph in glyphs.Values) (glyph.Parent as Panel)?.Children.Remove(glyph);
                 Root.Children.Remove(padLayer);
+                Shortcut.Visibility = Shown(!mini && !Search.IsKeyboardFocusWithin && Search.Text.Length == 0);
                 padLayer = null;
                 glyphs.Clear();
             }
@@ -207,35 +209,55 @@ namespace Vint.Launcher
                 Root.Children.Add(padLayer);
             }
             Pad shown = 0;
-            void Place(Pad key, FrameworkElement anchor, double x, double y)
+            void Place(Pad key, FrameworkElement anchor, double x = 0, double y = 0)
             {
                 if (anchor == null || anchor.Visibility != Visibility.Visible || !anchor.IsEnabled ||
                     !Root.IsAncestorOf(anchor) || anchor.ActualWidth == 0) return;
-                Point point = anchor.TranslatePoint(new Point(x,y), Root);
-                if (Scroll.IsAncestorOf(anchor))
+                Panel slot = anchor == SearchPanel ? PadSearchSlot : anchor is Control control
+                    ? control.Template?.FindName("PadSlot", control) as Panel : null;
+                if (!glyphs.TryGetValue(key, out var glyph)) glyphs[key] = glyph = PadGlyph(key);
+                Panel parent = slot ?? (Panel)padLayer;
+                if (glyph.Parent != parent)
                 {
-                    var top = Scroll.TranslatePoint(new Point(), Root).Y;
-                    if (point.Y < top || point.Y + 18 > top + Scroll.ActualHeight) return;
+                    (glyph.Parent as Panel)?.Children.Remove(glyph);
+                    parent.Children.Add(glyph);
                 }
-                if (!glyphs.TryGetValue(key, out var glyph))
+                if (slot != null)
                 {
-                    glyphs[key] = glyph = PadGlyph(key);
-                    padLayer.Children.Add(glyph);
+                    // Padding is measured inside the anchor, including for a narrow
+                    // or scrolled button. No controller hint can cover adjacent text.
+                    glyph.Margin = anchor == SearchPanel ? new Thickness(0)
+                        : anchor is ComboBox || anchor is ToggleButton ? new Thickness(0,0,7,0)
+                        : anchor is TextBox ? new Thickness(0,0,6,0)
+                        : new Thickness(anchor == editorChoice || mini ? 4 : 8,0,0,0);
                 }
-                Canvas.SetLeft(glyph, Math.Max(1, Math.Min(Root.ActualWidth - glyph.Width - 1, Math.Round(point.X))));
-                Canvas.SetTop(glyph, Math.Round(point.Y));
+                else
+                {
+                    Point point = anchor.TranslatePoint(new Point(x,y), Root);
+                    if (Scroll.IsAncestorOf(anchor))
+                    {
+                        var top = Scroll.TranslatePoint(new Point(), Root).Y;
+                        if (point.Y < top || point.Y + 18 > top + Scroll.ActualHeight) return;
+                    }
+                    glyph.Margin = new Thickness(0);
+                    Canvas.SetLeft(glyph, Math.Max(1, Math.Min(Root.ActualWidth - glyph.Width - 1, Math.Round(point.X))));
+                    Canvas.SetTop(glyph, Math.Round(point.Y));
+                }
                 shown |= key;
             }
 
             focus ??= Keyboard.FocusedElement as FrameworkElement;
             if (answer != null)
             {
-                Place(Pad.Cancel, Cancel, -21, Cancel.ActualHeight / 2 - 9);
+                Place(Pad.Cancel, Cancel);
                 focus ??= dialogFocus;
                 if (editor != null)
                 {
-                    Place(Pad.Start, Accept, Accept.ActualWidth + 4, Accept.ActualHeight / 2 - 9);
-                    if (editorErase != null) Place(Pad.Delete, editorErase, -20, editorErase.ActualHeight / 2 - 9);
+                    Place(Pad.Start, Accept);
+                    Place(Pad.Delete, editorErase);
+                    if (editorSpace != editorChoice) Place(Pad.Search, editorSpace);
+                    if (editorShift != editorChoice) Place(Pad.Prev, editorShift);
+                    if (editorSymbols != editorChoice) Place(Pad.Next, editorSymbols);
                     if (editorChoice is ListBox list)
                     {
                         if (list.SelectedIndex >= 0 && list.ItemContainerGenerator.ContainerFromIndex(list.SelectedIndex) is ListBoxItem item)
@@ -245,9 +267,10 @@ namespace Vint.Launcher
                         Place(Pad.Select, editorChoice, 0, editorChoice.ActualHeight / 2 - 9);
                 }
             }
-            else if (!Busy && !FullWorking)
+            else if (!Busy)
             {
-                Place(Pad.Search, SearchPanel, -21, SearchPanel.ActualHeight / 2 - 9);
+                Shortcut.Visibility = Visibility.Collapsed;
+                if (Search.Text.Length == 0) Place(Pad.Search, SearchPanel);
                 if (Rail.ActualWidth >= 165)
                 {
                     double top = BrandSubtitle.TranslatePoint(new Point(), Rail).Y;
@@ -260,14 +283,13 @@ namespace Vint.Launcher
                     Place(Pad.Next, Main, 40, 6);
                 }
                 var play = Current == Section.Overview ? overviewPlay : RailPlay;
-                if (play != null) Place(Pad.Start, play, -20, play.ActualHeight / 2 - 9);
+                if (!FullWorking) Place(Pad.Start, play);
             }
             if (focus != null && editor == null && focus != Cancel && focus != Search &&
                 focus != RailPlay && focus != overviewPlay && (focus is ButtonBase || focus is TextBox || focus is ComboBox || focus is Slider))
             {
-                if (focus == Skip) Place(Pad.Select, focus, focus.ActualWidth / 2 - 9, -20);
-                else Place(focus is Slider || focus is ComboBox ? Pad.Left : Pad.Select, focus,
-                    focus == Accept ? focus.ActualWidth + 4 : -20, focus.ActualHeight / 2 - 9);
+                Place(focus is Slider || focus is ComboBox ? Pad.Left : Pad.Select, focus,
+                    -22, focus.ActualHeight / 2 - 9);
             }
             foreach (var pair in glyphs) pair.Value.Visibility = Shown((shown & pair.Key) != 0);
         }

@@ -1,5 +1,5 @@
 //! The archive piece conversion before play: every zlib piece the title reads into CPU
-//! memory is converted once into the `pieces` store, and every class-B
+//! memory is converted once or recorded for source reads, and every class-B
 //! piece once into a GDeflate entry that DirectStorage loads into VRAM
 //! (`dstorage::piece_store::convert`), and play reads it from there. The boot runs
 //! the step in the foreground, with progress, when the stamp does not name
@@ -35,7 +35,9 @@ fn line(archive: &str, index: usize, count: usize, done: u64, total: u64) -> Str
 /// install and the compaction. `window` is the boot's progress view,
 /// opened here on first need.
 pub(crate) fn ensure(cache: &Path, title_dir: &Path, exe: &Path, image_hash: &str, window: &OnceCell<Progress>) -> Result<(String, Compacted), Refusal> {
-    let stamp = convert::current_stamp(title_dir, image_hash)?;
+    // Play and prewarm load the same persisted settings before calling ensure.
+    let selective = enginehook_settings::hub::settings().compact_cache;
+    let stamp = convert::current_stamp_for(title_dir, image_hash, selective)?;
     // The window cell (the name `window` is the open window below).
     let cell = window;
     let compact = |window: &OnceCell<Progress>| -> Result<Compacted, Refusal> {
@@ -66,7 +68,7 @@ pub(crate) fn ensure(cache: &Path, title_dir: &Path, exe: &Path, image_hash: &st
         }
     };
     let cancel = window.cancel_flag();
-    let result = convert::look(cache, title_dir, &image, image_hash, cancel, &progress).and_then(|work| {
+    let result = convert::look_for(cache, title_dir, &image, image_hash, selective, cancel, &progress).and_then(|work| {
         if let Some((needed, free)) = work.short_of_room() {
             crate::convert::no_room("pieces", Some(needed), Some(free));
             return Err(convert::DISK_FULL);
@@ -91,6 +93,9 @@ pub(crate) fn ensure(cache: &Path, title_dir: &Path, exe: &Path, image_hash: &st
         other => other?,
     };
 
+    if selective {
+        told!("pieces         selective: {} new CPU pieces ({} MiB decoded) will read from original archives", r.source, r.source_bytes >> 20);
+    }
     told!(
         "pieces         {} archives ({} unchanged), {} nested, {} CPU pieces ({} of them CPU-store class B, {} already stored, {} superseded), {} raw + {} LZ4 written ({} MiB -> {} MiB), {} GPU pieces ({} already stored, {} unported) GDeflate ({} MiB -> {} MiB), {} packed BVHs in {} resources ({} archives already stored, {} old entries taken out), {:.1} s",
         r.archives,
@@ -115,7 +120,7 @@ pub(crate) fn ensure(cache: &Path, title_dir: &Path, exe: &Path, image_hash: &st
         r.facts_dropped,
         begun.elapsed().as_secs_f64()
     );
-    if !convert::stamp_matches(cache, &stamp) {
+    if !convert::stamp_matches(cache, &stamp) || convert::current_stamp_for(title_dir, image_hash, selective)? != stamp {
         return Err(CHANGED);
     }
     crate::convert::print_evicted("pieces", convert::evict_older(cache));

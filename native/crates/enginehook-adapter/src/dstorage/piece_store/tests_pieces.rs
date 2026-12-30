@@ -234,7 +234,7 @@ fn a_cpu_store_class_b_piece_supersedes_its_gdeflate_entry_and_is_served() {
     let store = AssetStore::open_write(dir.path(), STORE_KIND, &identity()).unwrap();
     let cancel = AtomicBool::new(false);
     let mut report = convert::Report::default();
-    convert::convert_pieces(&store, &file, &archive, dir.path(), &types(&[0x49]), (0, 1), &todo, 1, &cancel, &mut report, &|_, _, _, _, _| {}).unwrap();
+    convert::convert_pieces(&store, &file, &archive, dir.path(), &types(&[0x49]), false, (0, 1), &todo, 1, &cancel, &mut report, &|_, _, _, _, _| {}).unwrap();
     store.finish().unwrap();
     drop(store);
     let store = AssetStore::open_read(dir.path(), STORE_KIND, &identity()).unwrap();
@@ -438,6 +438,12 @@ fn zlib_pieces(path: &std::path::Path, n: usize) -> Vec<Located> {
 
 #[test]
 fn a_cancelled_conversion_keeps_its_pieces_and_the_next_one_completes() {
+    for compact in [false, true] {
+        resume_cancelled_conversion(compact);
+    }
+}
+
+fn resume_cancelled_conversion(compact: bool) {
     use std::sync::atomic::{AtomicBool, Ordering};
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.rpf");
@@ -453,7 +459,7 @@ fn a_cancelled_conversion_keeps_its_pieces_and_the_next_one_completes() {
                 cancel.store(true, Ordering::Relaxed);
             }
         };
-        let r = convert::convert_pieces(&store, &file, &archive, dir.path(), &types(&[]), (0, 1), &todo, 1, &cancel, &mut report, &progress);
+        let r = convert::convert_pieces(&store, &file, &archive, dir.path(), &types(&[]), compact, (0, 1), &todo, 1, &cancel, &mut report, &progress);
         assert_eq!(r.err(), Some(convert::CANCELLED));
         // Dropped without `finish`: no stamp, a checkpoint only.
     }
@@ -465,10 +471,11 @@ fn a_cancelled_conversion_keeps_its_pieces_and_the_next_one_completes() {
     assert!((64..200).contains(&have), "kept {have}");
     let rest: Vec<Located> = todo.iter().filter(|l| !stored(l)).cloned().collect();
     let mut report = convert::Report::default();
-    convert::convert_pieces(&store, &file, &archive, dir.path(), &types(&[]), (0, 1), &rest, 2, &cancel, &mut report, &|_, _, _, _, _| {}).unwrap();
+    convert::convert_pieces(&store, &file, &archive, dir.path(), &types(&[]), compact, (0, 1), &rest, 2, &cancel, &mut report, &|_, _, _, _, _| {}).unwrap();
     store.finish().unwrap();
     assert!(todo.iter().all(stored));
-    assert_eq!(report.raw + report.lz4, rest.len() as u64);
+    let written = rest.len() as u64;
+    assert_eq!((report.raw + report.lz4, report.source), if compact { (0, written) } else { (written, 0) });
 }
 
 /// A finished store of the archives 1 and 2, a piece and the records of each,
@@ -608,5 +615,75 @@ fn a_stop_at_an_entry_that_does_not_fit_has_the_next_start_check_the_store() {
         assert_eq!(convert::finished(dir.path(), &stamp), !forgets);
         let store = AssetStore::open_write(dir.path(), STORE_KIND, &identity()).unwrap();
         assert_eq!(convert::spared(dir.path(), &store, &types(&[])).is_empty(), forgets);
+    }
+}
+
+// VINT, 2026-12-30. No GPU or title needed. Read back the same source
+// stream through the decoder used by the title's CPU queue.
+#[test]
+fn selective_requires_an_exact_validated_cpu_key_and_leaves_gpu_strict() {
+    use std::sync::atomic::AtomicBool;
+    use crate::dstorage::piece_store::gpu::{gpu_load, GPU_ENTRY};
+    use crate::dstorage::title::decode_pool::Decoder;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("source.rpf");
+    let mut todo = zlib_pieces(&path, 3);
+    todo[1].class = PieceClass::File;
+    todo[1].resource = None;
+    todo[2].class = PieceClass::Gpu;
+    todo[2].resource = Some(entry_of(0x49));
+    let archive = Archive { path: path.clone(), relative: "source.rpf".to_owned(), identity: 9 };
+    let file = std::fs::File::open(&path).unwrap();
+    let store = AssetStore::open_write(dir.path(), STORE_KIND, &identity()).unwrap();
+    let mut report = convert::Report::default();
+    convert::convert_pieces(&store, &file, &archive, dir.path(), &types(&[0x49]), true, (0, 1), &todo, 1,
+        &AtomicBool::new(false), &mut report, &|_, _, _, _, _| {}).unwrap();
+    assert_eq!((report.source, report.source_bytes, report.raw + report.lz4), (3, 3 * 4096, 0));
+    store.finish().unwrap();
+    drop(store);
+    let store = AssetStore::open_read_exact(dir.path(), STORE_KIND, &identity()).unwrap();
+    let source = std::fs::read(&path).unwrap();
+    let mut decoder = Decoder::default();
+    for (i, l) in todo.iter().enumerate() {
+        let mut out = vec![0u8; 4096];
+        let z = Read { codec: Codec::Zlib, offset: l.offset, source_size: l.piece.source, destination: out.as_mut_ptr(), destination_size: 4096 };
+        for p in [Producer::Chunk, Producer::Device, Producer::Slab] {
+            assert_eq!(cpu_read(&store, true, 9, p, z), Ok(CpuRead::Source));
+            assert_eq!(cpu_read(&store, false, 9, p, z), Err(CLASS_MISMATCH));
+        }
+        let cpu = |a, z| cpu_read(&store, true, a, Producer::Chunk, z);
+        assert_eq!(cpu(10, z), Err(PIECE_MISSING));
+        assert_eq!(cpu(9, Read { offset: z.offset + 1, ..z }), Err(PIECE_MISSING));
+        assert_eq!(cpu(9, Read { source_size: z.source_size + 1, ..z }), Err(PIECE_MISSING));
+        assert_eq!(cpu(9, Read { destination_size: 4095, ..z }), Err(PIECE_MISSING));
+        assert_eq!(cpu(9, Read { codec: Codec::Plain, ..z }), Err(ENTRY_SHAPE));
+        assert_eq!(cpu_read(&store, true, 9, Producer::Gpu, z), Err(CLASS_MISMATCH));
+        let marker = store.get(key(9, z.offset, z.source_size, z.destination_size)).unwrap();
+        assert_eq!(gpu_load(&z, marker, 1, 0), Err(GPU_ENTRY));
+        let start = z.offset as usize;
+        decoder.decode(&source[start..start + z.source_size as usize], z).unwrap();
+        assert!(out.iter().enumerate().all(|(j, &b)| b == (j / 7 + i) as u8));
+    }
+}
+
+#[test]
+fn preparation_uses_fastest_gdeflate_for_gpu_and_texture_outputs() {
+    use enginehook_cache::Level;
+    assert_eq!(convert::GPU_LEVEL, Level::Fastest);
+    assert_eq!(crate::dstorage::texture_store::prewarm::PREWARM_LEVEL, Level::Fastest);
+}
+
+#[test]
+fn selective_rejects_a_malformed_marker_even_for_an_exact_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let z = read(Codec::Zlib, 4096);
+    let k = key(9, z.offset, z.source_size, z.destination_size);
+    for (raw_len, bytes) in [(4095, vec![1]), (4096, vec![1, 1])] {
+        let store = AssetStore::open_write(dir.path(), STORE_KIND, &identity()).unwrap();
+        store.put_replace_wait(k, KIND_CPU_SOURCE, raw_len, bytes).unwrap();
+        store.finish().unwrap();
+        drop(store);
+        let store = AssetStore::open_read_exact(dir.path(), STORE_KIND, &identity()).unwrap();
+        assert_eq!(cpu_read(&store, true, 9, Producer::Device, z), Err(ENTRY_SHAPE));
     }
 }

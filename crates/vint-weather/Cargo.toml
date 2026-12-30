@@ -22,6 +22,7 @@ windows-sys = { workspace = true, features = [
 
 [target.'cfg(windows)'.dependencies]
 vint-loader.workspace = true
+vint-game.workspace = true
 
 [build-dependencies]
 # The guarded calls into the game (`src/guard.c`: MSVC structured exception handling).

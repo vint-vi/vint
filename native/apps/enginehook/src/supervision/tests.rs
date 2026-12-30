@@ -21,6 +21,10 @@ fn json_stays_on_one_line_and_never_marks_progress_ready() {
     };
     let event = Event::progress(&at, 123).line();
     assert_eq!(event.lines().count(), 1);
+    assert!(event.contains(r#""stage_index":2,"stage_count":4,"group_index":2,"group_count":3"#));
+    let compact = Snapshot { stage: crate::progress::COMPACT, count: 0, ..at };
+    let event2 = Event::progress(&compact, 123).line();
+    assert!(event2.contains(r#""stage_index":2,"stage_count":4,"group_index":0,"group_count":0"#));
     assert!(event.contains("\"stage\":\"textures\",\"done\":17,\"total\":17"));
     assert!(event.contains("\"ready\":false"));
     assert!(event.contains("\"pid\":123"));

@@ -273,7 +273,7 @@ pub fn markdown(s: &Summary, p: &Probe, stores: usize) -> String {
         let f = |a: u64, b: u64| if b == 0 { 0.0 } else { a as f64 / b as f64 };
         let _ = writeln!(
             o,
-            "Stored entries are already GDeflate (default level). A {}% sample ({} units, {:.0} MiB raw, {:.0} MiB stored) was decompressed and recompressed at the best-ratio level, and its stored bytes were compressed a second time.\n",
+            "Stored entries are GDeflate and may use different compression levels. A {}% sample ({} units, {:.0} MiB raw, {:.0} MiB stored) was decompressed and recompressed at the best-ratio level, and its stored bytes were compressed a second time.\n",
             p.percent, p.sampled_units, mib(p.sample_raw), mib(p.sample_stored)
         );
         let _ = writeln!(

@@ -17,8 +17,15 @@ namespace Vint.Launcher.Tests
             var labels = Tree(shell.Root).OfType<Border>()
                 .Where(b => b.Visibility == Visibility.Visible && AutomationProperties.GetAutomationId(b).StartsWith("Pad"))
                 .Select(AutomationProperties.GetName).ToArray();
-            Assert(new[] { "Cross", "Circle", "Square", "Options" }.All(labels.Contains),
+            Assert(new[] { "Cross", "Circle", "Square", "Options", "Triangle", "L1", "R1" }.All(labels.Contains),
                 "The keyboard identifies type, cancel, erase and submit on the connected pad.");
+            var keys = Tree(shell.PadContent).OfType<Button>().Where(b =>
+                AutomationProperties.GetAutomationId(b).StartsWith("KeyboardKey")).ToArray();
+            Assert(string.Concat(keys.Take(36).Select(b => b.Content.ToString())) ==
+                "1234567890qwertyuiopasdfghjklzxcvbnm", "Console keyboard uses QWERTY rows.");
+            Assert(Tree(shell.Accept).Any(x => AutomationProperties.GetAutomationId(x) == "PadStart") &&
+                Tree(shell.Cancel).Any(x => AutomationProperties.GetAutomationId(x) == "PadCancel"),
+                "Gamepad actions live inside dialog buttons.");
             shell.PadPrompts(false, false);
         }
 
@@ -41,6 +48,9 @@ namespace Vint.Launcher.Tests
                 AutomationProperties.GetName(Prompt("Search")) == "Y" &&
                 !Prompt("Left").IsHitTestVisible, "Xbox prompts are local and leave controls clickable.");
             await Shot(shell, "overview-controller", 1110, 768, 1);
+            Assert(shell.overviewPlay.IsAncestorOf(Prompt("Start")) && field.IsAncestorOf(Prompt("Left")) &&
+                shell.SearchPanel.IsAncestorOf(Prompt("Search")) && shell.Shortcut.Visibility == Visibility.Collapsed,
+                "Gamepad prompts use interior space without overlapping keyboard shortcuts.");
             shell.PadPrompts(true, true, field);
             Assert(AutomationProperties.GetName(Prompt("Prev")) == "L1" &&
                 AutomationProperties.GetName(Prompt("Search")) == "Triangle", "A controller change updates the glyphs.");

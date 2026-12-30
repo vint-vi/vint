@@ -36,7 +36,7 @@ use windows::Win32::Graphics::Direct3D12::{
     D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_ROOT_CONSTANTS, D3D12_ROOT_DESCRIPTOR,
     D3D12_ROOT_PARAMETER, D3D12_ROOT_PARAMETER_0, D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
     D3D12_ROOT_PARAMETER_TYPE_SRV, D3D12_ROOT_SIGNATURE_DESC, D3D12_ROOT_SIGNATURE_FLAG_NONE, D3D12_SHADER_BYTECODE,
-    D3D12_SHADER_VISIBILITY_ALL, D3D12_SHADER_VISIBILITY_PIXEL, D3D12_SHADER_VISIBILITY_VERTEX,
+    D3D12_SHADER_VISIBILITY_ALL, D3D12_SHADER_VISIBILITY_PIXEL,
     D3D12_TEXTURE_LAYOUT_ROW_MAJOR, D3D12_VIEWPORT, D3D12SerializeRootSignature, ID3D12DescriptorHeap,
     ID3D12Device, ID3D12GraphicsCommandList, ID3D12PipelineState, ID3D12Resource, ID3D12RootSignature,
 };
@@ -45,6 +45,7 @@ use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_FORMAT_UNKNOWN, D
 use crate::error::{Error, Result, Step, hr};
 use crate::present::transition;
 
+mod blur;
 pub mod hud;
 pub mod menu;
 pub mod panel;
@@ -104,6 +105,14 @@ struct Renderer {
     rtv: ID3D12DescriptorHeap,
     rtv_step: u32,
     last: Option<Instant>,
+    backgrounds: [[Option<blur::Scratch>; 3]; MAX_IMAGES as usize],
+}
+
+static BLUR: AtomicBool = AtomicBool::new(false);
+
+/// VINT, 2026-12-30. Opt in at launch, for both real and generated frames.
+pub fn set_blur(enabled: bool) {
+    BLUR.store(enabled, Ordering::Relaxed);
 }
 
 /// A present showed nothing since the last frame time was taken: the next
@@ -215,7 +224,7 @@ impl Renderer {
         crate::machine::memory::shared_ledger::descriptors(&device, &rtv, desc.Type, desc.NumDescriptors, false);
         // SAFETY: a live device.
         let rtv_step = unsafe { device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV) };
-        Ok(Renderer { device, format, rtv, rtv_step, last: None })
+        Ok(Renderer { device, format, rtv, rtv_step, last: None, backgrounds: Default::default() })
     }
 
     fn draw(
@@ -279,15 +288,19 @@ impl Renderer {
                 MaxDepth: 1.0,
             }]);
             list.RSSetScissorRects(&[RECT { left: 0, top: 0, right: extent.0 as i32, bottom: extent.1 as i32 }]);
-            list.OMSetRenderTargets(1, Some(&rtv), false, None);
-            if let Some(picture) = panel {
-                panel::paint(list, picture, inv);
-            }
-            if let Some(picture) = hud {
-                hud::paint(list, picture, inv);
-            }
-            if let Some(picture) = menu {
-                menu::FRONT.draw(list, picture, inv);
+            let layers = [(&panel::FRONT, panel), (&hud::FRONT, hud), (&menu::FRONT, menu)];
+            for ((front, picture), scratch) in layers.into_iter().zip(&mut self.backgrounds[image as usize]) {
+                let Some(slot) = picture else { continue };
+                let bg = if BLUR.load(Ordering::Relaxed) {
+                    blur::capture(scratch, &self.device, list, target, extent, front.bounds(slot))?
+                } else {
+                    blur::View::default()
+                };
+                list.OMSetRenderTargets(1, Some(&rtv), false, None);
+                front.draw(list, slot, inv, bg);
+                if bg.pitch != 0 {
+                    list.OMSetRenderTargets(0, None, false, None);
+                }
             }
             list.ResourceBarrier(&close);
         }
@@ -329,8 +342,7 @@ fn mapped_buffer(device: &ID3D12Device, heap: D3D12_HEAP_TYPE, bytes: u64) -> Re
     Ok((buffer, mapped.cast()))
 }
 
-/// Four root constants `b0` (vertex) and two root SRVs, `t0` (vertex) and
-/// `t1` (pixel): a picture is read through `t1`.
+/// Eight root constants and two pixel SRVs, background at t0 and picture at t1.
 fn root_signature(device: &ID3D12Device) -> Result<ID3D12RootSignature> {
     let srv = |register, visibility| D3D12_ROOT_PARAMETER {
         ParameterType: D3D12_ROOT_PARAMETER_TYPE_SRV,
@@ -341,12 +353,12 @@ fn root_signature(device: &ID3D12Device) -> Result<ID3D12RootSignature> {
         D3D12_ROOT_PARAMETER {
             ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
             Anonymous: D3D12_ROOT_PARAMETER_0 {
-                Constants: D3D12_ROOT_CONSTANTS { ShaderRegister: 0, RegisterSpace: 0, Num32BitValues: 5 },
+                Constants: D3D12_ROOT_CONSTANTS { ShaderRegister: 0, RegisterSpace: 0, Num32BitValues: 8 },
             },
             // The vertex stage places the quad, the HDR10 pixel stage reads the white.
             ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
         },
-        srv(0, D3D12_SHADER_VISIBILITY_VERTEX),
+        srv(0, D3D12_SHADER_VISIBILITY_PIXEL),
         srv(1, D3D12_SHADER_VISIBILITY_PIXEL),
     ];
     let desc = D3D12_ROOT_SIGNATURE_DESC {

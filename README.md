@@ -110,16 +110,20 @@ Run `vint-launcher.exe` or `Vint Launcher.cmd` and select the game folder contai
 `MicrosoftGame.Config`. Keep the launcher beside `bin`. A fresh extraction has its own
 `data` folder. Back up existing saves before migrating any data.
 
-**Tools → Runner updates** controls the automatic startup check. It uses public
-GitHub releases without a sign-in and replaces only `bin\vint.exe`. You can play
-offline. For launcher, shader or DLL changes use a fresh standard ZIP. To update
-EngineHook, install the matching native ZIP alongside it. The runner updater leaves
-`bin/native/` untouched. See [how updates are verified](docs/engineering/releases.md).
+**Tools → VINT updates** controls the automatic startup check. The launcher
+updates the package from public GitHub releases, including any installed
+EngineHook runtime and training sources. Reopen VINT after an update.
+You can play offline. See [how updates are verified](docs/engineering/releases.md#package-updates).
+
+**Full** conversion caches CPU data and needs 190 GiB free for a fresh setup.
+**Selective** reads CPU pieces from the original archives and needs 150 GiB.
+Switching modes keeps existing data. **Clear & rebuild** permanently removes
+converted files before starting over. Keep the original game installed.
 
 For the experimental full renderer menus, turn on **Mods → VISE loader**. **Insert**
 opens VISE 1.2.2. Enable **Kerosene menu** for **F7** to open Kerosene 0.15.0-alpha.
-Only the bundled versions work on this path. Use the normal renderer for custom
-plugins and scripts. With either menu enabled, the extra in-game Graphics tab is
+Use the bundled versions of both menus. Enable **Custom VISE plugins and scripts**
+to include trusted ASI plugins and Luau scripts from Mods. With either menu enabled, the extra in-game Graphics tab is
 hidden. Press **F10** for graphics settings.
 
 For the tested RX 9070 XT picture settings, choose **2560 × 1440**, **FSR 4.1**,

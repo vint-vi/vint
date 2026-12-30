@@ -186,3 +186,22 @@ fn the_codec_is_declared_as_in_the_header() {
         assert_eq!(line.trim_matches([' ', '=', ',']), ours.to_string(), "{name}");
     }
 }
+
+// VINT, 2026-12-30. A preparation resumed across encoder changes can
+// contain both levels. Both DirectStorage CPU codecs must read either.
+#[test]
+fn fastest_and_default_streams_are_interchangeable() {
+    let old = codec(Level::Default);
+    let fast = codec(Level::Fastest);
+    for input in [random(65537), blocks(7 << 16), blocks(192)] {
+        for encoder in [&old, &fast] {
+            let mut stream = Vec::new();
+            encoder.compress(&input, &mut stream).unwrap();
+            for reader in [&fast, &old] {
+                let mut output = Vec::new();
+                reader.decompress_cpu(&stream, input.len(), &mut output).unwrap();
+                assert_eq!(output, input);
+            }
+        }
+    }
+}

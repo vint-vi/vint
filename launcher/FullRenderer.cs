@@ -15,10 +15,20 @@ namespace Vint.Launcher
         internal string Type, Stage, Message, Log;
         internal long Done, Total, RemainingBytes, AvailableBytes, UsedBytes;
         internal bool Ready, CanPrepare;
+        internal long StageIndex, StageCount, GroupIndex, GroupCount;
+
+        // A native stage may have several groups. done/total restarts at each
+        // group, so only the lower bar can use that fraction directly.
+        internal double GroupFraction => Total > 0 ? Math.Min(Done, Total) / (double)Total : 0;
+        internal double StageFraction => GroupIndex > 0 && GroupIndex <= GroupCount
+            ? (GroupIndex - 1 + GroupFraction) / GroupCount : GroupFraction;
+        internal bool HasStages => StageCount > 0 && StageCount <= 32 && StageIndex > 0 && StageIndex <= StageCount;
+
 
         internal static FullRendererStatus Read(string line)
         {
             var obj = new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(line);
+            if (obj == null) throw new ArgumentException("Expected a progress object.");
             string Text(string key) => obj.TryGetValue(key, out var v) ? v as string ?? "" : "";
             long Count(string key, long fallback = 0) => obj.TryGetValue(key, out var v) &&
                 (v is long || v is int) && Convert.ToInt64(v) >= 0 ? Convert.ToInt64(v) : fallback;
@@ -26,16 +36,21 @@ namespace Vint.Launcher
                 Type = Text("type"), Stage = Text("stage"), Message = Text("message"), Log = Text("log"),
                 Ready = obj.TryGetValue("ready", out var ready) && ready is true,
                 Done = Count("done"), Total = Count("total"), RemainingBytes = Count("remaining_bytes", -1),
+                StageIndex = Count("stage_index"), StageCount = Count("stage_count"),
+                GroupIndex = Count("group_index"), GroupCount = Count("group_count"),
                 UsedBytes = Count("stored_bytes")
             };
         }
 
-        internal void CheckSpace(long available, long used)
+        internal static long InitialBytes(bool selective) => (selective ? 150L : 190L) << 30;
+
+        internal void CheckSpace(long available, long used, bool selective = false)
         {
             AvailableBytes = available;
             UsedBytes = used;
             if (Ready) RemainingBytes = 0;
-            else if (used == 0 || RemainingBytes < 0) RemainingBytes = 190L << 30;
+            else if (RemainingBytes < 0) RemainingBytes = InitialBytes(selective);
+            else if (used == 0) RemainingBytes = Math.Max(InitialBytes(selective), RemainingBytes);
             CanPrepare = !Ready && Type == "status" && available >= RemainingBytes;
             if (!Ready && !CanPrepare && Type == "status")
                 Message = "There isn't enough free space on this drive. Choose another folder.";
@@ -126,7 +141,7 @@ namespace Vint.Launcher
                     FullRendererStatus Check()
                     {
                         var status = Supervise("status", title, copy, null);
-                        status.CheckSpace(new DriveInfo(Path.GetPathRoot(folder)).AvailableFreeSpace, Stores().Sum(f => f.Length));
+                        status.CheckSpace(new DriveInfo(Path.GetPathRoot(folder)).AvailableFreeSpace, Stores().Sum(f => f.Length), copy["ConversionMode"] == "Selective");
                         return status;
                     }
                     var check = Check();
@@ -178,6 +193,7 @@ namespace Vint.Launcher
         internal static string MenuArguments(string mode) => mode switch {
             "off" => " --no-mods",
             "menu" or "kerosene" or "both" => " --vint-vise " + mode,
+            _ when Vise.CustomSelection(mode) => " --vint-vise " + mode,
             _ => throw new IOException("Unknown VISE menu selection.")
         };
 
@@ -187,7 +203,7 @@ namespace Vint.Launcher
             if (operation == "play")
             {
                 // Stage only for Play, after the readiness and idle checks.
-                string mode = settings["ModMenu"] == "On" ? Vise.PrepareNative(store.Root, home) : "off";
+                string mode = settings["ModMenu"] == "On" ? Vise.PrepareNativeSelection(store.Root, home, settings["FullRendererCustomMods"] == "On") : "off";
                 args += MenuArguments(mode);
                 if (settings["Intro"] == "Skip") args += " -- -skipToIIS";
             }
@@ -202,6 +218,7 @@ namespace Vint.Launcher
                 if (line == null) return;
                 try { lock (log) log.WriteLine(line); }
                 catch (IOException) { }
+                catch (ObjectDisposedException) { } // A late stderr callback after a failed read.
             }
             process.ErrorDataReceived += (_, e) => Record(e.Data);
             var sample = Stopwatch.StartNew();

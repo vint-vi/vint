@@ -50,9 +50,6 @@ namespace Vint.Launcher
             If(s["Ultrawide"] != "Off", "Ultrawide is off");
             If(s["Window"] is "Fullscreen" or "Borderless (No Signal fix)", "Borderless window");
             If(int.TryParse(s["FrameRate"], out int fps) && fps < 20, "20 FPS minimum cap");
-            If(s["TextureFilter"] != "Game" || s["TextureBias"] != "Off", "VINT texture filtering and sharpness overrides are off");
-            If(s["Weather"] != "Off" || s["RainFix"] == "On", "VINT weather and rain fixes are off");
-            If(s["OverlayBlur"] == "On", "Overlay blur is off");
             If(s["Theme"] != "Purple", "The overlay uses the standard VINT colours");
             If(s["Language"] != "English", "Choose the interface language in the full renderer’s F10 menu");
             If(s["UiScale"] != "Auto", "Choose panel and text sizes in the full renderer’s F10 menu");
@@ -93,6 +90,13 @@ namespace Vint.Launcher
                 ["ray_rough"] = beer ? On("RayRough") : "off",
                 ["fsr4_model"] = "auto",
                 ["frame_pacing"] = GameLink.ToGame("FgScheduler", s["FgScheduler"], "enginehook"),
+                ["texture_filter"] = s["TextureFilter"].TrimEnd('x').ToLowerInvariant(),
+                ["texture_bias"] = s["TextureBias"] == "Match output" ? "match" : s["TextureBias"].ToLowerInvariant(),
+                ["dynamic_weather"] = s["Weather"].ToLowerInvariant(),
+                ["weather_variance"] = s["WeatherVariance"].ToLowerInvariant(),
+                ["fix_dry_rain"] = On("RainFix"),
+                ["overlay_blur"] = On("OverlayBlur"),
+                ["compact_cache"] = s["ConversionMode"] == "Selective" ? "on" : "off",
                 ["fsr_masks"] = s["FsrMasks"].ToLowerInvariant(),
                 ["render_scale"] = preset switch { "Quality" => "67", "Balanced" => "59", "Native" => "100", _ => "50" },
                 ["anti_lag"] = On("AntiLag"), ["first_person"] = On("FirstPerson"),
@@ -146,7 +150,8 @@ namespace Vint.Launcher
                 if (wanted.ContainsKey(key))
                 {
                     // Generation requires the selected FSR path even after a live F10 upscaler change.
-                    if (Changed(key) || key is "fix_weather" or "hdr" or "wide_output" or "frame_pacing" or "frame_generation" ||
+                    if (Changed(key) || key is "compact_cache" or "texture_filter" or "texture_bias" or "dynamic_weather" or "weather_variance" or
+                        "fix_dry_rain" or "overlay_blur" or "fix_weather" or "hdr" or "wide_output" or "frame_pacing" or "frame_generation" ||
                         (key == "upscaler" && wanted[key] == "fsr" && (wanted["frame_generation"] == "fsr-2x" ||
                             wanted["ray_regeneration"] == "on" || wanted["fsr_masks"] != "off"))) continue;
                     // Preserve unchanged F10 values in the same slot. Expanding

@@ -85,7 +85,7 @@ namespace Vint.Launcher
             var result = new Values
             {
                 ["GameDir"] = "", ["Profile"] = "Auto", ["FrameGen"] = "Off", ["FrameRate"] = "60", ["FgScheduler"] = "Smooth", ["AntiLag"] = "On",
-                ["CrashFix"] = "Auto", ["Compile"] = "Smooth", ["ModMenu"] = "Off", ["Window"] = "Borderless",
+                ["CrashFix"] = "Auto", ["Compile"] = "Smooth", ["ModMenu"] = "Off", ["FullRendererCustomMods"] = "Off", ["Window"] = "Borderless",
                 ["CrashReports"] = "Ask", ["TesterKey"] = "", ["AutoHideHelp"] = "Off",
                 ["ShowUltraPill"] = "Off", ["Controls"] = "Auto", ["Overlay"] = "Off",
                 ["MenuGuide"] = "On", ["OverlayOpacity"] = "80%", ["OverlayBlur"] = "Off", ["Intro"] = "Skip",
@@ -93,7 +93,7 @@ namespace Vint.Launcher
                 ["DsStrength"] = "Strong", ["DsHaptics"] = "Auto", ["DsTouchpad"] = "Off", ["FirstPerson"] = "Off", ["Hdr"] = "Auto",
                 ["HdrMapper"] = "Game", ["HdrPeak"] = "Auto", ["HdrGame"] = "203", ["HdrUi"] = "203",
                 ["FsrVersion"] = "Auto", ["CrashData"] = "Off", ["Extra"] = "", ["Shortcut"] = "",
-                ["CacheDir"] = "", ["FullRendererFolder"] = "", ["SmoothOnce"] = "6", ["Theme"] = "Purple", ["Language"] = "English",
+                ["CacheDir"] = "", ["FullRendererFolder"] = "", ["ConversionMode"] = "Full", ["SmoothOnce"] = "6", ["Theme"] = "Purple", ["Language"] = "English",
                 ["UiScale"] = "Auto", ["CrashSeen"] = "", ["StreamBudget"] = "Auto", ["Vignette"] = "Off",
                 ["RayRegeneration"] = "Off", ["RayScope"] = "Auto", ["RayRaw"] = "Off",
                 ["RayResolution"] = "Half", ["RayRough"] = "Off", ["FsrMasks"] = "Off",
@@ -198,6 +198,7 @@ namespace Vint.Launcher
                 }
                 result[entry.Key] = value;
             }
+            if (result["ConversionMode"] != "Selective") result["ConversionMode"] = "Full";
             foreach (var entry in UpgradeRuntime(source)) result[entry.Key] = entry.Value;
             result["Language"] = Regex.Replace(result["Language"], @"\s*\([^)]+\)$", "");
             result["Extra"] = CleanExtra(result["Extra"]);
@@ -213,7 +214,7 @@ namespace Vint.Launcher
         internal static Values Export(Values source)
         {
             var result = new Values();
-            foreach (var opt in Option.All.Where(x => x.Key != "MenuGuide" && x.Key != "FullRenderer")) result[opt.Key] = source[opt.Key];
+            foreach (var opt in Option.All.Where(x => x.Key != "MenuGuide" && x.Key != "FullRenderer" && x.Key != "FullRendererCustomMods")) result[opt.Key] = source[opt.Key];
             return result;
         }
 
@@ -228,7 +229,7 @@ namespace Vint.Launcher
                 int separator = line.IndexOf('=');
                 if (separator > 0) source[line.Substring(0, separator).Trim()] = line.Substring(separator + 1).Trim();
                 if (separator > 0 && Option.ByKey.TryGetValue(line.Substring(0, separator).Trim(), out var opt)
-                    && opt.Key != "MenuGuide" && opt.Key != "FullRenderer" && opt.Read(line.Substring(separator + 1)) is string value)
+                    && opt.Key != "MenuGuide" && opt.Key != "FullRenderer" && opt.Key != "FullRendererCustomMods" && opt.Read(line.Substring(separator + 1)) is string value)
                     result[opt.Key] = value;
             }
             foreach (var entry in UpgradeRuntime(source)) result[entry.Key] = entry.Value;
@@ -315,7 +316,8 @@ namespace Vint.Launcher
 
     internal sealed class Store
     {
-        internal readonly string Root, Bin, Engine, Ini, Profiles, Data, Logs, PackageVersion;
+        internal readonly string Root, Bin, Engine, Ini, Profiles, Data, Logs;
+        internal string PackageVersion { get; private set; }
         internal string Version { get; private set; }
         readonly object gate = new object();
         string original, slotsText;
@@ -329,11 +331,14 @@ namespace Vint.Launcher
             Profiles = Path.Combine(Root, "profiles.json");
             Data = Path.Combine(Root, "data");
             Logs = Path.Combine(Root, "logs");
-            PackageVersion = ReadOptional(Path.Combine(Root, "version.txt")).Trim();
             RefreshVersion();
         }
 
-        internal void RefreshVersion() => Version = RunnerUpdate.ReadVersion(Engine) ?? PackageVersion;
+        internal void RefreshVersion()
+        {
+            PackageVersion = ReadOptional(Path.Combine(Root, "version.txt")).Trim();
+            Version = RunnerUpdate.ReadVersion(Engine) ?? PackageVersion;
+        }
 
         internal static string ReadOptional(string file) => File.Exists(file) ? File.ReadAllText(file) : "";
 

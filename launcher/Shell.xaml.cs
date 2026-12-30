@@ -39,6 +39,8 @@ namespace Vint.Launcher
         readonly DispatcherTimer toast = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
         readonly SemaphoreSlim write = new SemaphoreSlim(1, 1);
         Section previous;
+        readonly Dictionary<(Section Page, bool Setup), double> pageOffsets =
+            new Dictionary<(Section, bool), double>();
         bool updatingSearch, firstLoad = true, mini, twoColumns, shortRail, wide, closing, closeWhenClean, refreshing;
         int revision, persisted, noticeVersion;
         TaskCompletionSource<bool> answer;
@@ -67,6 +69,8 @@ namespace Vint.Launcher
             Height = Math.Min(Height, Math.Max(MinHeight, work.Height - 48));
             Root.SizeChanged += (_, e) => Resize(e.NewSize.Width, e.NewSize.Height);
             RailPlay.Click += (_, _) => Play();
+            PrepCheck.Click += (_, _) => CheckOrDetails();
+            PrepAction.Click += (_, _) => SetupAction();
             Dismiss.Click += (_, _) => HideNotice();
             Retry.Click += async (_, _) =>
             {
@@ -79,7 +83,7 @@ namespace Vint.Launcher
             Search.TextChanged += (_, _) => SearchChanged();
             ClearSearch.Click += (_, _) => EndSearch();
             Search.GotKeyboardFocus += (_, _) => Shortcut.Visibility = Visibility.Collapsed;
-            Search.LostKeyboardFocus += (_, _) => Shortcut.Visibility = Shown(Search.Text.Length == 0 && !mini);
+            Search.LostKeyboardFocus += (_, _) => Shortcut.Visibility = Shown(padLayer == null && Search.Text.Length == 0 && !mini);
             PreviewKeyDown += OnShortcut;
             Closing += OnClosing;
             Closed += (_, _) => { closed = true; CancelRunnerCheck(); };
@@ -184,6 +188,7 @@ namespace Vint.Launcher
             Files = store; Settings = settings; lastSync = new Values(settings); Machine = hardware; Game = state.title;
             foreach (var page in pages.Values) PageHost.Children.Remove(page.Panel);
             pages.Clear();
+            pageOffsets.Clear();
             HasDenoiser = state.denoiser; EnginePresent = state.hasEngine;
             gameError = state.error; slots = state.saved; slotsError = state.profileError;
             revision = persisted = 0;
@@ -204,7 +209,7 @@ namespace Vint.Launcher
 
         async void RefreshGame()
         {
-            if (refreshing || FullSelected || Game == null || Settings == null) return;
+            if (refreshing || Running || FullSelected || Game == null || Settings == null) return;
             refreshing = true;
             try
             {
@@ -214,7 +219,7 @@ namespace Vint.Launcher
                 var hw = Machine;
                 var edited = EditedKeys();
                 var update = await Task.Run(() => new Runtime(store, copy, hw, true, edited));
-                if (version != revision || Busy || store != Files || update.Settings.Serialize() == Settings.Serialize()) return;
+                if (closed || Running || version != revision || Busy || store != Files || update.Settings.Serialize() == Settings.Serialize()) return;
                 foreach (var opt in Option.All.Where(o => !edited.Contains(o.Key))) lastSync[opt.Key] = update.Settings[opt.Key];
                 Settings = update.Settings;
                 Draw(true);
@@ -243,13 +248,14 @@ namespace Vint.Launcher
             Head.MaxWidth = 1360;
             PageTitle.FontSize = narrow ? 32 : 39;
             Notice.Margin = new Thickness(pad, 0, pad, 14);
+            Preparation.Margin = new Thickness(pad, 0, pad, shortMenu ? 10 : 16);
             SearchPanel.Width = narrow ? 184 : 238;
-            Shortcut.Visibility = Shown(!narrow && !Search.IsKeyboardFocusWithin && Search.Text.Length == 0);
+            Shortcut.Visibility = Shown(padLayer == null && !narrow && !Search.IsKeyboardFocusWithin && Search.Text.Length == 0);
             PageHost.Margin = new Thickness(pad, 0, pad, 23);
             if (!changed && tabs[Section.Overview].Content != null) return;
             Brand.Margin = new Thickness(mini ? 24 : 29, shortMenu ? 16 : 26, 0, shortMenu ? 16 : 25);
             BrandScale.Width = mini ? 92 : shortMenu ? 120 : 155;
-            BrandSubtitle.FontSize = mini ? 11 : shortMenu ? 15 : 17;
+            BrandSubtitle.FontSize = mini ? 12 : shortMenu ? 15 : 17;
             Build.Visibility = Shown(!mini && !shortRail);
             Nav.Margin = mini ? new Thickness(12, 0, 12, 0) : new Thickness(15, 0, 15, 0);
             RailFoot.Margin = new Thickness(mini ? 12 : 20, 12, mini ? 12 : 20, shortMenu ? 10 : 22);
@@ -270,7 +276,7 @@ namespace Vint.Launcher
                 button.Content = mini ? (object)WithIcon(pair.Key.ToString(), Label(pair.Key), 15, 6)
                     : WithIcon(pair.Key.ToString(), Label(pair.Key), 20, 13);
                 button.ToolTip = mini ? Label(pair.Key) : null;
-                button.FontSize = mini ? 12 : 15;
+                button.FontSize = mini ? 12.5 : 16;
                 button.Height = shortMenu ? 33 : 40;
                 button.Margin = new Thickness(0);
             }
@@ -281,9 +287,10 @@ namespace Vint.Launcher
 
         internal void Navigate(Section section, bool fullSetup = false)
         {
-            if (Busy || FullWorking || Settings == null) return;
-            fullDetails = fullSetup;
+            if (Busy || Settings == null || answer != null) return;
             commitRate?.Invoke();
+            if (Current != Section.Search) pageOffsets[(Current, FullPage)] = Scroll.VerticalOffset;
+            fullDetails = fullSetup;
             if (section != Section.Search && Search.Text.Length > 0)
             {
                 updatingSearch = true;
@@ -292,18 +299,20 @@ namespace Vint.Launcher
             }
             if (Current != section) AnimatePanel(PageHost, true);
             Current = section;
-            Draw();
+            Draw(restorePage: true);
         }
 
-        void Draw(bool retainScroll = false)
+        void Draw(bool retainScroll = false, bool restorePage = false)
         {
             if (Settings == null) return;
             StopScroll();
-            var offset = retainScroll ? Scroll.VerticalOffset : 0;
+            double offset = retainScroll ? Scroll.VerticalOffset : 0;
+            if (restorePage) pageOffsets.TryGetValue((Current, FullPage), out offset);
             PageTitle.Text = FullPage ? "Full renderer" : Label(Current);
             foreach (var pair in tabs)
                 pair.Value.Tag = pair.Key == Current ? "Active" : null;
             UpdatePlay();
+            UpdateSetupHeader();
             ContentStack.Visibility = Visibility.Collapsed;
             if (Current >= Section.Display && Current <= Section.Experiments && Current != Section.Mods && !FullPage)
             {
@@ -331,7 +340,7 @@ namespace Vint.Launcher
             }
             switch (Current)
             {
-                case Section.Experiments when FullPage: FullRendererPage(); break;
+                case Section.Experiments when FullPage: SetupDetails(); break;
                 case Section.Overview: Overview(); break;
                 case Section.Mods: ModsPage(); break;
                 case Section.Profiles: Profiles(); break;
@@ -342,7 +351,7 @@ namespace Vint.Launcher
             Scroll.ScrollToVerticalOffset(offset);
         }
 
-        string PageStamp() => twoColumns + "|" + FullSelected + "|" + HasDenoiser + "|" + (Current == Section.Display ? Settings["Extra"] : "") + "|" +
+        string PageStamp() => twoColumns + "|" + Running + "|" + FullSelected + "|" + HasDenoiser + "|" + (Current == Section.Display ? Settings["Extra"] : "") + "|" +
             (Current == Section.System ? Settings["CacheDir"] : "") + "|" +
             string.Join("|", Option.All.Where(x => x.Page == Current).Select(x => Settings[x.Key]));
 
@@ -356,7 +365,7 @@ namespace Vint.Launcher
                 if (e.Key == Key.PageUp) { DescriptionScroll.PageUp(); e.Handled = true; }
                 return;
             }
-            if (Busy || FullWorking || Settings == null) return;
+            if (Busy || Settings == null) return;
             if (e.Key == Key.Escape && FullPage) { Navigate(Section.Experiments); e.Handled = true; return; }
             if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control)
             {
@@ -375,12 +384,19 @@ namespace Vint.Launcher
         void SearchChanged()
         {
             SearchHint.Visibility = Shown(Search.Text.Length == 0);
-            Shortcut.Visibility = Shown(!mini && Search.Text.Length == 0 && !Search.IsKeyboardFocusWithin);
+            Shortcut.Visibility = Shown(padLayer == null && !mini && Search.Text.Length == 0 && !Search.IsKeyboardFocusWithin);
             ClearSearch.Visibility = Shown(Search.Text.Length != 0);
             if (updatingSearch || Settings == null) return;
             findDelay.Stop();
-            if (Search.Text.Trim().Length == 0) { if (Current == Section.Search) Navigate(previous); return; }
-            if (Current != Section.Search) previous = Current;
+            if (Search.Text.Trim().Length == 0) { if (Current == Section.Search) Navigate(previous, fullDetails); return; }
+            // The search page shares the transient control tree with Overview.
+            // Commit the live editor before replacing it or changing its page.
+            commitRate?.Invoke();
+            if (Current != Section.Search)
+            {
+                pageOffsets[(Current, FullPage)] = Scroll.VerticalOffset;
+                previous = Current;
+            }
             Current = Section.Search;
             findDelay.Start();
         }
@@ -388,7 +404,7 @@ namespace Vint.Launcher
         void EndSearch()
         {
             Search.Text = "";
-            if (Current == Section.Search) Navigate(previous);
+            if (Current == Section.Search) Navigate(previous, fullDetails);
             tabs[Current].Focus();
         }
 
@@ -459,9 +475,12 @@ namespace Vint.Launcher
         {
             Busy = value;
             bool ready = !value && Settings != null;
-            SearchPanel.IsEnabled = Nav.IsEnabled = ready && !FullWorking;
-            PageHost.IsEnabled = ready;
-            Retry.IsEnabled = !value;
+            SearchPanel.IsEnabled = Nav.IsEnabled = ready;
+            // Browsing, scrolling and the stop action remain available. Never
+            // change the job's inputs or start a second action from another page.
+            PageHost.IsEnabled = ready && !FullWorking;
+            Preparation.IsEnabled = ready;
+            Retry.IsEnabled = !value && !Running;
             UpdatePlay();
         }
 
@@ -547,7 +566,7 @@ namespace Vint.Launcher
         {
             dialogClosing = false;
             editor = null;
-            editorChoice = editorErase = null;
+            editorChoice = editorErase = editorSpace = editorShift = editorSymbols = null;
             dialogFocus = null;
             Dialog.IsHitTestVisible = true;
             Accept.IsEnabled = true;

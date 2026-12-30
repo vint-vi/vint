@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Give the selected weather schedule sole ownership of the update.
 //! Site rows and installation of the title fixes. Only the rows a switched-on
 //! fix names are used: all of them are decoded and compared with the image,
 //! and every address resolved from them, before the first write.
@@ -335,6 +336,22 @@ pub fn install_table(
     observed: &ImageIdentity,
     fixes: Fixes,
 ) -> Result<(), Refusal> {
+    install_selected(table, image_base, observed, fixes, false)
+}
+
+fn writes_here(row: &Row<'_>, seasonal: bool) -> bool {
+    row.form.writes() && !(seasonal && row.name == "weather_update")
+}
+
+/// Rain can use the seasonal schedule's existing thread callback. Retain
+/// all of the original checks and bindings, but never hook the update twice.
+fn install_selected(
+    table: &SiteTable,
+    image_base: usize,
+    observed: &ImageIdentity,
+    fixes: Fixes,
+    seasonal: bool,
+) -> Result<(), Refusal> {
     if fixes == Fixes::NONE {
         return Ok(());
     }
@@ -395,7 +412,7 @@ pub fn install_table(
     if fixes.on(Fix::DryRain) {
         rain::AT.set(sites.rain()?).map_err(|_| PATCH_FAILED)?;
     }
-    let writes: Vec<&Row<'_>> = used.into_iter().filter(|row| row.form.writes()).collect();
+    let writes: Vec<&Row<'_>> = used.into_iter().filter(|row| writes_here(row, seasonal)).collect();
     for (index, row) in writes.iter().enumerate() {
         // SAFETY: bytes just compared with the image; the title has not
         // started (the writers refuse otherwise).
@@ -514,4 +531,73 @@ pub fn audit(image: &[u8], observed: &ImageIdentity) -> crate::audit::Audit {
         |row| (row.rva, row.bytes.len(), row.form.writes()),
         shape,
     )
+}
+
+/// Called before title entry. VINT's Seasonal and Varied modes never run
+/// alongside the independent EngineHook fix which also changes season saves.
+pub fn with_weather(image_base: usize, observed: &ImageIdentity, settings: &enginehook_settings::model::Settings) -> Result<(), Refusal> {
+    use enginehook_settings::model::DynamicWeather;
+    let mode = settings.dynamic_weather;
+    if mode == DynamicWeather::Off {
+        return install(image_base, observed, settings.fixes);
+    }
+    if settings.fixes.on(Fix::Weather) {
+        return Err(Refusal::new("dynamic-weather-conflicts-with-fix-weather"));
+    }
+    if observed.blake3 != "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93" {
+        return Err(Refusal::new("dynamic-weather-image"));
+    }
+    let table = SiteTable::parse(ROWS).map_err(|_| BAD_TABLE)?;
+    install_selected(&table, image_base, observed, settings.fixes, mode == DynamicWeather::Seasonal)?;
+    // SAFETY: boot owns this exact image for the process lifetime, has not
+    // entered it, and each installer compares its sites before writing.
+    if mode == DynamicWeather::Seasonal {
+        unsafe { vint_weather::seasonal::install(&observed.blake3, image_base, rain::after_update) }
+            .map_err(|why| {
+                tracing::error!(%why, "Seasonal weather installation stopped");
+                Refusal::new("seasonal-weather-install")
+            })?;
+    } else {
+        let variance = vint_weather::Variance::parse(settings.weather_variance.key())
+            .ok_or(Refusal::new("varied-weather-variance"))?;
+        let config = vint_weather::Settings { variance, ..Default::default() };
+        // SAFETY: as above. Varied uses the script tick. Dry rain keeps the original update.
+        unsafe { vint_weather::start(image_base, config) }.map_err(|error| {
+            tracing::error!(why = %error.0, "Varied weather installation stopped");
+            Refusal::new("varied-weather-install")
+        })?;
+    }
+    tracing::info!(mode = mode.key(), rain = settings.fixes.on(Fix::DryRain), "VINT weather active");
+    Ok(())
+}
+
+#[cfg(test)]
+mod vint_weather_tests {
+    use super::*;
+    use enginehook_settings::model::{DynamicWeather, Settings};
+
+    #[test]
+    fn seasonal_takes_over_only_the_shared_weather_update() {
+        let table = SiteTable::parse(ROWS).unwrap();
+        let rows: Vec<_> = table.sites.iter().map(|entry| decode(entry).unwrap()).collect();
+        let taken: Vec<_> = rows.iter().filter(|r| writes_here(r, false) && !writes_here(r, true)).collect();
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].name, "weather_update");
+        assert!(taken[0].fixes.contains(&Fix::DryRain));
+        assert!(taken[0].fixes.contains(&Fix::Weather));
+        assert!(rows.iter().filter(|r| r.fixes.contains(&Fix::DryRain)).all(|r| !writes_here(r, true)));
+    }
+
+    #[test]
+    fn schedules_require_the_reviewed_build_and_exclude_the_stuck_weather_fix() {
+        assert!(crate::boot::weather_sites().is_empty());
+        let observed = ImageIdentity::unknown();
+        for dynamic_weather in [DynamicWeather::Seasonal, DynamicWeather::Varied] {
+            let mut settings = Settings { dynamic_weather, fixes: Fixes::NONE, ..Default::default() };
+            assert_eq!(with_weather(0, &observed, &settings), Err(Refusal::new("dynamic-weather-image")));
+            settings.fixes.set(Fix::Weather, true);
+            assert_eq!(with_weather(0, &observed, &settings), Err(Refusal::new("dynamic-weather-conflicts-with-fix-weather")));
+            assert!(crate::boot::weather_sites().is_empty());
+        }
+    }
 }

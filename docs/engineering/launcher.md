@@ -2,9 +2,9 @@
 id: "launcher"
 title: "VINT desktop launcher"
 kind: "source"
-revision: "94336e0b53c008c557e5193433bdac0c33db6b3fc22f3d89d4f02a4bb534252e"
+revision: "560364bcfd7ed428e71d450dd30eb8097fa71b63f7b2303503e0de82a7dbc736"
 tags: ["launcher","Windows","WPF","Kumbh Sans","profiles","F10","graphics","save isolation","VISE","No Filter","ASI","Luau","window frame","controller","motion","full renderer"]
-symbols: ["Vint.Launcher.Shell","LaunchPlan","GameSettings","Runtime","ChildProcess","RateEditor","FrameRate","Benchmark.Prepare","VINT_RAY_REGENERATION","VINT_RAY_SCOPE","Vise.Configure","ModMenu","IndoorQuality","TryLightingTrial","TrySeparateMemory","VINT_ALIAS_SHARE","FullRenderer","FullRendererPage","MotionEffects","PadPrompts","WheelGoal"]
+symbols: ["Vint.Launcher.Shell","LaunchPlan","GameSettings","Runtime","ChildProcess","RateEditor","FrameRate","Benchmark.Prepare","VINT_RAY_REGENERATION","VINT_RAY_SCOPE","Vise.Configure","ModMenu","IndoorQuality","TryLightingTrial","TrySeparateMemory","VINT_ALIAS_SHARE","FullRenderer","UpdateSetupHeader","ClearForRebuild","MotionEffects","PadPrompts","WheelGoal"]
 ---
 
 # VINT desktop launcher
@@ -27,7 +27,9 @@ The [sidebar](../../launcher/Shell.xaml) starts with Overview and Profiles. Disp
 
 The [layout](../../launcher/Shell.xaml.cs) gives the sidebar 426 device-independent pixels, or 150 when the window is narrower than 930. Below 740 pixels in height, the buttons shrink from 40 to 33 pixels and the section captions disappear. The opaque `#26263D` sidebar has a left-aligned wordmark with a Kumbh Sans Medium subtitle. The unfilled Bebas Neue outlines use 70% cap height and a 2 DIP `#FEB5ED` stroke. The [README wordmark](../../release/vint-wordmark.svg) keeps its separate artwork.
 
-[Overview](../../launcher/Pages.cs) shows the selected game, its folder and the launch action. Quick settings follow in a single column, with console profile, resolution, frame generation, upscaler, FSR preset, FPS cap and Frame pacing in that order. The launch summary and detected hardware follow the settings. Rows use a common minimum height and grow when descriptions wrap.
+[Overview](../../launcher/Pages.cs) shows the selected game, its folder and the launch action. Quick settings follow in a single column, with console profile, resolution, frame generation, upscaler, FSR preset, FPS cap and Frame pacing in that order. The launch summary and detected hardware follow the settings. Rows use a common minimum height and grow when descriptions wrap. The [background image](../../launcher/Shell.xaml) is blurred under a dark tint. The page keeps sharp controls and 16 DIP setting labels, with 14.5 DIP descriptions and 21 DIP line spacing.
+
+[Page navigation](../../launcher/Shell.xaml.cs) commits pending FPS edits before replacing a view. It remembers each page’s scroll position for the session and tracks Experiments and its full renderer setup separately. Leaving search restores the original page, including setup.
 
 [Motion](../../launcher/Motion.cs) and the [control templates](../../launcher/Theme.xaml) fade sidebar hover and selection, highlight settings rows and slide and fade dropdowns into view. The page and sidebar each handle wheel input before a slider or closed dropdown can change value. Wheel steps accumulate toward a bounded target. Reversing direction cancels the remaining travel. These transitions take 145 ms. Disabling Windows client-area animations makes them immediate. Dropdowns also respect the Windows combo box animation preference.
 
@@ -35,7 +37,11 @@ The [layout](../../launcher/Shell.xaml.cs) gives the sidebar 426 device-independ
 
 ## Experiments
 
-**Use the full renderer** starts off. Switching it on opens [setup in VINT](../../launcher/FullRendererPage.cs). Check setup inspects compatibility and space. Prepare files and Resume each require confirmation. Stop preserves progress. Overview shows Review setup until the files are ready. Keep the original game installed. The two renderers have separate saves, and copying in either direction requires confirmation. [Profiles and portable settings](../../launcher/Preferences.cs) cannot opt a machine into this renderer or move its cache. See [Full renderer](full-renderer.md) for preparation, storage and save recovery.
+**Use the full renderer** starts off. Switching it on opens [setup in VINT](../../launcher/FullRendererPage.cs). Check inspects compatibility and space. Prepare and Resume each require confirmation. Stop preserves completed work. Check again to resume. Overview shows Review setup until the files are ready. Keep the original game installed. The two renderers have separate saves, and copying in either direction requires confirmation. [Profiles and portable settings](../../launcher/Preferences.cs) cannot opt a machine into this renderer or move its cache. See [Full renderer](full-renderer.md) for preparation, storage and save recovery.
+
+The [setup header](../../launcher/FullRendererPage.cs) keeps both action slots fixed above the scroll area. The upper progress bar has one equal segment for each reported stage. Within the active segment, the [current group fraction](../../launcher/FullRenderer.cs) contributes one group’s share. The lower bar shows items in that group. These fractions measure work units. Stage durations vary. A runner without stage counts supplies just the lower bar. During preparation, use the sidebar, controller shoulders or search to browse. Edits, updates and another launch are locked. Stop remains available on every page. If preparation ends on another page, Details reopens setup and Dismiss clears the result.
+
+[Conversion mode](../../launcher/ConversionMode.cs) starts at Full. Selective reads CPU data from the original archives and may use more CPU during play. Switching modes keeps the files and requires another check. Allow 190 GiB for a new Full conversion or 150 GiB for Selective. **Clear & rebuild** permanently removes the recognized converted files after confirmation. The [rebuild checks](../../launcher/FullRendererFiles.cs) verify title support, available space, folder safety and the confirmed size before removal, then inspect the cleared cache before starting preparation. Removal cannot be undone. A failed check after removal leaves the selected mode in place so the player can fix the issue and prepare again.
 
 **Runtime** replaces the separate V1 to V9 groups. Each [option](../../launcher/Options.cs) lists the `VINT_V*` switches it sends, so the runner and shader cache keys are unchanged. The recommended options start on. V8 structure reuse, Async compute and the V1 shortcuts stay opt-in. [UpgradeRuntime](../../launcher/Preferences.cs) translates files, imports and profile slots from older builds once. If every old switch was off, the file gets the recommended options. If any was on, an option turns on when one of its switches was on. Old lines stay in `vint.ini` for a rollback. The [gameplay guide](gameplay.md#runtime-options) lists what was left out. Reviewed against `0e5c773bf5cb761c10a8a767c683584ea5f35d40961f50988896903a07edb0c5` with local edits.
 
@@ -43,7 +49,7 @@ The [layout](../../launcher/Shell.xaml.cs) gives the sidebar 426 device-independ
 
 **Keep distant trees longer** (`TreeHold=On`, `VINT_TREE_HOLD=1`) is a separate option in the same group, also off. The four tree culls read one bit per tree. With it clear the far version stays at any near distance. With it set, the far version fades out by distance alone, and nothing in those shaders asks whether the near version is being drawn. The [rules](../../crates/vint-shader/src/emit/by_hash/tree_hold.rs) move that fade to 70 % of the title's distance, so the two versions overlap. Observed: a recording of 2026.12.29.4 shows a tree gone for about a third of a second between them, and with the switch off the four translations are byte-identical. Hypothesis: the near version arrives late. The option has not run in the game, 70 % is a guess, and the cost of drawing both is unmeasured. Reviewed against `d5bf959` with local edits.
 
-**Experiments → FSR pacing reserve** is a separate [launcher option](../../launcher/Options.cs#L256) and [F10 tab](../../crates/vint-hle/src/settings/menu.rs#L187) in 2026.12.27.4. Existing installs and new profiles start with the experiment off unless explicitly enabled. The [launcher](../../launcher/LaunchPlan.cs#L93) maps `FgReserve=On` to `VINT_FG_RESERVE=1` and [shares](../../launcher/GameSettings.cs#L30) `fg_reserve=on` with the game. Changing it in F10 takes effect during play and uses the normal save and launcher reconciliation path. From Picture, move back one tab to Experiments or two to Pad.
+**Experiments → FSR pacing reserve** is a separate [launcher option](../../launcher/Options.cs#L257) and [F10 tab](../../crates/vint-hle/src/settings/menu.rs#L187) in 2026.12.27.4. Existing installs and new profiles start with the experiment off unless explicitly enabled. The [launcher](../../launcher/LaunchPlan.cs#L93) maps `FgReserve=On` to `VINT_FG_RESERVE=1` and [shares](../../launcher/GameSettings.cs#L30) `fg_reserve=on` with the game. Changing it in F10 takes effect during play and uses the normal save and launcher reconciliation path. From Picture, move back one tab to Experiments or two to Pad.
 
 The [F10 status](../../crates/vint-hle/src/settings.rs#L556) shows **Active** when the last successful generated pair used the reserve, even if the pair arrived too late to wait. **Idle** means the request is on but no eligible pair is active. This requires a cap, Smooth pacing and the AMD FSR 2× swap chain. Changing this option alone never enables generation or rebuilds the swap chain. The [pacing reserve](frame-generation.md#experimental-pacing-reserve) may add up to 4 ms of planned delay.
 
@@ -63,12 +69,13 @@ The [launcher tests](../../launcher/tests/Program.cs) exercise a stalled helper 
 
 **Controls → In-game panels** sets the initial [performance overlay](../../crates/vint-gpu/src/overlay/perf.rs). Off starts hidden, On starts compact and Expanded starts with the full panel. F9 cycles from hidden to compact to expanded and back to hidden. Background opacity defaults to 80%. Background blur starts off and is visible behind translucent panels. Both apply to [in-game overlays](osd-typography.md) independently of the initial performance panel selection.
 
-The [controller reader](../../launcher/Controller.cs) polls packaged SDL3 with XInput fallback while the window is active. The [navigation layer](../../launcher/PadNavigation.cs) waits for neutral before accepting the first press and repeats only directions. [Controller glyphs](../../launcher/Motion.cs) appear next to controls and panels for the connected pad family. They leave hit targets and layout unchanged and disappear on disconnect.
+The [controller reader](../../launcher/Controller.cs) polls packaged SDL3 with XInput fallback while the window is active. The [navigation layer](../../launcher/PadNavigation.cs) waits for neutral before accepting the first press and repeats only directions. [Controller glyphs](../../launcher/Motion.cs) use padded slots inside buttons, toggles, fields and dropdowns. They use the connected controller’s labels, ignore pointer input and disappear on disconnect. Find a setting opens a QWERTY keyboard. Left and right wrap within a row. Up and down move to the nearest key in the next row. Cancel discards edits and Done applies them.
 
 | Action | Xbox | PlayStation |
 | --- | --- | --- |
 | Previous or next page | LB / RB | L1 / R1 |
-| Search | Y | Triangle |
+| Search or insert a space while typing | Y | Triangle |
+| Shift or switch to symbols while typing | LB / RB | L1 / R1 |
 | Activate the focused control or type a key | A | Cross |
 | Erase a character | X | Square |
 | Cancel or go back | B | Circle |
@@ -81,6 +88,8 @@ Use left and right to change a slider or dropdown. In long confirmation dialogs,
 World detail → Geometry and textures has two controls that apply on the next launch. **Texture filtering** (`TextureFilter`) sends `VINT_ANISOTROPY` for 8x, 4x, 2x or Game and omits it at the default 16x. **Texture sharpness** (`TextureBias`) sends `VINT_UPSCALER_BIAS=match` for Match output or `1` for Full and omits it when Off. See [texture filtering](effects.md#texture-filtering) for what each one changes.
 
 ## Weather and reflections
+
+The [full renderer](full-renderer.md#texture-filtering-and-sharpness) now accepts texture filtering and bias, Seasonal, Varied and the rain fix. Both runtimes use [the shared Seasonal schedule](../../crates/vint-weather/src/seasonal.rs).
 
 World → Dynamic weather selects one [schedule](../../apps/vint/src/weather.rs) at startup. Seasonal keeps the existing fixes and honours `VINT_WEATHER_FIX=0` when no mode is set. Explicit `VINT_WEATHER=fix` requests the seasonal hooks. VINT checks all eleven sites before installation and rolls back partial placement. Off (`VINT_WEATHER=off`) follows the title. Varied (`VINT_WEATHER=varied`) uses [Beer 0.13.0](../../crates/vint-weather/src/lib.rs) on the supported build. The [scheduler](../../crates/vint-weather/src/brain.rs) alternates title weather and unsettled spells on the game clock and yields during story missions. `VINT_WEATHER_VARIANCE` accepts low, medium, high (default) or extreme.
 
@@ -102,7 +111,7 @@ Use the [packager](../../tools/package_vint.py) to place the launcher at the arc
 
 The [package builder](../../tools/package_vint.py#L90) writes a deterministic source archive to a separate `cpu-training` ZIP, which players extract into the VINT folder. The full package lists its checksum. [Train VINT](../../launcher/PersonalBuild.cs) checks the archive, extracts a fresh source tree and invokes the [runner builder](../../tools/build_vint.py) with `--session` and `--prepare`. Use Python 3.11+, rustup with the pinned toolchain and LLVM tools, MSVC and the Windows SDK. A local session uses a copied save and settings, the selected cache and a separate executable with mods disabled. It can warm the normal cache. All compiler data stays on this computer.
 
-The [training child](../../launcher/ChildProcess.cs) alone receives the LLVM output path and `VINT_PGO_CAPTURE=1`. Start and stop with Shift+F9, then exit normally. The [personal merge](../../tools/build_vint.py#L239) requires a completed interval and matching trainer digests. It never selects an indoor or offline profile. The launcher waits for an explicit install decision, checks the original runner again under the update mutex and replaces it with a backup in the same directory. Restore swaps the two builds. A local build has no published release identity. Restore the original before a runner-only update.
+The [training child](../../launcher/ChildProcess.cs) alone receives the LLVM output path and `VINT_PGO_CAPTURE=1`. Start and stop with Shift+F9, then exit normally. The [personal merge](../../tools/build_vint.py#L239) requires a completed interval and matching trainer digests. It never selects an indoor or offline profile. The launcher waits for an explicit install decision, checks the original runner again under the update mutex and replaces it with a backup in the same directory. Restore swaps the two builds. A local build has no published release identity. Restore the original before a [package update](releases.md#package-updates).
 
 Inspect the two build logs under `logs` for failures. The workspace under `%LOCALAPPDATA%\vint\tune` contains the trainer, private save copy, performance log, raw counters and build intermediates. Remove that directory only with the game and launcher closed. Confirm actual throughput on a separate run without instrumentation.
 
@@ -130,7 +139,9 @@ The [FSR preset and generation provider](frame-generation.md) are shared with F1
 
 ## VISE, ASI and No Filter
 
-The [full renderer](full-renderer.md#vise-and-kerosene) reads the VISE and Kerosene menu switches and uses its own [isolated installation](../../launcher/ViseNative.cs). Only the two bundled menus are supported there. The proxy, scripting, general mod loading and live checks below describe regular VINT.
+For the full renderer, see [bundled menus and opt-in custom scripts and plugins](full-renderer.md#vise-and-kerosene).
+
+The [full renderer](full-renderer.md#vise-and-kerosene) reads the VISE and Kerosene menu switches and uses its own [isolated installation](../../launcher/ViseNative.cs). The bundled menus work without custom extensions. **Custom VISE plugins and scripts** is a separate opt-in under Mods. Only enable files you trust. Loose mods still require the normal renderer. The proxy and live checks below describe regular VINT.
 
 [Desktop Play](../../launcher/Runtime.cs#L132) calls the [offline setup](../../launcher/Vise.cs#L112). The [packager](../../tools/package_vint.py) pins the original [VISE v1.2.2 runner archive](https://github.com/letilav0/VISE/releases/tag/v1.2.2), [No Filter](https://github.com/keiranross/nofilter) and its GPL text. Keep the seed separate from the VISE archive. The reviewed No Filter blob is `93ecf56d3ddd23493ca9d2b3c06898d6ab156b03`. The runtime loads native extensions from `bin/plugins`, Luau scripts from `bin/scripts` and loose files from `bin/mods`. The existing [generic mod loader](../../apps/vint/src/mods.rs#L67) has its own switch and search paths. Avoid installing one plugin twice.
 
@@ -172,7 +183,7 @@ Run `pwsh -NoProfile -File tools\test-launcher.ps1` for the [offline suite](../.
 
 [Motion checks](../../launcher/tests/MotionChecks.cs) exercise wheel accumulation, reversal, limits, dropdown and sidebar state, pad family changes, disconnect and the virtual keyboard. Inspect `overview-controller.png` and `controller-keyboard.png` for glyph placement. The hidden window renders the final states. Verify transition timing, reduced motion and physical pad input separately in a visible window.
 
-[Setup checks](../../launcher/tests/FullRendererUi.cs) cover opt-in, profile isolation, low space, resuming, removal consent, scrolling long disclosures and returning to the normal renderer. Inspect `full-renderer.png`, `full-renderer-small.png` and `full-renderer-consent.png`. The compact views use a 700 × 520 client area at 150%. [Backend checks](../../launcher/tests/FullRendererChecks.cs) use synthetic files. These tests leave the original game and saves untouched.
+[Setup checks](../../launcher/tests/FullRendererUi.cs) cover opt-in, profile isolation, low space, resuming, removal consent, scrolling long disclosures and returning to the normal renderer. Inspect `full-renderer.png`, `full-renderer-small.png` and `full-renderer-consent.png`. The compact views use a 700 × 520 client area at 150%. [Preparation checks](../../launcher/tests/PreparationChecks.cs) simulate nested jobs and validate live browsing, fixed positions, equal bar thickness, late progress after Stop and rebuild guards without starting a conversion. Compare `preparation-resume.png` with `preparation.png` and inspect `preparation-tools-small.png` and `rebuild-consent.png`. [Progress diagnostics](../../launcher/LauncherFault.cs) log a failed presentation update once per job and allow subsequent updates to render. A synthetic failure tests this path. It does not identify the cause of an earlier untraced crash. [Backend checks](../../launcher/tests/FullRendererChecks.cs) use synthetic files. These tests leave the original game and saves untouched.
 
 ## Lighting and recording trial
 

@@ -2,7 +2,7 @@
 id: "effects"
 title: "Picture controls, temporal history and FSR Ray Regeneration"
 kind: "observation"
-revision: "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a"
+revision: "560364bcfd7ed428e71d450dd30eb8097fa71b63f7b2303503e0de82a7dbc736"
 tags: ["image quality","texture filtering","anisotropy","mip bias","depth of field","circle of confusion","autofocus","vignette","TAA","heat haze","motion blur","reflections","RT denoising","FSR Ray Regeneration","jitter","temporal history"]
 symbols: ["VINT_ANISOTROPY","VINT_UPSCALER_BIAS","VINT_DOF","VINT_VIGNETTE","VINT_TEMPORAL_AA","VINT_HEAT_HAZE","temporal_aa","heat_haze","taa","motion_blur","motion_blur_scale","motion_blur_limit","screenfx::from_env","nodof::disabled_container","temporal_aa::disabled_container","heat_haze::disabled_container","picture_program::variant","reset_frame","DispatchUpscale","ffxDispatchDescDenoiserIndirectSpecular"]
 ---
@@ -147,7 +147,7 @@ Measure before and after Beer in the same frame, using the local statistic above
 
 ## Texture filtering
 
-The title describes each heap sampler with a filter, an anisotropy level and two level biases. VINT [translates them](../../crates/vint-gpu/src/sampler.rs) when it makes the host sampler. Two switches apply on the next launch.
+The title describes each heap sampler with a filter, an anisotropy level and two level biases. VINT [translates them](../../crates/vint-gpu/src/sampler.rs) when it makes the host sampler. The [full renderer](full-renderer.md#texture-filtering-and-sharpness) applies the same launcher choices through `texture_filter` and `texture_bias` at startup. The following environment switches apply to the regular runner.
 
 | Switch | Values | Effect |
 | --- | --- | --- |

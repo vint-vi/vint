@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Windows.Automation;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -66,7 +68,6 @@ namespace Vint.Launcher
             if ((action & Pad.Cancel) != 0)
             {
                 if (answer != null) EndDialog(false);
-                else if (FullWorking) return;
                 else if (FullPage) Navigate(Section.Experiments);
                 else if (Current == Section.Search) EndSearch();
                 else if (Current != Section.Overview) Navigate(Section.Overview);
@@ -104,7 +105,7 @@ namespace Vint.Launcher
                 return;
             }
             if (Busy || Settings == null) return;
-            if (FullWorking && (action & (Pad.Start | Pad.Search | Pad.Prev | Pad.Next)) != 0) return;
+            if (FullWorking && action.HasFlag(Pad.Start)) return;
             if ((action & Pad.Start) != 0) { usingPad = true; try { Play(); } finally { usingPad = false; } return; }
             if ((action & Pad.Search) != 0) { TypeWithPad(Search); return; }
             if ((action & (Pad.Prev | Pad.Next)) != 0)
@@ -112,14 +113,22 @@ namespace Vint.Launcher
                 int count = tabs.Count;
                 Navigate((Section)(((int)(Current == Section.Search ? previous : Current) +
                     (action.HasFlag(Pad.Next) ? 1 : -1) + count) % count));
-                ContentStack.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+                if (!FullWorking) ContentStack.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+                else tabs[Current].Focus();
+                return;
+            }
+            if (FullWorking && (action & (Pad.Up | Pad.Down)) != 0)
+            {
+                if (action.HasFlag(Pad.Down)) Scroll.PageDown();
+                else Scroll.PageUp();
                 return;
             }
             var focus = Keyboard.FocusedElement as FrameworkElement;
 
             if (focus == null || !focus.IsVisible || !focus.IsEnabled || !IsKeyboardFocusWithin)
             {
-                ContentStack.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+                if (FullPage || FullWorking) FocusSetupAction();
+                else ContentStack.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
                 return;
             }
             int horizontal = action.HasFlag(Pad.Left) ? -1 : action.HasFlag(Pad.Right) ? 1 : 0;
@@ -158,7 +167,7 @@ namespace Vint.Launcher
         }
 
         FrameworkElement editorChoice;
-        Button editorErase;
+        Button editorErase, editorSpace, editorShift, editorSymbols;
 
         void EditorPanel(TextBlock display, Button tool, FrameworkElement choices)
         {
@@ -175,50 +184,115 @@ namespace Vint.Launcher
 
         async void TypeWithPad(TextBox field)
         {
+            if (answer != null || field == null || !field.IsEnabled) return;
             string value = field.Text;
-            int cursor = 0;
-            const int columns = 10;
-            const string chars = "1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ .,_-+=;:/\\|()[]{}@'\"!?<>%$#&*^~" + "`" + " ";
             var prompt = Ask(field == Search ? "Find a setting" : "Edit value", "", "Done");
-            var display = LabelText(value,16);
-            var grid = new UniformGrid { Columns = columns, Margin = new Thickness(0,8,0,0) };
-            editorErase = ButtonFor("Erase", () => PadAction(Pad.Delete), "TextButton");
-            EditorPanel(display, editorErase, grid);
+            var display = LabelText(value,17);
+            AutomationProperties.SetAutomationId(display, "KeyboardInput");
+            var keys = new StackPanel { Margin = new Thickness(0,8,0,0) };
+            editorErase = ButtonFor("Backspace", () => PadAction(Pad.Delete));
+            EditorPanel(display, editorErase, keys);
+            string[] letters = { "1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm" };
+            string[] symbols = { "!@#$%^&*()", "-_+=[]{}\\|", ";:'\",<.>?", "~`/:!?." };
+            bool upper = false, punctuation = false;
+            int row = 1, column = 0;
+            var rows = new List<Button[]>();
+
             void Show()
             {
-                display.Text = value.Length > 42 ? "…" + value.Substring(value.Length-42) : value + "▏";
-                editorChoice = (FrameworkElement)grid.Children[cursor];
-                for (int i=0; i<grid.Children.Count; i++)
-                {
-                    var key = (TextBlock)grid.Children[i];
-                    key.Background = i == cursor ? BrushOf("FocusBand") : Brushes.Transparent;
-                    key.Foreground = BrushOf(i == cursor ? "Paper" : "Ink");
-                }
+                display.Text = value.Length > 32 ? "…" + value.Substring(value.Length-32) : value + "▏";
+                editorChoice = rows[row][column];
+                foreach (var line in rows)
+                    foreach (var key in line)
+                    {
+                        key.Background = BrushOf(key == editorChoice ? "Accent" : "Surface");
+                        key.Foreground = BrushOf(key == editorChoice ? "Paper" : "Ink");
+                    }
             }
-            foreach (var ch in chars)
+            void Insert(string text)
             {
-                var key = LabelText(ch == ' ' ? "␣" : ch.ToString(),15);
-                key.TextAlignment = TextAlignment.Center;
-                key.Height = 21;
-                key.MouseLeftButtonDown += (_, _) => { value += ch; Show(); };
-                grid.Children.Add(key);
+                if (field.MaxLength == 0 || value.Length + text.Length <= field.MaxLength) value += text;
             }
+            void Layout()
+            {
+                keys.Children.Clear();
+                rows.Clear();
+                void AddRow(string[] labels, double[] widths = null)
+                {
+                    int y = rows.Count;
+                    var line = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+                    var buttons = new Button[labels.Length];
+                    for (int i = 0; i < labels.Length; i++)
+                    {
+                        int x = i;
+                        var key = ButtonFor(labels[i], () =>
+                        {
+                            row = y;
+                            column = x;
+                            PadAction(Pad.Select);
+                        });
+                        key.Width = widths == null ? 42 : widths[i];
+                        key.MinHeight = key.Height = 36;
+                        key.FontSize = y == 4 ? 14 : 16;
+                        key.Padding = new Thickness(2,0,2,0);
+                        key.Margin = new Thickness(2);
+                        key.Focusable = false;
+                        AutomationProperties.SetAutomationId(key, $"KeyboardKey{y}_{x}");
+                        line.Children.Add(key);
+                        buttons[i] = key;
+                    }
+                    keys.Children.Add(line);
+                    rows.Add(buttons);
+                }
+                foreach (string chars in punctuation ? symbols : letters)
+                    AddRow((upper && !punctuation ? chars.ToUpperInvariant() : chars).Select(c => c.ToString()).ToArray());
+                AddRow(new[] { upper ? "Lowercase" : "Shift", punctuation ? "ABC" : "?123", "Space", ".", "," },
+                    new double[] { 114, 78, 164, 42, 42 });
+                editorShift = rows[4][0];
+                editorSymbols = rows[4][1];
+                editorSpace = rows[4][2];
+                column = Math.Min(column, rows[row].Length - 1);
+            }
+            Layout();
             Show();
             editor = action =>
             {
                 if (action.HasFlag(Pad.Start)) { EndDialog(true); return; }
-                if (action.HasFlag(Pad.Delete) && value.Length > 0) value = value.Remove(value.Length-1);
-                else if (action.HasFlag(Pad.Select)) value += chars[cursor];
-                else
+                if (action.HasFlag(Pad.Delete))
                 {
-                    int delta = action.HasFlag(Pad.Up) ? -columns : action.HasFlag(Pad.Down) ? columns :
-                        action.HasFlag(Pad.Left) ? -1 : action.HasFlag(Pad.Right) ? 1 : 0;
-                    cursor = (cursor + chars.Length + delta) % chars.Length;
+                    if (value.Length > 0) value = value.Remove(value.Length-1);
+                }
+                else if (action.HasFlag(Pad.Search)) Insert(" ");
+                else if (action.HasFlag(Pad.Prev) || action.HasFlag(Pad.Select) && row == 4 && column == 0)
+                {
+                    upper = !upper;
+                    punctuation = false;
+                    Layout();
+                }
+                else if (action.HasFlag(Pad.Next) || action.HasFlag(Pad.Select) && row == 4 && column == 1)
+                {
+                    punctuation = !punctuation;
+                    Layout();
+                }
+                else if (action.HasFlag(Pad.Select))
+                    Insert(row == 4 && column == 2 ? " " : (string)rows[row][column].Content);
+                else if ((action & (Pad.Up | Pad.Down)) != 0)
+                {
+                    double Center(Button[] line, int at) =>
+                        (464 - line.Sum(b => b.Width + 4)) / 2 + line.Take(at).Sum(b => b.Width + 4) + line[at].Width / 2;
+                    double from = Center(rows[row], column);
+                    row = (row + rows.Count + (action.HasFlag(Pad.Up) ? -1 : 1)) % rows.Count;
+                    column = Enumerable.Range(0, rows[row].Length).OrderBy(i => Math.Abs(Center(rows[row], i) - from)).First();
+                }
+                else if ((action & (Pad.Left | Pad.Right)) != 0)
+                {
+                    int count = rows[row].Length;
+                    column = (column + count + (action.HasFlag(Pad.Left) ? -1 : 1)) % count;
                 }
                 Show();
             };
             if (!await prompt) return;
-            field.Text = field.MaxLength > 0 && value.Length > field.MaxLength ? value.Substring(0,field.MaxLength) : value;
+            field.Text = value;
             commitRate?.Invoke();
             field.Focus();
         }

@@ -172,6 +172,33 @@ Assert-Vise ([IO.File]::ReadAllText($personal) -ceq 'native user' -and [IO.File]
 Assert-Vise ([IO.File]::ReadAllText("$Bin\plugins\Kerosene\settings.ini").Contains('update_check=0')) 'regular settings isolated'
 Assert-Vise ([IO.File]::ReadAllText("$stage\kerosene\plugins\Kerosene\settings.ini").Contains('update_check=0')) 'other modes isolated'
 
+# The test never executes third-party code. Stage disabled and active files
+# independently and give the Rust loader a real cross-language digest fixture.
+$selection = [Vint.Launcher.Vise].GetMethod('PrepareNativeSelection', $any)
+function Get-CustomSelection {
+    $selection.Invoke($null, [object[]]@([string]$Root, [string]$homeDir, $true))
+}
+[IO.File]::WriteAllText("$Bin\plugins\sample.asi", "test data")
+[IO.File]::WriteAllText("$Bin\plugins\.disabled\hidden.asi", "disabled")
+[IO.File]::WriteAllText("$Bin\scripts\sample.luau", "return 1")
+[IO.File]::WriteAllText("$Bin\scripts\lib\sample.luau", "return 2")
+$custom = Get-CustomSelection
+Assert-Vise ($custom -cmatch '^custom-[0-9a-f]{64}$') 'native custom launch key'
+Assert-Vise ($custom.Substring(7) -eq (Get-FileHash -LiteralPath "$stage\$custom\selection.sha256").Hash) 'manifest is bound to launch key'
+foreach ($name in 'plugins\sample.asi','plugins\vise-luau.asi','plugins\vise-menu.asi','plugins\Kerosene.asi','scripts\sample.luau','scripts\lib\sample.luau') {
+    Assert-Vise ((Get-FileHash -LiteralPath "$stage\$custom\$name").Hash -eq (Get-FileHash -LiteralPath "$Bin\$name").Hash) "native custom staged $name"
+}
+Assert-Vise (-not (Test-Path -LiteralPath "$stage\$custom\plugins\hidden.asi")) 'disabled plugin excluded'
+Assert-Vise ((Get-ViseMode) -ceq 'both' -and (Get-CustomSelection) -ceq $custom) 'bundled and custom selections stay separate'
+[IO.File]::AppendAllText("$stage\$custom\scripts\sample.luau", "changed")
+$rejected = $false
+try { [void](Get-CustomSelection) } catch { $rejected = $_.Exception.GetBaseException().Message -like '*changed file*' }
+Assert-Vise $rejected 'native custom staged script tampering refused'
+[IO.File]::WriteAllText("$stage\$custom\scripts\sample.luau", "return 1")
+[IO.File]::Move("$Bin\plugins\sample.asi", "$Bin\plugins\.disabled\sample.asi")
+$next = Get-CustomSelection
+Assert-Vise ($custom -cne $next -and -not (Test-Path -LiteralPath "$stage\$next\plugins\sample.asi")) 'plugin disabled on next Play'
+
 Assert-Vise (Set-Vise $true) 'setup with Kerosene'
 Assert-Vise (Set-Vise $false) 'disable again'
 [IO.File]::WriteAllText("$Bin\xinput1_4.dll",'unrelated')

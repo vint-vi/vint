@@ -23,7 +23,7 @@ use crate::knobs::{self, KNOBS};
 use crate::profiles::Profile;
 use crate::model::{
     FRAME_LOG_KEYS, Field, FirstPersonFov, FpsCap, InternalResolution, MAX_CONVERSION_THREADS, OVERLAY_SCALES, PerfOverlay, PresentMode, RENDER_SCALES, Settings, TextureDetail,
-    Upscaler, CopyRoute, Fsr4Model, Language, FramePacing, FsrMasks, RayScope, HdrMapper,
+    Upscaler, CopyRoute, Fsr4Model, Language, FramePacing, TextureBias, DynamicWeather, WeatherVariance, FsrMasks, RayScope, HdrMapper,
 };
 
 /// The file's name in the data folder.
@@ -138,6 +138,15 @@ pub fn parse_all(text: &str) -> Result<(Settings, Vec<Unknown>), FileError> {
             _ if value == FIRST_START && let Some(field) = Undecided::by_key(key) => settings.undecided.insert(field),
             "fps_cap" => settings.fps_cap = FpsCap::parse(value).ok_or_else(bad)?,
             "frame_pacing" => settings.frame_pacing = choice(&FramePacing::ALL, FramePacing::key, value).ok_or_else(bad)?,
+            "texture_filter" => settings.texture_filter = match value {
+                "game" => 0, "2" => 2, "4" => 4, "8" => 8, "16" => 16,
+                _ => return Err(bad()),
+            },
+            "texture_bias" => settings.texture_bias = choice(&TextureBias::ALL, TextureBias::key, value).ok_or_else(bad)?,
+            "dynamic_weather" => settings.dynamic_weather = choice(&DynamicWeather::ALL, DynamicWeather::key, value).ok_or_else(bad)?,
+            "weather_variance" => settings.weather_variance = choice(&WeatherVariance::ALL, WeatherVariance::key, value).ok_or_else(bad)?,
+            "overlay_blur" => settings.overlay_blur = match value { "on" => true, "off" => false, _ => return Err(bad()) },
+            "compact_cache" => settings.compact_cache = match value { "on" => true, "off" => false, _ => return Err(bad()) },
             "fsr_masks" => settings.fsr_masks = choice(&FsrMasks::ALL, FsrMasks::key, value).ok_or_else(bad)?,
             "fsr_sharpness" => {
                 settings.fsr_sharpness = match value {
@@ -352,6 +361,11 @@ pub fn render(settings: &Settings) -> String {
     out.push_str("# Frames per second: any number from 20 to 1000 with up to three decimals (59.94), auto (from the monitor's rate) or uncapped\n");
     out.push_str(&format!("fps_cap = {}\n", settings.fps_cap.key()));
     out.push_str(&format!("frame_pacing = {}\n", settings.frame_pacing.key()));
+    let floor = if settings.texture_filter == 0 { String::from("game") } else { settings.texture_filter.to_string() };
+    out.push_str(&format!("texture_filter = {floor}\ntexture_bias = {}\n", settings.texture_bias.key()));
+    out.push_str(&format!("dynamic_weather = {}\nweather_variance = {}\n", settings.dynamic_weather.key(), settings.weather_variance.key()));
+    out.push_str(&format!("overlay_blur = {}\n", if settings.overlay_blur { "on" } else { "off" }));
+    out.push_str(&format!("compact_cache = {}\n", if settings.compact_cache { "on" } else { "off" }));
     out.push_str(&format!("fsr_masks = {}\n", settings.fsr_masks.key()));
     let sharpness = settings.fsr_sharpness.map_or_else(|| String::from("default"), |v| v.to_string());
     out.push_str(&format!("fsr_sharpness = {sharpness}\n"));

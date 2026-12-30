@@ -72,7 +72,32 @@ namespace Vint.Launcher.Tests
             }
             SetStatus(false, 1);
             Assert(Find<TextBlock>(shell, "FullRendererStatus").Text == "More space needed", "Too little space blocks preparation.");
-            SetStatus(false, 30L << 30);
+            Assert(!Find<Button>(shell, "FullRendererRebuild").IsEnabled, "A rebuild must fit on the selected drive.");
+            SetStatus(false, 60L << 30);
+            Assert(!Find<Button>(shell, "FullRendererRebuild").IsEnabled, "Enough room to resume does not imply enough to rebuild.");
+            shell.BusyRedrawFixture();
+            var mode = Find<ComboBox>(shell, "ConversionMode");
+            Assert(mode.IsEnabled, "Conversion choice unlocks after redrawing while the launcher is busy.");
+            mode.SelectedIndex = 1;
+            Assert(Find<ComboBox>(shell, "ConversionMode").Width == mode.Width, "Conversion names keep a fixed control width.");
+            Assert(shell.FullState == null && !Find<Button>(shell, "FullRendererRebuild").IsEnabled &&
+                !shell.PrepAction.IsEnabled && shell.PrepCheck.IsEnabled, "Changing conversion mode requires a fresh check.");
+            SetStatus(false, 60L << 30);
+            var rebuild = Find<Button>(shell, "FullRendererRebuild");
+            Assert(rebuild.IsEnabled, "Selective rebuild fits after releasing the converted files.");
+            Click(rebuild);
+            Assert((string)shell.Accept.Content == "Clear & rebuild" && shell.Description.Text.Contains("Selective") &&
+                shell.Description.Text.Contains("cannot be undone") && shell.Description.Text.Contains("100 GiB") &&
+                shell.Description.Text.Contains("150 GiB") && shell.Description.Text.Contains(FullRenderer.DefaultFolder(store)),
+                "Rebuild consent identifies the actual folder, mode, size and irreversible step.");
+            await Shot(shell, "rebuild-consent", 700, 520, 1.5);
+            shell.PadAction(Pad.Cancel);
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            Assert(!shell.Running && shell.FullState?.UsedBytes == 100L << 30 &&
+                !Directory.Exists(FullRenderer.DefaultFolder(store)), "Cancelling does not touch the cache.");
+            Find<ComboBox>(shell, "ConversionMode").SelectedIndex = 0;
+            SetStatus(false, 100L << 30);
+            await VerifyPreparation(shell);
             var resume = Find<Button>(shell, "FullRendererPrepare");
             Assert((string)resume.Content == "Resume", "A partial conversion resumes.");
             Click(resume);

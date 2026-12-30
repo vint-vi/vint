@@ -123,6 +123,7 @@ namespace Vint.Launcher
         async void Run(ActionKind kind, bool playAfter = false)
         {
             if (Busy || Running) { Notify("Wait for the current session to finish."); return; }
+            if (RestartForUpdate()) return;
             if (Game == null) { Notify("Choose the game folder first.", true); return; }
             if (FullSelected)
             {

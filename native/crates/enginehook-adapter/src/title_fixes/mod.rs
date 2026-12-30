@@ -58,7 +58,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use enginehook_contract::refusal::{Refusal, stop};
 use enginehook_settings::fixes::Fix;
 
-pub use install::{audit, install, install_table};
+// VINT, 2026-12-30. Share the post-update rain path with Seasonal.
+pub use install::{audit, install, install_table, with_weather};
 
 /// Seam of the title fixes.
 pub const SEAM: &str = "policy/title-fixes";

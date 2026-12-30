@@ -14,21 +14,24 @@ using System.Web.Script.Serialization;
 namespace Vint.Launcher
 {
     // The stable public feed is the trust boundary. Never use an asset name or
-    // URL from a release to construct a local path, launch a child or open a ZIP.
+    // URL from a release as a local path or follow redirects from the API.
     internal sealed class RunnerAsset
     {
         internal const int MaxBytes = 128 * 1024 * 1024;
         internal readonly string Version, Digest;
         internal readonly int Length;
-        internal string Name => "vint-v" + Version + "-windows-x64.exe";
+        internal readonly string Name;
+        internal readonly RunnerAsset Package;
         internal string Url => ReleaseFeed.Download(Version, Name);
 
-        internal RunnerAsset(string version, string digest, long length)
+        internal RunnerAsset(string version, string digest, long length, string suffix = "-windows-x64.exe", RunnerAsset package = null)
         {
             ParseVersion(version);
-            if (!Regex.IsMatch(digest ?? "", @"\A[0-9a-f]{64}\z") || length < 1 || length > MaxBytes)
-                throw new InvalidDataException("Missing or invalid runner checksum or size.");
+            if (!Regex.IsMatch(digest ?? "", @"\A[0-9a-f]{64}\z") || length < 1 || length > (suffix == "-windows-x64.exe" ? MaxBytes : 512 * 1024 * 1024))
+                throw new InvalidDataException("Missing or invalid asset checksum or size.");
             Version = version;
+            Name = "vint-v" + version + suffix;
+            Package = package;
             Digest = digest;
             Length = (int)length;
         }
@@ -52,7 +55,7 @@ namespace Vint.Launcher
         internal void Verify(Stream data)
         {
             if (data.Length != Length || data.Position != 0 || Hash(data) != Digest)
-                throw new InvalidDataException("The runner failed its SHA-256 check.");
+                throw new InvalidDataException("The release asset failed its SHA-256 check.");
         }
     }
 
@@ -97,8 +100,8 @@ namespace Vint.Launcher
         }
 
         // Only the GitHub API supplies release metadata. The CDN is trusted
-        // solely to deliver bytes matching the selected runner.
-        internal static RunnerAsset Parse(byte[] json, bool historical = false)
+        // solely to deliver bytes matching the selected asset.
+        internal static RunnerAsset Parse(byte[] json, bool historical = false, bool full = true)
         {
             if (json.Length > MaxJson) throw new InvalidDataException("Release metadata is too large.");
             var serializer = new JavaScriptSerializer { MaxJsonLength = MaxJson, RecursionLimit = 24 };
@@ -108,44 +111,50 @@ namespace Vint.Launcher
                 throw new InvalidDataException("Expected a stable VINT release.");
             string version = release.tag_name.Substring(1);
             RunnerAsset.ParseVersion(version);
-            string name = "vint-v" + version + "-windows-x64.exe";
+            var package = historical ? null : Select(release, version, full ? "-full.zip" : ".zip", false);
+            return Select(release, version, "-windows-x64.exe", historical, package);
+        }
+
+        static RunnerAsset Select(Release release, string version, string suffix, bool historical, RunnerAsset package = null)
+        {
+            string name = "vint-v" + version + suffix;
             var matches = release.assets.Where(a => a?.name == name).ToArray();
             var lines = (release.body ?? "").Split('\n').Select(line => line.TrimEnd('\r'))
                 .Where(line => line.EndsWith("  " + name, StringComparison.Ordinal)).ToArray();
             if (matches.Length != 1 || matches[0].state != "uploaded" ||
                 matches[0].digest?.StartsWith("sha256:", StringComparison.Ordinal) != true)
-                throw new InvalidDataException("No verified Windows x64 runner is available for this release.");
-            var asset = new RunnerAsset(version, matches[0].digest.Substring(7), matches[0].size);
+                throw new InvalidDataException("No verified Windows x64 asset is available for this release.");
+            var asset = new RunnerAsset(version, matches[0].digest.Substring(7), matches[0].size, suffix, package);
             // Older GitHub releases used the API digest alone. Accept that only
             // when checking the runner already on disk, never for a new download.
             if ((!historical || lines.Length != 0) &&
                 (lines.Length != 1 || lines[0] != asset.Digest + "  " + name))
-                throw new InvalidDataException("The release checksums do not match the GitHub runner.");
+                throw new InvalidDataException("The release checksums do not match the GitHub asset.");
             if (matches[0].browser_download_url != asset.Url)
-                throw new InvalidDataException("Unexpected runner download location.");
+                throw new InvalidDataException("Unexpected release download location.");
             return asset;
         }
 
-        internal async Task<RunnerAsset> ReleaseAsync(CancellationToken token, string version = null)
+        internal async Task<RunnerAsset> ReleaseAsync(CancellationToken token, string version = null, bool full = true)
         {
             if (version != null) RunnerAsset.ParseVersion(version);
             using var timer = CancellationTokenSource.CreateLinkedTokenSource(token);
             timer.CancelAfter(TimeSpan.FromSeconds(10));
             var url = Api + (version == null ? "latest" : "tags/v" + version);
-            var release = Parse(await ReadAsync(url, null, timer.Token).ConfigureAwait(false), historical: version != null);
+            var release = Parse(await ReadAsync(url, null, timer.Token).ConfigureAwait(false), historical: version != null, full: full);
             if (version != null && release.Version != version)
                 throw new InvalidDataException("Installed release metadata did not match.");
             return release;
         }
 
-        internal async Task<byte[]> DownloadAsync(RunnerAsset asset, CancellationToken token)
+        internal async Task DownloadAsync(RunnerAsset asset, Stream output, CancellationToken token)
         {
             using var timer = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timer.CancelAfter(TimeSpan.FromSeconds(120));
-            var data = await ReadAsync(asset.Url, asset.Length, timer.Token).ConfigureAwait(false);
-            using var stream = new MemoryStream(data, false);
-            asset.Verify(stream);
-            return data;
+            timer.CancelAfter(TimeSpan.FromMinutes(15));
+            await ReadAsync(asset.Url, asset.Length, timer.Token, output).ConfigureAwait(false);
+            output.Position = 0;
+            asset.Verify(output);
+            output.Position = 0;
         }
 
         // GitHub may hand a release asset to a signed CDN URL. Never follow
@@ -155,7 +164,7 @@ namespace Vint.Launcher
             (uri.Host == "release-assets.githubusercontent.com" || uri.Host == "objects.githubusercontent.com") &&
             uri.AbsolutePath.StartsWith("/github-production-release-asset/", StringComparison.Ordinal);
 
-        async Task<byte[]> ReadAsync(string url, int? expected, CancellationToken token)
+        async Task<byte[]> ReadAsync(string url, int? expected, CancellationToken token, Stream output = null)
         {
             for (int hop = 0; ; hop++)
             {
@@ -180,7 +189,8 @@ namespace Vint.Launcher
                 using var source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
                 // .NET Framework response streams can ignore ReadAsync cancellation.
                 using var cancelRead = token.Register(source.Dispose);
-                using var buffer = new MemoryStream(expected ?? 0);
+                using var metadata = output == null ? new MemoryStream() : null;
+                var buffer = output ?? metadata;
                 var block = new byte[65536];
                 while (true)
                 {
@@ -191,9 +201,8 @@ namespace Vint.Launcher
                 }
                 token.ThrowIfCancellationRequested();
                 if (expected.HasValue && buffer.Length != expected)
-                    throw new InvalidDataException("Incomplete runner download.");
-                // The runner buffer is exactly full. Avoid holding a second copy of it.
-                return expected.HasValue ? buffer.GetBuffer() : buffer.ToArray();
+                    throw new InvalidDataException("Incomplete package download.");
+                return metadata?.ToArray();
             }
         }
     }

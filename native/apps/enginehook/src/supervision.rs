@@ -197,6 +197,10 @@ struct Event<'a> {
     stage: &'a str,
     done: u64,
     total: u64,
+    stage_index: usize,
+    stage_count: usize,
+    group_index: usize,
+    group_count: usize,
     message: &'a str,
     ready: bool,
     remaining_bytes: u64,
@@ -213,6 +217,12 @@ impl<'a> Event<'a> {
     fn progress(at: &'a Snapshot, pid: u32) -> Self {
         Self {
             done: at.done, total: at.total, pid,
+            // The native view indexes stages and work groups from zero.
+            // Compaction belongs to the same stage as its source store.
+            stage_index: at.step.saturating_add(1).min(crate::progress::STEPS.len()),
+            stage_count: crate::progress::STEPS.len(),
+            group_index: at.index.saturating_add(1).min(at.count),
+            group_count: at.count,
             ..Self::new("progress", at.stage.id, if at.name.is_empty() { at.stage.name } else { &at.name })
         }
     }
@@ -224,9 +234,11 @@ impl<'a> Event<'a> {
         format!(
             concat!(
                 "{{\"type\":{},\"stage\":{},\"done\":{},\"total\":{},\"message\":{},",
+                "\"stage_index\":{},\"stage_count\":{},\"group_index\":{},\"group_count\":{},",
                 "\"ready\":{},\"remaining_bytes\":{},\"stored_bytes\":{},\"pid\":{},\"log\":{}}}\n"
             ),
             quote(self.kind), quote(self.stage), self.done, self.total, quote(&scrub(self.message)),
+            self.stage_index, self.stage_count, self.group_index, self.group_count,
             self.ready, self.remaining_bytes, self.stored_bytes, self.pid, quote(&scrub(self.log)),
         )
     }

@@ -200,3 +200,26 @@ pub fn device_filter(word: u32, aniso_point_mip: bool) -> Result<u32, &'static s
 #[cfg(test)]
 #[path = "sampler_tests.rs"]
 mod tests;
+
+// VINT, 2026-12-30. Texture sharpness chosen at startup.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextureBias {
+    #[default]
+    Console,
+    Off,
+    Match,
+    Full,
+}
+
+impl TextureBias {
+    pub const ALL: [Self; 4] = [Self::Console, Self::Off, Self::Match, Self::Full];
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Console => "console",
+            Self::Off => "off",
+            Self::Match => "match",
+            Self::Full => "full",
+        }
+    }
+}

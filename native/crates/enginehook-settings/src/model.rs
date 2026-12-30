@@ -11,7 +11,7 @@ use enginehook_text::t;
 pub use crate::cap::FpsCap;
 use crate::effects::Effect;
 pub use crate::first_person::FirstPersonFov;
-pub use crate::renderer::{FramePacing, FsrMasks, HdrMapper, RayScope};
+pub use crate::renderer::{FramePacing, TextureBias, DynamicWeather, WeatherVariance, FsrMasks, HdrMapper, RayScope};
 pub use crate::texture_detail::TextureDetail;
 use crate::knobs::{KNOB_COUNT, KNOBS};
 use crate::profiles::Profile;
@@ -562,6 +562,14 @@ pub const FRAME_LOG_KEYS: [u8; 7] = [1, 2, 3, 4, 5, 6, 12];
 pub struct Settings {
     pub fps_cap: FpsCap,
     pub frame_pacing: FramePacing,
+    /// Zero uses the title's levels. Console preserves legacy secondary bias.
+    pub texture_filter: u8,
+    pub texture_bias: TextureBias,
+    pub dynamic_weather: DynamicWeather,
+    pub weather_variance: WeatherVariance,
+    pub overlay_blur: bool,
+    /// Read eligible CPU archive pieces from the original game in Selective mode.
+    pub compact_cache: bool,
     pub fsr_masks: FsrMasks,
     pub fsr_sharpness: Option<u8>,
     pub frame_generation: bool,
@@ -673,6 +681,12 @@ impl Default for Settings {
         Settings {
             fps_cap: FpsCap::whole(60),
             frame_pacing: FramePacing::default(),
+            texture_filter: 0,
+            texture_bias: TextureBias::Console,
+            dynamic_weather: DynamicWeather::Off,
+            weather_variance: WeatherVariance::High,
+            overlay_blur: false,
+            compact_cache: false,
             fsr_masks: FsrMasks::default(),
             fsr_sharpness: None,
             frame_generation: false,

@@ -284,6 +284,17 @@ impl AssetStore {
     /// data file by its length. No manifest is an empty store (every
     /// lookup misses); an unfinished prewarm's checkpoint is not used.
     pub fn open_read(root: &Path, kind: &str, identity: &Identity) -> Result<Self, Refusal> {
+        Self::open_reader(root, kind, identity, false)
+    }
+
+    /// VINT, 2026-12-30. Selective archive reads require the entire key, even
+    /// for absent requests sharing a compact index fingerprint. Hold the full
+    /// checked table in memory while retaining the normal play lock and recovery.
+    pub fn open_read_exact(root: &Path, kind: &str, identity: &Identity) -> Result<Self, Refusal> {
+        Self::open_reader(root, kind, identity, true)
+    }
+
+    fn open_reader(root: &Path, kind: &str, identity: &Identity, exact: bool) -> Result<Self, Refusal> {
         let lock = crate::lock_kind(root, kind)?;
         let dir = prepare_kind(root, kind, identity)?;
         if old_layout(&dir) {
@@ -292,14 +303,22 @@ impl AssetStore {
         if recheck::marked(&dir) {
             return Err(CACHE_STORE_UNCHECKED);
         }
-        let manifest = load_final_as(&dir, Play::open)?;
-        let (base, generation, data) = match open_final(&dir, manifest, |p| Some(p.header()))? {
-            Some((play, head, data)) => {
+        let manifest = if exact {
+            load_final(&dir)?.map(Base::Whole)
+        } else {
+            load_final_as(&dir, Play::open)?.map(Base::Play)
+        };
+        let header = |base: &Base| match base {
+            Base::Whole(table) => table.header(),
+            Base::Play(play) => Some(play.header()),
+        };
+        let (base, generation, data) = match open_final(&dir, manifest, header)? {
+            Some((base, head, data)) => {
                 // A compaction interrupted after its commit left the end uncut.
                 if data.metadata().map_err(|_| CACHE_IO)?.len() > head.data_len {
                     compact::cut_leftover(&dir.join(data_name(head.generation)), head.data_len);
                 }
-                (Base::Play(play), head.generation, Some(data))
+                (base, head.generation, Some(data))
             }
             None => (Base::Whole(Table::empty()), 0, None),
         };
@@ -356,8 +375,8 @@ impl AssetStore {
     }
 
     /// Every entry of the final manifest of a store opened with
-    /// [`Self::open_inspect`]; one opened for play does not hold them
-    /// (`cache-store-play-only`).
+    /// [`Self::open_inspect`] or [`Self::open_read_exact`]. The compact
+    /// play index from [`Self::open_read`] cannot enumerate the keys.
     pub fn entries(&self) -> Result<impl Iterator<Item = (Key, Entry)> + '_, Refusal> {
         self.shared.base.whole().map(Table::iter)
     }

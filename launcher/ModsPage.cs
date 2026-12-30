@@ -17,7 +17,7 @@ namespace Vint.Launcher
         string ModStamp()
         {
             var mods = ModFiles;
-            return Settings["ModMenu"] + Settings["Mods"] + mods.State(Mods.Kerosene) + mods.State(Mods.ViseMenu) +
+            return Settings["ModMenu"] + Settings["FullRendererCustomMods"] + Settings["FullRenderer"] + Settings["Mods"] + mods.State(Mods.Kerosene) + mods.State(Mods.ViseMenu) +
                 string.Join("|", mods.List(true).Concat(mods.List(false)).Select(m => m.File + m.Enabled + m.Bytes));
         }
 
@@ -82,11 +82,14 @@ namespace Vint.Launcher
             Heading("Loader and menus", first: true);
             Line();
             string LoaderHelp() => Settings["ModMenu"] == "On" ? Settings["FullRenderer"] == "On"
-                ? "The full renderer uses the bundled menus with separate settings. Custom plugins, scripts and loose files need the normal renderer."
+                ? "Use the bundled menus, or opt in to custom VISE files below. Loose files need the normal renderer."
                 : "Loads the plugins and scripts below the next time you play."
                 : "Off. No menus, plugins or scripts load until you turn this on.";
             TextBlock help = null;
             help = OptionSwitch("ModMenu", "VISE loader", LoaderHelp(), () => help.Text = LoaderHelp());
+
+            OptionSwitch("FullRendererCustomMods", "Custom VISE plugins and scripts",
+                "Full renderer only. Run enabled ASI plugins and Luau scripts on the next Play with VISE. Use trusted code only. Plugins may conflict or stop the game.");
 
             bool? menu = mods.State(Mods.ViseMenu);
             if (menu == null) Row("VISE menu", "Insert opens it in game. You can turn it off here once VISE has loaded for the first time.", LabelText("On with VISE", 14, "Muted"));

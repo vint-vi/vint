@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -20,20 +21,64 @@ namespace Vint.Launcher.Tests
         static byte[] Payload(string value) => Encoding.UTF8.GetBytes(value);
         static string Digest(string value) => RunnerAsset.Hash(new MemoryStream(Payload(value)));
 
-        static string Metadata(string version = Second, string data = null, bool duplicate = false, string notes = null)
+        static string PackageUrl(string version, bool full = true) =>
+            ReleaseFeed.Download(version, "vint-v" + version + (full ? "-full.zip" : ".zip"));
+
+        static Dictionary<string, string> Contents(string version, string data = null, bool full = true)
+        {
+            var list = new Dictionary<string, string> {
+                ["bin/vint.exe"] = data ?? version, ["version.txt"] = version,
+                ["vint-launcher.exe"] = "Launcher " + version, ["bin/fsr/provider.dll"] = "FSR " + version,
+                ["tools/pgo-source.zip"] = "Training " + version,
+                [version == First ? "bin/shader-replace/obsolete.dxil" : "bin/shader-replace/new.dxil"] = "Shader"
+            };
+            string Checksums(string prefix) => string.Concat(list.Where(p => p.Key.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(p => Digest(p.Value) + "  " + p.Key + "\n"));
+            list["SHA256SUMS.txt"] = Checksums("");
+            if (full)
+            {
+                list["bin/native/vint-native.exe"] = "Full renderer " + version;
+                list["bin/native/version.txt"] = version;
+                list["bin/native/D3D12/D3D12Core.dll"] = "Agility " + version;
+                list["bin/native/SHA256SUMS.txt"] = Checksums("bin/native/");
+            }
+            else list.Remove("tools/pgo-source.zip");
+            return list;
+        }
+
+        static byte[] Package(string version, string data = null, bool full = true, string extra = null)
+        {
+            using var bytes = new MemoryStream();
+            using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, true))
+            {
+                void Add(string name, string value)
+                {
+                    var entry = zip.CreateEntry(name);
+                    entry.LastWriteTime = new DateTimeOffset(2026, 12, 15, 0, 0, 0, TimeSpan.Zero);
+                    using var write = entry.Open();
+                    var content = Payload(value);
+                    write.Write(content, 0, content.Length);
+                }
+                foreach (var item in Contents(version, data, full)) Add(item.Key, item.Value);
+                if (extra != null) Add(extra, "Unlisted file");
+            }
+            return bytes.ToArray();
+        }
+
+        static string Metadata(string version = Second, string data = null, bool duplicate = false, string notes = null,
+            string extra = null)
         {
             data ??= version;
-            string name = "vint-v" + version + "-windows-x64.exe";
-            var runner = new { name, size = Payload(data).Length, state = "uploaded",
-                digest = "sha256:" + Digest(data), browser_download_url = Runner(version) };
-            var standard = new { name = "vint-v" + version + ".zip" };
-            var native = new { name = "vint-v" + version + "-native.zip" };
-            var full = new { name = "vint-v" + version + "-full.zip" };
+            object Asset(string url, byte[] contents) => new { name = Path.GetFileName(url), size = contents.Length,
+                state = "uploaded", digest = "sha256:" + RunnerAsset.Hash(new MemoryStream(contents)), browser_download_url = url };
+            var runner = Asset(Runner(version), Payload(data));
+            var standard = Asset(PackageUrl(version, false), Package(version, data, false));
+            var full = Asset(PackageUrl(version), Package(version, data, true, extra));
             return new JavaScriptSerializer().Serialize(new
             {
                 tag_name = "v" + version, draft = false, prerelease = false,
-                body = notes ?? "Release notes.\r\n\r\n" + Sums(version, data),
-                assets = duplicate ? new object[] { runner, runner } : new object[] { standard, full, native, runner }
+                body = notes ?? "Release notes.\r\n\r\n" + Sums(version, data, extra),
+                assets = duplicate ? new[] { full, runner, runner } : new[] { standard, full, runner }
             });
         }
 
@@ -41,16 +86,15 @@ namespace Vint.Launcher.Tests
             "/vint-v" + version + "-windows-x64.exe";
         const string Cdn = "https://release-assets.githubusercontent.com/github-production-release-asset/";
         static string Mirror(string version) => Cdn + "12345/asset?sig=fixture&version=" + version;
-        static string Sums(string version = Second, string data = null) =>
-            Digest("standard") + "  vint-v" + version + ".zip\r\n" +
-            Digest("full") + "  vint-v" + version + "-full.zip\r\n" +
-            Digest("native") + "  vint-v" + version + "-native.zip\r\n" +
+        static string Sums(string version = Second, string data = null, string extra = null) =>
+            RunnerAsset.Hash(new MemoryStream(Package(version, data, false))) + "  vint-v" + version + ".zip\r\n" +
+            RunnerAsset.Hash(new MemoryStream(Package(version, data, true, extra))) + "  vint-v" + version + "-full.zip\r\n" +
             Digest(data ?? version) + "  vint-v" + version + "-windows-x64.exe\r\n";
 
         sealed class FakeServer : HttpMessageHandler
         {
             internal readonly List<string> Calls = new List<string>();
-            internal string Latest = Second, Data, Redirect, Download, Json, Installed;
+            internal string Latest = Second, Data, Redirect, Download, Json, Installed, Extra;
             internal bool RedirectApi, RedirectTwice;
             internal TaskCompletionSource<bool> Pause;
             internal readonly TaskCompletionSource<bool> Started = new TaskCompletionSource<bool>(
@@ -68,9 +112,9 @@ namespace Vint.Launcher.Tests
                 if (request.Headers.Accept.ToString() != accept)
                     throw new InvalidOperationException("Unexpected release content request.");
                 string content;
-                if (url == Api + "latest" && !RedirectApi) content = Json ?? Metadata(Latest, Data);
+                if (url == Api + "latest" && !RedirectApi) content = Json ?? Metadata(Latest, Data, extra: Extra);
                 else if (url == Api + "tags/v" + Second) content = Installed ?? Metadata();
-                else if (Redirect != null && (url == Runner(Latest) || RedirectApi || RedirectTwice))
+                else if (Redirect != null && (url == PackageUrl(Latest) || RedirectApi || RedirectTwice))
                 {
                     var response = new HttpResponseMessage(HttpStatusCode.Found);
                     response.Headers.Location = new Uri(Redirect, UriKind.RelativeOrAbsolute);
@@ -78,7 +122,7 @@ namespace Vint.Launcher.Tests
                 }
                 else
                 {
-                    if (url != (Redirect ?? Runner(Latest)))
+                    if (url != (Redirect ?? PackageUrl(Latest)) && url != PackageUrl(Latest, false))
                         throw new InvalidOperationException("Unexpected request.");
                     Started.TrySetResult(true);
                     if (Pause != null)
@@ -86,28 +130,36 @@ namespace Vint.Launcher.Tests
                         using var registration = cancel.Register(() => Pause.TrySetCanceled());
                         await Pause.Task;
                     }
-                    content = Download ?? Data ?? Latest;
+                    var bytes = Package(Latest, Data, url != PackageUrl(Latest, false), Extra);
+                    if (Download != null)
+                    {
+                        if (Download == First) Array.Resize(ref bytes, bytes.Length - 1);
+                        else if (Download.Length > Second.Length) Array.Resize(ref bytes, bytes.Length + 1);
+                        else bytes[0] ^= 1;
+                    }
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
                 }
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Payload(content)) };
             }
         }
 
-        static Store InstallFixture()
+        static Store InstallFixture(bool full = true)
         {
             var root = Path.Combine(scratch, "Update " + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(Path.Combine(root, "bin"));
-            File.WriteAllText(Path.Combine(root, "version.txt"), First);
-            File.WriteAllText(Path.Combine(root, "SHA256SUMS.txt"), Digest(First) + "  bin/vint.exe\n");
-            var store = new Store(root);
-            File.WriteAllText(store.Engine, First);
-            foreach (string relative in new[] { "data/0000/saves/slot", "cache/pipelines/state", "bin/scripts/nofilter.luau",
-                "bin/plugins/extension.asi", "bin/fsr/provider.dll", "logs/profiles/sample.jsonl", "vint-launcher.exe",
-                "vint.ini", "profiles.json", "bin/shader-replace/example.dxil", "bin/native/vint-native.exe",
-                "bin/native/version.txt", "bin/native/SHA256SUMS.txt", "bin/native/D3D12/D3D12Core.dll" })
+            foreach (var item in Contents(First, full: full))
             {
-                var full = Path.Combine(root, relative);
-                Directory.CreateDirectory(Path.GetDirectoryName(full));
-                File.WriteAllText(full, relative == "profiles.json" ? "{}" : "User file " + relative);
+                var path = Path.Combine(root, item.Key);
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                File.WriteAllText(path, item.Value);
+            }
+            var store = new Store(root);
+            foreach (string relative in new[] { "data/0000/saves/slot", "cache/pipelines/state", "bin/scripts/nofilter.luau",
+                "bin/plugins/extension.asi", "logs/profiles/sample.jsonl", "native-cache/store",
+                "vint.ini", "profiles.json", "bin/shader-replace/example.dxil" })
+            {
+                var file = Path.Combine(root, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(file));
+                File.WriteAllText(file, relative == "profiles.json" ? "{}" : "User file " + relative);
             }
             return store;
         }
@@ -128,7 +180,8 @@ namespace Vint.Launcher.Tests
             var snapshot = OtherFiles(store);
             try
             {
-                (await Prepare(store, http))?.Install();
+                using var update = await Prepare(store, http);
+                update?.Install();
                 throw new Exception("Unexpected update acceptance: " + message);
             }
             catch (InvalidDataException) { checks++; }
@@ -164,7 +217,6 @@ namespace Vint.Launcher.Tests
 
             var store = InstallFixture();
             Assert(RunnerUpdate.ReadVersion(store.Engine) == null, "Unstamped development runner.");
-            var snapshot = OtherFiles(store);
             var noNetwork = new FakeServer();
             using (var feed = new ReleaseFeed(noNetwork))
             {
@@ -191,32 +243,88 @@ namespace Vint.Launcher.Tests
             await Reject(store, new FakeServer { Download = "2026.12.15.11" }, "Wrong SHA-256.");
             await Reject(store, new FakeServer { Json = Metadata(notes: Sums(Second, Third)) }, "Wrong published checksum.");
             await Reject(store, new FakeServer { Data = Third }, "Wrong embedded version.");
-            var changed = await Prepare(store, new FakeServer());
-            File.WriteAllText(store.Engine, "2026.12.15.7");
-            Fails<InvalidDataException>(changed.Install, "installed file changed during download");
+            foreach (var extra in new[] { "../escape", "bin/../vint.ini", "bin/vint.exe:ads", "bin/vint.exe",
+                "bin/fsr/PROVIDER.dll", "bin/fsr/NUL.dll", "bin/fsr/unlisted.dll", "bin/scripts/nofilter.luau",
+                "data/0000/saves/slot", "profiles.json", "bin/plugins/extension.asi", "native-cache/store" })
+                await Reject(store, new FakeServer { Extra = extra }, "Unsafe or unlisted package entry.");
+            using (var changed = await Prepare(store, new FakeServer()))
+            {
+                File.WriteAllText(store.Engine, "2026.12.15.7");
+                Fails<InvalidDataException>(changed.Install, "installed file changed during download");
+            }
             Assert(File.ReadAllText(store.Engine) == "2026.12.15.7", "Concurrent changes retained.");
             await Reject(store, new FakeServer(), "Modified original runner.");
             File.WriteAllText(store.Engine, First);
+            var launcher = Path.Combine(store.Root, "vint-launcher.exe");
+            File.WriteAllText(launcher, "local");
+            await Reject(store, new FakeServer(), "Modified launcher.");
+            File.WriteAllText(launcher, "Launcher " + First);
 
-            var rollback = await Prepare(store, new FakeServer(), path =>
-                path == store.Engine && File.ReadAllText(path) == Second ? null : File.ReadAllText(path));
-            Fails<InvalidDataException>(rollback.Install, "post-replacement identity check");
-            Assert(File.ReadAllText(store.Engine) == First && OtherFiles(store).SequenceEqual(snapshot), "Failed validation restores original.");
+            var snapshot = OtherFiles(store);
+            using (var rollback = await Prepare(store, new FakeServer(), path =>
+                path == store.Engine && File.ReadAllText(path) == Second ? null : File.ReadAllText(path)))
+                Fails<InvalidDataException>(rollback.Install, "post-replacement identity check");
+            Assert(File.ReadAllText(store.Engine) == First && OtherFiles(store).SequenceEqual(snapshot),
+                "Failed validation restores launcher, runner, native files, metadata and removed shaders.");
 
             var good = new FakeServer { Redirect = Mirror(Second) };
-            var update = await Prepare(store, good);
-            Assert(good.Calls.SequenceEqual(new[] { Api + "latest", Runner(Second), Mirror(Second) }), "Approved download host.");
-            update.Install();
-            Assert(File.ReadAllText(store.Engine) == Second && OtherFiles(store).SequenceEqual(snapshot),
-                "Only bin/vint.exe changes. No staging files remain.");
-            await Reject(store, new FakeServer { Latest = Third, Installed = Metadata(First) }, "Wrong installed tag.");
-            await Reject(store, new FakeServer { Latest = Third, Installed = Metadata(notes: Sums(Second, First)) },
+            using (var update = await Prepare(store, good))
+            {
+                Assert(good.Calls.SequenceEqual(new[] { Api + "latest", PackageUrl(Second), Mirror(Second) }), "Approved download host.");
+                update.Install();
+            }
+            var expected = Contents(Second);
+            Assert(expected.All(p => File.ReadAllText(Path.Combine(store.Root, p.Key)) == p.Value) &&
+                !File.Exists(Path.Combine(store.Root, "bin/shader-replace/obsolete.dxil")) &&
+                !Directory.EnumerateDirectories(store.Root, ".vint-update-*").Any(), "All shipped files updated and staging cleared.");
+            Assert(Directory.EnumerateFiles(Path.Combine(store.Root, "backups"), "vint-launcher.exe", SearchOption.AllDirectories)
+                .Any(p => File.ReadAllText(p) == "Launcher " + First), "Launcher backup retained.");
+            foreach (var name in new[] { "data/0000/saves/slot", "native-cache/store", "cache/pipelines/state", "bin/scripts/nofilter.luau",
+                "bin/plugins/extension.asi", "vint.ini", "profiles.json", "bin/shader-replace/example.dxil" })
+                Assert(File.ReadAllText(Path.Combine(store.Root, name)) == (name == "profiles.json" ? "{}" : "User file " + name),
+                    "User data preserved " + name);
+            store.RefreshVersion();
+            Assert(store.PackageVersion == Second, "Refresh reads the new package.");
+            var partial = InstallFixture();
+            File.WriteAllText(partial.Engine, Second);
+            await Reject(partial, new FakeServer { Latest = Third, Installed = Metadata(First) }, "Wrong installed tag.");
+            await Reject(partial, new FakeServer { Latest = Third, Installed = Metadata(notes: Sums(Second, First)) },
                 "Mismatched historical digest.");
             var repeat = new FakeServer { Latest = Third, Installed = Metadata(notes: "") };
-            (await Prepare(store, repeat)).Install();
-            Assert(File.ReadAllText(store.Engine) == Third && repeat.Calls[1] == Api + "tags/v" + Second &&
-                OtherFiles(store).SequenceEqual(snapshot), "Second upgrade verifies the installed release without rewriting the manifest.");
+            using (var update = await Prepare(partial, repeat)) update.Install();
+            Assert(File.ReadAllText(partial.Engine) == Third && repeat.Calls[1] == Api + "tags/v" + Second &&
+                File.ReadAllText(Path.Combine(partial.Root, "version.txt")) == Third, "Upgrade from a runner-only installation.");
 
+            var standard = InstallFixture(false);
+            File.WriteAllText(standard.Engine, Second);
+            var small = new FakeServer();
+            using (var update = await Prepare(standard, small)) update.Install();
+            Assert(small.Calls.SequenceEqual(new[] { Api + "latest", PackageUrl(Second, false) }) &&
+                !File.Exists(Path.Combine(standard.Root, "bin/native/vint-native.exe")) &&
+                !File.Exists(Path.Combine(standard.Root, "tools/pgo-source.zip")) &&
+                File.ReadAllText(Path.Combine(standard.Root, "vint-launcher.exe")) == "Launcher " + Second,
+                "Complete a runner-only update without adding optional components.");
+
+            foreach (var mixed in new[] { First, Third })
+            {
+                var split = InstallFixture();
+                foreach (var file in Contents(Second).Where(p => !p.Key.StartsWith("bin/native/")))
+                    File.WriteAllText(Path.Combine(split.Root, file.Key), file.Value);
+                foreach (var file in Contents(mixed).Where(p => p.Key.StartsWith("bin/native/")))
+                    File.WriteAllText(Path.Combine(split.Root, file.Key), file.Value);
+                split.RefreshVersion();
+                using var update = await Prepare(split, new FakeServer());
+                if (mixed == Third) Assert(update == null, "Do not downgrade a newer native overlay.");
+                else
+                {
+                    update.Install();
+                    Assert(File.ReadAllText(Path.Combine(split.Root, "bin/native/version.txt")) == Second,
+                        "Update a stale native overlay even with an up-to-date runner.");
+                }
+            }
+            var interrupted = InstallFixture();
+            File.WriteAllText(Path.Combine(interrupted.Root, ".vint-update-pending.txt"), "Previous update");
+            await Reject(interrupted, new FakeServer(), "Preserve a recovery note after interruption.");
             var guarded = InstallFixture();
             File.WriteAllText(Path.Combine(guarded.Root, ".vint-root"), "");
             var offline = new FakeServer();

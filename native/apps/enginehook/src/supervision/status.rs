@@ -11,6 +11,18 @@ use enginehook_host::layout;
 use super::{Event, Inputs, play, precompile};
 
 const INITIAL: u64 = 190 << 30;
+const SELECTIVE: u64 = 150 << 30;
+
+// Changing policy keeps existing payloads. A partially populated Full store
+// can contain tens of GiB of CPU data that Selective would not have written.
+// Limit its credit so those bytes do not mask missing GPU and texture work.
+fn estimate(selective: bool, archives: u64, textures: u64) -> u64 {
+    if selective {
+        SELECTIVE.saturating_sub(archives.min(60 << 30)).saturating_sub(textures.min(65 << 30))
+    } else {
+        INITIAL.saturating_sub(archives).saturating_sub(textures)
+    }
+}
 
 #[derive(Debug)]
 pub(super) struct Status {
@@ -22,7 +34,7 @@ pub(super) struct Status {
 }
 
 impl Status {
-    fn of(pieces: bool, textures: bool, missing: Option<Unprepared>, stored: u64) -> Self {
+    fn of(pieces: bool, textures: bool, missing: Option<Unprepared>, archives: u64, assets: u64, selective: bool) -> Self {
         let (stage, message) = match (pieces, textures, missing) {
             (false, _, _) => ("pieces", "Archive pieces need preparation"),
             (_, false, _) => ("textures", "Textures need preparation"),
@@ -33,7 +45,8 @@ impl Status {
         let ready = pieces && textures && missing.is_none();
         // Only the conversion can know the final compressed sizes. Count
         // current-generation payloads, never unrelated files or stale stores.
-        let remaining = if pieces && textures { 0 } else { INITIAL.saturating_sub(stored) };
+        let stored = archives.saturating_add(assets);
+        let remaining = if pieces && textures { 0 } else { estimate(selective, archives, assets) };
         Self { ready, stage, message, stored, remaining }
     }
 
@@ -66,7 +79,7 @@ pub(super) fn inspect(inputs: &Inputs) -> Result<Status> {
     let missing = enginehook_adapter::device::inspect_preparation(
         &cache, &precompile::stamp(&title.sources, &title.image_hash), precompile::left_out(&settings.effects),
     ).map_err(|e| anyhow!("{e}"))?;
-    let piece_stamp = convert::current_stamp(folder, &title.image_hash).map_err(|why| anyhow!("{}", why.name()))?;
+    let piece_stamp = convert::current_stamp_for(folder, &title.image_hash, settings.compact_cache).map_err(|why| anyhow!("{}", why.name()))?;
     let texture_stamp = stamp::current_stamp(folder, &title.image_hash);
     let current = |kind, identity| enginehook_cache::current_dir(&cache, kind, &identity).map_err(|why| anyhow!("{}", why.name()));
     let archives = current(pieces::STORE_KIND, pieces::identity())?;
@@ -75,7 +88,7 @@ pub(super) fn inspect(inputs: &Inputs) -> Result<Status> {
         archives.is_some() && convert::finished(&cache, &piece_stamp),
         textures.is_some() && stamp::finished(&cache, &texture_stamp),
         missing,
-        payload(archives.as_deref()).saturating_add(payload(textures.as_deref())),
+        payload(archives.as_deref()), payload(textures.as_deref()), settings.compact_cache,
     ))
 }
 
@@ -99,15 +112,20 @@ mod tests {
 
     #[test]
     fn every_store_must_be_current() {
-        assert_eq!(Status::of(false, true, None, 0).remaining, INITIAL);
-        assert_eq!(Status::of(true, false, None, 13).remaining, INITIAL - 13);
+        assert_eq!(Status::of(false, true, None, 0, 0, false).remaining, INITIAL);
+        assert_eq!(estimate(true, 0, 0), SELECTIVE);
+        assert_eq!(estimate(true, 102 << 30, 15 << 30), 75 << 30);
+        assert_eq!(estimate(true, u64::MAX, u64::MAX), 25 << 30);
+        assert_eq!(Status::of(true, true, None, 1, 1, true).remaining, 0);
+        assert!(!Status::of(false, true, None, 102 << 30, 65 << 30, true).ready);
+        assert_eq!(Status::of(true, false, None, 13, 0, false).remaining, INITIAL - 13);
         for missing in [Unprepared::NoShaders, Unprepared::OtherDriver, Unprepared::NotWalked, Unprepared::Unmade] {
-            let status = Status::of(true, true, Some(missing), INITIAL);
+            let status = Status::of(true, true, Some(missing), INITIAL, 0, false);
             assert!(!status.ready);
             assert_eq!(status.remaining, 0);
         }
-        assert!(Status::of(true, true, None, 42).ready);
-        assert!(!Status::of(false, false, None, INITIAL).ready);
+        assert!(Status::of(true, true, None, 42, 0, false).ready);
+        assert!(!Status::of(false, false, None, INITIAL, 0, false).ready);
     }
 
     #[test]

@@ -99,15 +99,51 @@ namespace Vint.Launcher
             return files;
         }
 
-        internal Task<long> Remove(Values settings)
+        internal static bool RebuildSpace(long available, long used, long required) =>
+            used > 0 && available >= 0 && required > 0 && available >= required - used;
+
+        // The first status validates the original title, hardware and current
+        // space again. Only a second status on the empty store can authorize
+        // preparation. The player can close during either check.
+        internal static async Task<FullRendererStatus> ClearForRebuild(long expectedBytes, long required,
+            Func<Task<FullRendererStatus>> status, Func<long, Task<long>> remove, Func<bool> closing)
+        {
+            var current = await status();
+            if (current?.Type != "status" || current.UsedBytes != expectedBytes || expectedBytes <= 0)
+                throw new IOException("The converted files changed. Check setup again.");
+            if (!RebuildSpace(current.AvailableBytes, current.UsedBytes, required))
+                throw new IOException("Not enough space to rebuild. The converted files were left alone.");
+            if (closing()) return null;
+            if (await remove(expectedBytes) != expectedBytes)
+                throw new IOException("Only some converted files were removed. Check setup again.");
+            if (closing()) return null;
+            var cleared = await status();
+            if (cleared?.Type != "status" || cleared.UsedBytes != 0 || cleared.Ready || !cleared.CanPrepare ||
+                cleared.AvailableBytes < required)
+                throw new IOException("Files were cleared but preparation cannot start. " +
+                    (cleared?.Message ?? "Check setup again."));
+            return cleared;
+        }
+
+        // A rebuild is stricter than removal. Never clear a recognized store
+        // alongside something which would cause preparation to reject the folder.
+        internal Task<long> Remove(Values settings, long? expectedBytes = null)
         {
             var copy = new Values(settings);
             return Task.Run(() =>
             {
                 Runtime.CheckIdle();
                 ValidateFolders(copy, Title.Read(copy["GameDir"]));
-                var files = Stores(); // validate every path before deleting any
+                var files = Stores(preparing: expectedBytes.HasValue);
                 long bytes = files.Sum(f => f.Length);
+                if (expectedBytes.HasValue)
+                {
+                    if (bytes != expectedBytes.Value) throw new IOException("The converted files changed. Check setup again.");
+                    var available = new DriveInfo(Path.GetPathRoot(folder)).AvailableFreeSpace;
+                    var required = FullRendererStatus.InitialBytes(copy["ConversionMode"] == "Selective");
+                    if (!RebuildSpace(available, bytes, required))
+                        throw new IOException("Not enough space to rebuild. The converted files were left alone.");
+                }
                 foreach (var f in files)
                 {
                     Plain(f.FullName);

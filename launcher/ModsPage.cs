@@ -128,6 +128,7 @@ namespace Vint.Launcher
             controls.Children.Add(add);
             Row(native ? "ASI plugins" : "Luau scripts", native
                 ? "Native code that runs with your full Windows access. Only add plugins you trust. VISE starts them in this order."
+                : FullSelected ? "Enable custom VISE plugins and scripts above. Changes apply on the next Play."
                 : "VISE reloads a script when you switch or edit it, even in game.", controls);
             foreach (var mod in mods.List(native))
             {

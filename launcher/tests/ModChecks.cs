@@ -74,10 +74,14 @@ namespace Vint.Launcher.Tests
 
             shell.Navigate(Section.Mods);
             await Shot(shell, "mods-empty", 1110, 768, 1);
-            Assert(Tree(shell.ContentStack).OfType<ToggleButton>().Select(x => AutomationProperties.GetAutomationId(x)).SequenceEqual(new[] { "ModMenu", "Kerosene", "Mods" })
+            Assert(Tree(shell.ContentStack).OfType<ToggleButton>().Select(x => AutomationProperties.GetAutomationId(x)).SequenceEqual(new[] { "ModMenu", "FullRendererCustomMods", "Kerosene", "Mods" })
+                && Find<ToggleButton>(shell, "FullRendererCustomMods").IsChecked == false
                 && Find<ToggleButton>(shell, "Kerosene").IsChecked == false
-                && Find<Button>(shell, "KeroseneAdd") != null, "Kerosene starts off, and an absent VISE menu has no switch.");
+                && Find<Button>(shell, "KeroseneAdd") != null, "Custom plugins and Kerosene start off, and an absent VISE menu has no switch.");
 
+            Assert(Flip("FullRendererCustomMods") && await shell.Flush() && store.Load()["FullRendererCustomMods"] == "On"
+                && !Preferences.Export(store.Load()).ContainsKey("FullRendererCustomMods") && !Flip("FullRendererCustomMods"),
+                "Custom EngineHook plugins require a local opt-in.");
             foreach (string name in new[] { "vise-luau.asi", "vise-menu.asi", "vise-vfs.asi", "B Handling.asi" })
                 File.WriteAllBytes(Path.Combine(plugins, name), InertPlugin(1));
             File.WriteAllBytes(Path.Combine(plugins, ".disabled", "A Camera.asi"), InertPlugin(1));

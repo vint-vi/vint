@@ -208,6 +208,7 @@ dependencies = [
  "enginehook-text",
  "memchr",
  "tempfile",
+ "toml",
  "tracing",
  "walkdir",
  "windows-sys 0.101.0",

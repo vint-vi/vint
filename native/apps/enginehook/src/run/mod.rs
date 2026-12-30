@@ -77,6 +77,18 @@ pub fn run(
     execute: bool,
     flight: Option<crate::benchmark::Flight>,
 ) -> Result<()> {
+    with_vise(exe, strict, execute, flight, None)
+}
+
+// VINT, 2026-12-30. Only supervised play can opt into the bundled menus.
+#[cfg(windows)]
+pub(super) fn with_vise(
+    exe: &Path,
+    strict: bool,
+    execute: bool,
+    flight: Option<crate::benchmark::Flight>,
+    vise: Option<crate::vise::Mode>,
+) -> Result<()> {
     use std::sync::Arc;
     use enginehook_hle::{HleResolver, HostPolicy};
     use enginehook_loader::{BindReport, UnimplementedPolicy, WithTitleDlls};
@@ -358,7 +370,7 @@ pub fn run(
         if flight.is_some() {
             crate::benchmark::lift_frame_limits();
         }
-        if let Err(refusal) = enginehook_adapter::boot::install(image.base(), &observed, &cache) {
+        if let Err(refusal) = enginehook_adapter::boot::install(image.base(), &observed, &cache, vise.is_some()) {
             enginehook_contract::refusal::stop("boot/install", refusal);
         }
         title_controls();
@@ -375,7 +387,12 @@ pub fn run(
     if let Some(bench) = bench {
         bench.hand_over(image.base(), image.info().size_of_image);
     }
-    let main = unsafe { Arc::new(image).spawn_main(dlls)? };
+    // The guard joins VISE on every exit, before releasing the mapped image.
+    let image = Arc::new(image);
+    let _menus = vise.map(|mode| {
+        crate::vise::start(&cfg.data_dir, mode, &observed.blake3, image.base(), image.info().size_of_image as usize)
+    }).transpose()?;
+    let main = unsafe { Arc::clone(&image).spawn_main(dlls)? };
     let code = main
         .join()
         .map_err(|_| anyhow::anyhow!("title main thread panicked"))??;

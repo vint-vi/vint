@@ -85,7 +85,7 @@ pub fn install_memory(image_base: usize, observed: &ImageIdentity) -> Result<(),
 
 /// Installs every other seam, after [`install_memory`]. `image_base` is the mapped title image; `observed`
 /// its measured identity; `cache` the host's cache folder for this title.
-pub fn install(image_base: usize, observed: &ImageIdentity, cache: &std::path::Path) -> Result<(), Refusal> {
+pub fn install(image_base: usize, observed: &ImageIdentity, cache: &std::path::Path, vise: bool) -> Result<(), Refusal> {
     CACHE_ROOT.set(cache.to_owned()).map_err(|_| Refusal::new("boot-installed-twice"))?;
     IMAGE_BLAKE3.set(observed.blake3.clone()).map_err(|_| Refusal::new("boot-installed-twice"))?;
     // The settings file was read by the host before this point (defaults
@@ -237,7 +237,11 @@ pub fn install(image_base: usize, observed: &ImageIdentity, cache: &std::path::P
     crate::texture_detail::install(image_base, observed)?;
     crate::profile_override::install(image_base, observed)?;
     crate::title_controls::install(image_base, observed)?;
-    crate::title_graphics_tab::install(image_base, observed)?;
+    // VINT, 2026-12-30. VISE checks the original settings row visibility
+    // function. It and the native Graphics tab cannot both own this entry.
+    if !vise {
+        crate::title_graphics_tab::install(image_base, observed)?;
+    }
     crate::prompt_icons::install(image_base, observed)?;
     // The key of the title's own first person view; its setting is read live.
     crate::first_person::install(image_base, observed)?;

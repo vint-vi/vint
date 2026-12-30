@@ -1,6 +1,9 @@
+// VINT, 2026-12-30. Bind the optional VISE integration to the reviewed site tables.
 mod build_runtime;
+mod build_vise;
 
 fn main() {
+    build_vise::generate();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build_runtime.rs");
     println!("cargo:rustc-env=ENGINEHOOK_COMMIT={}", commit());

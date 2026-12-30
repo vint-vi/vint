@@ -38,6 +38,10 @@ tracing.workspace = true
 clap.workspace = true
 walkdir.workspace = true
 
+[build-dependencies]
+blake3.workspace = true
+toml.workspace = true
+
 [dev-dependencies]
 # The software device of the tests, and the barrier in front of the card.
 enginehook-contract = { workspace = true, features = ["test-card"] }

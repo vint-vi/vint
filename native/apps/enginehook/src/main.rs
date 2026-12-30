@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Keep VISE separate from data mods and benchmarks.
 // Text to the console goes through the privacy filter.
 #[allow(unused_imports)]
 #[macro_use(print, println, eprint, eprintln)]
@@ -49,6 +50,8 @@ mod texture_catalog;
 // VINT, 2026-12-30. Machine-readable status and supervision for the desktop launcher.
 #[cfg(windows)]
 mod supervision;
+#[cfg(windows)]
+mod vise;
 mod run;
 mod saves;
 mod shader;
@@ -410,10 +413,12 @@ fn run_command() -> Result<()> {
         launcher::controls_from_file(&config);
         init_logging();
         say_data_folder(&config);
-        mods::at_start(&config.data_dir, options.no_mods);
+        let vise = options.vint_vise;
+        anyhow::ensure!(vise.is_none() || options.launcher.vint_launcher, "VISE requires the VINT launcher");
+        mods::at_start(&config.data_dir, options.no_mods || vise.is_some());
         play::minimise_console(own_console);
         enginehook_hle::runtime::set_title_args(options.title_args.clone());
-        return run::run(&ready.exe, false, true, None)
+        return run::with_vise(&ready.exe, false, true, None, vise)
             .inspect_err(|e| enginehook_contract::sink::urgent(&format!("Error: {e:#}\n")));
     }
     #[cfg(windows)]

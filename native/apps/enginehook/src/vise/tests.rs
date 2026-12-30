@@ -1,0 +1,117 @@
+// VINT, 2026-12-30. No game, input hooks or GPU needed.
+use super::*;
+use clap::Parser;
+
+#[test]
+fn pinned_sites_are_still_the_reviewed_layout() {
+    assert_eq!(SITE_HASH, REVIEWED);
+    assert_eq!(SITES.len(), 1060);
+    assert!(SITES.iter().any(|&(at, _, tab)| at == SETTINGS && tab));
+    check_sites().unwrap();
+}
+
+#[test]
+fn bundled_selections_exclude_arbitrary_files() {
+    for (mode, menu, kerosene) in [
+        (Mode::Both, true, true),
+        (Mode::Kerosene, false, true),
+        (Mode::Menu, true, false),
+    ] {
+        let files = mode.files();
+        assert_eq!(files.contains(&MENU), menu);
+        assert_eq!(files.contains(&KEROSENE), kerosene);
+        assert!(files.contains(&CORE[0]));
+    }
+    for name in [
+        "plugins/untrusted.asi",
+        "plugins/Kerosene/a.dll",
+        "profiles/extra.json",
+        "mods/new.exe",
+        "games/another.luau",
+    ] {
+        assert!(!allowed_data(name));
+    }
+    assert!(allowed_data("plugins/Kerosene/settings.ini"));
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("vise.ini");
+    fs::write(&file, INI).unwrap();
+    let hash = blake3::hash(INI).to_hex();
+    let lock = pinned(&file, &hash).unwrap();
+    assert!(fs::write(&file, b"changed").is_err());
+    drop(lock);
+    fs::write(&file, b"changed").unwrap();
+    assert!(pinned(&file, &hash).is_err());
+}
+
+#[test]
+fn both_plugins_must_match_the_active_image() {
+    let mut state = Status {
+        state: 1,
+        ..Default::default()
+    };
+    assert!(!state.accepted(1, Mode::Both).unwrap());
+    state.state = 2;
+    state.base = 1;
+    state.loaded = 1;
+    assert!(state.accepted(1, Mode::Menu).unwrap());
+    assert!(state.accepted(1, Mode::Both).is_err());
+    state.loaded = 2;
+    assert!(state.accepted(1, Mode::Both).unwrap());
+    assert!(state.accepted(2, Mode::Both).is_err());
+    state.failed = 1;
+    assert!(state.accepted(1, Mode::Both).is_err());
+    state.state = 3;
+    assert!(state.accepted(1, Mode::Menu).is_err());
+}
+
+#[test]
+fn only_play_accepts_reviewed_menu_modes() {
+    let read = |args: &[&str]| {
+        crate::Cli::try_parse_from(["vint-native"].into_iter().chain(args.iter().copied()))
+    };
+    for mode in [Mode::Menu, Mode::Kerosene, Mode::Both] {
+        let crate::Command::Play(play) =
+            read(&["play", "--progress-json", "--vint-vise", mode.key()])
+                .unwrap()
+                .command
+        else {
+            panic!()
+        };
+        assert_eq!(play.vint_vise, Some(mode));
+    }
+    assert!(read(&["play", "--vint-vise", "unreviewed"]).is_err());
+    assert!(read(&["play", "--no-mods", "--vint-vise", "menu"]).is_err());
+    assert!(read(&["prewarm", "game.exe", "--vint-vise", "menu"]).is_err());
+    let crate::Command::Play(play) = read(&["play", "--", "--vint-vise", "both"])
+        .unwrap()
+        .command
+    else {
+        panic!()
+    };
+    assert!(play.vint_vise.is_none());
+}
+
+// Run after tools/test-vise.ps1 with the three isolated launcher trees.
+// Resolving the actual DLL's exports needs no mapped game or guest code.
+#[test]
+#[ignore = "needs the desktop launcher's isolated VISE fixtures"]
+fn staged_core_matches_the_launcher_and_exports_the_host_abi() {
+    let dir = PathBuf::from(
+        std::env::var_os("ENGINEHOOK_HOME").expect("set ENGINEHOOK_HOME to native-data"),
+    );
+    for mode in [Mode::Menu, Mode::Kerosene, Mode::Both] {
+        validate(&dir, mode).unwrap();
+    }
+    let bundle = validate(&dir, Mode::Both).unwrap();
+    let core = Core::open(&bundle).unwrap();
+    let mut status = Status {
+        size: size_of::<Status>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: query just the public status prefix of the pinned, idle DLL.
+    assert_eq!(unsafe { (core.status)(&mut status) }, 1);
+    assert_eq!(
+        (status.state, status.loaded, status.failed, status.base),
+        (0, 0, 0, 0)
+    );
+}

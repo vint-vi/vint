@@ -30,17 +30,17 @@ pub(crate) fn run(command: &Command) -> Option<Result<()>> {
     match command {
         Command::Status { exe, progress_json } => Some(status::show(exe, *progress_json)),
         Command::Play(options) if options.launcher.progress_json => {
-            Some(supervise(Kind::Play, options.exe.as_deref(), &options.title_args, options.no_mods))
+            Some(supervise(Kind::Play, options.exe.as_deref(), &options.title_args, options.no_mods, options.vint_vise))
         }
         Command::Benchmark(options) if options.launcher.progress_json => {
-            Some(supervise(Kind::Benchmark, options.exe.as_deref(), &[], true))
+            Some(supervise(Kind::Benchmark, options.exe.as_deref(), &[], true, None))
         }
         Command::Prewarm { launcher, exe, limit, dry_run, for_game, fresh_driver_cache } if launcher.progress_json => {
             if limit.is_some() || *dry_run || *for_game {
                 return Some(Err(anyhow::anyhow!("--progress-json requires a full preparation")));
             }
             let kind = if *fresh_driver_cache { Kind::Clean } else { Kind::Prepare };
-            Some(supervise(kind, Some(exe), &[], false))
+            Some(supervise(kind, Some(exe), &[], false, None))
         }
         _ => None,
     }
@@ -83,7 +83,7 @@ impl Inputs {
     }
 }
 
-fn supervise(kind: Kind, given: Option<&Path>, title_args: &[String], no_mods: bool) -> Result<()> {
+fn supervise(kind: Kind, given: Option<&Path>, title_args: &[String], no_mods: bool, vise: Option<crate::vise::Mode>) -> Result<()> {
     let inputs = Inputs::checked(given)?;
     let data = &inputs.config.data_dir;
     let logs = if kind == Kind::Benchmark { benchmark::Folders::of(data).logs() } else { data.join(layout::LOGS) };
@@ -91,7 +91,10 @@ fn supervise(kind: Kind, given: Option<&Path>, title_args: &[String], no_mods: b
     match kind {
         Kind::Play => {
             command.arg("play").arg(&inputs.exe).arg("--vint-launcher");
-            if no_mods {
+            if let Some(mode) = vise {
+                crate::vise::validate(data, mode)?;
+                command.arg("--vint-vise").arg(mode.key());
+            } else if no_mods {
                 command.arg("--no-mods");
             }
         }

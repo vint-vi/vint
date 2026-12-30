@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Keep VISE separate from data mods and benchmarks.
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -14,6 +15,10 @@ pub(crate) struct Play {
     /// Starts this once with every mod off; the mods folder is not changed.
     #[arg(long)]
     pub(crate) no_mods: bool,
+    #[cfg(windows)]
+    /// Only the VINT desktop launcher supplies a reviewed plugin selection.
+    #[arg(long, hide = true, value_enum, conflicts_with = "no_mods")]
+    pub(crate) vint_vise: Option<crate::vise::Mode>,
     /// The title's own arguments, after `--`.
     #[arg(last = true)]
     pub(crate) title_args: Vec<String>,

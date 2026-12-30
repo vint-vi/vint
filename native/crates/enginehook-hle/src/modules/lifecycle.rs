@@ -15,6 +15,24 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture
 use windows_sys::Win32::UI::WindowsAndMessaging::{self as wm, HMENU};
 use windows_sys::core::{PCSTR, PCWSTR, w};
 
+// VINT, 2026-12-30. The bundled Kerosene menu owns F7 for this play session.
+static KEROSENE: AtomicBool = AtomicBool::new(false);
+
+pub fn reserve_kerosene_key() {
+    KEROSENE.store(true, Ordering::Release);
+}
+
+fn camera_key(mouse: bool, menu: bool) -> bool {
+    mouse && !menu
+}
+
+#[test]
+fn kerosene_excludes_camera_key() {
+    assert!(camera_key(true, false));
+    assert!(!camera_key(true, true));
+    assert!(!camera_key(false, false));
+}
+
 use crate::{HleModule, hle_export};
 use enginehook_contract::picture::picture;
 
@@ -756,7 +774,7 @@ extern "system" fn window_proc(
             }
         }
         wm::WM_KEYDOWN if (lparam & (1 << 30)) == 0 && !menu_open => match wparam as u32 {
-            0x76 if super::gameinput::native_mouse_enabled() => {
+            0x76 if camera_key(super::gameinput::native_mouse_enabled(), KEROSENE.load(Ordering::Acquire)) => {
                 crate::mousehook::next_vehicle_auto_center();
                 return 0;
             }

@@ -86,10 +86,9 @@ static HUD_ROWS: LazyLock<Vec<HudRow>> = LazyLock::new(|| {
 });
 
 /// The F9 panel's states in the order the HUD tab offers them (`perf::state`'s numbers) and their names' keys.
-const HUD_MODES: [(u32, &str); 4] = [
+const HUD_MODES: [(u32, &str); 3] = [
     (1, "menu.hud.mode.compact"),
     (2, "menu.hud.mode.full"),
-    (3, "menu.hud.mode.fps"),
     (0, "menu.hud.mode.hidden"),
 ];
 

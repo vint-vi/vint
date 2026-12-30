@@ -246,3 +246,50 @@ fn a_full_cache_keeps_hits_until_a_new_mask_needs_space() {
     assert_eq!(cache.glyphs.len(), 1);
     assert_eq!(cache.bytes, cache.glyphs[&next].mask.len());
 }
+
+// VINT, 2026-12-30. Baseline-positioned native text uses the same glyphs as the grid.
+#[test]
+fn raster_for_the_native_cache_preserves_weights_figures_and_fallback() {
+    for (c, bold, display) in [
+        ('1', false, false),
+        ('1', true, false),
+        ('A', true, false),
+        ('V', false, true),
+    ] {
+        let g = rasterize(c, 19, bold, display).unwrap();
+        let grid = Glyph::new(Key {
+            display,
+            c,
+            eighths: 19 * 8,
+            bold,
+            wide: false,
+            traditional: false,
+        });
+        assert_eq!(g.origin, [grid.x, grid.y]);
+        assert_eq!((g.width, g.advance), (grid.width, grid.advance));
+        assert_eq!(g.mask, grid.mask);
+    }
+    assert!(rasterize('A', 0, true, false).is_none());
+    assert!(rasterize('\u{10ffff}', 19, false, false).is_none());
+}
+
+#[test]
+fn gauges_are_bounded_and_keep_an_open_base() {
+    let pixels = |f: f32| {
+        let mut result = Vec::new();
+        super::gauge(30, f, |x, y, on, a| {
+            assert!(x < 30 && y < 30);
+            assert!(y < 26 || !(12..=17).contains(&x));
+            if a > 0 {
+                result.push(on);
+            }
+        });
+        result
+    };
+    let half = pixels(0.5);
+    assert!(!half.is_empty());
+    assert_eq!(half.iter().filter(|&&on| on).count() * 2, half.len());
+    assert!(pixels(-1.).iter().all(|&on| !on));
+    assert!(pixels(1.5).iter().all(|&on| on));
+    assert!(pixels(f32::NAN).is_empty());
+}

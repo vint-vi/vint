@@ -10,7 +10,7 @@ use std::sync::{
 pub(super) fn enabled() -> bool {
     static ON: LazyLock<bool> =
         LazyLock::new(|| std::env::var("VINT_NATIVE_PANEL_UPLOAD").as_deref() == Ok("1"));
-    *ON
+    cfg!(test) && *ON
 }
 
 pub(super) fn eligible(place: Place, surface: Surface, masked: bool) -> bool {
@@ -85,7 +85,7 @@ fn native_panel_upload_is_limited_to_masked_expanded_hud_with_room() {
     }
     for surface in [
         Surface::Hud(1),
-        Surface::Hud(3),
+        Surface::Picture(false),
         Surface::Panel,
         Surface::Picture(true),
         Surface::Settings(0, false),

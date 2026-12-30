@@ -67,10 +67,16 @@ impl Canvas {
     ) {
         let bounds = self.bounds(rect);
         let pixels = &mut self.pixels;
-        self.grid
-            .label(text, bounds, size * self.scale * 0.85, align, display, |at, a| {
+        self.grid.label(
+            text,
+            bounds,
+            size * self.scale * 0.85,
+            align,
+            display,
+            |at, a| {
                 pixels[at] = mix(pixels[at], ink, a as f32 / 255.);
-            });
+            },
+        );
     }
 
     fn band(&mut self, rect: [u32; 4], tab: bool, selected: bool) {
@@ -303,13 +309,7 @@ pub(super) fn full(panel: &Panel, page: usize, sony: bool, width: u32, height: u
 
 pub(super) fn small(panel: &Panel, look: Look, surface: Surface) -> Picture {
     let mut pic = raster_panel(panel, look, surface);
-    if look.bare {
-        pic.coverage = pic
-            .pixels
-            .iter()
-            .map(|p| if *p == [0; 3] { 0 } else { 255 })
-            .collect();
-    } else if matches!(surface, Surface::Notice | Surface::Picture(true)) {
+    if matches!(surface, Surface::Notice | Surface::Picture(true)) {
         let stripe = look.px(4).max(1).min(pic.width);
         for y in 0..pic.height {
             let first = (y * pic.width) as usize;
@@ -368,7 +368,7 @@ mod tests {
     }
 
     #[test]
-    fn panel_backing_is_shared_but_bare_fps_is_clear() {
+    fn panel_backing_is_shared_across_both_hud_modes() {
         let panel = Panel {
             columns: 20,
             rows: vec![Row {
@@ -394,15 +394,5 @@ mod tests {
                 *composite::OPACITY
             );
         }
-        let bare = small(
-            &panel,
-            Look {
-                bare: true,
-                ..Look::corner(1.)
-            },
-            Surface::Hud(3),
-        );
-        assert_eq!(bare.coverage[10], 0);
-        assert!(bare.coverage.contains(&255));
     }
 }

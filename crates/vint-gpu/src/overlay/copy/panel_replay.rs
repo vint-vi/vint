@@ -74,7 +74,6 @@ fn panel(h: &Host, place: Place, w: u32, height: u32, inset: u32, colour: u32) {
         buffer: Some((buffer, dims)),
         number,
         inset,
-        runs: Vec::new(),
     });
 }
 

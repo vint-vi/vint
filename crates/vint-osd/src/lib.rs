@@ -182,6 +182,45 @@ struct Glyph {
     mask: Vec<u8>,
 }
 
+// VINT, 2026-12-30. The native overlay owns its own glyph cache and language fallback.
+/// One embedded glyph. The mask holds row-major, single-channel coverage from 0 to 255.
+/// The origin is relative to the pen and baseline, in pixels, with y increasing down.
+pub struct Raster {
+    pub origin: [i32; 2],
+    pub width: usize,
+    pub mask: Vec<u8>,
+    pub advance: f32,
+}
+
+/// Rasterize at an integer em size for a caller that places text by the baseline.
+/// A missing letter returns None so the host can select a localised fallback face.
+pub fn rasterize(c: char, em: u16, bold: bool, display: bool) -> Option<Raster> {
+    let font = if display {
+        display_face()
+    } else if c.is_ascii_digit() {
+        figures(bold)
+    } else {
+        face(bold)
+    };
+    if em == 0 || !font.has_glyph(c) {
+        return None;
+    }
+    let g = Glyph::new(Key {
+        display,
+        c,
+        eighths: em.checked_mul(8)?,
+        bold,
+        wide: false,
+        traditional: false,
+    });
+    Some(Raster {
+        origin: [g.x, g.y],
+        width: g.width,
+        mask: g.mask,
+        advance: g.advance,
+    })
+}
+
 impl Glyph {
     fn new(key: Key) -> Glyph {
         let font = if key.display {
@@ -420,5 +459,40 @@ impl Grid {
                 ((u16::from(bg[i]) * (255 - a) + u16::from(colour[i]) * a + 127) / 255) as u8
             });
         });
+    }
+}
+
+/// Antialiased 270-degree utilisation dial. Calls `paint` with local pixel
+/// coordinates, whether the lit arc covers the pixel, and opacity. Both
+/// renderers keep their own colour space and backing composition.
+pub fn gauge(diameter: u32, fraction: f32, mut paint: impl FnMut(u32, u32, bool, u8)) {
+    use std::f32::consts::{FRAC_PI_4, TAU};
+    if !fraction.is_finite() || diameter < 4 {
+        return;
+    }
+    let centre = diameter as f32 * 0.5;
+    let weight = (diameter as f32 * 0.135).max(1.);
+    let radius = centre - weight * 0.5 - 0.5;
+    let sweep = TAU * 0.75;
+    let end = fraction.clamp(0., 1.) * sweep;
+    for y in 0..diameter {
+        for x in 0..diameter {
+            let dx = x as f32 + 0.5 - centre;
+            let dy = y as f32 + 0.5 - centre;
+            let edge = ((dx * dx + dy * dy).sqrt() - radius).abs();
+            let alpha = (weight * 0.5 + 0.5 - edge).clamp(0., 1.);
+            if alpha > 0. {
+                // Start at 7:30 and advance clockwise to 4:30.
+                let angle = (dy.atan2(dx) - 3. * FRAC_PI_4).rem_euclid(TAU);
+                if angle <= sweep {
+                    paint(
+                        x,
+                        y,
+                        angle < end || end == sweep,
+                        (alpha * 255.).round() as u8,
+                    );
+                }
+            }
+        }
     }
 }

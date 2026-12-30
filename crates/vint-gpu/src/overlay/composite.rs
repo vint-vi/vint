@@ -14,7 +14,7 @@ use windows::{
 pub(super) fn source_enabled() -> bool {
     static ENABLED: LazyLock<bool> =
         LazyLock::new(|| std::env::var("VINT_NATIVE_PANEL_SOURCE").as_deref() == Ok("1"));
-    *ENABLED
+    cfg!(test) && *ENABLED
 }
 
 // Only the 4K SDR whole-copy path. Raw copies within this RGBA8 family

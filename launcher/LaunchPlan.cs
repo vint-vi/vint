@@ -120,6 +120,7 @@ namespace Vint.Launcher
                     e["VINT_" + name.Groups[1].Value.ToUpperInvariant() + "_" + name.Groups[2].Value.ToUpperInvariant()] = "1";
             }
             if (On("RuntimeV1")) e["VINT_RUNTIME_V1"] = "1";
+            if (On("TreeEdges")) e["VINT_TREE_EDGES"] = "1";
             if (On("NativeBind")) e["VINT_NATIVE_BIND"] = "1";
             if (On("NativeDepthTiles")) e["VINT_NATIVE_DEPTH_TILES"] = "1";
             if (On("NativeLighting")) e["VINT_NATIVE_LIGHTING"] = "1";

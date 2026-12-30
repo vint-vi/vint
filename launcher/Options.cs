@@ -257,6 +257,8 @@ namespace Vint.Launcher
 
             group = "Frame pacing";
             Add("FgReserve", "FSR pacing reserve", "Hold early frames for up to 4 ms to reduce jitter. May add input delay. Requires an FPS cap, Smooth pacing and FSR 2x on the AMD swap chain. Switch live in F10.");
+            group = "Foliage";
+            Add("TreeEdges", "Distant tree outline fix", "May remove the blocky outline around distant trees on AMD cards. Not proven in the game yet, and its effect on speed has not been measured. The affected shaders compile again after a change.");
             group = "Hybrid native renderer";
             Add("NativeBind", "Native compute bindings", "Prepare reusable binding layouts for compute shaders. Unsupported shaders use the standard binding path.");
             Add("NativeDepthTiles", "Native depth tiles", "Use a native shader for 4K alpha-transmission depth reduction. Unsupported shaders or dispatches use the standard path.");

@@ -14,6 +14,10 @@ use std::sync::LazyLock;
 mod tests;
 #[path = "hustler_light.rs"]
 mod young_light;
+// Not from Hustler-AMD: here because this file, unlike by_hash.rs, is outside the translator's
+// identity, so a new switch leaves every other program's cached translation valid.
+#[path = "tree_edges.rs"]
+mod tree_edges;
 
 type Key = (usize, u64);
 const PROBES: Key = (7808, 0xe36f_ad00_adf6_e332); // 34fb51b8a0312e82
@@ -73,7 +77,11 @@ pub(super) fn rules(len: usize, fnv: u64) -> impl Iterator<Item = &'static Code>
             native_masks: on("VINT_NATIVE_MASKS"),
         }
     });
-    selected((len, fnv), *SETTINGS)
+    selected((len, fnv), *SETTINGS).chain(
+        tree_edges::rules()
+            .iter()
+            .filter(move |r| (r.len, r.fnv) == (len, fnv)),
+    )
 }
 
 fn selected(key: Key, settings: Settings) -> impl Iterator<Item = &'static Code> {

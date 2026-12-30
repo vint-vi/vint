@@ -20,26 +20,25 @@
 
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-/// Initial panel state plus F9 presses. [`UNREAD`] until the
-/// environment was read.
-static TOGGLES: AtomicU32 = AtomicU32::new(UNREAD);
+/// Current F9 mode, or UNREAD before the initial environment check.
+static MODE: AtomicU32 = AtomicU32::new(UNREAD);
 const UNREAD: u32 = u32::MAX;
 
-/// [`TOGGLES`], read from the environment the first time.
-fn toggles() -> u32 {
-    let t = TOGGLES.load(Ordering::Acquire);
+/// [`MODE`], read from the environment the first time.
+fn mode() -> u32 {
+    let t = MODE.load(Ordering::Acquire);
     if t != UNREAD {
         return t;
     }
     let initial = initial_state(std::env::var("VINT_PERF_OVERLAY").ok().as_deref());
-    if TOGGLES
+    if MODE
         .compare_exchange(UNREAD, initial, Ordering::AcqRel, Ordering::Acquire)
         .is_ok()
         && initial == 2
     {
         tracing::info!("F9 performance panel initial state 2 (expanded)");
     }
-    TOGGLES.load(Ordering::Acquire)
+    MODE.load(Ordering::Acquire)
 }
 
 fn initial_state(value: Option<&str>) -> u32 {
@@ -62,55 +61,47 @@ fn expanded_start_is_the_second_f9_state() {
     assert_eq!(initial_state(Some(" 2 ")), 2);
 }
 
-/// The panel's states, [`TOGGLES`] modulo this: 0 hidden, 1 compact, 2 full.
+/// 0 hidden, 1 compact, 2 expanded.
 const STATES: u32 = 3;
 
-/// F9: the compact panel, then the full one, then nothing, and around again.
-/// `TOGGLES` counts the presses (the panel's state is its count modulo `STATES`; a sampler is made again at each
-/// change of count).
 pub fn toggle() {
-    toggles();
-    // Under the sampler's lock, so that a panel being made as it is hidden
-    // is not shown after.
-    let _sampler = sampler::lock();
-    if TOGGLES
-        .fetch_add(1, Ordering::AcqRel)
-        .wrapping_add(1)
-        .is_multiple_of(STATES)
-    {
+    change_mode(|current| (current + 1) % STATES);
+}
+
+// Synchronize with the producer. Switching between visible modes keeps the
+// same history. Only hiding the panel creates a gap in the sampling clock.
+fn change_mode(next: impl FnOnce(u32) -> u32) {
+    let mut sampler = sampler::lock();
+    let current = mode();
+    let next = next(current);
+    if next == current {
+        return;
+    }
+    MODE.store(next, Ordering::Release);
+    if next == 0 {
+        *sampler = None;
         super::hide_corner();
     }
 }
 
 /// The panel shows its compact form: frame rate, lows, stutters, CPU, GPU with its temperature, memory, errors.
 fn compact() -> bool {
-    TOGGLES.load(Ordering::Acquire) % STATES == 1
+    mode() == 1
 }
 
 /// The panel shows with its CPU figures (compact or full): the thread sampler runs while this holds.
 fn with_cpu() -> bool {
-    matches!(toggles() % STATES, 1 | 2) && on(CPU)
+    mode() != 0 && on(CPU)
 }
 
 /// What the panel shows now: 0 hidden, 1 compact, 2 full (the F10 menu's HUD tab).
 pub fn state() -> u32 {
-    toggles() % STATES
+    mode()
 }
 
-/// Puts the panel in state `n` ([`state`]'s numbers), as that many presses of F9 would.
+/// Treat a saved legacy counter selection as compact.
 pub fn set_state(n: u32) {
-    toggles();
-    let _sampler = sampler::lock();
-    let t = TOGGLES.load(Ordering::Acquire);
-    let n = if n == 3 { 1 } else { n };
-    let presses = (n % STATES + STATES - t % STATES) % STATES;
-    if presses == 0 {
-        return;
-    }
-    TOGGLES.fetch_add(presses, Ordering::AcqRel);
-    if n.is_multiple_of(STATES) {
-        super::hide_corner();
-    }
+    change_mode(|_| if n == 3 { 1 } else { n % STATES });
 }
 
 /// The parts of the panel the F10 menu's HUD tab turns on and off, each a bit of [`items`].
@@ -253,7 +244,7 @@ mod sampler {
     use std::time::{Duration, Instant};
 
     use super::super::{Band, Panel, Row, Span, Tone};
-    use super::{BUSY, COPIED, Ordering, PRESENTS, STATES, TOGGLES, toggles};
+    use super::{BUSY, COPIED, MODE, Ordering, PRESENTS, mode};
     use super::{
         CPU, ERRORS, FPS, FRAME_GEN, FRAME_GRAPH, GPU, GPU_TEMP, LOWS, PIPELINES, POOLS, RAM,
         RENDER, STUTTER, SYSTEM,
@@ -279,8 +270,8 @@ mod sampler {
 
     /// What the panel is made from, kept while it shows.
     pub(super) struct Sampler {
-        /// The [`TOGGLES`] it was started at: shown again, it starts anew.
-        toggles: u32,
+        /// Last visible layout. A mode change repaints on the next frame.
+        layout: u32,
         last: Instant,
         /// The last frames' times, milliseconds, oldest first.
         times: VecDeque<f32>,
@@ -302,52 +293,83 @@ mod sampler {
     /// One of the title's frames reached the host's present (on either
     /// path).
     pub(crate) fn frame() {
-        if toggles().is_multiple_of(STATES) {
+        if mode() == 0 {
             return;
         }
         let mut held = lock();
-        let t = TOGGLES.load(Ordering::Acquire);
-        if t.is_multiple_of(STATES) {
+        let layout = MODE.load(Ordering::Acquire);
+        if layout == 0 {
             return;
         }
         let now = Instant::now();
-        if held.as_ref().is_none_or(|s| s.toggles != t) {
-            *held = Some(Sampler {
-                toggles: t,
+        let s = held.get_or_insert_with(|| Sampler::new(now, layout));
+        if s.sample(now, layout) {
+            super::super::show_in_corner(s.panel());
+        }
+    }
+
+    impl Sampler {
+        fn new(now: Instant, layout: u32) -> Self {
+            Self {
+                layout,
                 last: now,
                 times: VecDeque::with_capacity(GRAPH + 1),
                 minute: VecDeque::new(),
                 minute_ms: 0.0,
                 refreshed: None,
                 presents: VecDeque::with_capacity(PRESENT_SAMPLES + 1),
-            });
-        }
-        let s = held.as_mut().expect("made above");
-        if s.refreshed.is_some() {
-            let ms = now.duration_since(s.last).as_secs_f32() * 1000.0;
-            s.times.push_back(ms);
-            if s.times.len() > GRAPH {
-                s.times.pop_front();
-            }
-            s.minute.push_back(ms);
-            s.minute_ms += ms;
-            while s.minute.len() > 1 && s.minute_ms - s.minute[0] >= LOWS_OVER_MS {
-                s.minute_ms -= s.minute.pop_front().unwrap_or(0.0);
             }
         }
-        s.last = now;
-        if s.refreshed
-            .is_some_and(|at| now.duration_since(at) < REFRESH)
-        {
-            return;
+
+        fn sample(&mut self, now: Instant, layout: u32) -> bool {
+            let changed = self.layout != layout;
+            self.layout = layout;
+            if self.refreshed.is_some() {
+                let ms = now.duration_since(self.last).as_secs_f32() * 1000.0;
+                self.times.push_back(ms);
+                if self.times.len() > GRAPH {
+                    self.times.pop_front();
+                }
+                self.minute.push_back(ms);
+                self.minute_ms += ms;
+                while self.minute.len() > 1 && self.minute_ms - self.minute[0] >= LOWS_OVER_MS {
+                    self.minute_ms -= self.minute.pop_front().unwrap_or(0.0);
+                }
+            }
+            self.last = now;
+            if self
+                .refreshed
+                .is_some_and(|at| now.duration_since(at) < REFRESH)
+            {
+                return changed;
+            }
+            self.refreshed = Some(now);
+            self.presents
+                .push_back((now, PRESENTS.load(Ordering::Relaxed)));
+            if self.presents.len() > PRESENT_SAMPLES {
+                self.presents.pop_front();
+            }
+            true
         }
-        s.refreshed = Some(now);
-        s.presents
-            .push_back((now, PRESENTS.load(Ordering::Relaxed)));
-        if s.presents.len() > PRESENT_SAMPLES {
-            s.presents.pop_front();
+    }
+
+    #[test]
+    fn expanding_repaints_without_restarting_the_rate_window_or_lows() {
+        let start = Instant::now();
+        let mut s = Sampler::new(start, 1);
+        assert!(s.sample(start, 1));
+        for i in 1..=120 {
+            s.sample(start + Duration::from_millis(10 * i), 1);
         }
-        super::super::show_in_corner(s.panel());
+        let presents = s.presents.clone();
+        assert!(s.sample(start + Duration::from_millis(1210), 2));
+        assert_eq!(s.minute.len(), 121);
+        assert_eq!(s.times.len(), 121);
+        assert_eq!(s.stutters(), Some((0, 0.)));
+        assert_eq!(s.presents, presents);
+        assert!(!s.sample(start + Duration::from_millis(1220), 2));
+        assert!(s.sample(start + Duration::from_millis(1230), 1));
+        assert_eq!(s.minute.len(), 123);
     }
 
     fn span(column: u16, text: impl Into<String>, tone: Tone) -> Span {
@@ -527,7 +549,7 @@ mod sampler {
             need = need.max(left + gap + right);
         }
         let need = need.min(COLUMNS);
-        let key = super::items() | (TOGGLES.load(Ordering::Acquire) % STATES) << 24;
+        let key = super::items() | mode() << 24;
         let columns = {
             let mut widest = WIDEST.lock().unwrap_or_else(|e| e.into_inner());
             if widest.0 == key {

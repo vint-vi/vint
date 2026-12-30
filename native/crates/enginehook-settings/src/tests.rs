@@ -1195,3 +1195,22 @@ fn the_texture_detail_is_the_titles_own_by_default_and_changes_at_once() {
     settings.reset_graphics();
     assert_eq!(settings, Settings::default());
 }
+
+#[test]
+fn launcher_pacing_and_masks_survive_f10_saves_and_reject_typos() {
+    use crate::model::{FramePacing, FsrMasks};
+    let old = file::parse("fps_cap = 59.94\n").unwrap();
+    assert_eq!(old.frame_pacing, FramePacing::EngineHook);
+    assert_eq!(old.fsr_masks, FsrMasks::Off);
+    for pacing in FramePacing::ALL {
+        for masks in FsrMasks::ALL {
+            let text = format!("frame_pacing = {}\nfsr_masks = {}\nfps_cap = 59.94", pacing.key(), masks.key());
+            let settings = file::parse(&text).unwrap();
+            assert_eq!((settings.frame_pacing, settings.fsr_masks, settings.fps_cap), (pacing, masks, old.fps_cap));
+            assert_eq!(file::parse(&file::render(&settings)).unwrap(), settings);
+        }
+    }
+    for bad in ["frame_pacing = fast", "fsr_masks = all", "frame_pacing = smooth\nframe_pacing = immediate"] {
+        assert!(file::parse(bad).is_err(), "{bad}");
+    }
+}

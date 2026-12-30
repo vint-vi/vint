@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Support the shared pacing clocks in the native renderer.
 //! The frame limiter: one frame per period of the user's frame cap.
 //!
 //! One schedule, two places, never both on a frame:
@@ -18,8 +19,10 @@
 //! menu holds from the next frame on. The wait is a high-resolution waitable
 //! timer for all but the last [`SPIN_NS`], then a short spin on the clock (an OS
 //! without that timer is refused by name, [`TIMER_MISSING`]), against an
-//! absolute deadline (`deadline += period`; restarted when more than one frame
-//! behind, never a burst to catch up).
+//! absolute deadline. EngineHook restarts when more than one period late.
+//! VINT uses its even interval rule in play. Smooth and Smooth+ separately
+//! schedule the display of a started frame at the ordered DXGI call.
+//! See [`playback`] for the distinction between the cap and these deadlines.
 //!
 //! Loading screens hold at [`LOADING_FPS`] or the cap, the slower, to leave the
 //! CPU and the GPU to the load. So does a minimised window, whose frames nobody
@@ -31,6 +34,29 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
+pub(super) mod playback;
+
+/// The backend's scheduling choice. Independent of V-sync and frame rate.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    #[default]
+    EngineHook,
+    Immediate,
+    Smooth,
+    SmoothPlus,
+}
+
+static MODE: OnceLock<fn() -> Mode> = OnceLock::new();
+
+/// Installed beside the period source. Read on each tick and each present.
+pub fn set_mode_source(source: fn() -> Mode) {
+    MODE.get_or_init(|| source);
+}
+
+fn mode() -> Mode {
+    MODE.get().map_or(Mode::EngineHook, |read| read())
+}
+
 /// What is left to the spin: the timer wakes this long before the deadline.
 pub const SPIN_NS: i64 = 300_000;
 
@@ -38,6 +64,10 @@ enginehook_telemetry::counters! {
     // Frames held after their present, and at their start.
     pub PACED_FRAMES = "present/host-paced-frames";
     pub TICK_HOLDS = "present/tick-holds";
+    pub SMOOTH_FRAMES = "present/smooth-frames";
+    pub PLUS_FRAMES = "present/smooth-plus-frames";
+    pub NO_INPUT_MARK = "present/smooth-plus-no-input";
+    pub DISPLAY_HOLDS = "present/display-holds";
     pub PACER_RESYNCS = "present/host-pacer-resyncs";
     pub LOADING_CAPPED_FRAMES = "present/loading-capped-frames";
     pub MINIMISED_CAPPED_FRAMES = "present/minimised-capped-frames";
@@ -66,10 +96,42 @@ static IN_GAME: AtomicBool = AtomicBool::new(false);
 /// Game frames whose start was held and that were not presented yet, at most
 /// [`DUE_MOST`]: their presents pass. With none left, the render thread is
 /// showing frames alone, and its present is held.
-static DUE: AtomicU32 = AtomicU32::new(0);
+static DUE: Credits = Credits(AtomicU32::new(0));
 /// More than the frames the title has under way between their start and their
 /// present, so that a late one always finds its own.
 const DUE_MOST: u32 = 3;
+
+/// Two low bits count started frames. The remaining bits identify a period
+/// of play, so a tick crossing a loading screen cannot credit a later game.
+struct Credits(AtomicU32);
+
+impl Credits {
+    fn transition(&self, state: &AtomicBool, next: bool, mode: Mode) {
+        if mode == Mode::EngineHook {
+            state.store(next, Ordering::Release);
+        } else if state.swap(next, Ordering::AcqRel) != next {
+            let _ = self.0.try_update(Ordering::AcqRel, Ordering::Acquire, |word| {
+                Some((word & !DUE_MOST).wrapping_add(DUE_MOST + 1))
+            });
+        }
+    }
+
+    fn snapshot(&self) -> (u32, bool) {
+        let word = self.0.load(Ordering::Acquire);
+        (word & !DUE_MOST, word & DUE_MOST != 0)
+    }
+
+    fn started(&self, generation: u32) {
+        let _ = self.0.try_update(Ordering::AcqRel, Ordering::Acquire, |word| {
+            (word & !DUE_MOST == generation && word & DUE_MOST < DUE_MOST).then(|| word + 1)
+        });
+    }
+
+    fn take(&self) -> bool {
+        self.0.try_update(Ordering::AcqRel, Ordering::Acquire, |word| (word & DUE_MOST != 0).then(|| word - 1)).is_ok()
+    }
+}
+
 /// The title window is minimised (written by the lane's window watch).
 static MINIMISED: AtomicBool = AtomicBool::new(false);
 /// A minimised window is held ([`never_hold_minimised`]).
@@ -88,7 +150,7 @@ pub fn cap_period_ns() -> Option<i64> {
 /// The title updates its state: `in_game` = the one whose update is the game's
 /// tick. Called at the start of each update.
 pub fn set_in_game(in_game: bool) {
-    IN_GAME.store(in_game, Ordering::Release);
+    DUE.transition(&IN_GAME, in_game, mode());
 }
 
 /// Whether the start of the frame holds it, and not its present.
@@ -99,7 +161,7 @@ fn held_at_start() -> bool {
 /// The engine's loading-screen context changed: `active` = not none. Called
 /// by the hook on the engine's context setter, after the setter ran.
 pub fn set_loading_screens(active: bool) {
-    LOADING.store(active, Ordering::Release);
+    DUE.transition(&LOADING, active, mode());
     crate::machine::memory::shared_ledger::loading(active);
 }
 
@@ -143,53 +205,42 @@ fn whole_fps(period: i64) -> Option<u32> {
     (thousandths % 1000 == 0).then_some((thousandths / 1000) as u32)
 }
 
-/// The deadline arithmetic, in nanoseconds on one monotonic clock.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Deadline {
-    period: i64,
-    /// The deadline of the frame just paced (`None` before the first).
-    last: Option<i64>,
+pub use vint_pacing::enginehook::{Deadline, Step};
+
+/// VINT's even frame clock (vint-gpu/src/frame.rs). Small wake-up errors
+/// stay on the grid. A missed frame rebases the next interval on the actual
+/// start, so it cannot be followed by a short catch-up frame.
+enum Cap {
+    EngineHook(Deadline),
+    Even { period: i64, last: i64 },
 }
 
-/// The answer of one [`Deadline::step`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Step {
-    /// This frame's deadline.
-    pub deadline: i64,
-    /// Nanoseconds to wait from `now` (0 = none).
-    pub wait: i64,
-    /// Whether the schedule was restarted at `now`.
-    pub resynced: bool,
-}
-
-impl Deadline {
-    pub const fn new(period: i64) -> Self {
-        Deadline { period, last: None }
-    }
-
-    /// [`Deadline::step`] at `period`: a new period restarts the schedule at
-    /// `now` (the first frame at the new rate is not held, no burst).
-    pub fn step_at(&mut self, now: i64, period: i64) -> Step {
-        if period != self.period {
-            self.period = period;
-            self.last = None;
-        }
-        self.step(now)
-    }
-
-    /// The first frame is never held (it starts the schedule); then
-    /// `deadline = last + period`, and a deadline already more than one
-    /// period in the past restarts the schedule at `now` (no burst).
-    pub fn step(&mut self, now: i64) -> Step {
-        let (deadline, resynced) = match self.last {
-            None => (now, false),
-            Some(last) => {
-                let next = last + self.period;
-                if now - next > self.period { (now, true) } else { (next, false) }
+impl Cap {
+    fn step(&mut self, now: i64, period: i64, even: bool) -> Step {
+        if !even {
+            if let Self::EngineHook(clock) = self {
+                return clock.step_at(now, period);
             }
+            let mut clock = Deadline::new(period);
+            let step = clock.step(now);
+            *self = Self::EngineHook(clock);
+            return step;
+        }
+        let deadline = match self {
+            Self::Even { period: old, last } if *old == period => *last + period,
+            _ => now,
         };
-        self.last = Some(deadline);
-        Step { deadline, wait: (deadline - now).max(0), resynced }
+        *self = Self::Even { period, last: deadline };
+        Step { deadline, wait: (deadline - now).max(0), resynced: false }
+    }
+
+    fn began(&mut self, now: i64) {
+        if let Self::Even { last, .. } = self
+            && now - *last >= 2_000_000
+        {
+            *last = now;
+            enginehook_telemetry::count!(PACER_RESYNCS);
+        }
     }
 }
 
@@ -208,7 +259,7 @@ mod imp {
 
     pub(super) struct Pacer {
         base: Instant,
-        deadline: Deadline,
+        deadline: Cap,
         /// The high-resolution timer; `None` when the OS refuses it (pre
         /// Windows 10 1803): a frame that has to wait is then refused by
         /// name ([`TIMER_MISSING`]).
@@ -230,7 +281,7 @@ mod imp {
                 )
             }
             .ok();
-            Pacer { base: Instant::now(), deadline: Deadline::new(period), timer }
+            Pacer { base: Instant::now(), deadline: Cap::EngineHook(Deadline::new(period)), timer }
         }
 
         fn now(&self) -> i64 {
@@ -238,16 +289,32 @@ mod imp {
         }
 
         pub(super) fn pace(&mut self, period: i64) -> Result<(), &'static str> {
-            let step = self.deadline.step_at(self.now(), period);
+            let even = mode() != Mode::EngineHook && held_at_start() && !held_minimised();
+            let step = self.deadline.step(self.now(), period, even);
             if step.resynced {
                 enginehook_telemetry::count!(PACER_RESYNCS);
             }
             use enginehook_telemetry::hitch::{On, waiting};
             let _waiting = waiting(On::Pace, "present/frame-cap", 0);
-            if step.wait > SPIN_NS {
+            self.wait(step.deadline, step.wait)?;
+            if even {
+                self.deadline.began(self.now());
+            }
+            Ok(())
+        }
+
+        /// Dedicated display timer. Never hold the pre-input timer's lock
+        /// during an ordered present or move its next deadline.
+        pub(super) fn until(&self, due: Instant) -> Result<(), &'static str> {
+            let deadline = due.saturating_duration_since(self.base).as_nanos() as i64;
+            self.wait(deadline, deadline - self.now())
+        }
+
+        fn wait(&self, deadline: i64, wait: i64) -> Result<(), &'static str> {
+            if wait > SPIN_NS {
                 let timer = self.timer.ok_or(TIMER_MISSING)?;
                 // Relative due time, negative, in 100 ns units.
-                let due = -((step.wait - SPIN_NS) / 100);
+                let due = -((wait - SPIN_NS) / 100).max(1);
                 // SAFETY: a live timer handle owned by this struct.
                 unsafe { SetWaitableTimer(timer, &due, 0, None, None, false) }.map_err(|_| TIMER_ARM)?;
                 // SAFETY: as above.
@@ -256,7 +323,7 @@ mod imp {
                 }
             }
             // At most `SPIN_NS` is left (the timer woke that early).
-            while self.now() < step.deadline {
+            while self.now() < deadline {
                 std::hint::spin_loop();
             }
             Ok(())
@@ -294,6 +361,7 @@ fn hold(period: i64) -> Result<(), &'static str> {
 /// limiter then holds a cap it can take, and this one is silent. Nothing when
 /// a loading screen shows: its presents are held ([`pace`]).
 pub fn frame_start() -> Result<(), &'static str> {
+    let generation = DUE.snapshot().0;
     if !held_at_start() {
         return Ok(());
     }
@@ -313,13 +381,13 @@ pub fn frame_start() -> Result<(), &'static str> {
         hold(period)?;
     }
     crate::antilag::tick();
-    let _ = DUE.try_update(Ordering::AcqRel, Ordering::Acquire, |due| (due < DUE_MOST).then_some(due + 1));
+    DUE.started(generation);
     Ok(())
 }
 
 /// Takes the start of one game frame for its present; `false`: none is left.
 fn take_due() -> bool {
-    DUE.try_update(Ordering::AcqRel, Ordering::Acquire, |due| due.checked_sub(1)).is_ok()
+    DUE.take()
 }
 
 /// Holds the calling thread after a shown present, when no start of a frame did
@@ -349,6 +417,50 @@ mod tests {
     use super::*;
 
     const P: i64 = 1_000_000_000 / 30;
+
+    #[test]
+    fn only_vint_expires_starts_across_menus_and_loads() {
+        for mode in [Mode::EngineHook, Mode::Immediate, Mode::Smooth, Mode::SmoothPlus] {
+            let credits = Credits(AtomicU32::new(0));
+            let game = AtomicBool::new(true);
+            let loading = AtomicBool::new(false);
+            let (old, _) = credits.snapshot();
+            credits.started(old);
+            credits.transition(&game, true, mode);
+            assert_eq!(credits.snapshot(), (old, true), "another update in play");
+            credits.transition(&loading, true, mode);
+            credits.transition(&loading, false, mode);
+            credits.started(old); // An in-flight pre-input hold returned after the load.
+            assert_eq!(credits.take(), mode == Mode::EngineHook);
+            assert_eq!(credits.take(), mode == Mode::EngineHook);
+            assert!(!credits.take());
+            credits.started(credits.snapshot().0);
+            credits.transition(&game, false, mode);
+            credits.transition(&game, true, mode);
+            assert_eq!(credits.take(), mode == Mode::EngineHook);
+            credits.started(credits.snapshot().0);
+            assert!(credits.take());
+            assert!(!credits.take());
+        }
+    }
+
+    #[test]
+    fn even_cap_rebases_late_frames_without_changing_enginehook() {
+        let mut cap = Cap::EngineHook(Deadline::new(P));
+        assert_eq!(cap.step(0, P, false).wait, 0);
+        assert_eq!(cap.step(P + P / 2, P, false).deadline, P);
+        assert_eq!(cap.step(P + P / 2, P, false).deadline, 2 * P);
+
+        let start = 4 * P;
+        assert_eq!(cap.step(start, P, true).wait, 0);
+        cap.began(start + 100_000);
+        assert_eq!(cap.step(start + 1_000_000, P, true).deadline, start + P);
+        cap.began(start + P + 2_000_000);
+        let late = start + P + 2_000_000;
+        assert_eq!(cap.step(late, P, true).deadline, late + P);
+        assert_eq!(cap.step(late + P, P / 2, true).wait, 0);
+        assert_eq!(cap.step(late + P + 1, P, false).wait, 0);
+    }
 
     #[test]
     fn the_first_frame_starts_the_schedule_without_waiting() {
@@ -550,7 +662,7 @@ mod tests {
         for _ in 0..10 {
             assert_eq!(frame_start(), Ok(()));
         }
-        assert_eq!(DUE.load(Ordering::Relaxed), DUE_MOST);
+        assert_eq!(DUE.0.load(Ordering::Relaxed) & DUE_MOST, DUE_MOST);
         while take_due() {}
 
         // A loading screen in the game: the present again, without a cap too.

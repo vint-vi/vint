@@ -556,10 +556,60 @@ pub const MAX_CONVERSION_THREADS: u16 = 256;
 /// takes for nothing else (F7 to F11 are its own). The sixth is the default.
 pub const FRAME_LOG_KEYS: [u8; 7] = [1, 2, 3, 4, 5, 6, 12];
 
+/// Presentation scheduler selected by the launcher at startup. A legacy
+/// EngineHook settings file keeps its original deadline policy.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum FramePacing {
+    #[default]
+    EngineHook,
+    Immediate,
+    Smooth,
+    SmoothPlus,
+}
+
+impl FramePacing {
+    pub const ALL: [Self; 4] = [Self::EngineHook, Self::Immediate, Self::Smooth, Self::SmoothPlus];
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::EngineHook => "enginehook",
+            Self::Immediate => "immediate",
+            Self::Smooth => "smooth",
+            Self::SmoothPlus => "smooth+",
+        }
+    }
+}
+
+/// Optional synthesized inputs for FSR 4. Preserve any masks the title supplied.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FsrMasks {
+    #[default]
+    Off,
+    Reactive,
+    Composition,
+    Both,
+}
+
+impl FsrMasks {
+    pub const ALL: [Self; 4] = [Self::Off, Self::Reactive, Self::Composition, Self::Both];
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Reactive => "reactive",
+            Self::Composition => "composition",
+            Self::Both => "both",
+        }
+    }
+}
+
 /// Every setting.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub fps_cap: FpsCap,
+    pub frame_pacing: FramePacing,
+    pub fsr_masks: FsrMasks,
     pub present: PresentMode,
     pub internal: InternalResolution,
     /// A size wider than 16:9 in place of `internal`'s (next start).
@@ -657,6 +707,8 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             fps_cap: FpsCap::whole(60),
+            frame_pacing: FramePacing::default(),
+            fsr_masks: FsrMasks::default(),
             present: PresentMode::TearingVrr,
             internal: InternalResolution::P1440,
             wide: crate::wide::WideOutput::Off,

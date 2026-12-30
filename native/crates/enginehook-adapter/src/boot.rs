@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Support the shared pacing clocks in the native renderer.
 //! The two boot entries: they install every EngineHook seam on the loaded image,
 //! before the title runs. The boot host calls only
 //! these; it knows no seam.
@@ -114,7 +115,17 @@ pub fn install(image_base: usize, observed: &ImageIdentity, cache: &std::path::P
     // The automatic cap goes by the main monitor, where the window is made.
     enginehook_d3d12::present::monitor::read_main();
     let period_ns = enginehook_settings::hub::frame_period_ns();
-    tracing::info!(setting = %settings.fps_cap.key(), ?period_ns, "frame-cap: at the start");
+    tracing::info!(setting = %settings.fps_cap.key(), ?period_ns, pacing = settings.frame_pacing.key(), "frame-cap: at the start");
+    enginehook_d3d12::present::pacer::set_mode_source(|| {
+        use enginehook_d3d12::present::pacer::Mode;
+        use enginehook_settings::model::FramePacing;
+        match enginehook_settings::hub::frame_pacing() {
+            FramePacing::EngineHook => Mode::EngineHook,
+            FramePacing::Immediate => Mode::Immediate,
+            FramePacing::Smooth => Mode::Smooth,
+            FramePacing::SmoothPlus => Mode::SmoothPlus,
+        }
+    });
     enginehook_d3d12::present::pacer::set_period_source(enginehook_settings::hub::frame_period_ns);
     crate::pacing::install(image_base, observed)?;
     crate::frame_start::install(image_base, observed)?;

@@ -31,7 +31,7 @@ use crate::first_start::Found;
 use crate::input::{self, Key};
 use crate::knobs::{self, KNOB_COUNT, KNOBS, Store, TitleRequest};
 use crate::menu::{Effect, Menu};
-use crate::model::{Field, FpsCap, Language, PerfOverlay, PresentMode, Settings};
+use crate::model::{Field, FpsCap, FramePacing, Language, PerfOverlay, PresentMode, Settings};
 use crate::upscaling::Live;
 
 pub mod title_menu;
@@ -51,6 +51,8 @@ static WANTS_LEVELS: AtomicBool = AtomicBool::new(false);
 static MENU_OPEN: AtomicBool = AtomicBool::new(false);
 /// The present mode is v-sync (one relaxed load per present).
 static PRESENT_VSYNC: AtomicBool = AtomicBool::new(false);
+/// Index into FramePacing::ALL, independent of the cap.
+static FRAME_PACING: AtomicU8 = AtomicU8::new(FramePacing::EngineHook as u8);
 /// The frame cap, as [`FpsCap::word`] (one relaxed load per frame).
 static FPS_CAP: AtomicU32 = AtomicU32::new(FpsCap::Uncapped.word());
 /// The first person view may be used (one relaxed load per view update).
@@ -140,6 +142,7 @@ impl Hub {
         PANEL.store(shown.backed(), Ordering::Release);
         pointer::publish(self.menu.open);
         PRESENT_VSYNC.store(self.settings.present == PresentMode::Vsync, Ordering::Release);
+        FRAME_PACING.store(self.settings.frame_pacing as u8, Ordering::Release);
         FPS_CAP.store(self.settings.fps_cap.word(), Ordering::Release);
         FIRST_PERSON.store(self.settings.first_person, Ordering::Release);
         let fov = if self.settings.first_person { self.settings.first_person_fov.degrees() } else { 0 };
@@ -326,6 +329,12 @@ pub fn start_stores() -> Vec<Store> {
 #[inline]
 pub fn present_vsync() -> bool {
     PRESENT_VSYNC.load(Ordering::Relaxed)
+}
+
+/// The scheduler is independent of the cap and vertical sync.
+#[inline]
+pub fn frame_pacing() -> FramePacing {
+    FramePacing::ALL[usize::from(FRAME_PACING.load(Ordering::Relaxed))]
 }
 
 /// Nanoseconds from one frame to the next under the cap chosen now, on the

@@ -15,6 +15,8 @@ publish = false
 [workspace.dependencies]
 # VINT, 2026-12-30. Share the embedded fonts and palette with the VINT renderer.
 vint-osd = { path = "../crates/vint-osd" }
+# VINT, 2026-12-30. Shared presentation and frame cap clocks.
+vint-pacing = { path = "../crates/vint-pacing" }
 enginehook-host = { path = "crates/enginehook-host" }
 enginehook-pads = { path = "crates/enginehook-pads" }
 enginehook-rt-gather = { path = "crates/enginehook-rt-gather" }

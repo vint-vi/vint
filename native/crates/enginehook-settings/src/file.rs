@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Preserve renderer preferences across native menu saves.
 //! The settings file: `key = value` lines, `#` comments, written whole.
 //!
 //! The file lives in the host's data folder ([`FILE_NAME`]). Reading is
@@ -22,7 +23,7 @@ use crate::knobs::{self, KNOBS};
 use crate::profiles::Profile;
 use crate::model::{
     FRAME_LOG_KEYS, Field, FirstPersonFov, FpsCap, InternalResolution, MAX_CONVERSION_THREADS, OVERLAY_SCALES, PerfOverlay, PresentMode, RENDER_SCALES, Settings, TextureDetail,
-    Upscaler, CopyRoute, Fsr4Model, Language,
+    Upscaler, CopyRoute, Fsr4Model, Language, FramePacing, FsrMasks,
 };
 
 /// The file's name in the data folder.
@@ -134,6 +135,8 @@ pub fn parse_all(text: &str) -> Result<(Settings, Vec<Unknown>), FileError> {
         match key {
             _ if value == FIRST_START && let Some(field) = Undecided::by_key(key) => settings.undecided.insert(field),
             "fps_cap" => settings.fps_cap = FpsCap::parse(value).ok_or_else(bad)?,
+            "frame_pacing" => settings.frame_pacing = choice(&FramePacing::ALL, FramePacing::key, value).ok_or_else(bad)?,
+            "fsr_masks" => settings.fsr_masks = choice(&FsrMasks::ALL, FsrMasks::key, value).ok_or_else(bad)?,
             "present" => settings.present = choice(&PresentMode::ALL, PresentMode::key, value).ok_or_else(bad)?,
             "internal_resolution" => {
                 settings.internal = choice(&InternalResolution::ALL, InternalResolution::key, value).ok_or_else(bad)?
@@ -305,6 +308,8 @@ pub fn render(settings: &Settings) -> String {
     out.push_str(&format!("{DEFAULTS_KEY} = {DEFAULTS}\n"));
     out.push_str("# Frames per second: any number from 20 to 1000 with up to three decimals (59.94), auto (from the monitor's rate) or uncapped\n");
     out.push_str(&format!("fps_cap = {}\n", settings.fps_cap.key()));
+    out.push_str(&format!("frame_pacing = {}\n", settings.frame_pacing.key()));
+    out.push_str(&format!("fsr_masks = {}\n", settings.fsr_masks.key()));
     out.push_str(&format!("present = {}\n", settings.present.key()));
     let picture = |field, value: String| if settings.undecided.has(field) { FIRST_START.to_owned() } else { value };
     if settings.undecided.any() {

@@ -48,6 +48,8 @@ shader-capture = ["windows/Win32_Graphics_Direct3D_Dxc", "windows/Win32_System_C
 [dependencies]
 # VINT, 2026-12-30. The panel worker owns typography for F9, F10 and notices.
 vint-osd.workspace = true
+# VINT, 2026-12-30. Shared frame deadlines.
+vint-pacing.workspace = true
 enginehook-contract.workspace = true
 enginehook-core.workspace = true
 enginehook-telemetry.workspace = true
@@ -93,6 +95,8 @@ windows = { workspace = true, features = [
     "Win32_Devices_Display",
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
+    # VINT, 2026-12-30. Shader variants for the optional reflection denoiser.
+    "Win32_Graphics_Direct3D_Fxc",
     "Win32_Graphics_Direct3D12",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",

@@ -299,6 +299,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "vint-osd",
+ "vint-pacing",
  "windows",
  "windows-core",
  "xxhash-rust",
@@ -1086,6 +1087,10 @@ dependencies = [
  "fontdue",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "vint-pacing"
+version = "0.1.0"
 
 [[package]]
 name = "walkdir"

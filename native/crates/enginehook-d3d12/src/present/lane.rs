@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Support the shared pacing clocks in the native renderer.
 //! The present lane: the engine's `PresentX` (console queue slot `0x100`) as
 //! one PC present.
 //!
@@ -43,7 +44,8 @@
 //! recording pair per image is reused after its last copy's fence; with three images and
 //! latency 2 that fence is long reached, so the check is one `GetCompletedValue`.
 //!
-//! Per frame: no heap allocation, no readback, no CPU wait in steady state.
+//! The default path has no readback or CPU wait in steady state. For VINT
+//! display clocks, one slot follows the chain through the ordered present.
 
 use crate::measure::gpu_events::own;
 use enginehook_contract::picture::{picture, Picture};
@@ -237,6 +239,7 @@ impl Pair {
 
 struct LaneState {
     chain: WindowChain,
+    playback: super::pacer::playback::Playback,
     /// The window's client extent from its `WM_SIZE` (module doc, "Images").
     client: ClientWatch,
     /// The chain's images, fetched once per (re)size.
@@ -332,6 +335,7 @@ impl PresentLane {
         composer.write_target(SAMPLE_SLOT, sample.target())?;
         let mut state = LaneState {
             chain,
+            playback: Default::default(),
             client,
             images: Vec::with_capacity(IMAGES),
             pairs,
@@ -479,6 +483,7 @@ impl PresentLane {
         let output = state.client.extent().unwrap_or(current);
         if current != output {
             self.resize(&mut state, output)?;
+            state.playback = Default::default();
         }
         let path = present_path(
             base.extent,
@@ -615,7 +620,9 @@ impl PresentLane {
         super::record::handed();
         // `None`: the frame before it still waits on the CPU. The answer then
         // comes to the next present.
-        let answer = state.chain.call(interval, tearing).and_then(|call| self.timeline.present(call));
+        let mut call = state.chain.call(interval, tearing)?;
+        call.timing = state.playback.schedule(&self.timeline, &pair.allocator, pair.last);
+        let answer = self.timeline.present(call);
         answered(answer, "present-failed")
     }
 
@@ -690,7 +697,7 @@ fn wait_shown(waitable: HANDLE, timeline: &dyn FenceTimeline, still_ms: u32) -> 
 /// (through `child`, one of its objects) whether it was removed:
 /// [`WAIT_DEVICE_REMOVED`] when it was, else [`WAIT_STALLED`]. Nothing
 /// proceeds on an unreached value.
-fn wait_copied(
+pub(super) fn wait_copied(
     timeline: &dyn FenceTimeline,
     child: &ID3D12CommandAllocator,
     value: u64,

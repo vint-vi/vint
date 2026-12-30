@@ -1,10 +1,12 @@
+// VINT, 2026-12-30. Support the shared pacing clocks in the native renderer.
 //! What is known of one present, by the title's own frame number: when the
 //! frame read its input, how long the cap held it, how long the `Present` call
 //! took and, while a frame log runs, what DXGI says was shown.
 //!
 //! Written by the thread that knows each fact and taken once a frame by
 //! [`super::late::presented`], which keeps it with the frame's other marks for
-//! the frame log. Nothing is decided by it. A frame costs a few clock reads and
+//! the frame log. Smooth+ also reads the matching simulation start before
+//! the log consumes it. A frame costs a few clock reads and
 //! relaxed stores; DXGI is asked only while a recording runs ([`watch`]).
 
 use std::sync::OnceLock;
@@ -111,9 +113,22 @@ impl Record {
             return;
         }
         let at = &self.begun[id as usize % FRAMES];
-        at.input_us.store(now_us, Ordering::Relaxed);
+        // Invalidate the old tag before reusing a slot. A reader seeing a
+        // newer input time must not accept it for the previous frame.
+        at.id.store(NONE, Ordering::Release);
+        at.input_us.store(now_us, Ordering::Release);
         at.held_us.store(self.held_us.swap(0, Ordering::Relaxed), Ordering::Relaxed);
         at.id.store(id, Ordering::Release);
+    }
+
+    fn started_us(&self) -> Option<u64> {
+        let id = self.presenting.load(Ordering::Relaxed);
+        let at = &self.begun[id as usize % FRAMES];
+        if id == NONE || at.id.load(Ordering::Acquire) != id {
+            return None;
+        }
+        let us = at.input_us.load(Ordering::Acquire);
+        (at.id.load(Ordering::Acquire) == id).then_some(us)
     }
 
     fn take(&self, now_us: u64) -> Known {
@@ -133,8 +148,16 @@ impl Record {
 static RECORD: Record = Record::new();
 static WATCHED: AtomicBool = AtomicBool::new(false);
 
+static START: OnceLock<Instant> = OnceLock::new();
+
+/// Non-consuming lookup by the title's own frame ID. Render-only frames
+/// have no simulation mark and cannot drive Smooth+.
+pub(super) fn started() -> Option<Instant> {
+    let us = RECORD.started_us()?;
+    START.get()?.checked_add(std::time::Duration::from_micros(us))
+}
+
 fn now_us() -> u64 {
-    static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_micros() as u64
 }
 
@@ -189,6 +212,21 @@ pub(super) fn watch(on: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn smooth_plus_peeks_only_the_exact_input_and_preserves_the_frame_log() {
+        let record = Record::new();
+        assert_eq!(record.started_us(), None);
+        record.input(7, 100);
+        record.input(8, 150);
+        record.presenting.store(7, Ordering::Relaxed);
+        assert_eq!(record.started_us(), Some(100));
+        assert_eq!(record.take(500).input_to_present_us, 400);
+        assert_eq!(record.started_us(), None);
+        record.presenting.store(8, Ordering::Relaxed);
+        record.input(8 + FRAMES as u64, 600);
+        assert_eq!(record.started_us(), None);
+    }
 
     #[test]
     fn a_present_is_told_with_the_input_of_its_own_frame() {

@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Support the shared pacing clocks in the native renderer.
 //! The present path: the swap chain, the images it rotates and the present
 //! that shows one of them.
 //!
@@ -31,7 +32,8 @@
 //! never copies them into a second set of images.
 //!
 //! A present is a display operation, not a fence: nothing here waits for the
-//! GPU. A present that cannot run is a named [`Error`], never a presented
+//! GPU for an ordinary flip. Smooth+ waits on its own completed image
+//! before the display deadline. A present that cannot run is a named [`Error`], never a presented
 //! frame. There is no device-lost retry and no fallback chain.
 
 use windows::Win32::Foundation::{
@@ -371,7 +373,7 @@ impl SwapChain {
     /// The call of [`SwapChain::present`], for whoever makes it at its place
     /// in the direct queue's order.
     pub fn call(&self, sync_interval: u32, flags: DXGI_PRESENT) -> PresentCall {
-        PresentCall { chain: self.chain.clone(), sync_interval, flags }
+        PresentCall { chain: self.chain.clone(), sync_interval, flags, timing: None }
     }
 
     /// Gives the chain images of `width` by `height` texels.
@@ -410,6 +412,7 @@ pub struct PresentCall {
     chain: IDXGISwapChain3,
     sync_interval: u32,
     flags: DXGI_PRESENT,
+    timing: Option<pacer::playback::Timing>,
 }
 
 // SAFETY: DXGI's present is free-threaded; the chain is used for nothing else
@@ -424,6 +427,12 @@ impl PresentCall {
                 step: Step::Present,
                 shape: "present-sync-interval",
             });
+        }
+        // The timeline has issued the copy and dropped its mutex. A held
+        // item may reach here on a different thread. Keep the DXGI duration
+        // separate from both the copy fence and the presentation deadline.
+        if let Some(timing) = self.timing {
+            timing.wait()?;
         }
         let called = std::time::Instant::now();
         let answer = enginehook_telemetry::timed!(lane::PRESENT_DXGI, enginehook_telemetry::doing::during(enginehook_telemetry::doing::Doing::Present, || unsafe { self.chain.Present(self.sync_interval, self.flags) }));

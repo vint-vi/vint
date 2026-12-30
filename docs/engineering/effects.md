@@ -3,8 +3,8 @@ id: "effects"
 title: "Picture controls, temporal history and FSR Ray Regeneration"
 kind: "observation"
 revision: "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a"
-tags: ["image quality","depth of field","circle of confusion","autofocus","vignette","TAA","heat haze","motion blur","reflections","RT denoising","FSR Ray Regeneration","jitter","temporal history"]
-symbols: ["VINT_DOF","VINT_VIGNETTE","VINT_TEMPORAL_AA","VINT_HEAT_HAZE","temporal_aa","heat_haze","taa","motion_blur","motion_blur_scale","motion_blur_limit","screenfx::from_env","nodof::disabled_container","temporal_aa::disabled_container","heat_haze::disabled_container","picture_program::variant","reset_frame","DispatchUpscale","ffxDispatchDescDenoiserIndirectSpecular"]
+tags: ["image quality","texture filtering","anisotropy","mip bias","depth of field","circle of confusion","autofocus","vignette","TAA","heat haze","motion blur","reflections","RT denoising","FSR Ray Regeneration","jitter","temporal history"]
+symbols: ["VINT_ANISOTROPY","VINT_UPSCALER_BIAS","VINT_DOF","VINT_VIGNETTE","VINT_TEMPORAL_AA","VINT_HEAT_HAZE","temporal_aa","heat_haze","taa","motion_blur","motion_blur_scale","motion_blur_limit","screenfx::from_env","nodof::disabled_container","temporal_aa::disabled_container","heat_haze::disabled_container","picture_program::variant","reset_frame","DispatchUpscale","ffxDispatchDescDenoiserIndirectSpecular"]
 ---
 
 # Picture controls, temporal history and FSR Ray Regeneration
@@ -144,6 +144,23 @@ With `VINT_FSR_MASKS=reactive`, `composition` or `both` (numeric 1 also selects 
 Diagnostic Full Beer walks used the same settings as the original floor investigation with [rough surfaces](ray-regeneration.md) enabled. A first attempt to enable masks fell back because the depth resource was R32G8X24 typeless. Reading the depth plane as R32_FLOAT_X8X24_TYPELESS allowed both masks to reach FSR 4.1.2. In four 1712×960 readbacks (3244–3245, 3836–3837), 2.10–3.00% of reactive pixels and 0.019–0.146% of composition pixels were nonzero. Maxima were 166 and 115 out of 255. The sampled floor had no composition response.
 
 Measure before and after Beer in the same frame, using the local statistic above. At (776,623) in frame 3245 and (756,623) in frame 3837, 64×110 samples changed from 0.379 to 0.326 and 0.356 to 0.295 stops. Mean linear luminance rose 2.8% and 1.5%. Using the first 52×101 pixels of each region, mean absolute log luminance change from the preceding frame fell from 0.175 to 0.120 and 0.161 to 0.143 stops. This includes jitter and texture detail. Two nearly stationary frame pairs cannot establish reduced ghosting under motion. These observations precede FSR and cannot measure the effect of masks. Compare mask modes with matched moving foliage, particles and pans before enabling by default.
+
+## Texture filtering
+
+The title describes each heap sampler with a filter, an anisotropy level and two level biases. VINT [translates them](../../crates/vint-gpu/src/sampler.rs) when it makes the host sampler. Two switches apply on the next launch.
+
+| Switch | Values | Effect |
+| --- | --- | --- |
+| `VINT_ANISOTROPY` | 16 when unset, 2 to 16, `game` (or `0`) | Raises samplers the title already made anisotropic above 1x. Point, bilinear, trilinear, comparison, minimum and maximum samplers keep the title's settings, so shadow lookups and tables do not change. |
+| `VINT_UPSCALER_BIAS` | off when unset, `match` (or `2`), `1` | Keeps the texture level bias the title sets for its upscaler. `1` keeps all of it. `match` drops its extra level, so textures have the detail the output size would select. |
+
+From 30 December 2026 the default is 16x. Earlier builds kept the title's levels unless the switch was set, so pass `VINT_ANISOTROPY=0` when comparing against them. The GPU cost has not been measured.
+
+Shaders can also carry fixed samplers. In one trained cache 516 of 58,658 translated programs (471 pixel, 45 compute) had an anisotropic one, at 2x, 4x or 8x. They keep the title's level because raising it would change the root signature and recompile their pipelines.
+
+The upscaler bias is the base-two logarithm of render width over output width, less one: -1.58 at Quality, -1.77 at Balanced and -1 at Native AA. VINT leaves it out by default because the whole bias made skin and wet materials glossy in earlier use. Without it, textures are selected for the render size, which is a likely cause of softness under upscaling. Anisotropy sharpens surfaces seen at a flat angle and cannot restore that detail. How `match` looks in game is untested.
+
+With debug logging, VINT logs each distinct sampler request once, starting with `sampler:`, beside the host filter, bias and level it was given. Textures that arrive late are a [streaming](streaming.md) question instead.
 
 ## Visual acceptance
 

@@ -27,7 +27,7 @@ struct Fields {
 }
 
 impl Fields {
-    fn host(&self) -> D3D12_SAMPLER_DESC {
+    fn host(&self, floor: Option<u32>) -> D3D12_SAMPLER_DESC {
         let linear = |f: u32| u32::from(f == 1 || f == 3);
         let aniso = self.mag >= 2 || self.min >= 2;
         // The console compares when the instruction says so, with the
@@ -54,7 +54,10 @@ impl Fields {
             AddressW: D3D12_TEXTURE_ADDRESS_MODE(self.address[2] as i32),
             MipLODBias: self.bias,
             MaxAnisotropy: if aniso {
-                raised(self.anisotropy.clamp(1, 16), true, anisotropy_floor())
+                // A comparison, minimum or maximum over a wider footprint is
+                // another answer, not a sharper one: only plain filtering is
+                // raised.
+                raised(self.anisotropy.clamp(1, 16), reduction == 0, floor)
             } else {
                 1
             },
@@ -69,6 +72,39 @@ impl Fields {
             },
         }
     }
+}
+
+/// How much of the upscaler's level bias the title's samplers keep
+/// (`VINT_UPSCALER_BIAS`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum UpscalerBias {
+    /// None of it (the default): textures as the render size samples them.
+    Off,
+    /// `match` or `2`: the title's without its extra level, so textures have the
+    /// detail the output size would sample (none at native).
+    Match,
+    /// `1`: all of it, as the console samples.
+    Full,
+}
+
+fn parse_bias(text: Option<&str>) -> UpscalerBias {
+    match text.map(str::trim) {
+        Some("1") => UpscalerBias::Full,
+        Some(v) if v == "2" || v.eq_ignore_ascii_case("match") => UpscalerBias::Match,
+        _ => UpscalerBias::Off,
+    }
+}
+
+fn upscaler_bias() -> UpscalerBias {
+    static BIAS: std::sync::OnceLock<UpscalerBias> = std::sync::OnceLock::new();
+    *BIAS.get_or_init(|| {
+        let bias = parse_bias(std::env::var("VINT_UPSCALER_BIAS").ok().as_deref());
+        tracing::info!(
+            ?bias,
+            "samplers: the upscaler's texture level bias (VINT_UPSCALER_BIAS)"
+        );
+        bias
+    })
 }
 
 /// The host's level bias for the console description's two, its LOD bias
@@ -89,16 +125,16 @@ impl Fields {
 /// bias at +0x30 of the description). Left out, every texture is sampled
 /// as the render size would sample it, not the output's, and the upscaler
 /// has a level or two less to work with.
-fn upscaler_bias() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("VINT_UPSCALER_BIAS").is_ok_and(|v| v.trim() == "1"))
-}
-
-fn level_bias(first: f32, second: f32) -> f32 {
+fn level_bias(first: f32, second: f32, upscaler: UpscalerBias) -> f32 {
     /// `LOD_BIAS_SEC`'s range: six bits, four of them fraction.
     const SECOND: (f32, f32) = (-2.0, 31.0 / 16.0);
     let number = |v: f32| if v.is_finite() { v } else { 0.0 };
-    let sum = number(first) + number(second).clamp(SECOND.0, SECOND.1);
+    let second = match upscaler {
+        UpscalerBias::Off => 0.0,
+        UpscalerBias::Match if second < 0.0 => (number(second) + 1.0).min(0.0),
+        UpscalerBias::Match | UpscalerBias::Full => number(second),
+    };
+    let sum = number(first) + second.clamp(SECOND.0, SECOND.1);
     sum.clamp(D3D12_MIP_LOD_BIAS_MIN, D3D12_MIP_LOD_BIAS_MAX)
 }
 
@@ -107,6 +143,43 @@ fn level_bias(first: f32, second: f32) -> f32 {
 /// minimum and maximum LOD, LOD bias, secondary bias, anisotropy, its bias
 /// and threshold, comparison, border color, then tuning words.
 pub(crate) fn console(words: &[u32; 27]) -> D3D12_SAMPLER_DESC {
+    let desc = described(words, upscaler_bias(), anisotropy_floor());
+    if tracing::enabled!(tracing::Level::DEBUG) {
+        census(words, &desc);
+    }
+    desc
+}
+
+/// Each different sampler the title asks for, once, with what the host was
+/// given for it.
+fn census(words: &[u32; 27], desc: &D3D12_SAMPLER_DESC) {
+    static SEEN: std::sync::Mutex<std::collections::BTreeSet<[u32; 27]>> =
+        std::sync::Mutex::new(std::collections::BTreeSet::new());
+    if !SEEN.lock().is_ok_and(|mut seen| seen.insert(*words)) {
+        return;
+    }
+    let f = |i: usize| f32::from_bits(words[i]);
+    tracing::debug!(
+        "sampler: magnification {}, minification {}, mips {}, mode {}, comparison {}, addresses {:?}, \
+         levels {}..{}, bias {} and {}, {}x; on the host filter {:#x}, bias {}, {}x",
+        words[1],
+        words[2],
+        words[3],
+        words[5],
+        words[16],
+        &words[6..9],
+        f(9),
+        f(10),
+        f(11),
+        f(12),
+        words[13],
+        desc.Filter.0,
+        desc.MipLODBias,
+        desc.MaxAnisotropy,
+    );
+}
+
+fn described(words: &[u32; 27], upscaler: UpscalerBias, floor: Option<u32>) -> D3D12_SAMPLER_DESC {
     let f = |i: usize| f32::from_bits(words[i]);
     Fields {
         mag: words[1],
@@ -116,37 +189,48 @@ pub(crate) fn console(words: &[u32; 27]) -> D3D12_SAMPLER_DESC {
         address: [words[6], words[7], words[8]],
         min_lod: f(9),
         max_lod: f(10),
-        // The second word (the upscaler's bias) only with `VINT_UPSCALER_BIAS=1`: at -1.6 it
-        // left skin and wet materials glossy; the reference build samples without it too.
-        bias: level_bias(f(11), if upscaler_bias() { f(12) } else { 0.0 }),
+        // The second word (the upscaler's bias) only with `VINT_UPSCALER_BIAS`: whole, at -1.6,
+        // it left skin and wet materials glossy; the reference build samples without it too.
+        bias: level_bias(f(11), f(12), upscaler),
         anisotropy: words[13],
         compare: words[16],
         border: [f(17), f(18), f(19), f(20)],
     }
-    .host()
+    .host(floor)
 }
 
-/// `VINT_ANISOTROPY=<2..16>` (off unless set): samplers the title made
+/// `VINT_ANISOTROPY=<2..16>` (16 unless set): samplers the title made
 /// anisotropic filter at this level at least (the console build asks for 2x
 /// to 8x): sharper ground and road textures at flat angles; other samplers
-/// stay as they are.
-pub(crate) fn anisotropy_floor() -> Option<u32> {
+/// stay as they are. `game`, `off`, `0` or `1` keeps the title's levels.
+/// Samplers fixed in shader code keep theirs too: they are part of the
+/// pipelines' cache names.
+fn anisotropy_floor() -> Option<u32> {
     static FLOOR: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
     *FLOOR.get_or_init(|| {
         let floor = parse_floor(std::env::var("VINT_ANISOTROPY").ok().as_deref());
-        if let Some(n) = floor {
-            tracing::info!(
+        match floor {
+            Some(n) => tracing::info!(
                 n,
                 "samplers: anisotropic ones filter at {n}x at least (VINT_ANISOTROPY)"
-            );
+            ),
+            None => tracing::info!("samplers: the title's anisotropy (VINT_ANISOTROPY)"),
         }
         floor
     })
 }
 
 fn parse_floor(text: Option<&str>) -> Option<u32> {
-    let n: u32 = text?.trim().trim_end_matches(['x', 'X']).parse().ok()?;
-    (2..=16).contains(&n).then_some(n)
+    const DEFAULT: u32 = 16;
+    let text = text.unwrap_or_default().trim();
+    if text.eq_ignore_ascii_case("game") || text.eq_ignore_ascii_case("off") {
+        return None;
+    }
+    match text.trim_end_matches(['x', 'X']).parse() {
+        Ok(0 | 1) => None,
+        Ok(n @ 2..=16) => Some(n),
+        _ => Some(DEFAULT),
+    }
 }
 
 /// The level a sampler filters at on the host: the title's `level`, raised
@@ -161,10 +245,11 @@ pub(crate) fn raised(level: u32, anisotropic: bool, floor: Option<u32>) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{console, level_bias, parse_floor, raised};
+    use super::{UpscalerBias, described, level_bias, parse_bias, parse_floor, raised};
+    use windows::Win32::Graphics::Direct3D12::D3D12_SAMPLER_DESC;
 
     /// A console description with these two bias words and nothing else.
-    fn described(first: f32, second: f32) -> [u32; 27] {
+    fn biased(first: f32, second: f32) -> [u32; 27] {
         let mut words = [0u32; 27];
         words[11] = first.to_bits();
         words[12] = second.to_bits();
@@ -173,32 +258,57 @@ mod tests {
 
     #[test]
     fn the_secondary_bias_stays_off_by_default() {
-        // Without `VINT_UPSCALER_BIAS=1` the upscaler's word is left out; the first stays.
-        assert_eq!(console(&described(0.0, -2.0)).MipLODBias, 0.0);
-        assert_eq!(console(&described(0.0, 0.0)).MipLODBias, 0.0);
-        assert_eq!(console(&described(0.5, -1.5)).MipLODBias, 0.5);
-        // With it, the sum (`level_bias`, tested below).
-        assert_eq!(level_bias(0.0, -1.585), -1.585);
-        assert_eq!(level_bias(0.5, -1.5), -1.0);
+        for text in [None, Some(""), Some("0"), Some("off"), Some("3")] {
+            assert_eq!(parse_bias(text), UpscalerBias::Off);
+        }
+        assert_eq!(parse_bias(Some(" 1 ")), UpscalerBias::Full);
+        assert_eq!(parse_bias(Some("Match")), UpscalerBias::Match);
+        assert_eq!(parse_bias(Some("2")), UpscalerBias::Match);
+        let bias = |first, second, mode| described(&biased(first, second), mode, None).MipLODBias;
+        // The upscaler's word is left out; the first stays.
+        assert_eq!(bias(0.0, -2.0, UpscalerBias::Off), 0.0);
+        assert_eq!(bias(0.5, -1.5, UpscalerBias::Off), 0.5);
+        assert_eq!(bias(0.0, -1.585, UpscalerBias::Full), -1.585);
+        assert_eq!(bias(0.5, -1.5, UpscalerBias::Full), -1.0);
+    }
+
+    #[test]
+    fn matching_the_output_leaves_out_the_extra_level() {
+        let matched = |v| level_bias(0.0, v, UpscalerBias::Match);
+        // Half size is one level, native none, and it never blurs.
+        assert_eq!(matched(-2.0), -1.0);
+        assert_eq!(matched(-1.0), 0.0);
+        assert_eq!(matched(-0.5), 0.0);
+        assert_eq!(matched(0.0), 0.0);
+        // The extra level goes before the field's end cuts the rest.
+        assert_eq!(matched(-2.5), -1.5);
+        // A bias that is not the upscaler's sharpening stays.
+        assert_eq!(matched(0.5), 0.5);
+        assert_eq!(matched(f32::NAN), 0.0);
+        assert_eq!(matched(f32::NEG_INFINITY), 0.0);
     }
 
     #[test]
     fn a_bias_stays_within_what_the_hardware_and_the_host_take() {
+        let full = |first, second| level_bias(first, second, UpscalerBias::Full);
         // The second stops at its field's ends.
-        assert_eq!(level_bias(0.0, -2.585), -2.0);
-        assert_eq!(level_bias(0.0, 3.0), 1.9375);
+        assert_eq!(full(0.0, -2.585), -2.0);
+        assert_eq!(full(0.0, 3.0), 1.9375);
         // The sum stops at the host's.
-        assert_eq!(level_bias(-15.0, -2.0), -16.0);
-        assert_eq!(level_bias(15.0, 1.0), 15.99);
+        assert_eq!(full(-15.0, -2.0), -16.0);
+        assert_eq!(full(15.0, 1.0), 15.99);
         // A word that is no number is none.
-        assert_eq!(level_bias(f32::NAN, -2.0), -2.0);
-        assert_eq!(level_bias(0.5, f32::INFINITY), 0.5);
+        assert_eq!(full(f32::NAN, -2.0), -2.0);
+        assert_eq!(full(0.5, f32::INFINITY), 0.5);
     }
 
     #[test]
-    fn anisotropy_floor_applies_only_to_anisotropic_levels_above_one() {
-        for text in [None, Some("0"), Some("1"), Some("17"), Some("invalid")] {
-            assert_eq!(parse_floor(text), None);
+    fn anisotropy_is_sixteen_unless_the_title_is_asked_for() {
+        for text in [None, Some(""), Some("17"), Some("invalid"), Some("-1")] {
+            assert_eq!(parse_floor(text), Some(16));
+        }
+        for text in ["0", "1", "off", " Game "] {
+            assert_eq!(parse_floor(Some(text)), None);
         }
         assert_eq!(parse_floor(Some(" 8X ")), Some(8));
         assert_eq!(parse_floor(Some("16x")), Some(16));
@@ -207,5 +317,34 @@ mod tests {
         assert_eq!(raised(2, true, Some(8)), 8);
         assert_eq!(raised(16, true, Some(8)), 16);
         assert_eq!(raised(4, true, None), 4);
+    }
+
+    #[test]
+    fn only_plain_anisotropic_samplers_are_raised() {
+        /// Magnification, minification, filter mode, level and comparison.
+        fn made(filter: u32, mode: u32, level: u32, compare: u32) -> D3D12_SAMPLER_DESC {
+            let mut words = [0u32; 27];
+            words[1] = filter;
+            words[2] = filter;
+            words[3] = 2;
+            words[5] = mode;
+            words[13] = level;
+            words[16] = compare;
+            described(&words, UpscalerBias::Off, Some(16))
+        }
+        const ANISOTROPIC: u32 = 3;
+        let material = made(ANISOTROPIC, 0, 4, 0);
+        assert_eq!((material.Filter.0, material.MaxAnisotropy), (0x55, 16));
+        // Shadow comparisons, minimum and maximum keep the title's level.
+        assert_eq!(made(ANISOTROPIC, 0, 4, 4).MaxAnisotropy, 4);
+        assert_eq!(made(ANISOTROPIC, 1, 4, 0).MaxAnisotropy, 4);
+        assert_eq!(made(ANISOTROPIC, 2, 4, 0).MaxAnisotropy, 4);
+        // So do samplers at one sample; point and linear ones are no
+        // anisotropic ones, whatever level they name.
+        assert_eq!(made(ANISOTROPIC, 0, 1, 0).MaxAnisotropy, 1);
+        for filter in [0, 1] {
+            let plain = made(filter, 0, 8, 0);
+            assert_eq!((plain.Filter.0 & 0x40, plain.MaxAnisotropy), (0, 1));
+        }
     }
 }

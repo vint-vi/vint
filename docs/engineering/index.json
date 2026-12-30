@@ -477,6 +477,9 @@
       "revision": "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a",
       "tags": [
         "image quality",
+        "texture filtering",
+        "anisotropy",
+        "mip bias",
         "depth of field",
         "circle of confusion",
         "autofocus",
@@ -491,6 +494,8 @@
         "temporal history"
       ],
       "symbols": [
+        "VINT_ANISOTROPY",
+        "VINT_UPSCALER_BIAS",
         "VINT_DOF",
         "VINT_VIGNETTE",
         "VINT_TEMPORAL_AA",
@@ -524,9 +529,11 @@
         "RT denoising and Ray Regeneration",
         "Front door floor reflection",
         "Generated FSR masks and broad reflections",
+        "Texture filtering",
         "Visual acceptance"
       ],
       "switches": [
+        "VINT_ANISOTROPY",
         "VINT_DOF",
         "VINT_FSR_MASKS",
         "VINT_HEAT_HAZE",
@@ -537,6 +544,7 @@
         "VINT_RECORD_FIRST",
         "VINT_RECORD_RING_MB",
         "VINT_TEMPORAL_AA",
+        "VINT_UPSCALER_BIAS",
         "VINT_VIGNETTE"
       ],
       "related": [
@@ -545,6 +553,7 @@
         "picture-design",
         "capture",
         "ray-regeneration",
+        "streaming",
         "walking"
       ],
       "sources": {
@@ -577,7 +586,8 @@
         "crates/vint-gpu/src/fsr.rs#L701": "#[cfg(feature = \"bench\")]",
         "crates/vint-gpu/src/ray_regeneration/opaque.hlsl#L568": "bool eligible = g.w > 0 && historyBlend > 0 && g.z < (guided ? BEER_LIMIT : 0.12);",
         "crates/vint-gpu/src/fsr/masks.rs#L218": "fn generate(",
-        "crates/vint-gpu/src/fsr/masks.hlsl": ""
+        "crates/vint-gpu/src/fsr/masks.hlsl": "",
+        "crates/vint-gpu/src/sampler.rs": ""
       },
       "references": [
         "https://gpuopen.com/manuals/fsr_sdk/techniques/super-resolution-ml/"

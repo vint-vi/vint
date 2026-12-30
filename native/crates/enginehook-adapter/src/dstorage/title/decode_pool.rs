@@ -91,6 +91,9 @@ pub struct Task {
     pub read: Read,
     pub source: *const u8,
     pub source_len: usize,
+    /// VINT, 2026-12-30. Clock at pool handoff, after the source landed.
+    #[cfg(feature = "telemetry")]
+    pub posted: u64,
     pub outcome: *const Outcome,
     /// The owner's auto-reset event, set after `outcome` reported.
     pub wake: HANDLE,
@@ -119,6 +122,8 @@ impl Job for Task {
         });
         reload::record(Event {
             who: read.destination as u64,
+            #[cfg(feature = "telemetry")]
+            what: began.saturating_sub(self.posted),
             b: u64::from(read.destination_size),
             d: enginehook_telemetry::stamp().wrapping_sub(began),
             ..Event::new(Op::Unpacked)

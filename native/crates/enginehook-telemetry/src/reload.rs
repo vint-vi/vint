@@ -1,4 +1,4 @@
-//! The measuring build's record of content that leaves the card or the RAM and
+//! VINT, 2026-12-30. The measuring build's record of content that leaves the card or the RAM and
 //! comes back (`reload-trace.bin`): every drop, every request, every load and
 //! when it was ready, with the frames beside them. One run then answers, offline,
 //! what keeping dropped content for a while would
@@ -26,11 +26,12 @@ pub const HEADER: usize = 24;
 pub const WORDS: usize = 6;
 pub const BYTES: usize = WORDS * 8;
 /// Records the ring holds, and the room kept for the threads between the check
-/// and the take.
-const RING: usize = 1 << 16;
+/// and the take. Allow for bursts of original requests, issued reads and
+/// decode completions. Only a measuring build instantiates this ring.
+const RING: usize = 1 << 17;
 const SLACK: u64 = 1024;
 /// Between two reads of the ring, and between two requests to the disk.
-pub const DRAIN: std::time::Duration = std::time::Duration::from_millis(250);
+pub const DRAIN: std::time::Duration = std::time::Duration::from_millis(100);
 pub const SYNC: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// What happened. `who`, `what`, `a`, `b`, `d` and `extra` of [`Event`] are named
@@ -66,7 +67,8 @@ pub enum Op {
     /// A read into RAM is about to be issued: destination address, content,
     /// bytes on disk, bytes unpacked, `extra` 0 when nothing is to unpack.
     Read = 10,
-    /// The piece is unpacked: destination address, 0, 0, bytes, CPU ticks spent.
+    /// The piece is unpacked: destination address, decode pool queue ticks,
+    /// 0, bytes, CPU ticks spent. Neither interval includes the file read.
     Unpacked = 11,
     /// A frame was presented: number, 0, 0, 0, ticks since the one before.
     Frame = 12,
@@ -79,6 +81,17 @@ pub enum Op {
     /// full size, that resolution, `extra` 1 when it fits. Written when the
     /// part's answer changes.
     Set = 14,
+    /// The original archive request, independent of how Full serves it:
+    /// archive identity, offset, packed and unpacked sizes, CPU destination
+    /// (joins Read and Unpacked) or 0. `from` 1 processor piece, 2 geometry,
+    /// 3 texture, 4 other CPU. `to` 1 for a VRAM hit, which needs no decode.
+    /// `extra` is the original Codec::code(), including the BC format.
+    /// Full's GPU loads report their proof latency in Loaded, not a measured
+    /// decode time. Stored units can split or combine these requests.
+    Demand = 15,
+    /// Flight phase boundary: records lost so far, 0, 0, 0, elapsed
+    /// microseconds on the flight clock. `extra` is the FlightMark.
+    Flight = 16,
 }
 
 /// One record.
@@ -169,7 +182,25 @@ impl<const N: usize> Ring<N> {
 }
 
 #[cfg(feature = "enabled")]
-pub use on::{frame, on, record, start};
+pub use on::{flush, frame, mark, on, record, start};
+
+/// Boundaries in the title's own flight loop, on the load trace clock.
+#[cfg(feature = "enabled")]
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub enum FlightMark {
+    WarmStart = 1,
+    WarmEnd = 2,
+    MeasuredStart = 3,
+    MeasuredEnd = 4,
+}
+
+#[cfg(feature = "enabled")]
+impl FlightMark {
+    fn event(self, now: std::time::Duration, lost: u64) -> Event {
+        Event { extra: self as u8, who: lost, d: now.as_micros() as u64, ..Event::new(Op::Flight) }
+    }
+}
 
 /// Records nothing without telemetry.
 #[cfg(not(feature = "enabled"))]
@@ -187,7 +218,7 @@ pub const fn on() -> bool {
 mod on {
     use std::io::Write as _;
     use std::path::Path;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::time::Instant;
 
     use super::{BYTES, DRAIN, Event, HEADER, MAGIC, Op, RING, Ring, SLACK, SYNC};
@@ -195,6 +226,25 @@ mod on {
 
     static RECORDS: Ring<RING> = Ring::new();
     static ON: AtomicBool = AtomicBool::new(false);
+    static WRITTEN: AtomicU64 = AtomicU64::new(0);
+
+    pub fn mark(boundary: super::FlightMark, now: std::time::Duration) {
+        record(boundary.event(now, RECORDS.lost.load(Ordering::Relaxed)));
+    }
+
+    /// Only after the benchmark. The host may exit without running destructors.
+    /// Wait for the writer to copy the last marker, bounded even on a bad disk.
+    pub fn flush() -> bool {
+        let target = RECORDS.taken.load(Ordering::Acquire);
+        let start = Instant::now();
+        while WRITTEN.load(Ordering::Acquire) < target {
+            if !on() || start.elapsed() >= std::time::Duration::from_secs(1) {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        on()
+    }
 
     /// Whether a file is open: a caller that has to look something up for its
     /// record asks first.
@@ -232,16 +282,17 @@ mod on {
     pub fn start(path: &Path, room: impl Fn() -> Option<[u64; 6]> + Send + 'static) -> std::io::Result<()> {
         let from = (Instant::now(), clock::ticks());
         let mut file = std::fs::File::create(path)?;
+        // Capture the first requests too, while the writer calibrates its clock.
+        ON.store(true, Ordering::Release);
         std::thread::Builder::new().name("reload-trace".into()).spawn(move || {
             std::thread::sleep(DRAIN);
             let rate = clock::rate(from, (Instant::now(), clock::ticks()));
             if file.write_all(&header((rate * 1e9) as u64)).is_err() {
+                ON.store(false, Ordering::Release);
                 return;
             }
-            ON.store(true, Ordering::Release);
             let (mut out, mut synced) = (Vec::with_capacity(4096 * BYTES), Instant::now());
             loop {
-                std::thread::sleep(DRAIN);
                 if let Some([budget, used, limit, told, people, worn]) = room() {
                     record(Event {
                         who: RECORDS.lost.load(Ordering::Relaxed),
@@ -259,12 +310,14 @@ mod on {
                     ON.store(false, Ordering::Release);
                     return;
                 }
+                WRITTEN.store(RECORDS.read.load(Ordering::Relaxed), Ordering::Release);
                 if synced.elapsed() >= SYNC {
                     let _ = file.sync_data();
                     synced = Instant::now();
                 }
+                std::thread::sleep(DRAIN);
             }
-        })?;
+        }).inspect_err(|_| ON.store(false, Ordering::Release))?;
         Ok(())
     }
 }
@@ -275,6 +328,24 @@ mod tests {
 
     fn words(out: &[u8]) -> Vec<u64> {
         out.chunks_exact(8).map(|w| u64::from_le_bytes(w.try_into().unwrap())).collect()
+    }
+
+    #[test]
+    #[cfg(feature = "enabled")]
+    fn the_flight_bounds_include_the_clock_and_any_missing_records() {
+        use FlightMark::*;
+        let ring = Ring::<8>::new();
+        for (at, mark) in [WarmStart, WarmEnd, MeasuredStart, MeasuredEnd].into_iter().enumerate() {
+            let now = std::time::Duration::from_micros(100 + at as u64);
+            ring.put(mark.event(now, 7).encode(900 + at as u64), 1);
+        }
+        let mut out = Vec::new();
+        ring.drain(&mut out);
+        assert_eq!(out.len(), 4 * BYTES);
+        for (at, event) in words(&out).chunks_exact(WORDS).enumerate() {
+            let i = at as u64;
+            assert_eq!(event, [16 | ((i + 1) << 24), 900 + i, 7, 0, 0, 100 + i]);
+        }
     }
 
     #[test]

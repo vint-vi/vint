@@ -795,7 +795,7 @@
       "id": "full-renderer",
       "title": "Full renderer in the VINT launcher",
       "kind": "source",
-      "revision": "cdb75db7c874e2eb3bffbcc48f8749f681a05f55b21f26c89a1b7c07aa442174",
+      "revision": "afcb5b4db905fcce0652b49a525138d7b3adfd5e95f38e92db21f5fe2bd2a90c",
       "tags": [
         "EngineHook",
         "Windows",
@@ -850,6 +850,7 @@
       "path": "docs/engineering/full-renderer.md",
       "sections": [
         "Local build and layout",
+        "Archive decoder and flight measurements",
         "Compatibility and preparation",
         "Settings and saves",
         "Evidence and checks"
@@ -875,6 +876,11 @@
         "tools/build_native.py": "",
         "native/crates/enginehook-d3d12/build_vendor.rs": "",
         "native/crates/enginehook-d3d12/build.rs": "",
+        "native/crates/enginehook-formats/src/bcpack/avx2.rs": "",
+        "native/crates/enginehook-formats/src/bcpack/lanes.rs": "",
+        "native/apps/enginehook/src/benchmark/mod.rs": "",
+        "native/crates/enginehook-adapter/src/title_settings/overlay.rs": "",
+        "native/crates/enginehook-telemetry/src/reload.rs": "",
         "launcher/Actions.cs": "",
         "launcher/FullRenderer.cs": "",
         "native/apps/enginehook/src/supervision.rs": "",
@@ -2538,7 +2544,7 @@
       "id": "osd-design-system",
       "title": "VINT on-screen display design system",
       "kind": "source",
-      "revision": "cdb75db7c874e2eb3bffbcc48f8749f681a05f55b21f26c89a1b7c07aa442174",
+      "revision": "afcb5b4db905fcce0652b49a525138d7b3adfd5e95f38e92db21f5fe2bd2a90c",
       "tags": [
         "OSD",
         "design system",
@@ -2619,7 +2625,7 @@
         "crates/vint-osd/src/fallback.rs": "",
         "assets/fonts/bebas-neue/OFL.txt": "",
         "crates/vint-gpu/src/overlay.rs": "",
-        "native/crates/enginehook-settings/src/hud.rs#L244": "pub fn panel_scale(output: (u32, u32), windows: f32, size: Size) -> f32 {",
+        "native/crates/enginehook-settings/src/hud.rs#L248": "pub fn panel_scale(output: (u32, u32), windows: f32, size: Size) -> f32 {",
         "native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L60": "pub fn scale(output: (u32, u32), wanted: f32) -> f32 {",
         "crates/vint-hle/src/modules/gameinput/padcfg.rs": "",
         "crates/vint-game/src/settings.rs": "",
@@ -2628,7 +2634,7 @@
         "native/crates/enginehook-d3d12/src/overlay/panel/tests.rs": "",
         "crates/vint-gpu/src/pipeline/make.rs#L2171": "fn progress_panel(progress: Progress, held: bool) -> crate::overlay::Panel {",
         "native/crates/enginehook-adapter/src/title_settings/menu_picture_tests.rs": "",
-        "native/crates/enginehook-settings/src/hud.rs#L376": "pub fn build(",
+        "native/crates/enginehook-settings/src/hud.rs#L380": "pub fn build(",
         "native/crates/enginehook-d3d12/src/overlay.rs": "",
         "crates/vint-gpu/src/screenshot.rs": "",
         "crates/vint-gpu/src/play_profile.rs": ""
@@ -2641,7 +2647,7 @@
       "id": "osd-typography",
       "title": "VINT overlay typography",
       "kind": "source",
-      "revision": "cdb75db7c874e2eb3bffbcc48f8749f681a05f55b21f26c89a1b7c07aa442174",
+      "revision": "afcb5b4db905fcce0652b49a525138d7b3adfd5e95f38e92db21f5fe2bd2a90c",
       "tags": [
         "OSD",
         "HUD",
@@ -2728,7 +2734,7 @@
         "crates/vint-osd/src/lib.rs#L197": "pub fn rasterize(c: char, em: u16, bold: bool, display: bool) -> Option<Raster> {",
         "native/crates/enginehook-adapter/src/title_settings/menu_picture.rs": "",
         "native/crates/enginehook-adapter/src/title_settings/tests/hud_picture.rs": "",
-        "native/crates/enginehook-settings/src/hud.rs#L376": "pub fn build(",
+        "native/crates/enginehook-settings/src/hud.rs#L380": "pub fn build(",
         "native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L60": "pub fn scale(output: (u32, u32), wanted: f32) -> f32 {",
         "crates/vint-osd/src/mocha.rs": "",
         "assets/fonts/bebas-neue/OFL.txt": "",

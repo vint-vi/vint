@@ -72,6 +72,10 @@ impl Flight {
 /// read the settings: the cap (the title's own limiter and ours), v-sync and
 /// the 30 fps of a minimised window. No file is written.
 pub(crate) fn lift_frame_limits() {
+    // VINT, 2026-12-30. Only a benchmark may pin a label to the HUD.
+    if let Ok(label) = std::env::var("ENGINEHOOK_BENCHMARK_LABEL") {
+        enginehook_adapter::title_settings::overlay::flight_label(&label);
+    }
     hub::lift_frame_limits();
     enginehook_d3d12::present::pacer::never_hold_minimised();
     tracing::info!("benchmark: no frame cap, no V-sync, also when minimised");
@@ -121,6 +125,11 @@ fn ready(player: &Config, folders: &Folders) -> Result<Config> {
 /// The end of the flight, on the title's main thread: the result is written,
 /// then the title ends as when the player closes it.
 fn finished(flown: Flown) -> ! {
+    // VINT, 2026-12-30. Drain the measurement boundary after scoring has stopped.
+    #[cfg(feature = "telemetry")]
+    if !enginehook_telemetry::reload::flush() {
+        tracing::warn!("benchmark: the reload trace did not finish writing");
+    }
     #[cfg(feature = "telemetry")]
     if enginehook_telemetry::ab::trial().is_some() {
         tracing::info!("benchmark: an A/B trial has no result file of the benchmark");

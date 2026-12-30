@@ -2,7 +2,7 @@
 id: "full-renderer"
 title: "Full renderer in the VINT launcher"
 kind: "source"
-revision: "cdb75db7c874e2eb3bffbcc48f8749f681a05f55b21f26c89a1b7c07aa442174"
+revision: "afcb5b4db905fcce0652b49a525138d7b3adfd5e95f38e92db21f5fe2bd2a90c"
 tags: ["EngineHook","Windows","WPF","Full renderer","PS5 Pro","AVX2","preparation","saves","F9","F10","FSR 4","temporal masks","sharpening","frame generation","HDR10","tone mapping","pacing","Ray Regeneration","Beer","VISE","Kerosene","texture filtering","texture sharpness","weather","rain","overlay blur"]
 symbols: ["FullRenderer","FullRendererStatus","FullRendererFolder","FullRendererPage","RunFullRenderer","PrepareSharedSaves","RecoverLegacySaves","inspect_preparation","ENGINEHOOK_HOME","ENGINEHOOK_CONFIG","fsr_masks","fsr_sharpness","frame_inputs_supported","Snapshots","texture_filter","texture_bias","dynamic_weather","weather_variance","fix_dry_rain","weather_sites","overlay_blur"]
 ---
@@ -21,6 +21,14 @@ Use the [full ZIP](releases.md) for one extraction or [matching standard and opt
 - The complete native `D3D12/` and `licenses/` folders, including the FidelityFX licence and third-party notices, plus [the RenoDX licence](../../shaders/renodx/LICENSE.txt) in `licenses/RenoDX.txt`
 
 Keep the normal runner and its libraries in `bin/`. The [package updater](releases.md#package-updates) also updates an installed native runtime. The [native build](../../tools/build_native.py) requires a separate Cargo target and a populated offline vendor directory. The [SDK manifest](../../native/crates/enginehook-d3d12/build_vendor.rs) pins Agility SDK 1.621.0, DirectStorage 1.4.0, DXC 1.10.2611.19 and FidelityFX SDK 2.4.0. The build stages all four signed FidelityFX DLLs from the same SDK with `license.md` and `3rdpartynotice.md`. DXC compiles [the embedded shaders](../../native/crates/enginehook-d3d12/build.rs) at build time. Native cache tests also need the DirectStorage headers. The standard build omits the optional AGS dependency. Keep SDK files out of Git. See the [source and distribution notices](../../native/UPSTREAM.md) before packaging.
+
+## Archive decoder and flight measurements
+
+The [BCPack scheduler](../../native/crates/enginehook-formats/src/bcpack/avx2.rs) advances independent lanes with AVX2 and POPCNT. The original [scalar loop](../../native/crates/enginehook-formats/src/bcpack/lanes.rs) finishes short tails and remains selectable for comparisons with `ENGINEHOOK_BCPACK_SCALAR=1` at process start. An offline four-worker comparison against the reviewed revision decoded all 108,605 BCPack chunks from 57 stores twice and compared 16,795,893,760 bytes with zero differences. Accumulated worker time fell from 377.471 s to 81.144 s while other builds ran. That 4.65× ratio covers only the paired BCPack calls. The sample had no BC2 chunks. Format tests cover BC2 separately.
+
+The native [benchmark command](../../native/apps/enginehook/src/benchmark/mod.rs) accepts an optional `ENGINEHOOK_BENCHMARK_LABEL` of up to 48 printable ASCII characters. The [HUD](../../native/crates/enginehook-adapter/src/title_settings/overlay.rs) keeps the label visible alongside F9 and stacks transient notices below it. Play ignores the variable. Keep the same overlay level, output size, profile and upscaler across all timed flights.
+
+For storage measurements only, build the native binary with `--features telemetry`. The [reload trace](../../native/crates/enginehook-telemetry/src/reload.rs) in the benchmark run's logs records original source demand (event 15) before substitution, including requests satisfied by retained VRAM. Count those hits separately. Event 16 brackets warm-up and measured flight. Reject a trace with lost records or missing boundaries. CPU completion records include queue and decode ticks. GPU completion measures time until proof, which includes transfers and scheduling. Use ordinary release builds for speed comparisons. Treat traces as private data.
 
 ## Compatibility and preparation
 

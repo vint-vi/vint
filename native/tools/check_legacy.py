@@ -44,6 +44,7 @@ ENV_READ = re.compile(r"\benv::vars?(?:_os)?\b")
 ENV_IMPORT = re.compile(r"\buse\s+(?:std::)?env::(?:\{[^}]*\b)?vars?(?:_os)?\b")
 ENV_CALL = re.compile(r"\benv::var(?:_os)?\s*\(\s*(?:\"(?P<name>\w+)\"|&?(?P<ident>[\w:]+))")
 
+# VINT, 2026-12-30. Benchmark-only HUD label and scalar decoder comparison.
 ALLOWED_ENV = frozenset("""
     LOCALAPPDATA USERPROFILE HOME XDG_CACHE_HOME SystemRoot RUST_LOG _NT_SYMBOL_PATH
 
@@ -60,6 +61,7 @@ ALLOWED_ENV = frozenset("""
     ENGINEHOOK_PAD_TRIGGER_EFFECTS
     ENGINEHOOK_TRAINER ENGINEHOOK_SKIP_TO_IIS ENGINEHOOK_MENU_PLAY
     ENGINEHOOK_RELAUNCHED_FROM
+    ENGINEHOOK_BENCHMARK_LABEL ENGINEHOOK_BCPACK_SCALAR
 
     ENGINEHOOK_LOG ENGINEHOOK_LOG_FILE ENGINEHOOK_LOG_SYNC ENGINEHOOK_ASYNC_LOG
     ENGINEHOOK_ASYNC_LOG_MS ENGINEHOOK_VOICE_LOG ENGINEHOOK_PAD_LOG ENGINEHOOK_GAMEPAD_LOG

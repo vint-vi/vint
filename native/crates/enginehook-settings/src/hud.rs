@@ -129,6 +129,8 @@ impl Size {
 /// Something the port says for a while.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Notice {
+    /// VINT, 2026-12-30. Static identification on a benchmark flight only.
+    Flight(&'static str),
     /// Pipeline preparation jobs this run and distinct pipelines held.
     Pipelines { done: u64, total: u64, known: u64 },
     /// No frame of the game for this long.
@@ -143,7 +145,7 @@ pub enum Notice {
 
 impl Notice {
     /// Kinds of notice: each keeps the width of its own value.
-    const KINDS: usize = 5;
+    const KINDS: usize = 6;
 
     const fn kind(&self) -> usize {
         match self {
@@ -152,6 +154,7 @@ impl Notice {
             Notice::Recording { .. } => 2,
             Notice::Saved(_) => 3,
             Notice::NotSaved => 4,
+            Notice::Flight(_) => 5,
         }
     }
 
@@ -159,7 +162,7 @@ impl Notice {
     const fn tone(&self) -> Tone {
         match self {
             Notice::Pipelines { .. } | Notice::Loading { .. } => Tone::Accent,
-            Notice::Saved(_) => Tone::Now,
+            Notice::Flight(_) | Notice::Saved(_) => Tone::Now,
             Notice::Recording { .. } => Tone::Bad,
             Notice::NotSaved => Tone::Warn,
         }
@@ -169,6 +172,7 @@ impl Notice {
     pub fn words(&self) -> (Cow<'static, str>, String) {
         let mut value = String::new();
         let label = match self {
+            Notice::Flight(label) => return (Cow::Borrowed(*label), value),
             Notice::Pipelines { done, total, .. } => {
                 if *total > 0 {
                     let _ = write!(value, "{done} / {total}");

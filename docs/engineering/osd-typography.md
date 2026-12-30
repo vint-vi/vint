@@ -2,7 +2,7 @@
 id: "osd-typography"
 title: "VINT overlay typography"
 kind: "source"
-revision: "cdb75db7c874e2eb3bffbcc48f8749f681a05f55b21f26c89a1b7c07aa442174"
+revision: "afcb5b4db905fcce0652b49a525138d7b3adfd5e95f38e92db21f5fe2bd2a90c"
 tags: ["OSD","HUD","Kumbh Sans","font","DPI","localisation","themes","Mocha","startup"]
 symbols: ["Grid","Text","Cache","text_grid","raster","pick_palette","rasterize","gauge","VINT_THEME","VINT_THEME_ACCENT","VINT_THEME_BG","overlay_blur","VINT_OVERLAY_BLUR"]
 ---
@@ -68,7 +68,7 @@ The [regular HUD](../../crates/vint-gpu/src/overlay.rs#L619) uses Bebas Neue for
 
 The regular [per-thread cache](../../crates/vint-osd/src/lib.rs#L284) reuses greyscale masks by character, size, weight and fallback choice. It clears when the next insertion would exceed 2,048 entries or 4 MiB of masks. Oversized masks bypass the cache. The Windows fallback uses the metrics of the replacement glyph (`?`) when the requested glyph is missing.
 
-The native [glyph cache](../../native/crates/enginehook-d3d12/src/overlay/panel/canvas.rs) calls [`vint_osd::rasterize`](../../crates/vint-osd/src/lib.rs#L197) for a mask, baseline-relative origin and advance. A missing character falls through to the existing GDI fonts in [interface language order](../../native/crates/enginehook-adapter/src/title_settings/menu_picture.rs). The same advances drive measurement and drawing. Pipeline captions and right-aligned counts share the title font and baseline. [Pixel tests](../../native/crates/enginehook-adapter/src/title_settings/tests/hud_picture.rs) compare their visible bounds across output sizes. The menu fits long labels before adding an ellipsis. Keep the [notice placement](../../native/crates/enginehook-settings/src/hud.rs#L376) and the [panel dimensions](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L60) in agreement.
+The native [glyph cache](../../native/crates/enginehook-d3d12/src/overlay/panel/canvas.rs) calls [`vint_osd::rasterize`](../../crates/vint-osd/src/lib.rs#L197) for a mask, baseline-relative origin and advance. A missing character falls through to the existing GDI fonts in [interface language order](../../native/crates/enginehook-adapter/src/title_settings/menu_picture.rs). The same advances drive measurement and drawing. Pipeline captions and right-aligned counts share the title font and baseline. [Pixel tests](../../native/crates/enginehook-adapter/src/title_settings/tests/hud_picture.rs) compare their visible bounds across output sizes. The menu fits long labels before adding an ellipsis. Keep the [notice placement](../../native/crates/enginehook-settings/src/hud.rs#L380) and the [panel dimensions](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L60) in agreement.
 
 ## Dusk palette
 

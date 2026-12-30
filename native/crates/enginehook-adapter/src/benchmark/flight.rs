@@ -134,6 +134,18 @@ impl Flight {
     }
 
     fn begin(&mut self, phase: Phase, now: Duration) {
+        // VINT, 2026-12-30. The same transitions that define the scored
+        // interval delimit archive demand, including the unscored first lap.
+        #[cfg(feature = "telemetry")]
+        {
+            use enginehook_telemetry::reload::{FlightMark, mark};
+            match phase {
+                Phase::WarmUp => mark(FlightMark::WarmStart, now),
+                Phase::Back => mark(FlightMark::WarmEnd, now),
+                Phase::Measured => mark(FlightMark::MeasuredStart, now),
+                _ => {}
+            }
+        }
         (self.phase, self.since) = (phase, now);
         tracing::info!(?phase, at_s = now.as_secs(), "benchmark: next part");
     }
@@ -185,6 +197,10 @@ impl Flight {
                     (presented > PRESENTED_LIMIT).then_some(STOOD)
                 };
                 tick.over = here >= MEASURED;
+                #[cfg(feature = "telemetry")]
+                if tick.over {
+                    enginehook_telemetry::reload::mark(enginehook_telemetry::reload::FlightMark::MeasuredEnd, now);
+                }
             }
             Phase::Settle | Phase::WarmUp | Phase::Back => {}
         }

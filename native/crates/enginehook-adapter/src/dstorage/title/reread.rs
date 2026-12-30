@@ -1,4 +1,5 @@
-//! Telemetry only: how much CPU-read decode work repeats a read already
+//! VINT, 2026-12-30. Record archive demand before the Full store changes its
+//! identity, size or codec. Separately count CPU-read work repeating a read already
 //! decoded (same archive, offset, sizes and codec), and how much of it within
 //! [`SOON_MS`] of the last time: content the title dropped and asked for
 //! again. It caches nothing and decides nothing. The table is lossy
@@ -36,6 +37,43 @@ pub fn identity(archive: u64, read: &Read) -> [u64; 4] {
         Codec::Lz4 => 4,
     };
     [archive, read.offset, u64::from(read.source_size) | u64::from(read.destination_size) << 32, codec]
+}
+
+/// Original archive demand, one event per request even on a VRAM hit.
+/// CPU requests retain their destination to join the subsequent issued read.
+/// A GPU token or unbacked texture staging address is never a CPU destination.
+#[cfg(feature = "telemetry")]
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub(in crate::dstorage) enum Class {
+    Processor = 1,
+    Geometry = 2,
+    Texture = 3,
+    OtherCpu = 4,
+}
+
+#[cfg(feature = "telemetry")]
+impl Class {
+    fn demand(self, archive: u64, read: &Read, held: bool) -> Event {
+        Event {
+            op: Op::Demand,
+            from: self as u8,
+            to: u8::from(held),
+            extra: read.codec.code(),
+            who: archive,
+            what: read.offset,
+            a: u64::from(read.source_size),
+            b: u64::from(read.destination_size),
+            d: match self {
+                Self::Processor | Self::OtherCpu => read.destination as u64,
+                Self::Geometry | Self::Texture => 0,
+            },
+        }
+    }
+
+    pub(in crate::dstorage) fn record(self, archive: u64, read: &Read, held: bool) {
+        reload::record(self.demand(archive, read, held));
+    }
 }
 
 /// The reload trace's record of one read of `archive` about to be issued.

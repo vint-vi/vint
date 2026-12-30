@@ -92,11 +92,17 @@ impl Buffers for Booked<'_> {
 /// into its chunk, or nothing when the chunk holds it already or keeps no
 /// bytes.
 pub(super) fn serve(read: &Read, archive: u64) -> Result<Served, Refusal> {
+    // VINT, 2026-12-30. Facts have no load. Distinguish an actual read
+    // from a chunk that already has its content.
+    #[cfg(feature = "telemetry")]
+    use crate::dstorage::title::reread::Class;
     let owner = crate::device::owner().ok_or(GPU_NO_STORAGE)?;
     let source = Source { archive, offset: read.offset };
     let (chunk, offset) = match fill::piece(read.destination as usize, u64::from(read.destination_size), source, &Booked(owner))? {
         Some(Piece::Load(chunk, offset)) => (chunk, offset),
         Some(Piece::Held) => {
+            #[cfg(feature = "telemetry")]
+            Class::Geometry.record(archive, read, true);
             count!(GPU_HELD_BYTES, u64::from(read.destination_size));
             return Ok(Served::Nothing);
         }
@@ -105,6 +111,8 @@ pub(super) fn serve(read: &Read, archive: u64) -> Result<Served, Refusal> {
         }
         None => return Err(crate::streamed_chunks::gpu::OUTSIDE),
     };
+    #[cfg(feature = "telemetry")]
+    Class::Geometry.record(archive, read, false);
     let pieces = super::pieces::store().ok_or(NOT_INSTALLED)?;
     let entry = pieces.get(key(archive, read.offset, read.source_size, read.destination_size)).ok_or(PIECE_MISSING)?;
     let id = {

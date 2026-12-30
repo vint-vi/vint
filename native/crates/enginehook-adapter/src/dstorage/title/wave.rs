@@ -237,6 +237,9 @@ impl Context {
                     read,
                     source,
                     source_len: read.source_size as usize,
+                    // VINT, 2026-12-30. Pool wait excludes overlapped I/O.
+                    #[cfg(feature = "telemetry")]
+                    posted: enginehook_telemetry::stamp(),
                     outcome: &self.outcomes[slot],
                     wake: self.wake,
                 });

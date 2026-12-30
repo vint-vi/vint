@@ -16,6 +16,22 @@ use enginehook_settings::first_start::Found;
 use enginehook_settings::hud::Notice;
 use enginehook_settings::{file, hub};
 
+/// VINT, 2026-12-30. Installed once before the benchmark's first frame.
+/// The ordinary Play path never reads the benchmark environment.
+static FLIGHT: OnceLock<String> = OnceLock::new();
+
+pub fn flight_label(label: &str) {
+    if let Some(text) = checked_label(label) {
+        let _ = FLIGHT.set(text.to_owned());
+        tracing::info!(label = text, "benchmark: persistent flight notice");
+    }
+}
+
+fn checked_label(label: &str) -> Option<&str> {
+    let text = label.trim();
+    (!text.is_empty() && text.len() <= 48 && text.bytes().all(|b| b.is_ascii_graphic() || b == b' ')).then_some(text)
+}
+
 /// A second registration of the overlay source.
 pub const SOURCE_TWICE: Refusal = Refusal::new("title-settings-overlay-source-twice");
 
@@ -162,13 +178,13 @@ fn about(output: (u32, u32), windows: f32) -> panel::figures::About {
 /// draws a loading frame, or the frame log has a sign up. With none of them: a
 /// few relaxed loads and no clock.
 fn visible() -> bool {
-    hub::visible() || compiling_or_lingering() || overlay::stalled_ms().is_some() || frame_log::shows()
+    hub::visible() || FLIGHT.get().is_some() || compiling_or_lingering() || overlay::stalled_ms().is_some() || frame_log::shows()
 }
 
 /// Whether a notice is up (the loading frame's
 /// apart: the backend knows it). Asked only while [`visible`].
 fn notice_shown() -> bool {
-    compiling_or_lingering() || frame_log::shows()
+    FLIGHT.get().is_some() || compiling_or_lingering() || frame_log::shows()
 }
 
 /// How long the compile notice stays up after the last compile ended: in
@@ -210,6 +226,9 @@ fn compiling_or_lingering() -> bool {
 /// frames), the pipelines, the frame log. On the counter's worker.
 pub(super) fn notices(stalled_ms: u32, out: &mut Vec<Notice>) {
     out.clear();
+    if let Some(label) = FLIGHT.get() {
+        out.push(Notice::Flight(label));
+    }
     if stalled_ms != 0 {
         out.push(Notice::Loading { seconds: stalled_ms / 1000 });
     }
@@ -238,6 +257,18 @@ pub fn lingers(last: u64, now: u64) -> bool {
 mod tests {
     use super::{LINGER, Notice, compile_notice, lingers};
     use enginehook_d3d12::pipeline::prepare::compile_progress::Progress;
+
+    #[test]
+    fn flight_labels_fit_one_notice_and_have_no_count() {
+        let text = "DIRECT  /  2 OF 4  /  CITY FLIGHT";
+        assert_eq!(super::checked_label(text), Some(text));
+        let (words, value) = Notice::Flight(text).words();
+        assert_eq!(words, text);
+        assert!(value.is_empty());
+        for refused in ["  ", "a\nb", &"x".repeat(49)] {
+            assert!(super::checked_label(refused).is_none());
+        }
+    }
 
     #[test]
     fn the_panel_preserves_the_tally_until_the_notice_expires() {

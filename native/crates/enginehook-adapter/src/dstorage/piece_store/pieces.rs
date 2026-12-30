@@ -168,6 +168,15 @@ thread_local! {
     static SITE: Cell<Option<Site>> = const { Cell::new(None) };
 }
 
+/// Classify a CPU request after excluding GPU tokens and captured texture
+/// reads. VINT, 2026-12-30. Only zlib at a piece site is eligible for the store.
+#[cfg(feature = "telemetry")]
+pub(in crate::dstorage) fn cpu_demand(archive: u64, read: &Read) {
+    use crate::dstorage::title::reread::Class;
+    let class = if read.codec == Codec::Zlib && SITE.with(Cell::get).is_some() { Class::Processor } else { Class::OtherCpu };
+    class.record(archive, read, false);
+}
+
 /// Runs `body` as read site `site` (the hooks of [`crate::dstorage::title::hooks::read_cpu_device`]
 /// and [`crate::dstorage::title::hooks::read_cpu_pages`], and tests).
 pub(crate) fn at_site<R>(site: Site, body: impl FnOnce() -> R) -> R {

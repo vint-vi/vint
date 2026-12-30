@@ -58,7 +58,16 @@ pub(super) fn load_mips(
     // the proof of the producers that wrote what the view will name (reached, or in
     // flight): a texture that came back may still be getting the mips below these.
     let chain = u32::from(dest.plan.shape.mips);
-    if super::residency::resident(owner, key, mips)?.is_some() {
+    let held = super::residency::resident(owner, key, mips)?.is_some();
+    // VINT, 2026-12-30. Archive demand is by captured range, not stored
+    // subresource. Keep the original codec even on a residency hit.
+    #[cfg(feature = "telemetry")]
+    for (read, file) in reads {
+        // SAFETY: asked owns a reference to each file until it drops.
+        let archive = unsafe { &**file }.identity();
+        crate::dstorage::title::reread::Class::Texture.record(archive, read, held);
+    }
+    if held {
         let proof = named_proof(owner, key, first, chain)?;
         count!(super::STREAM_RESIDENT);
         com::push_loaded(queue, proof);

@@ -309,6 +309,10 @@ pub(in crate::dstorage::title) extern "system" fn queue_enqueue_request(this: *m
     crate::dstorage::textures::capture::note_queue(this);
     let Some(file) = our_file(request.file) else { crate::dstorage::title::request::refuse_request(request, FOREIGN_FILE) };
     let read = decode(request).unwrap_or_else(|refusal| crate::dstorage::title::request::refuse_request(request, refusal));
+    // VINT, 2026-12-30. Keep the title's request before Full substitutes
+    // its own pack, offset and codec. GPU and texture hits are traced there.
+    #[cfg(feature = "telemetry")]
+    let original = (file.identity(), read);
     // A class-A or fiDevice zlib piece is read from the `pieces` store; a
     // piece at a GPU chunk's token address is loaded into its VRAM buffer,
     // and the batch's status waits for that load.
@@ -331,6 +335,8 @@ pub(in crate::dstorage::title) extern "system" fn queue_enqueue_request(this: *m
     if crate::dstorage::textures::capture::capture_read(read, file) {
         return;
     }
+    #[cfg(feature = "telemetry")]
+    crate::dstorage::piece_store::pieces::cpu_demand(original.0, &original.1);
     q.push_entry(Command::Read { read, file });
 }
 

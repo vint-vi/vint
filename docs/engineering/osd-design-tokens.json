@@ -41,7 +41,7 @@
     "mapHeaderHeight": 123
   },
   "motion": {
-    "enterMs": 185, "exitMs": 145, "tabFadeMs": 150, "launcherPageMs": 130,
+    "enterMs": 185, "exitMs": 145, "tabFadeMs": 150, "launcherPageMs": 130, "launcherControlMs": 145,
     "minScale": 0.96, "perspective": 0.045, "desktopSkewDegrees": 2
   },
   "controller": {
@@ -52,17 +52,16 @@
     "scale": "min(outputWidth / 2560, outputHeight / 1440)",
     "surface": { "fill": "#26263D", "opacity": 0.8, "radius": 0, "secondaryText": "#BCBDD3", "attention": "#FFFA94" },
     "launcherSidebar": {
-      "units": "DIP", "fill": "#26263D", "opacity": 1,
+      "units": "DIP", "fill": "#26263D", "opacity": 1, "alignment": "left", "width": 426, "compactWidth": 150,
       "wordmark": { "text": "VINT", "family": "Bebas Neue", "fill": null, "stroke": "#FEB5ED", "strokeWidth": 2, "canvas": [155, 55], "capHeight": 49, "heightScale": 0.7 },
       "subtitle": { "text": "Launcher", "family": "Kumbh Sans", "weight": 500, "fill": "#FFFFFF" },
       "regular": { "width": 155, "subtitleSize": 17 },
       "short": { "width": 120, "subtitleSize": 15 },
-      "compact": { "width": 56, "subtitleSize": 11 }
+      "compact": { "width": 92, "subtitleSize": 11 }
     },
     "sharedSurface": {
       "appliesTo": ["pictureEditor", "compactHud", "expandedHud", "preparation", "notices"],
       "opacitySource": "user preference in runtime, surface.opacity in review",
-      "bareFpsBackground": false,
       "contentOpacity": 1
     },
     "pictureEditor": {
@@ -81,10 +80,10 @@
       "tabAndPrompt": { "inherit": "display", "size": 35, "targetCapHeight": 25 },
       "body": { "family": "Kumbh Sans", "weight": 500, "size": 34, "focusWeight": 400, "emphasisWeight": 700 },
       "figures": { "family": "VINT Figures", "cellWidth": 12, "em": 19, "fixedDigitAdvance": true },
-      "telemetry": { "label": 22, "value": 19, "rate": 38, "pitch": 22, "compactScale": 1.16, "expandedScale": 1.02, "bareScale": 1.52 },
+      "telemetry": { "label": 22, "value": 19, "rate": 38, "pitch": 25, "compactScale": 1.16, "expandedScale": 1.02 },
       "runtimeScale": { "settingsType": 0.85, "picture": 1.18, "preparation": 1.2, "notice": 1.2 }
     },
-    "hud": { "x": 43, "y": 37, "compactWidth": 552, "expandedWidth": 776, "rateSize": 82, "bareOutline": 5 },
+    "hud": { "x": 43, "y": 37, "compactWidth": 552, "expandedWidth": 776, "rateSize": 82, "gauges": ["gameCpu", "gpu", "pcRam", "vram"] },
     "top": { "centerX": 1280, "y": 37, "progressWidth": 904, "progressTrackHeight": 16, "noticeAccentWidth": 7, "noticeHeight": 88, "noticeWithDetailHeight": 143 }
   }
 }

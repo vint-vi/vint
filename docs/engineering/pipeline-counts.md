@@ -9,7 +9,7 @@ symbols: ["Catalog","Progress","StartupWatch","TRANSLATING","SHADERS_QUEUED","SH
 
 # Pipeline counts and warm starts
 
-The [launch panel](../../crates/vint-gpu/src/pipeline/make.rs#L2171) and [performance HUD](../../crates/vint-gpu/src/overlay/perf.rs#L428) share a count of pipeline keys. A faster start can show fewer jobs even as more states become known.
+The [launch panel](../../crates/vint-gpu/src/pipeline/make.rs#L2171) and [performance HUD](../../crates/vint-gpu/src/overlay/perf.rs#L459) share a count of pipeline keys. A faster start can show fewer jobs even as more states become known.
 
 | Counter | Population |
 |---|---|

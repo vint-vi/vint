@@ -3,7 +3,7 @@
 An Xbox Series compatibility layer for Windows, for AMD Radeon cards only (RX 6000 and newer).
 It offers FSR upscaling, FSR Frame Generation and FSR Ray Regeneration. XeSS Frame Generation is optional.
 
-The [second renderer](native/UPSTREAM.md) is based on EngineHook 3.2.0. It currently builds as a separate experimental executable for testing. The launcher and normal release still use VINT's existing renderer.
+**Experiments → Use the full renderer** opens setup for the optional [EngineHook 3.2.0 renderer](docs/engineering/full-renderer.md). It starts off and needs a separate runtime, converted files and saves. Keep the original game installed. Frame generation, HDR, VISE, Kerosene and Ray Regeneration still require the normal renderer.
 
 See the [engineering guide](docs/engineering/README.md) for the source map, profiling counters and five-step performance investigation.
 

@@ -4,8 +4,8 @@ Go straight to the task below or search for the owning symbol. For performance w
 
 | Task | Read first |
 |---|---|
-| Plan native rendering passes, resource ownership and shader recovery | [Native renderer design and implementation plans](../superpowers/specs/2026-12-27-native-renderer.md) |
-| Try native temporal GI, material masks, exposure and final gather, or audit binding and memory experiments | [Hybrid native renderer experiments](hybrid.md) |
+| Set up, prepare or troubleshoot the optional EngineHook runtime | [Full renderer in the VINT launcher](full-renderer.md) |
+| Review retired hybrid trials, replay tests and the [original design](../superpowers/specs/2026-12-27-native-renderer.md) | [Historical hybrid renderer experiments](hybrid.md) |
 | Compare native renderers, [Hustler AMD](native-comparison.md#hustler-amd) and the adapted lighting shaders | [Hustler, CoinTosser, Vodka Continued and Larp More Better renderer review](native-comparison.md) |
 | Check renderer changes without launching the game | [Automated CPU and offscreen D3D12 workload](workload.md) |
 | Screen real gameplay FPS automatically with `--mode screen` | [First indoor circuit and control comparison](walking.md#screen-real-gameplay-fps-on-the-first-circuit) |

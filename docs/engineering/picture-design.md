@@ -13,7 +13,7 @@ symbols: ["VINT_DOF","VINT_VIGNETTE","VINT_FSR_PATH","motion_blur","taa","nodof:
 
 ## One control per effect
 
-Add a Picture panel to the launcher. Store these proposed keys in [vint.ini](../../launcher/Preferences.cs). Show the same choices and runtime status in the [F10 menu](../../crates/vint-hle/src/settings/menu.rs#L1607). The example preserves existing behaviour.
+Add a Picture panel to the launcher. Store these proposed keys in [vint.ini](../../launcher/Preferences.cs). Show the same choices and runtime status in the [F10 menu](../../crates/vint-hle/src/settings/menu.rs#L1606). The example preserves existing behaviour.
 
 ```ini
 PictureVersion=1
@@ -46,7 +46,7 @@ Match a reviewed build, stage, [full source digest](../../crates/vint-gpu/src/pi
 | Vignette | Treat the [settings hook](../../crates/vint-hle/src/screenfx.rs#L5) and [composite choice](../../crates/vint-gpu/src/shader_replace.rs#L270) atomically. Title uses canonical `VINT_VIGNETTE=on` and the verified title variant. Off requires both suppression paths. If either is missing, report inherited behaviour. Preserve exposure, flares, grain and UI. |
 | Motion blur | Map Title and Off to [motion_blur](../../crates/vint-game/src/settings.rs#L470) values `default` and `off`. Confirm the [renderer application](../../crates/vint-hle/src/settings.rs#L1030) after reset. Preserve vector generation, stored strength and limit. |
 | Heat haze | Find nonzero displacement behind visible shimmer. Validate the decoded neutral vector against clear and dilation results. Select it only where scattering reads displacement. Keep shared diffusion, fog, transmission, coverage and underwater work. Gate Off on a matching composite and unchanged pixels outside the affected area. |
-| Title TAA | Keep [taa at default](../../launcher/LaunchPlan.cs) and preserve the [reset sequence](../../crates/vint-hle/src/settings/menu.rs#L260). Trace both temporal outputs and prove which history weight affects scene colour. Only then test a current-sample variant with valid auxiliary outputs, jitter, disocclusion, DoF and bloom inputs. Leave mirror TAA and FSR reconstruction intact. If inseparable, keep Off unsupported. |
+| Title TAA | Keep [taa at default](../../launcher/LaunchPlan.cs) and preserve the [reset sequence](../../crates/vint-hle/src/settings/menu.rs#L259). Trace both temporal outputs and prove which history weight affects scene colour. Only then test a current-sample variant with valid auxiliary outputs, jitter, disocclusion, DoF and bloom inputs. Leave mirror TAA and FSR reconstruction intact. If inseparable, keep Off unsupported. |
 
 ### Prove the bindings before writing an override
 

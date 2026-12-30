@@ -6,6 +6,8 @@
 
 On the RX 9070 XT, the tested settings were **2560 × 1440**, **FSR 4.1 Quality** and **frame generation off**. The frame limit is a cap. Native AA uses more GPU time.
 
+If the optional EngineHook runtime is installed, **Experiments → Use the full renderer** opens setup. Check game support and choose a separate folder with 190 GiB free before preparing files. Keep the original game installed. Copying story saves in either direction is optional. Select **Use normal renderer** to switch back. Frame generation, HDR, VISE, Kerosene and Ray Regeneration need the normal renderer.
+
 **Overview → Quick settings**, **Display** and search all edit the same choices. Auto follows the active profile. The summary explains when frame generation requires FSR. The window has square corners and keeps the native Windows frame and shadow.
 
 **FPS cap** counts all displayed frames. Drag the slider or type a whole number from 1 to 1000. The default is 60. Enter 0 for Uncapped. Auto also uses 60. At 60 FPS with 2× generation, VINT targets 30 rendered frames and 30 generated frames per second, one picture every 16.67 ms. At 3× the same cap targets 20 rendered frames and 40 generated frames. Actual rates depend on the hardware and scene.
@@ -34,7 +36,7 @@ Before Play, confirm the menu shortcuts with A or Cross. Cancel returns to the l
 
 In Picture, select a setting to see the game behind it. Exposure, sharpening and HDR controls preview immediately. Confirm to save. Back cancels a preview and returns to the list when there are no pending changes. Switch settings with LB/RB or L1/R1.
 
-**Controls → Background opacity** changes F9, the picture editor and status panels. The default is 80%. Choose a value below 100% to see through them and turn on Background blur to soften the scene behind the text. Normal and expanded F9 show frame-time variance in ms² under FPS. Lower values mean more consistent frame spacing.
+**Controls → Background opacity** changes F9, the picture editor and status panels. The default is 80%. Choose a value below 100% to see through them and turn on Background blur to soften the scene behind the text. F9 cycles through compact, expanded and hidden. Expanded keeps the compact readings in place and adds details below. The gauges show CPU, GPU, system memory and video memory usage. Frame-time variance appears in ms² below FPS. Lower values mean more consistent frame spacing.
 
 **Picture → Beer raw reflections** is experimental. Enable FSR Ray Regeneration with Auto, Opaque or All to use it. It leaves glass and water unchanged.
 

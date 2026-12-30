@@ -2,26 +2,45 @@
 id: "osd-typography"
 title: "VINT overlay typography"
 kind: "source"
-revision: "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a"
+revision: "778fa5939b60170ab7092f888a0b7ae8ec77a8dabf70430c4d0ebf46b42caeff"
 tags: ["OSD","HUD","Kumbh Sans","font","DPI","localisation","themes","Mocha","startup"]
-symbols: ["Grid","Text","Cache","text_grid","raster","pick_palette","VINT_THEME","VINT_THEME_ACCENT","VINT_THEME_BG"]
+symbols: ["Grid","Text","Cache","text_grid","raster","pick_palette","rasterize","gauge","VINT_THEME","VINT_THEME_ACCENT","VINT_THEME_BG"]
 ---
 
 # VINT overlay typography
 
-VINT draws its own panels with Kumbh Sans, Bebas Neue and VINT Figures. See the [design system](osd-design-system.md) and [full-screen settings renderer](../../crates/vint-gpu/src/overlay/settings.rs). The title still draws its own interface. The [GPU overlay](../../crates/vint-gpu/src/overlay.rs#L640) handles startup progress, notifications, the performance HUD and settings.
+Reviewed 30 December 2026 against the full-renderer worktree based on the revision above. The [regular VINT overlay](../../crates/vint-gpu/src/overlay.rs) and the [native overlay](../../native/crates/enginehook-d3d12/src/overlay.rs) use the same embedded fonts, Dusk colours and radial gauge painter. Each renderer owns its layout, measurements and composition. The title draws its own interface. See the [design system](osd-design-system.md) for menu controls and panel order.
 
-## Background and timing
+## Background and composition
 
-In [Controls](../../launcher/Options.cs), Background opacity applies to F9, the picture editor and progress or status panels on the next launch. `VINT_OVERLAY_OPACITY` takes a whole percent from 0 through 100. Missing or invalid values give 80% backing opacity. The launcher sends explicit 100% choices too. `VINT_OVERLAY_BLUR=1` filters the scene behind translucent panels. Opaque panels and the bare FPS number bypass composition once motion finishes.
+The [launcher](../../launcher/Options.cs) sets background opacity as a whole percentage. The default is 80%. Keep text, focus, graph marks and warning stripes legible independently of the backing.
 
-The [rasterizer](../../crates/vint-gpu/src/overlay.rs) preserves glyph coverage separately from panel colour. The cursor keeps a minimum highlight. The [compositor](../../crates/vint-gpu/src/overlay/composite.rs) copies just the covered area, leases a private GPU buffer per in-flight panel and restores the back buffer to copy destination. The [compute shader](../../crates/vint-gpu/src/overlay/composite.hlsl) blends in the output format with an optional 5×5 binomial filter clamped to panel bounds. Check SDR, HDR10 and floating-point output separately. If pipeline creation or scratch allocation fails, the panel uses its direct copy.
+| Surface | Regular VINT | Native renderer |
+|---|---|---|
+| F9 and notices | [`VINT_OVERLAY_OPACITY`](../../crates/vint-gpu/src/overlay/composite.rs#L138) accepts 0–100. Missing or invalid values use 80%. | [`overlay_opacity`](../../native/crates/enginehook-settings/src/file.rs#L242) accepts 0–100 in `enginehook-settings.ini`. An omitted key uses the default. The parser rejects out-of-range values. |
+| F10 | The [full-screen settings menu](../../crates/vint-gpu/src/overlay/settings.rs#L140) uses the Dusk artwork. The smaller Picture editor uses the overlay opacity. | The [menu painter](../../native/crates/enginehook-adapter/src/title_settings/menu_picture.rs#L13) uses the same backing opacity as F9 and notices. The focused row keeps its opaque white and pink band. |
+| Blur | `VINT_OVERLAY_BLUR=1` enables scene filtering behind translucent panels. | The [launcher mapping](../../launcher/FullRendererSettings.cs) reports that overlay blur is off. |
 
-The launcher Performance overlay choices are Off, On (compact) and Expanded. The [panel](../../crates/vint-gpu/src/overlay/perf.rs) starts expanded with `VINT_PERF_OVERLAY=2`. F9 then cycles to FPS only, hidden, compact and expanded. The FRAME PACING row reflects the last [active presentation path](../../crates/vint-gpu/src/pacing.rs), including fallback to Immediate.
+The regular [rasterizer](../../crates/vint-gpu/src/overlay.rs#L639) preserves glyph coverage separately from panel colour. The [compositor](../../crates/vint-gpu/src/overlay/composite.rs) leases a private GPU buffer per in-flight panel. Its [compute shader](../../crates/vint-gpu/src/overlay/composite.hlsl) blends in the output format with an optional 5×5 binomial filter clamped to panel bounds. If pipeline creation or scratch allocation fails, the panel uses its direct copy.
 
-Normal and expanded F9 add **FRAME VAR** under FPS. The [sampler](../../crates/vint-gpu/src/overlay/perf.rs) takes the mean squared deviation of the same game-frame intervals as the FPS figure, up to the last second or 152 samples. Units are ms². A steady cadence gives zero and fewer than two samples show a dash. Generated presents are excluded. Turning off the FPS group hides variance too.
+The native [canvas](../../native/crates/enginehook-d3d12/src/overlay/panel/canvas.rs) blends greyscale coverage into premultiplied RGBA pixels. Workers prepare the [buffered pictures](../../native/crates/enginehook-d3d12/src/overlay/panel/show.rs) outside the present thread. The [present pass](../../native/crates/enginehook-d3d12/src/overlay.rs) draws performance, notices and menu in that order. The launcher currently requests SDR on this path.
 
-On 26 December 2026 a separate Radeon indoor run with 60% opacity and blur showed a readable compact F9 variance row with superscript units over the live scene. This was a functional check. Expanded F9 shares the row builder. F10, HDR and generated-frame blending still need visual checks.
+## F9 timing and readings
+
+Both renderers cycle through compact, expanded and hidden. Each draws game FPS, frame time, frame-time variance, a graph, lows, stutters and utilisation gauges. Expanded adds detail below those rows. Switching between visible modes preserves the frame history. Hiding the panel resets the sample window. The [regular sampler](../../crates/vint-gpu/src/overlay/perf.rs#L1099) supports independent groups in F10. The [native panel](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L173) draws the same compact image at the top of both modes.
+
+| Reading | Regular VINT | Native renderer |
+|---|---|---|
+| Rate and variance | Refresh every 500 ms. Walk back through at most 152 game intervals until they cover about one second. `FRAME VAR` follows the FPS group. | [Refresh every 250 ms](../../native/crates/enginehook-d3d12/src/overlay/panel.rs#L165). [Use the latest interval and preceding intervals that fit in one second](../../native/crates/enginehook-d3d12/src/overlay/panel/times.rs#L76). System readings and lows refresh once a second. |
+| Graph | Up to 152 recent frame times. | One bar per interval in the rate window. Expanded adds a separate ten-second trace of the longest frame in each slice. |
+| GPU | The [host meter](../../crates/vint-gpu/src/overlay/perf.rs#L228) supplies the busy percentage. | The [system reader](../../native/crates/enginehook-d3d12/src/overlay/panel/system.rs) reports the busiest GPU engine. |
+| Generated frames | A parenthesised rate includes generated presents while generation is active. The expanded `FRAME PACING` row reflects the [active presentation path](../../crates/vint-gpu/src/pacing.rs). | The native launcher disables generation. Only the game rate is shown. |
+
+Variance is the mean squared deviation of the game intervals used for the FPS figure, in ms². Fewer than two samples show a dash. Both samplers wait for 100 frames before reporting lows and stutters over the last minute. A graph bar changes colour above 1.5 times the graph median. A stutter must exceed both twice the minute median and that median plus 4 ms. The two indicators therefore need not agree.
+
+The [shared 270° gauge](../../crates/vint-osd/src/lib.rs#L468) supplies pixel coverage to each renderer. Game CPU measures the process share of all cores. PC RAM measures physical memory in use across the machine. VRAM measures the program’s local video memory against its budget. Clamp the arc at 100% while keeping the numeric overage. Show a dash for unavailable readings.
+
+On 26 December 2026 a separate Radeon indoor run with 60% opacity and blur showed a readable compact VINT variance row with superscript units over the live scene. That observation predates the shared gauges and native layout.
 
 ## Source and distribution
 
@@ -41,17 +60,19 @@ Verify the original files with `git hash-object assets/fonts/kumbh-sans/<file>` 
 
 ## Layout and cost
 
-The [HUD](../../crates/vint-gpu/src/overlay.rs) uses the fitted label renderer for all three F9 views. The FPS unit and left labels use Bebas Neue. The rate and right column use tabular figures, with Kumbh Sans for units. Text and graphs scale down together by about 20% from the initial redesign. A minimum scale of 0.75 precedes the screen-fit limit. Picture adjustments scale with the scene. Full-screen settings preserve the grid and use 85% of the original font sizes. See the [tokens](osd-design-tokens.json) for individual factors.
+The [regular HUD](../../crates/vint-gpu/src/overlay.rs#L628) uses Bebas Neue for the FPS unit and left labels, VINT Figures for tabular numbers and Kumbh Sans for units. The [corner grid](../../crates/vint-gpu/src/overlay.rs#L335) has a 25-pixel logical pitch. A gauge band occupies four rows. The [scale calculation](../../crates/vint-gpu/src/overlay.rs#L511) applies a minimum of 0.75 before fitting the available area. Full-screen settings preserve their own grid and use 85% of the original font sizes.
 
-[Grid::paint](../../crates/vint-osd/src/lib.rs#L274) uses the existing 12-pixel logical columns and scales the TrueType outlines for each output. Emit spans in increasing column order. Labels have proportional spacing, digits keep a fixed advance, and a value ending at the panel edge stays right aligned. The first span of a head row uses double size. [Windows fallback](../../crates/vint-osd/src/fallback.rs#L61) handles missing characters and distinguishes traditional and simplified Chinese. Coverage depends on installed fallback fonts.
+[Grid::paint](../../crates/vint-osd/src/lib.rs#L313) uses 12-pixel logical columns and scales the TrueType outlines for each output. Emit spans in increasing column order. Labels have proportional spacing, digits keep a fixed advance, and a value ending at the panel edge stays right aligned. The first span of a head row uses double size. [Windows fallback](../../crates/vint-osd/src/fallback.rs) handles missing characters and distinguishes traditional and simplified Chinese. Coverage depends on installed fallback fonts.
 
-The [per-thread cache](../../crates/vint-osd/src/lib.rs#L249) reuses greyscale masks by character, size, weight and fallback choice. It clears when the next insertion would exceed 2,048 entries or 4 MiB of masks. Oversized masks bypass the cache. The Windows fallback uses the metrics of the replacement glyph (`?`) when the requested glyph is missing. The [picture cache](../../crates/vint-gpu/src/overlay.rs#L1165) still skips unchanged panels. Output encoding, submission and [pipeline accounting](pipeline-counts.md) stay separate from typography.
+The regular [per-thread cache](../../crates/vint-osd/src/lib.rs#L284) reuses greyscale masks by character, size, weight and fallback choice. It clears when the next insertion would exceed 2,048 entries or 4 MiB of masks. Oversized masks bypass the cache. The Windows fallback uses the metrics of the replacement glyph (`?`) when the requested glyph is missing.
+
+The native [glyph cache](../../native/crates/enginehook-d3d12/src/overlay/panel/canvas.rs) calls [`vint_osd::rasterize`](../../crates/vint-osd/src/lib.rs#L197) for a mask, baseline-relative origin and advance. A missing character falls through to the existing GDI fonts in [interface language order](../../native/crates/enginehook-adapter/src/title_settings/menu_picture.rs). The same advances drive measurement and drawing. The menu fits long labels before adding an ellipsis. Keep the [notice placement](../../native/crates/enginehook-settings/src/hud.rs#L362) and the [panel dimensions](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L54) in agreement.
 
 ## Dusk palette
 
 The [shared palette](../../crates/vint-osd/src/mocha.rs) uses #26263D ink, white text, #FFD3FF accents and #BCBDD3 secondary labels. The legacy named colours remain available for graph series. The [Bebas Neue licence](../../assets/fonts/bebas-neue/OFL.txt) travels with the font and the Kumbh Sans licence in the package. Use the display face for headings and prompts. Use VINT Figures for tabular values.
 
-[Theme selection](../../crates/vint-gpu/src/overlay.rs) recognises VINT_THEME_ACCENT=#FFD3FF and VINT_THEME_BG=#26263D. Explicit pairs take precedence over a named theme. The original INI token Purple selects VINT · Dusk in the desktop launcher.
+Regular VINT [theme selection](../../crates/vint-gpu/src/overlay.rs) recognises VINT_THEME_ACCENT=#FFD3FF and VINT_THEME_BG=#26263D. Explicit pairs take precedence over a named theme. The original INI token Purple selects VINT · Dusk in the desktop launcher. The native painter uses the [shared Dusk palette](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L24) directly.
 
 ## Focused checks
 
@@ -63,4 +84,6 @@ cargo test --offline --locked -p vint-gpu --lib --features bench -- pipeline_osd
 cargo test --offline --locked -p vint-gpu --lib --features bench -- pipeline_panel_languages --ignored --test-threads=1
 ```
 
-For a visual check, inspect the startup meter, bare FPS counter, HUD and F10 at fractional DPI. Look for clipped accents, moving digits and identical boxes in place of distinct letters.
+The native [panel tests](../../native/crates/enginehook-d3d12/src/overlay/panel/tests.rs) compare the complete compact image with the top of expanded at several scales. The [menu checks](../../native/crates/enginehook-adapter/src/title_settings/menu_picture_tests.rs) cover translated labels, focus contrast and click targets. The [notice checks](../../native/crates/enginehook-adapter/src/title_settings/tests/hud_picture.rs) cover status stripes, placement and high-DPI sizes. Sample images use synthetic readings.
+
+For visual review, compare compact and expanded F9, notices and F10 on each renderer at fractional DPI. Look for clipped accents, moving digits, missing glyphs and percentages that touch a gauge arc. Verify that a missing reading remains distinct from zero.

@@ -67,7 +67,7 @@ The timer reduced late wakeups in this pair. The different frame loads and small
 
 ### Reversed audio trials on 27 December 2026
 
-Four fresh processes used the same frozen iterate build above, 4K Native AA Pro, warm cache, pipeline history and independent copies of the same seed. The [runner](../../tools/house_run.py#L329) verified the source saves and seed after each launch. Only `VINT_AUDIO_TIMER` differed between arms after normalizing run paths. A private [pad](../../tools/house_walk.py#L194) exercise replaced the standard circuit because the starting positions varied. These were unscored audio trials.
+Four fresh processes used the same frozen iterate build above, 4K Native AA Pro, warm cache, pipeline history and independent copies of the same seed. The [runner](../../tools/house_run.py#L321) verified the source saves and seed after each launch. Only `VINT_AUDIO_TIMER` differed between arms after normalizing run paths. A private [pad](../../tools/house_walk.py#L194) exercise replaced the standard circuit because the starting positions varied. These were unscored audio trials.
 
 After X and a 3.5 s pause, each run repeated four 24 s blocks. Each block used eight 3 s steps in order, with the stick centered for the rest of each step. Pan left, walk forward, walk back, pan right, step right, step left, walk diagonally forward-right and reverse. Pans lasted 1.15 s and walks lasted 2.25 s. The pad files matched byte for byte. Actual paths varied.
 
@@ -134,7 +134,7 @@ Run `cargo test --workspace --lib --bins --locked` before publishing. The [loade
 
 ## Separate EngineHook build
 
-The optional [EngineHook 3.2.0 source](../../native/UPSTREAM.md) is a [separate Cargo workspace](../../native/Cargo.toml). The root workspace excludes it. Building `vint` does not build or launch the second executable. The launcher still starts the standard renderer.
+The optional [EngineHook 3.2.0 source](../../native/UPSTREAM.md) is a [separate Cargo workspace](../../native/Cargo.toml). The root workspace excludes it. Building `vint` does not build or launch the second executable. The launcher defaults to the standard renderer. [Full renderer setup](full-renderer.md) uses the optional executable in `bin/native/`. The native lockfile now includes a path dependency on [VINT's OSD painter](../../crates/vint-osd/src/lib.rs). Reviewed against `778fa59` with the launcher integration.
 
 On Windows x64 install the Rust version in [the native toolchain file](../../native/rust-toolchain.toml), MSVC and the Windows SDK. Use a populated offline Cargo cache and place the verified SDK files listed in [the vendor manifest](../../native/crates/enginehook-d3d12/build_vendor.rs) under `native/vendor/`. Keep this folder local. From the VINT root run `python -B tools/build_native.py` with Python 3.11 or newer.
 

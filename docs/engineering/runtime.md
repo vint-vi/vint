@@ -67,7 +67,7 @@ The timer reduced late wakeups in this pair. The different frame loads and small
 
 ### Reversed audio trials on 27 December 2026
 
-Four fresh processes used the same frozen iterate build above, 4K Native AA Pro, warm cache, pipeline history and independent copies of the same seed. The [runner](../../tools/house_run.py#L321) verified the source saves and seed after each launch. Only `VINT_AUDIO_TIMER` differed between arms after normalizing run paths. A private [pad](../../tools/house_walk.py#L194) exercise replaced the standard circuit because the starting positions varied. These were unscored audio trials.
+Four fresh processes used the same frozen iterate build above, 4K Native AA Pro, warm cache, pipeline history and independent copies of the same seed. The [runner](../../tools/house_run.py#L374) verified the source saves and seed after each launch. Only `VINT_AUDIO_TIMER` differed between arms after normalizing run paths. A private [pad](../../tools/house_walk.py#L194) exercise replaced the standard circuit because the starting positions varied. These were unscored audio trials.
 
 After X and a 3.5 s pause, each run repeated four 24 s blocks. Each block used eight 3 s steps in order, with the stick centered for the rest of each step. Pan left, walk forward, walk back, pan right, step right, step left, walk diagonally forward-right and reverse. Pans lasted 1.15 s and walks lasted 2.25 s. The pad files matched byte for byte. Actual paths varied.
 

@@ -90,8 +90,11 @@ namespace Vint.Launcher
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Notify(e.Message, true); }
             Heading("Other mod files");
             Line();
-            OptionSwitch("Mods", "Mods folder loader", @"VINT's own loader for .dll and .asi files in the mods folder. It works without VISE. Install each plugin in one place only.");
-            Row("File overrides", @"VISE replaces game files with the ones in bin\mods.",
+            OptionSwitch("Mods", "Mods folder loader", FullSelected
+                ? "Normal renderer only. This controls loose DLL and ASI files. Use the VISE loader above for the full renderer."
+                : @"VINT's own loader for .dll and .asi files in the mods folder. It works without VISE. Install each plugin in one place only.");
+            Row("File overrides", FullSelected ? @"Normal renderer only. VISE file overrides use bin\mods."
+                : @"VISE replaces game files with the ones in bin\mods.",
                 ButtonFor("Open folder", () => Open("mods"), icon:"Open", trail:true));
         }
 

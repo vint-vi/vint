@@ -77,7 +77,7 @@ pub fn run(
     execute: bool,
     flight: Option<crate::benchmark::Flight>,
 ) -> Result<()> {
-    with_vise(exe, strict, execute, flight, None)
+    with_vise(exe, strict, execute, flight, None, None)
 }
 
 // VINT, 2026-12-30. Only supervised play can opt into the bundled menus.
@@ -88,6 +88,7 @@ pub(super) fn with_vise(
     execute: bool,
     flight: Option<crate::benchmark::Flight>,
     vise: Option<crate::vise::Mode>,
+    saves: Option<&Path>,
 ) -> Result<()> {
     use std::sync::Arc;
     use enginehook_hle::{HleResolver, HostPolicy};
@@ -213,7 +214,12 @@ pub(super) fn with_vise(
     std::fs::create_dir_all(&temp).with_context(|| format!("creating {}", temp.display()))?;
     enginehook_hle::modules::files::mount_at('T', &temp);
     crate::native_host::mount_title_drives(title_dir.to_path_buf(), temp.clone());
-    enginehook_hle::runtime::set_title(enginehook_hle::runtime::Title { storage, ..title });
+    let _save_guard = saves.map(|root| crate::saves::share(root, title.id, title_dir)).transpose()?;
+    enginehook_hle::runtime::set_title(enginehook_hle::runtime::Title {
+        storage,
+        connected: saves.map(Path::to_owned),
+        ..title
+    });
     #[cfg(feature = "diagnostics")]
     if let Some(label) = std::env::var("ENGINEHOOK_SAVE_PROBE")
         .ok()

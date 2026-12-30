@@ -412,7 +412,13 @@ fn run_command() -> Result<()> {
             }
         })?;
         let config = enginehook_host::data_folder::open_for(options.exe.as_deref())?;
-        saves::before_start(&config).inspect_err(|e| record(&config, e))?;
+        // VINT has backed up the shared profile. The standalone restore
+        // journal belongs to a different tree and must never touch it.
+        if options.vint_saves.is_some() {
+            anyhow::ensure!(options.launcher.vint_launcher, "Shared saves require VINT Play");
+        } else {
+            saves::before_start(&config).inspect_err(|e| record(&config, e))?;
+        }
         let ready = play::prepare(options, &config, run::PLAY).inspect_err(|e| record(&config, e))?;
         launcher::controls_from_file(&config);
         init_logging();
@@ -422,7 +428,7 @@ fn run_command() -> Result<()> {
         mods::at_start(&config.data_dir, options.no_mods || vise.is_some());
         play::minimise_console(own_console);
         enginehook_hle::runtime::set_title_args(options.title_args.clone());
-        return run::with_vise(&ready.exe, false, true, None, vise)
+        return run::with_vise(&ready.exe, false, true, None, vise, options.vint_saves.as_deref())
             .inspect_err(|e| enginehook_contract::sink::urgent(&format!("Error: {e:#}\n")));
     }
     #[cfg(windows)]
@@ -592,6 +598,21 @@ mod tests {
         for name in ["play", "prewarm", "benchmark"] {
             let help = Cli::command().find_subcommand_mut(name).unwrap().render_long_help().to_string();
             assert!(!help.contains("launcher-channel") && !help.contains("for-game"), "{help}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn shared_saves_are_play_only_and_separate_from_title_arguments() {
+        let root = r"C:\VINT profile\7952987A\saves";
+        for launch in ["--progress-json", "--vint-launcher"] {
+            let args = ["vint-native", "play", "game.exe", launch, "--vint-saves", root, "--no-mods", "--", "-skipToIIS"];
+            let super::Command::Play(play) = Cli::try_parse_from(args).unwrap().command else { panic!("not play") };
+            assert_eq!(play.vint_saves.as_deref(), Some(std::path::Path::new(root)));
+            assert_eq!(play.title_args, ["-skipToIIS"]);
+        }
+        for op in ["prewarm", "benchmark", "status"] {
+            assert!(Cli::try_parse_from(["vint-native", op, "game.exe", "--vint-saves", root]).is_err());
         }
     }
 

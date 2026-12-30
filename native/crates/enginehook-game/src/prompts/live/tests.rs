@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Check fixed and live controller glyphs across all distinct button families.
 //! The script of the live icons is run here, by the few instructions it has:
 //! no other program that runs it can be asked in a test.
 
@@ -381,7 +382,7 @@ fn keys() -> [Vec<(PadControl, Vec<u8>)>; Meant::ALL.len()] {
 }
 
 const PICTURES: Pictures = Pictures {
-    playstation: true,
+    pad: PadPictures::Active,
     pick: || match DEVICE.load(Ordering::Relaxed) {
         0 => None,
         1 => Some(Style::KeyCaps),
@@ -393,7 +394,7 @@ const PICTURES: Pictures = Pictures {
 
 #[test]
 fn an_icon_on_the_screen_follows_the_device_and_the_keys() {
-    let made = make(&title_like(), &square, true).unwrap();
+    let made = make(&title_like(), &square, PadPictures::Active).unwrap();
     let shown = Shown::new();
     assert!(shown.use_pictures(PICTURES) && shown.serves(&made.has));
     let player = Player {
@@ -465,7 +466,7 @@ fn an_icon_on_the_screen_follows_the_device_and_the_keys() {
 #[test]
 fn the_movie_keeps_everything_of_the_titles_and_adds_the_rest() {
     let original = title_like();
-    let made = make(&original, &square, true).unwrap();
+    let made = make(&original, &square, PadPictures::Active).unwrap();
     let (before, after) = (Movie::parse(&original).unwrap(), Movie::parse(&made.movie).unwrap());
     let classes = after.classes().unwrap();
     for class in before.classes().unwrap() {
@@ -481,15 +482,15 @@ fn the_movie_keeps_everything_of_the_titles_and_adds_the_rest() {
     let named = |name: &str| classes.iter().any(|(_, class)| *class == name.as_bytes());
     assert!(named(CAP) && named(MOUSE) && named(&key_name(0)) && named(&middle_name(0)) && named(&pad_name(30)) && !named(&pad_name(17)));
 
-    let without = make(&original, &square, false).unwrap();
+    let without = make(&original, &square, PadPictures::Xbox).unwrap();
     assert!(without.has.pad.is_empty() && without.movie.len() < made.movie.len());
 }
 
 #[test]
 fn a_key_without_glyphs_has_no_label_and_other_movies_are_refused() {
-    let made = make(&title_like(), &|c| if c == 'R' { square(c) } else { None }, false).unwrap();
+    let made = make(&title_like(), &|c| if c == 'R' { square(c) } else { None }, PadPictures::Xbox).unwrap();
     assert_eq!(made.has.labels, ["R"]);
-    assert_eq!(make(b"GFX", &square, true).unwrap_err(), Refusal::NotIconMovie);
+    assert_eq!(make(b"GFX", &square, PadPictures::Active).unwrap_err(), Refusal::NotIconMovie);
     // Classes of another package are not looked up under a name we know.
     let elsewhere: Vec<_> = known_icons();
     let mut movie = icon_movie(&elsewhere);
@@ -497,5 +498,22 @@ fn a_key_without_glyphs_has_no_label_and_other_movies_are_refused() {
     while let Some(at) = movie.windows(package.len()).position(|w| w == package) {
         movie[at] = b'q';
     }
-    assert_eq!(make(&movie, &square, false).unwrap_err(), Refusal::NothingDrawn);
+    assert_eq!(make(&movie, &square, PadPictures::Xbox).unwrap_err(), Refusal::NothingDrawn);
+}
+
+#[test]
+fn fixed_playstation_replaces_original_art_and_auto_keeps_both_sets() {
+    let original = title_like();
+    let fixed = make(&original, &square, PadPictures::PlayStation).unwrap();
+    let live = make(&original, &square, PadPictures::Active).unwrap();
+    let before = Movie::parse(&original).unwrap();
+    let after = Movie::parse(&fixed.movie).unwrap();
+    assert_eq!(before.classes(), after.classes());
+    assert_eq!(fixed.has, Has::default(), "no live class lookup for a fixed layout");
+    for (number, shapes) in known_icons() {
+        let changed = shapes.into_iter().any(|id| before.shape_body(id) != after.shape_body(id));
+        let distinct = matches!(number, 4..=11 | 16 | 25 | 30..=39);
+        assert_eq!(changed, distinct, "fixed icon {number}");
+        assert_eq!(live.has.pad.contains(&number), distinct, "auto icon {number}");
+    }
 }

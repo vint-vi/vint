@@ -159,27 +159,93 @@ namespace Vint.Launcher
         string TitleFolder(Values settings, bool native)
         {
             var title = Title.Read(settings["GameDir"]);
-            if (title.Id != TitleId || Regex.IsMatch(settings["Extra"], @"(?i)\bVINT_DATA_DIR\s*="))
-                throw new IOException("Save transfer requires the supported game and standard VINT data folder.");
-            string dir = native ? Path.Combine(home, "saves", TitleId) : Path.Combine(store.Data, TitleId);
+            if (title.Id != TitleId) throw new IOException("Shared saves require the supported game.");
+            var env = new Values();
+            LaunchPlan.ApplyOverrides(env, settings["Extra"]);
+            string data = env["VINT_DATA_DIR"].Length == 0 ? store.Data :
+                Path.GetFullPath(Path.Combine(store.Root, env["VINT_DATA_DIR"]));
+            string dir = native ? Path.Combine(home, "saves", TitleId) : Path.Combine(data, TitleId);
+            if (Includes(title.Directory, dir) || Includes(dir, title.Directory) ||
+                !native && new[] { home, folder, store.Bin, store.Logs }.Any(p => Includes(p, dir) || Includes(dir, p)))
+                throw new IOException("Keep the VINT profile separate from the game, programs and converted files.");
             Plain(dir);
             Paths.CheckOutput(dir);
             return dir;
         }
 
-        static DirectoryInfo[] Slots(string title)
+        internal string PrepareSharedSaves(Values settings)
+        {
+            string title = TitleFolder(settings, false);
+            string root = Path.Combine(title, "saves");
+            Plain(root);
+            Plain(Path.Combine(title, "auto-backups"));
+            using (Runtime.LockSaves(title))
+            {
+                Directory.CreateDirectory(root);
+                Runtime.Backup(title);
+                // An identical old import must not prompt after the next autosave.
+                if (!ReviewedLegacy(settings) && !HasLegacyProgress(settings)) MarkReviewed(settings);
+            }
+            return root;
+        }
+
+        static DirectoryInfo[] Slots(string title, bool profile = false)
         {
             string path = Path.Combine(title, Connected);
             Plain(path);
             if (!Directory.Exists(path)) return Array.Empty<DirectoryInfo>();
             var slots = new DirectoryInfo(path).EnumerateDirectories()
-                .Where(d => Regex.IsMatch(d.Name, @"\ASARC[0-9]{4}~[0-9a-f]{16}\z")).ToArray();
+                .Where(d => Regex.IsMatch(d.Name, profile
+                    ? @"\A(?:SARC[0-9]{4}|Player|SettingsProfileSettings)~[0-9a-f]{16}\z"
+                    : @"\ASARC[0-9]{4}~[0-9a-f]{16}\z")).ToArray();
             foreach (var slot in slots) Plain(slot.FullName);
             return slots;
         }
 
-        internal bool HasStandardSaves(Values s) => Slots(TitleFolder(s, false)).Length > 0;
-        internal bool HasNativeSaves(Values s) => Slots(TitleFolder(s, true)).Length > 0;
+        string LegacyReview(Values settings)
+        {
+            string file = Path.Combine(TitleFolder(settings, false), "vint-legacy-reviewed");
+            Plain(file);
+            return file;
+        }
+
+        internal bool ReviewedLegacy(Values settings) => File.Exists(LegacyReview(settings));
+        internal void MarkReviewed(Values settings)
+        {
+            string file = LegacyReview(settings);
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            using var marker = File.Open(file, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        }
+
+        // Older launchers copied only story slots and restarted at v1.
+        // Version numbers, timestamps and native check sidecars can differ
+        // even when all story data is identical.
+        internal bool HasLegacyProgress(Values settings)
+        {
+            string shared = TitleFolder(settings, false);
+            foreach (var old in Slots(TitleFolder(settings, true)))
+            {
+                var dest = new DirectoryInfo(Path.Combine(shared, Connected, old.Name));
+                Plain(dest.FullName);
+                var a = Latest(old);
+                var b = Latest(dest);
+                if (a == null || b == null) return true;
+                foreach (var name in new[] { "manifest", "0", "1" })
+                {
+                    var left = new FileInfo(Path.Combine(a.FullName, name));
+                    var right = new FileInfo(Path.Combine(b.FullName, name));
+                    Plain(left.FullName);
+                    Plain(right.FullName);
+                    if (!left.Exists || !right.Exists || left.Length > 16L << 20 || left.Length != right.Length ||
+                        !File.ReadAllBytes(left.FullName).SequenceEqual(File.ReadAllBytes(right.FullName))) return true;
+                }
+            }
+            return false;
+
+            static DirectoryInfo Latest(DirectoryInfo slot) =>
+                Versions(slot).OrderByDescending(d => ulong.TryParse(d.Name.Substring(1), out var n) ? n : 0).FirstOrDefault();
+        }
+
         internal string SaveSummary(Values settings)
         {
             string When(bool native)
@@ -187,13 +253,13 @@ namespace Vint.Launcher
                 var all = Slots(TitleFolder(settings, native));
                 return all.Length == 0 ? "no story saves" : all.Max(d => d.LastWriteTime).ToString("g");
             }
-            return "VINT  " + When(false) + "\nFull renderer  " + When(true);
+            return "Shared VINT saves  " + When(false) + "\nEarlier full renderer  " + When(true);
         }
 
         static IEnumerable<DirectoryInfo> Versions(DirectoryInfo slot)
         {
             if (!slot.Exists) yield break;
-            foreach (var dir in slot.EnumerateDirectories().Where(d => Regex.IsMatch(d.Name, @"\Av[0-9]+\z")))
+            foreach (var dir in slot.EnumerateDirectories().Where(d => Regex.IsMatch(d.Name, @"\Av[1-9][0-9]{0,19}\z")))
             {
                 Plain(dir.FullName);
                 yield return dir;
@@ -202,7 +268,7 @@ namespace Vint.Launcher
 
         // Let EngineHook's existing importer validate the slot, header and data
         // in an empty temporary profile. It is never given VINT's data path.
-        internal Task CopySaves(Values settings, bool toVint)
+        internal Task RecoverLegacySaves(Values settings)
         {
             var copy = new Values(settings);
             return Task.Run(() =>
@@ -210,12 +276,16 @@ namespace Vint.Launcher
                 Runtime.CheckIdle();
                 CheckProcessor();
                 ValidateFolders(copy, Title.Read(copy["GameDir"]));
-                string source = TitleFolder(copy, toVint), dest = TitleFolder(copy, !toVint);
-                var selected = Slots(source);
+                string source = TitleFolder(copy, true), dest = TitleFolder(copy, false);
+                using var guard = Runtime.LockSaves(dest);
+                // An empty installation may also need the original profile.
+                // Never replace existing player or setup data.
+                var selected = Slots(source, true).Where(slot => slot.Name.StartsWith("SARC", StringComparison.Ordinal)
+                    || !Directory.Exists(Path.Combine(dest, Connected, slot.Name))).ToArray();
                 if (selected.Length == 0) throw new IOException("There are no story saves to copy.");
                 // Keep staging on the destination volume for atomic renames. The
                 // versioned save hierarchy already consumes most of MAX_PATH.
-                string work = Path.Combine(home, Path.GetRandomFileName());
+                string work = Path.Combine(dest, Path.GetRandomFileName());
                 if (Directory.Exists(work) || File.Exists(work)) throw new IOException("Transfer folder already exists.");
                 string input = Path.Combine(work, "input"), result = Path.Combine(work, "saves", TitleId);
                 Directory.CreateDirectory(work);
@@ -242,7 +312,7 @@ namespace Vint.Launcher
                     child.BeginOutputReadLine();
                     child.BeginErrorReadLine();
                     child.WaitForExit();
-                    var valid = Slots(result);
+                    var valid = Slots(result, true);
                     if (child.ExitCode != 0 || !valid.Select(d => d.Name).OrderBy(x => x).SequenceEqual(
                         selected.Select(d => d.Name).OrderBy(x => x)))
                         throw new IOException("The renderer could not validate all story saves. No slots changed.");
@@ -250,7 +320,7 @@ namespace Vint.Launcher
                     Plain(Path.Combine(dest, "auto-backups"));
                     Runtime.Backup(dest);
                     // Add versions atomically. Keep the previous complete version
-                    // and never replace the destination's Player or settings.
+                    // and leave the entire earlier save tree untouched.
                     foreach (var slot in valid)
                     {
                         var to = new DirectoryInfo(Path.Combine(dest, Connected, slot.Name));

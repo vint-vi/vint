@@ -2,7 +2,7 @@
 id: "osd-design-system"
 title: "VINT on-screen display design system"
 kind: "source"
-revision: "275b5b44c3471b586221f8bb4e80efdf473a58c6f466597a4e12dd56899340d1"
+revision: "1870761cdc279aa510b2f8e2a6ae1ce3c70930a8c8afdf326956d29086f78240"
 tags: ["OSD","design system","UI","moodboard","typography","HUD","F9","F10","settings","notifications","Bebas Neue","Kumbh Sans"]
 symbols: ["Panel","Band","Grid","show_controls","show_hud","show_pad","summary","gauge","PerfOverlay","progress_panel","show_at_top_numbered"]
 ---
@@ -28,7 +28,7 @@ The [regular summary](../../crates/vint-gpu/src/overlay/perf.rs#L1099) honours t
 
 The [native panel](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L173) reuses the entire compact image at the top of expanded. It includes controller power when known. Expanded adds render dimensions, upscaler and version, a ten-second graph, an explanation of frame limits, CPU and busiest thread, memory and page file use, pipeline counts and hardware names. The GPU gauge uses the busiest engine on native and the host busy reading on regular VINT. See [F9 timing and readings](osd-typography.md#f9-timing-and-readings) before comparing captures.
 
-The [launcher](../../launcher/FullRendererSettings.cs#L104) maps its three choices to `perf_overlay=off`, `compact` or `full` in `enginehook-settings.ini`. The [native settings hub](../../native/crates/enginehook-settings/src/hub.rs#L411) saves a mode change immediately during play or on closing F10 if the menu is open. An unchanged launcher choice preserves the saved native selection.
+The [launcher](../../launcher/FullRendererSettings.cs#L187) maps its three choices to `perf_overlay=off`, `compact` or `full` in `enginehook-settings.ini`. The [native settings hub](../../native/crates/enginehook-settings/src/hub.rs#L411) saves a mode change immediately during play or on closing F10 if the menu is open. An unchanged launcher choice preserves the saved native selection.
 
 ## F10 settings
 
@@ -123,7 +123,7 @@ The reference word SETTINGS measures about 149 × 35 px and AIM & LOOK SENSITIVI
 
 At 1440p the [regular renderer](../../crates/vint-gpu/src/overlay.rs) starts compact and expanded F9 at 1.16 and 1.02 scale before fitting them to the available space. The gauges occupy four rows. Preparation and notices use 1.20, the Picture editor uses 1.18 and full-screen settings use 85% of their initial type sizes.
 
-The [native scale](../../native/crates/enginehook-settings/src/hud.rs#L266) accounts for output height, Windows scaling and the selected size. Both F9 modes fit using the expanded bounds, so the width stays constant. The [native layout](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L54) uses 348 × 327 logical units for compact and 348 × 938 for expanded. It leaves 27 units between the lows and stutter baselines and uses 62-unit dials.
+The [native scale](../../native/crates/enginehook-settings/src/hud.rs#L244) accounts for output height, Windows scaling and the selected size. Both F9 modes fit using the expanded bounds, so the width stays constant. The [native layout](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L54) uses 348 × 327 logical units for compact and 348 × 938 for expanded. It leaves 27 units between the lows and stutter baselines and uses 62-unit dials.
 
 ## Component recipes
 
@@ -144,7 +144,7 @@ The [native scale](../../native/crates/enginehook-settings/src/hud.rs#L266) acco
 | H1–2 | [Regular performance](../../crates/vint-gpu/src/overlay/perf.rs), [native panel tests](../../native/crates/enginehook-d3d12/src/overlay/panel/tests.rs) | Keep summary order and gauge values in expanded. With fixed inputs and scale, the native compact pixels must match the top of expanded. Check disabled groups separately on regular VINT. |
 | P1–2 | [Preparation](../../crates/vint-gpu/src/pipeline/make.rs#L2171) | Fill from done / total. Omit the fraction when total is zero. Keep known pipelines separate. |
 | Native F10 | [Menu checks](../../native/crates/enginehook-adapter/src/title_settings/menu_picture_tests.rs) | Verify focus contrast, translated text and click targets after scrolling and scaling. |
-| Native notices | [Placement](../../native/crates/enginehook-settings/src/hud.rs#L362), [composition](../../native/crates/enginehook-d3d12/src/overlay.rs) | Keep loading, compilation and frame log messages visible independently of F9. Stack striped notices at the top centre, clearing the performance panel. Show compilation progress when the total is known. Draw notices after performance and before the menu. |
+| Native notices | [Placement](../../native/crates/enginehook-settings/src/hud.rs#L376), [composition](../../native/crates/enginehook-d3d12/src/overlay.rs) | Keep loading, compilation and frame log messages visible independently of F9. Stack striped notices at the top centre, clearing the performance panel. Use the two-row [pipeline progress panel](pipeline-counts.md#offline-warmup) for compilation with an accent meter, finished and submitted jobs and the separate known count. Draw notices after performance and before the menu. |
 | N1–2 | [Clipboard](../../crates/vint-gpu/src/screenshot.rs), [performance profiles](../../crates/vint-gpu/src/play_profile.rs) | Preserve success, start, marker, saved, limit and failed states. Two-second notices share the top slot. An older expiry must leave a newer message alone. |
 
 Use the live settings table for the editable row set. The [overlay](../../crates/vint-gpu/src/overlay.rs) hides telemetry behind the full settings screen, restores it over play and centres status at the top. Moving or widening these surfaces requires a collision check with all three visible.

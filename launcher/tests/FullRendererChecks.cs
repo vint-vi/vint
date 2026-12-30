@@ -29,7 +29,7 @@ namespace Vint.Launcher.Tests
         {
             string home = Environment.GetEnvironmentVariable("ENGINEHOOK_HOME");
             if (args.Length != 4 || args[3] != "SARC0001" || home == null ||
-                Path.GetFileName(Path.GetDirectoryName(home)) != "native-data" ||
+                Path.GetFileName(Path.GetDirectoryName(home)) != "7952987A" ||
                 Path.Combine(home, "input") != args[2]) return 1;
             string source = Path.Combine(args[2], Story, "v3", "0");
             if (!File.Exists(source) || File.ReadAllText(source) != "story") return 2;
@@ -44,6 +44,22 @@ namespace Vint.Launcher.Tests
             string home = Environment.GetEnvironmentVariable("ENGINEHOOK_HOME");
             if (home == null || Path.GetFileName(home) != "native-data" || !File.Exists(args[1])) return 2;
             string partial = Path.Combine(home, "partial"), complete = Path.Combine(home, "complete");
+            if (args[0] == "play")
+            {
+                if (Environment.GetEnvironmentVariable("ENGINEHOOK_CONTROLS") != "gamepad" ||
+                    Environment.GetEnvironmentVariable("ENGINEHOOK_MNK") != "0" ||
+                    Environment.GetEnvironmentVariable("ENGINEHOOK_PROMPTS") != "auto") return 13;
+                int offset = Array.IndexOf(args, "--vint-saves");
+                if (offset < 3 || offset + 1 >= args.Length) return 10;
+                string root = args[offset + 1];
+                string profile = Path.Combine(root, Profile.Substring(@"7952987A\saves\".Length));
+                foreach (var slot in new[] { Story, "Player~333dc56ddffd8ea0", "SettingsProfileSettings~0b4e25fca06268d0" })
+                    if (File.ReadAllText(Path.Combine(profile, slot, "v3", "0")) != slot) return 11;
+                if (!Directory.EnumerateFiles(Path.Combine(Path.GetDirectoryName(root), "auto-backups"), "*.zip").Any()) return 12;
+                File.WriteAllText(Path.Combine(profile, Story, "v3", "0"), "saved in full renderer");
+                Console.WriteLine("{\"type\":\"started\",\"pid\":1}");
+                return 0;
+            }
             if (args[0] == "status")
             {
                 Console.WriteLine(File.Exists(complete)
@@ -92,19 +108,44 @@ namespace Vint.Launcher.Tests
             Check(stopped.Type == "stopped" && !stopped.Ready, "request stop via standard input");
             var ready = resume.Prepare(s, hw, null).GetAwaiter().GetResult();
             Check(ready.Type == "status" && ready.Ready, "verify stores again after resuming");
-            string input = Directory.CreateDirectory(Path.Combine(store.Data, Profile, Story, "v3")).FullName;
-            string dest = Directory.CreateDirectory(Path.Combine(store.Root, "native-data", "saves", Profile, Story, "v7")).FullName;
-            File.WriteAllText(Path.Combine(input, "0"), "invalid");
-            File.WriteAllText(Path.Combine(dest, "0"), "previous");
-            string version = Path.Combine(Path.GetDirectoryName(dest), "v8", "0");
-            Refuses(() => native.CopySaves(s, false).GetAwaiter().GetResult());
-            Check(!File.Exists(version), "invalid slot refused before destination changes");
+            var normal = new Runtime(store, new Values(s), hw, false);
+            string shared = Path.Combine(normal.Data, Profile);
+            string oldRoot = Path.Combine(store.Root, "native-data", "saves", Profile);
+            string input = Directory.CreateDirectory(Path.Combine(oldRoot, Story, "v3")).FullName;
+            foreach (string slot in new[] { Story, "Player~333dc56ddffd8ea0", "SettingsProfileSettings~0b4e25fca06268d0" })
+            {
+                string path = Directory.CreateDirectory(Path.Combine(shared, slot, "v3")).FullName;
+                foreach (string name in new[] { "manifest", "0", "1" })
+                    File.WriteAllText(Path.Combine(path, name), slot);
+            }
+            string dest = Path.Combine(shared, Story, "v3");
+            foreach (string name in new[] { "manifest", "0", "1" })
+                File.Copy(Path.Combine(dest, name), Path.Combine(input, name));
+            File.WriteAllText(Path.Combine(input, "check"), "sidecar");
+            Check(!native.HasLegacyProgress(s), "a duplicate .5 import without player data needs no migration");
+            using (Runtime.LockSaves(Path.Combine(store.Data, "7952987A")))
+                Refuses(() => native.PrepareSharedSaves(s));
+            Check(!native.ReviewedLegacy(s), "a conflicting writer prevents setup");
+            var clean = new Values(s) { ["ModMenu"] = "Off", ["Intro"] = "Skip",
+                ["Controls"] = "Controller only", ["Prompts"] = "Auto" };
+            Check(System.Threading.Tasks.Task.Run(() => resume.Play(clean, hw)).GetAwaiter().GetResult() == 0 && native.ReviewedLegacy(s),
+                "the child sees story, Player and setup data, after the backup");
+            Check(File.ReadAllText(Path.Combine(dest, "0")) == "saved in full renderer" &&
+                File.ReadAllText(Path.Combine(input, "0")) == Story && native.HasLegacyProgress(s),
+                "native writes appear immediately in VINT and never change the old import");
+            var alternate = new Values(s) { ["Extra"] = "VINT_DATA_DIR=custom data" };
+            Check(native.PrepareSharedSaves(alternate) ==
+                Path.Combine(new Runtime(store, alternate, hw, false).Data, "7952987A", "saves"),
+                "shared saves honor the standard data override");
+            string version = Path.Combine(Path.GetDirectoryName(dest), "v4", "0");
+            Refuses(() => native.RecoverLegacySaves(s).GetAwaiter().GetResult());
+            Check(!File.Exists(version), "invalid legacy slot refused before destination changes");
             File.WriteAllText(Path.Combine(input, "0"), "story");
-            native.CopySaves(s, false).GetAwaiter().GetResult();
-            Check(File.ReadAllText(version) == "story" && File.ReadAllText(Path.Combine(dest, "0")) == "previous" &&
-                File.ReadAllText(Path.Combine(input, "0")) == "story", "transfer adds a version and leaves originals intact");
-            var saves = Path.Combine(store.Root, "native-data", "saves", "7952987A");
-            Check(Directory.GetFiles(Path.Combine(saves, "auto-backups"), "*.zip").Length == 1, "backup before copy");
+            native.RecoverLegacySaves(s).GetAwaiter().GetResult();
+            Check(File.ReadAllText(version) == "story" && File.ReadAllText(Path.Combine(dest, "0")) == "saved in full renderer" &&
+                File.ReadAllText(Path.Combine(input, "0")) == "story", "explicit recovery preserves both originals");
+            var backups = Path.Combine(store.Data, "7952987A", "auto-backups");
+            Check(Directory.GetFiles(backups, "*.zip").Length == 2, "backup before play and recovery only");
         }
 
         internal static void CheckDisplayAndMenus(string scratch)
@@ -294,6 +335,19 @@ namespace Vint.Launcher.Tests
             Check(!info.EnvironmentVariables.Keys.Cast<string>().Any(k => k.StartsWith("VINT_",StringComparison.OrdinalIgnoreCase))
                 && info.EnvironmentVariables["ENGINEHOOK_HOME"] == "private" && info.RedirectStandardInput && info.CreateNoWindow,
                 "independent child");
+            Check(info.EnvironmentVariables["ENGINEHOOK_CONTROLS"] == null &&
+                info.EnvironmentVariables["ENGINEHOOK_MNK"] == null && info.EnvironmentVariables["ENGINEHOOK_PROMPTS"] == null,
+                "Setup and status have no game input overrides");
+            foreach (var (device, mode, mnk) in new[] { ("Controller only", "gamepad", "0"),
+                ("Mouse and keyboard", "keyboard", "1"), ("Auto", "auto", "1") })
+            foreach (var (icons, layout) in new[] { ("Auto", mode == "keyboard" ? "keys" : "auto"),
+                ("Keyboard", "keys"), ("PlayStation", "playstation"), ("Xbox", "xbox") })
+            {
+                var input = new Values { ["Controls"] = device, ["Prompts"] = icons };
+                var play = FullRenderer.Child("vint-native.exe", "play", "private", "renderer.toml", input).EnvironmentVariables;
+                Check(play["ENGINEHOOK_CONTROLS"] == mode && play["ENGINEHOOK_MNK"] == mnk && play["ENGINEHOOK_PROMPTS"] == layout,
+                    "Full renderer input and pictures are independent for " + device + " and " + icons);
+            }
             var status = FullRendererStatus.Read("{\"type\":\"status\",\"ready\":false,\"remaining_bytes\":1024}");
             status.CheckSpace((190L << 30) - 1, 0);
             Check(!status.CanPrepare, "first conversion space");

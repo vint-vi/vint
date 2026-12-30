@@ -2,7 +2,7 @@
 id: "pipeline-counts"
 title: "Pipeline counts and warm starts"
 kind: "source"
-revision: "275b5b44c3471b586221f8bb4e80efdf473a58c6f466597a4e12dd56899340d1"
+revision: "1870761cdc279aa510b2f8e2a6ae1ce3c70930a8c8afdf326956d29086f78240"
 tags: ["startup","cache","OSD","HUD","precompile","mesh","compute","variants","prewarming","learning","stutter"]
 symbols: ["Catalog","Progress","StartupWatch","TRANSLATING","SHADERS_QUEUED","SHADERS_FINISHED","VINT_HOLD_MAX_S","Usage","Candidate","History","Batch","progress_panel","pipeline_rows","SUBMITTED","FINISHED","MAX_AUTO_MASKS","VINT_COMPUTE_PREWARM","VINT_QUAD_PREWARM_ALL","VINT_QUAD_PREWARM","VINT_PREWARM_SEEN_QUADS","VINT_LAZY_COMPUTE","pipeline_learning_device_restart"]
 ---
@@ -27,6 +27,10 @@ Use **Warm up pipelines** on Overview or in System → Shaders. The [launcher](.
 A 29 December 2026 regular warmup saw 94,053 resolved creation records and 749 mask variants. It reported 94,802 known pipelines and finished 93,577 scheduled jobs including cache checks in 15 seconds. On 30 December, a later play log showed 94,137 records, 777 masks and 93,701 jobs. The subsequent on-disk inventory contained 94,152 records and 19,185 shader containers. These observations depend on the selected cache, build and settings. No count is a fixed target.
 
 The [full renderer](full-renderer.md#warming-pipelines-before-play) uses its own stage keys, root signatures and graphics states. A historical native session reported 78,292 prepared variants. The count in a log does not provide the recipes. Copying regular pipeline files to the native cache cannot seed it.
+
+A first .5 full-renderer launch recorded 39,328 distinct native recipe keys and 42 root signatures. A subsequent warmup can use this local history. The selected settings, eligibility checks and driver cache determine the work. Neither this figure nor the regular 93,577 jobs is a completion target for the in-game display.
+
+The [native progress counters](../../native/crates/enginehook-d3d12/src/pipeline/prepare/compile_progress.rs) track settled and submitted jobs since process start. A listed job counts once, including a cache hit or skip. Outside a walk, count each driver request, including variants, repeated requests and fast hits. More jobs can arrive while the panel is visible. [The panel](../../native/crates/enginehook-settings/src/hud.rs) shows the number of distinct resident pipelines separately. A slow request triggers the notice, which lingers briefly after completion. The launcher's offline warmup runs in a separate process.
 
 ## Translation progress during startup
 

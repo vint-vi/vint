@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Keep mouse movement, keys and their emulated pad actions out of controller-only play.
 use enginehook_telemetry::entry::{Area, table as timed_table};
 
 use super::*;
@@ -513,11 +514,17 @@ impl State {
     ) -> Vec<Event> {
         let now = now();
         let mut events = std::mem::take(&mut self.pending);
+        // Filtering only exposed devices still let mouse look, fallback
+        // keys and the synthetic overlay through the merged controller.
+        let (keys, visible_mouse, overlay) = if routing.pads_only {
+            (&[][..], None, PadOverlay::default())
+        } else {
+            (keys, mouse, overlay)
+        };
         let look = self.look.pad(
-            mouse.filter(|_| !routing.menu_open && !routing.scripted),
+            visible_mouse.filter(|_| !routing.menu_open && !routing.scripted),
             &LOOK,
         );
-        let visible_mouse = mouse.filter(|_| !routing.pads_only);
         self.update(
             slots,
             devices,

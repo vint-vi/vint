@@ -710,19 +710,11 @@ f10-knob-monitor-about = The monitor the game shows on
 
 ## Over the game: the frame counter and the short notices beside it. Very little room: a few words.
 
-# After a number of frames a second: the rate over the slowest hundredth of the frames.
-# room: 10
-hud-low = 1% low
-# A notice while shaders are made ready; a count follows.
+# VINT, 2026-12-30. Pipeline jobs and distinct resident pipelines.
 # room: 30
-hud-compiling = Compiling shaders
-# $count is how many shaders are still to compile, such as 1,284.
-hud-left = { $count } left
-# A notice while the game waits for a few pipelines; a count follows.
+hud-pipelines = Preparing pipelines
 # room: 30
-hud-pipelines = Compiling pipelines
-# room: 30
-hud-ready = Shaders ready
+hud-known-pipelines = Known pipelines
 # The game shows no picture for a while; the seconds follow.
 # room: 20
 hud-loading = Loading

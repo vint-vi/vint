@@ -15,10 +15,10 @@ namespace Vint.Launcher
     // Only an explicit Check, Prepare, Play or file action can start a child.
     internal partial class Shell
     {
-        enum FullAction { Check, Prepare, WarmPipelines, Play, CopyIn, CopyBack, Remove, Rebuild }
+        enum FullAction { Check, Prepare, WarmPipelines, Play, Recover, Remove, Rebuild }
 
         bool fullDetails, fullStarted, fullStoppable, fullStopping, closeAfterFull;
-        bool standardSaves, nativeSaves;
+        bool legacySaves;
         FullRenderer fullJob;
         internal FullRendererStatus FullState;
         FullRendererStatus fullProgress;
@@ -39,7 +39,7 @@ namespace Vint.Launcher
             FullState = fullProgress = null;
             fullError = fullLog = saveIssue = null;
             fullStopped = fullSummary = false;
-            standardSaves = nativeSaves = false;
+            legacySaves = false;
         }
 
         void OpenFullRenderer()
@@ -199,7 +199,7 @@ namespace Vint.Launcher
                 Row("Full renderer stopped", fullError, log, true);
             }
             var normal = FullButton("Normal", "Use normal renderer", UseStandardRenderer, "TextButton");
-            Row("Renderer selection", "Keep the original game installed. The two renderers use separate saves.", normal);
+            Row("Renderer selection", "Keep the original game installed. Both renderers use the same VINT saves.", normal);
 
             Heading("Converted files", FullButton("Back", "Back to Experiments", () => Navigate(Section.Experiments), "TextButton"));
             Line();
@@ -249,17 +249,14 @@ namespace Vint.Launcher
             evidence.Margin = new Thickness(0,12,0,0);
             ContentStack.Children.Add(evidence);
 
-            Heading("Save copies");
+            Heading("Shared saves");
             Line();
             if (saveIssue != null) ContentStack.Children.Add(LabelText(saveIssue, 14, "Error", wrap: true));
-            var copy = FullButton("Import", "Copy from VINT", () => StartFull(FullAction.CopyIn));
-            copy.IsEnabled &= standardSaves;
-            var copyBack = FullButton("Export", "Copy back to VINT", () => StartFull(FullAction.CopyBack));
-            copyBack.IsEnabled &= nativeSaves;
-            Row("Normal saves", FullState == null ? "Check setup to look for existing saves."
-                : standardSaves ? "Copy your progress into the full renderer." : "No normal saves found.", copy);
-            Row("Full renderer saves", nativeSaves ? "Review dates before copying. The launcher backs up the destination first."
-                : "The full renderer keeps its own progress.", copyBack);
+            var recover = FullButton("Import", "Recover earlier saves", () => StartFull(FullAction.Recover));
+            recover.IsEnabled &= legacySaves;
+            Row("VINT profile", legacySaves
+                ? "An older full renderer has different story slots. Recover them only if you want to replace matching VINT slots."
+                : "Both renderers read and update the same player, setup and story saves. VINT backs them up before Play.", recover);
         }
 
         async void ChooseFullFolder()
@@ -346,31 +343,29 @@ namespace Vint.Launcher
         {
             try
             {
-                (standardSaves, nativeSaves) = await Task.Run(() =>
-                    (renderer.HasStandardSaves(snapshot), renderer.HasNativeSaves(snapshot)));
+                legacySaves = await Task.Run(() => renderer.HasLegacyProgress(snapshot));
                 saveIssue = null;
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
-                standardSaves = nativeSaves = false;
+                legacySaves = false;
                 saveIssue = e.Message;
             }
         }
 
-        async Task<bool> ConfirmFullCopy(FullRenderer renderer, Values snapshot, bool back, bool firstPlay)
+        async Task<bool> RecoverEarlier(FullRenderer renderer, Values snapshot, bool firstPlay)
         {
             var dates = await Task.Run(() => renderer.SaveSummary(snapshot));
             if (closeAfterFull) return false;
-            var detail = dates + "\n\nThe launcher backs up the destination before replacing its saves. " +
-                (back ? "Saves changed in the full renderer may include weather fixes." : "The original VINT saves stay unchanged.");
-            if (!await Ask(back ? "Copy saves back to VINT?" : "Copy VINT saves into the full renderer?",
-                detail, "Copy saves", skip: firstPlay ? "Start fresh" : null)) return false;
+            var detail = dates + "\n\nBoth renderers now use your VINT profile. Recovery backs it up, replaces matching story slots and keeps existing player and setup data. The older files stay in place.";
+            if (!await Ask("Recover earlier full renderer saves?", detail, "Recover saves",
+                skip: firstPlay ? "Use VINT saves" : null)) return false;
             if (skipped) return true;
-            fullTask = "Copying saves";
+            fullTask = "Recovering saves";
             UpdateSetupHeader();
-            await renderer.CopySaves(snapshot, back);
+            await renderer.RecoverLegacySaves(snapshot);
             await ReadFullSaves(renderer, snapshot);
-            if (!firstPlay) Notify("Save files copied.");
+            if (!firstPlay) Notify("Earlier saves recovered.");
             return true;
         }
 
@@ -418,6 +413,7 @@ namespace Vint.Launcher
                 if (unsupported.Length > 0 && !await Ask("Play without these settings?",
                     Settings["Console"] + " is the starting profile. Supported overrides and saved F10 edits still apply. These exceptions affect only the full renderer.\n\n" +
                     "•  " + string.Join("\n•  ", unsupported), "Play game")) return;
+                if (!await ConfirmPlay()) return;
             }
             CancelRunnerCheck();
             HideNotice();
@@ -475,9 +471,9 @@ namespace Vint.Launcher
                     Notify("Removed " + Space(removed) + " of converted files.");
                     return;
                 }
-                if (action == FullAction.CopyIn || action == FullAction.CopyBack)
+                if (action == FullAction.Recover)
                 {
-                    await ConfirmFullCopy(renderer, snapshot, action == FullAction.CopyBack, false);
+                    await RecoverEarlier(renderer, snapshot, false);
                     return;
                 }
                 if (action == FullAction.Check)
@@ -490,8 +486,12 @@ namespace Vint.Launcher
                 {
                     await ReadFullSaves(renderer, snapshot);
                     if (closeAfterFull) return;
-                    if (saveIssue != null && !await Ask("Play without copying saves?", saveIssue, "Play game")) return;
-                    if (standardSaves && !nativeSaves && !await ConfirmFullCopy(renderer, snapshot, false, true)) return;
+                    if (saveIssue != null) throw new IOException(saveIssue);
+                    if (legacySaves && !renderer.ReviewedLegacy(snapshot))
+                    {
+                        if (!await RecoverEarlier(renderer, snapshot, true)) return;
+                        renderer.MarkReviewed(snapshot);
+                    }
                     fullTask = "Preparing to play";
                 }
                 if (closeAfterFull) return;

@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Load the labels for explicitly pinned keyboard pictures, including with pad-only input.
 //! Keyboard and mouse as the title's one pad: which buttons the held keys
 //! press, by what the player is doing. The keys are those of GTA V on PC, and
 //! of Red Dead Redemption 2 for what GTA V does not have; what each action
@@ -362,7 +363,7 @@ pub(super) fn bindings() -> Bindings {
 /// it is not there, and reads them again whenever the file changes.
 pub fn follow_bindings(path: std::path::PathBuf) {
     use enginehook_keys::bindings::{bring_up_to_date, file_text, save};
-    if !typed_keys() {
+    if !key_prompts() {
         return;
     }
     match bring_up_to_date(&path) {

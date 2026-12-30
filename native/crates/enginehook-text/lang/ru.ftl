@@ -224,3 +224,7 @@ f10-value-quarter = Четверть
 f10-value-eighth = Восьмая
 f10-value-normal = Обычный
 f10-value-double = Двойной
+
+# VINT, 2026-12-30. Pipeline jobs and distinct resident pipelines.
+hud-pipelines = Подготовка конвейеров
+hud-known-pipelines = Известные конвейеры

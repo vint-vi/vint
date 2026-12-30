@@ -79,7 +79,7 @@ fn the_windows_scale_only_keeps_a_small_picture_readable() {
 
 #[test]
 fn notices_centre_or_clear_the_panel_in_all_corners() {
-    let notices = [Notice::Loading { seconds: 3 }, Notice::Compiling { left: 9, of: 10 }, Notice::Recording { seconds: 1 }, Notice::NotSaved];
+    let notices = [Notice::Loading { seconds: 3 }, Notice::Pipelines { done: 1, total: 10, known: 4 }, Notice::Recording { seconds: 1 }, Notice::NotSaved];
     for corner in Corner::ALL {
         for panel in [None, Some((348, 300)), Some((418, 929))] {
             let (laid, shapes) = laid(&Hud { panel, ..hud(corner, &notices) }, P1080, 1.0);
@@ -106,30 +106,33 @@ fn notices_centre_or_clear_the_panel_in_all_corners() {
 
 #[test]
 fn progress_uses_only_a_known_total() {
-    let bar = |left, of| {
-        let notices = [Notice::Compiling { left, of }];
+    let bar = |done, total| {
+        let notices = [Notice::Pipelines { done, total, known: 1000 }];
         let (_, shapes) = laid(&hud(Corner::TopLeft, &notices), P1080, 1.0);
         let mut width = 0.0;
         for shape in shapes {
             match shape {
-                Shape::Fill { area, tone: Tone::Plate, .. } => width = area.w,
-                Shape::Fill { area, tone: Tone::Accent, .. } if area.h == 2.0 => return Some(area.w / width),
+                Shape::Fill { area, tone: Tone::Rule, .. } => width = area.w,
+                Shape::Fill { area, tone: Tone::Accent, .. } if area.h == 4.0 => return Some(area.w / width),
                 _ => {}
             }
         }
         None
     };
     assert_eq!(bar(0, 0), None);
-    assert!((bar(75, 100).unwrap() - 0.25).abs() < 0.01);
-    assert_eq!(bar(120, 100), None);
+    assert_eq!(bar(0, 100), None);
+    assert!((bar(25, 100).unwrap() - 0.25).abs() < 0.01);
+    assert!((bar(25, 200).unwrap() - 0.125).abs() < 0.01);
+    assert_eq!(bar(100, 100), Some(1.0));
+    assert_eq!(bar(120, 100), Some(1.0));
 }
 
 #[test]
 fn a_notices_room_only_grows_while_it_is_up() {
     let mut kept = Kept::default();
     let mut shapes = Vec::new();
-    let wide = |left: u64, kept: &mut Kept| {
-        let notices = [Notice::Compiling { left, of: 20_000 }];
+    let wide = |seconds: u32, kept: &mut Kept| {
+        let notices = [Notice::Loading { seconds }];
         build(&hud(Corner::TopLeft, &notices), P1080, 1.0, kept, &mut measure, &mut Vec::new()).expect("a notice").size.0
     };
     let long = wide(12_345, &mut kept);
@@ -156,14 +159,11 @@ fn the_notices_say_it_shortly() {
         let (label, value) = notice.words();
         format!("{label}|{value}")
     };
-    assert_eq!(said(Notice::Compiling { left: 1284, of: 2038 }), "Compiling shaders|1,284 left · 36%");
-    assert_eq!(said(Notice::Pipelines { making: 3 }), "Compiling pipelines|3");
-    assert_eq!(said(Notice::Ready), "Shaders ready|");
+    assert_eq!(said(Notice::Pipelines { done: 754, total: 2038, known: 78 }), "Preparing pipelines|754 / 2038");
     assert_eq!(said(Notice::Loading { seconds: 3 }), "Loading|3 s");
     assert_eq!(said(Notice::Recording { seconds: 102 }), "Recording frames|1:42");
     assert_eq!(said(Notice::Saved("a.csv".into())), "Frame log saved|a.csv");
     assert_eq!(said(Notice::NotSaved), "Frame log not written: the log says why|");
-    assert_eq!(thousands(1_234_567), "1,234,567");
 }
 
 #[test]

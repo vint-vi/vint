@@ -32,6 +32,61 @@ namespace Vint.Launcher
             return "default";
         }
 
+        // These settings describe specific work done by the normal renderer.
+        // A similar F10 label (e.g. texture distance rather than a mip limit)
+        // is not enough to treat the two as the same setting.
+        internal static bool NormalOnly(Option option) =>
+            option.Page == Section.Experiments && option.Key != "FullRenderer" ||
+            option.Key is "D_exposure" or "D_texture_detail" or "D_grass_lod" or "D_volumetrics_quality"
+                or "DsStrength" or "DsHaptics" or "DsTouchpad" or "Theme" or "Mods"
+                or "StreamBudget" or "CrashFix" or "Compile" or "CompileThreads" or "WaveWidth"
+                or "Ultimate" or "CrashData" or "DebugMode";
+
+        static string WideOutput(Values s, Hardware hw)
+        {
+            string size = GameLink.ToGame("Ultrawide", s["Ultrawide"], "off");
+            if (size != "auto") return size;
+            string monitor = hw.Width + "x" + hw.Height;
+            // Mirror WideOutput::of_monitor. Do not invent a size for the
+            // native file's strict parser or load the normal renderer's DLL.
+            return GameLink.For("Ultrawide").Map.ContainsValue(monitor) ? monitor : "off";
+        }
+
+        // Native lighting covers up to 4096 render pixels per row. At 5120
+        // native AA would silently switch to the game's upscaler at startup,
+        // invalidating requests for FSR generation, masks and denoising.
+        static (string size, string wide, string scale, string warning) Output(Values s, Hardware hw)
+        {
+            string size = s["Resolution"] switch {
+                "Monitor" or "Profile" => hw.Height >= 2160 ? "2160p" : hw.Height >= 1440 ? "1440p" : "1080p",
+                "Game" or "4K" => "2160p", "1440p" => "1440p", _ => "1080p"
+            };
+            string wide = WideOutput(s, hw);
+            string warning = null;
+            bool large = wide.StartsWith("5120x", StringComparison.Ordinal);
+            if (wide == "off" && s["Ultrawide"].StartsWith("Auto") && hw.Width > hw.Height * 1.85)
+                warning = "This monitor size is unavailable. Choose a listed ultrawide resolution.";
+            if (large && !Generate(s) && s["Upscaler"] == "Off")
+            {
+                wide = "off";
+                warning = "5120-wide output requires upscaling. The selected 16:9 resolution applies instead.";
+            }
+            string preset = Generate(s) && s["Upscaler"] == "Off" ? "Native" : s["UpscaleQuality"];
+            if (preset == "Profile")
+            {
+                string height = wide == "off" ? size : wide.Split('x')[1] + "p";
+                preset = s["Console"] == "PS5 Pro" ? "Balanced" :
+                    height == "2160p" ? "Performance" : height == "1080p" ? "Native" : "Quality";
+            }
+            string scale = preset switch { "Quality" => "67", "Balanced" => "59", "Native" => "100", _ => "50" };
+            if (large && UsesFsr(s) && scale == "100")
+            {
+                scale = "77";
+                warning = "5120-wide output uses 77% FSR rendering to stay within the game's lighting limit.";
+            }
+            return (size, wide, scale, warning);
+        }
+
         internal static string[] Unsupported(Values s, Hardware hw)
         {
             var changes = new List<string>();
@@ -43,40 +98,68 @@ namespace Vint.Launcher
             If(s["RayRaw"] == "On" && (s["RayRegeneration"] != "On" || s["RayScope"] is "Glass" or "Water"),
                 "Beer requires Ray Regeneration on opaque surfaces");
             If(UsesFsr(s) && s["FsrVersion"].StartsWith("3.1"), "FSR 4 replaces FSR 3.1");
-            If(s["UpscaleQuality"] == "Ultra Performance", "FSR Performance replaces Ultra Performance");
+            If(UsesFsr(s) && s["UpscaleQuality"] == "Ultra Performance" && !(Generate(s) && s["Upscaler"] == "Off"),
+                "FSR Performance replaces Ultra Performance");
+            If(!UsesFsr(s) && s["UpscaleQuality"] != "Profile", "The FSR preset needs FSR upscaling");
+            If(s["RayRegeneration"] != "On" && s["RayScope"] != "Auto", "Reflection surfaces require Ray Regeneration");
+            If(s["RayRaw"] != "On" && (s["RayResolution"] == "Full" || s["RayRough"] == "On"),
+                "Beer resolution and rough surfaces require Beer raw reflections");
             If(s["FsrMasks"] != "Off" && !UsesFsr(s), "Temporal masks require FSR 4");
             If(s["D_upscaler_sharpening"] != "Profile" && !UsesFsr(s), "Sharpening requires FSR 4");
-            If(s["Resolution"] is "720p" or "936p", "1080p is the minimum output");
-            If(s["Ultrawide"] != "Off", "Ultrawide is off");
+            var output = Output(s, hw);
+            If(output.wide == "off" && s["Resolution"] is "720p" or "936p", "1080p is the minimum output");
+            If(output.warning != null, output.warning);
             If(s["Window"] is "Fullscreen" or "Borderless (No Signal fix)", "Borderless window");
             If(int.TryParse(s["FrameRate"], out int fps) && fps < 20, "20 FPS minimum cap");
             If(s["Theme"] != "Purple", "The overlay uses the standard VINT colours");
             If(s["Language"] != "English", "Choose the interface language in the full renderer’s F10 menu");
             If(s["UiScale"] != "Auto", "Choose panel and text sizes in the full renderer’s F10 menu");
-            If(!string.IsNullOrWhiteSpace(s["Extra"]), "Extra VINT switches are ignored");
-            foreach (var opt in Option.All.Where(o => o.Key.StartsWith("D_") && o.Key != "D_upscaler_sharpening" && !Graphics.ContainsKey(o.Key)))
-                If(s[opt.Key] != "Profile", opt.Label + " override stays in normal VINT");
+            string extra = Preferences.CleanExtra(s["Extra"]);
+            if (extra.Length > 0)
+            {
+                var overrides = new Values();
+                LaunchPlan.ApplyOverrides(overrides, extra);
+                bool shared = overrides["VINT_DATA_DIR"].Length != 0;
+                If(!shared || extra.Split(';').Any(t => !t.StartsWith("VINT_DATA_DIR=", StringComparison.OrdinalIgnoreCase)),
+                    "Only VINT_DATA_DIR applies to shared saves. Other advanced switches need normal VINT.");
+            }
+            var defaults = Preferences.Defaults();
+            var normal = Option.All.Where(o => NormalOnly(o) && o.Key != "Theme" && o.Key != "Mods" &&
+                s.ContainsKey(o.Key) && s[o.Key] != defaults[o.Key]);
+            // The setup page separately checks whether loose DLL/ASI files
+            // actually exist. Do not warn merely because that loader is enabled.
+            foreach (var group in normal.GroupBy(o => o.Group))
+                changes.Add(group.Count() == 1 ? group.First().Label + " override stays in normal VINT"
+                    : group.Key + " settings stay in normal VINT (" + group.Count() + " changed)");
             return changes.ToArray();
+        }
+
+        // The native input readers use the child environment, independent of F10.
+        // A fixed icon layout never changes which devices can play.
+        static void ControllerOptions(Values s, System.Collections.Specialized.StringDictionary env)
+        {
+            bool controller = s["Controls"] == "Controller only";
+            bool keyboard = s["Controls"] == "Mouse and keyboard";
+            env["ENGINEHOOK_CONTROLS"] = controller ? "gamepad" : keyboard ? "keyboard" : "auto";
+            env["ENGINEHOOK_MNK"] = controller ? "0" : "1";
+            env["ENGINEHOOK_PROMPTS"] = s["Prompts"] switch {
+                "PlayStation" => "playstation", "Xbox" => "xbox", "Keyboard" => "keys",
+                _ => keyboard ? "keys" : "auto"
+            };
         }
 
         internal static Values NativeOptions(Values s, Hardware hw)
         {
             string On(string key) => s[key] == "On" ? "on" : "off";
-            string size = s["Resolution"] switch {
-                "Monitor" or "Profile" => hw.Height >= 2160 ? "2160p" : hw.Height >= 1440 ? "1440p" : "1080p",
-                "Game" or "4K" => "2160p", "1440p" => "1440p", _ => "1080p"
-            };
+            var output = Output(s, hw);
             bool generate = Generate(s);
             bool ray = UsesFsr(s) && s["RayRegeneration"] == "On";
             bool beer = ray && s["RayRaw"] == "On" && s["RayScope"] is "Auto" or "All" or "Opaque";
-            string preset = generate && s["Upscaler"] == "Off" ? "Native" : s["UpscaleQuality"];
-            if (preset == "Profile") preset = s["Console"] == "PS5 Pro" ? "Balanced" :
-                size == "2160p" ? "Performance" : size == "1440p" ? "Quality" : "Native";
             var values = new Values {
                 ["defaults"] = "2",
                 ["profile_revision"] = "1", // Launcher snapshot only.
                 ["vint_profile"] = s["Console"] switch { "PS5 Pro" => "ps5-pro", "Series S" => "series-s", _ => "series-x" },
-                ["internal_resolution"] = size,
+                ["internal_resolution"] = output.size,
                 ["fps_cap"] = int.TryParse(s["FrameRate"], out int fps) ? Math.Max(20, Math.Min(fps, 1000)).ToString() :
                     s["FrameRate"] == "Uncapped" ? "uncapped" : "60",
                 ["upscaler"] = UsesFsr(s) ? "fsr" : s["Upscaler"] == "Game" ? "rockstar" : "native",
@@ -99,13 +182,13 @@ namespace Vint.Launcher
                 ["texture_readers"] = s["TextureReaders"] is "2" or "4" or "8" ? s["TextureReaders"] : "1",
                 ["compact_cache"] = s["ConversionMode"] == "Selective" ? "on" : "off",
                 ["fsr_masks"] = s["FsrMasks"].ToLowerInvariant(),
-                ["render_scale"] = preset switch { "Quality" => "67", "Balanced" => "59", "Native" => "100", _ => "50" },
+                ["render_scale"] = output.scale,
                 ["anti_lag"] = On("AntiLag"), ["first_person"] = On("FirstPerson"),
                 ["perf_overlay"] = s["Overlay"] switch { "Expanded" => "full", "On" => "compact", _ => "off" },
                 ["overlay_opacity"] = s["OverlayOpacity"].TrimEnd('%'),
                 ["effect_depth_of_field"] = On("DepthOfField"), ["effect_vignette"] = On("Vignette"),
                 ["effect_heat_haze"] = "off", ["effect_dark_edges"] = "off",
-                ["fix_weather"] = "off", ["wide_output"] = "off",
+                ["fix_weather"] = "off", ["wide_output"] = output.wide,
                 ["hdr"] = s["Hdr"] == "On" || s["Hdr"] == "Auto" && hw.Hdr ? "on" : "off",
                 ["hdr_tonemap"] = GameLink.ToGame("HdrMapper", s["HdrMapper"], "game"),
                 ["hdr_peak"] = s["HdrPeak"].ToLowerInvariant(),
@@ -134,6 +217,7 @@ namespace Vint.Launcher
                 (migrate || saved["vint_inherit"] == "ps5-pro");
             bool removed = last.Keys.Any(k => k.StartsWith("title.") && !wanted.ContainsKey(k));
             bool apply = reset || inherit || removed || saved.ContainsKey("vint_profile") || !saved.ContainsKey("console_profile");
+            bool large = wanted["wide_output"].StartsWith("5120x", StringComparison.Ordinal);
             var keep = new StringBuilder();
             var edits = new Values(wanted);
             using var reader = new StringReader(current);
@@ -151,7 +235,9 @@ namespace Vint.Launcher
                 if (wanted.ContainsKey(key))
                 {
                     // Generation requires the selected FSR path even after a live F10 upscaler change.
-                    if (Changed(key) || key is "texture_readers" or "compact_cache" or "texture_filter" or "texture_bias" or "dynamic_weather" or "weather_variance" or
+                    if (Changed(key) || large && (key == "render_scale" && saved[key] == "100" ||
+                            key == "upscaler" && saved[key] == "native") ||
+                        key is "texture_readers" or "compact_cache" or "texture_filter" or "texture_bias" or "dynamic_weather" or "weather_variance" or
                         "fix_dry_rain" or "overlay_blur" or "fix_weather" or "hdr" or "wide_output" or "frame_pacing" or "frame_generation" ||
                         (key == "upscaler" && wanted[key] == "fsr" && (wanted["frame_generation"] == "fsr-2x" ||
                             wanted["ray_regeneration"] == "on" || wanted["fsr_masks"] != "off"))) continue;

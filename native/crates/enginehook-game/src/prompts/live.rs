@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Redraw the original icon classes for a pinned PlayStation layout.
 //! The icon movie as the title gets it: its own pictures, the pad pictures
 //! of the other maker, one label for every key, and a live icon for each
 //! button that shows whichever of them is right at the moment.
@@ -15,6 +16,7 @@ use enginehook_formats::abc::{Abc, Body, Code, SPRITE_ASSET_ANCESTRY};
 use enginehook_formats::gfx::{self, Movie, NewSprite, ShapeBody};
 use enginehook_keys::bindings::Meant;
 
+use super::shown::PadPictures;
 use super::{
     BLACK, Glyph, Icons, Point, Refusal, WHITE, all_labels, cap, controls, label, mouse, playstation, read_icons,
 };
@@ -96,12 +98,11 @@ pub(super) struct Has {
     pub(super) labels: Vec<&'static str>,
 }
 
-/// The title's icon movie with everything added. `playstation`: with that
-/// pad's pictures too.
+/// Fixed pad art or the title's icon movie with live switching.
 pub(super) fn make(
     original: &[u8],
     glyph: &dyn Fn(char) -> Option<Glyph>,
-    playstation: bool,
+    pad: PadPictures,
 ) -> Result<Made, Refusal> {
     let Icons { movie, icons } = read_icons(original)?;
     let named: HashSet<&[u8]> = movie.classes().ok_or(Refusal::Unreadable)?.into_iter().map(|(_, name)| name).collect();
@@ -112,6 +113,11 @@ pub(super) fn make(
         .collect();
     if live.is_empty() {
         return Err(Refusal::NothingDrawn);
+    }
+    if pad == PadPictures::PlayStation {
+        // Replace the verified sprites in place so direct references and
+        // class lookups both see the fixed artwork.
+        return Ok(Made { movie: playstation::playstation(original, glyph)?, has: Has::default() });
     }
     // Fill style 0 is what the title's own shapes have.
     let white = || gfx::shape(0, WHITE, &[cap()]).ok_or(Refusal::Unreadable);
@@ -139,7 +145,7 @@ pub(super) fn make(
         sprites.push(NewSprite { class: middle_name(has.labels.len()).into(), shapes: vec![middle] });
         has.labels.push(text);
     }
-    if playstation {
+    if pad == PadPictures::Active {
         for (number, shapes) in pad_pictures(original, &movie, &icons, glyph)? {
             if has.live.contains(&number) {
                 sprites.push(NewSprite { class: pad_name(number).into(), shapes });

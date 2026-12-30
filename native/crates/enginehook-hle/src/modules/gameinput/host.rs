@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Apply control restrictions before sampling host input and synthesizing a pad.
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::HWND;
@@ -215,6 +216,9 @@ impl Host {
 
 impl Source for Host {
     fn mouse(&mut self) -> Option<MouseState> {
+        if !typed_keys() {
+            return None;
+        }
         let menu_open = enginehook_settings::hub::menu_open();
         if menu_open {
             super::mute_held_mouse();
@@ -261,14 +265,14 @@ impl Source for Host {
             super::UiMode::None
         };
 
-        let physical = super::buttons_down();
+        let typed_on = super::typed_keys();
+        let physical = if typed_on { super::buttons_down() } else { 0 };
         let down = |key: u32| physical & 1 << key != 0;
         let muted = super::MUTED_BUTTONS.fetch_and(physical, Ordering::AcqRel);
         // Free in the world, the mouse presses nothing in the title.
         let buttons = if captured { physical & !muted } else { 0 };
 
         let (scripted, held) = keys.split_at(self.scripted.min(keys.len()));
-        let typed_on = super::typed_keys();
         let (moved, notched) = super::take_mouse();
         let mut hands = super::Hands { moved, notched, here: typed_on && focused.is_some(), ..Default::default() };
         // Free in the world, the mouse is not the title's; over a menu it is.
@@ -276,7 +280,11 @@ impl Source for Host {
         for key in held {
             hands.down[usize::from(key.virtual_key >> 6)] |= 1 << (key.virtual_key & 63);
         }
-        let changed = super::note_used(self.devices.step(super::last_used(), &hands, pads, super::now()));
+        // Do not let replay, menu filtering or synthesized key presses pick
+        // the controller family. These slots came from this poll's host read.
+        let physical_pads = std::array::from_fn(|slot| self.pads.pad(slot));
+        let changed = super::note_used(self.devices.step(super::last_used(), &hands, &physical_pads, super::now()));
+        super::note_pad_family(self.devices.active_slot.is_some_and(|slot| self.pads.is_playstation(slot)));
         let pad_last = super::last_used() == super::LastUsed::Pad;
         // A finger's way over a touchpad moves the map's cursor as the mouse
         // does; off the map it is taken and dropped.
@@ -378,19 +386,22 @@ impl Source for Host {
             super::STICK_HAS_MOUSE.store(false, Ordering::Release);
         }
         let mut radio_wheel = false;
-        let typed = typed_on.then(|| {
-            let doing = super::Doing {
-                seat: if on_stick { VehicleSeat::None } else { seat },
-                wheel: wheel_active,
-                menu: in_title_menu,
-                sight,
-                choice,
-                offered,
-                layout: super::pad_layout(),
-                scenes,
-            };
-            // The pictures name keys, never the wheel.
+        let doing = super::Doing {
+            seat: if on_stick { VehicleSeat::None } else { seat },
+            wheel: wheel_active,
+            menu: in_title_menu,
+            sight,
+            choice,
+            offered,
+            layout: super::pad_layout(),
+            scenes,
+        };
+        // A pinned keyboard layout still needs the current labels. Processing
+        // physical keys and synthesizing pad actions remain separately gated.
+        if super::key_prompts() {
             super::picture_keys(&bindings, super::Doing { sight: super::Sight::None, ..doing });
+        }
+        let typed = typed_on.then(|| {
             let mut does = super::typed(&bindings, is_held, doing);
             radio_wheel = does.radio_wheel;
             let hands = super::HandsNow {
@@ -459,7 +470,7 @@ impl Source for Host {
                 Instant::now,
                 focused,
                 reset_idle_timers,
-                scripted,
+                || if typed_keys() { scripted() } else { Vec::new() },
             );
         }
         self.pads.pad(slot)
@@ -469,7 +480,7 @@ impl Source for Host {
         self.scripted = 0;
         self.sight = super::sight();
         self.find_triggers();
-        if matches!(controls(), Controls::Gamepad | Controls::DualSense) {
+        if !typed_keys() {
             return;
         }
         // Scripted keys first (their scan code is the letter's position, as

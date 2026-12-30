@@ -41,7 +41,7 @@ namespace Vint.Launcher.Tests
                 while (input.ReadByte() >= 0) { }
                 return 0;
             }
-            if (args.Length == 3 && args[2] == "--progress-json")
+            if (args.Length >= 3 && args[2] == "--progress-json")
                 return FullRendererChecks.StatusFixture(args);
             if (args.Length >= 2 && args[0] == "saves" && args[1] == "import")
                 return FullRendererChecks.ImportFixture(args);

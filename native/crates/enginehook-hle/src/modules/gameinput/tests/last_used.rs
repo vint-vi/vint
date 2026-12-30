@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Exercise mixed physical pads, drift and live reconnects.
 use super::*;
 
 use LastUsed::{Keyboard, Pad, Unknown};
@@ -168,4 +169,25 @@ fn both_in_use_change_the_pictures_seldom_and_the_last_press_stays() {
     assert_eq!(t.pad(press(A)), Keyboard, "too soon");
     t.pad(press(0));
     assert_eq!(t.wait(450), Pad, "but it was the last press");
+}
+
+#[test]
+fn prompts_follow_the_active_controller_slot_through_drift_and_reconnect() {
+    let mut devices = Devices::default();
+    let mut poll = |ms, first, second| {
+        devices.step(Pad, &Hands::default(), &[first, second, None, None], ms * MS);
+        devices.active_slot
+    };
+    let idle = Some(press(0));
+    let held = Some(press(A));
+    let drift = Some(stick(0.02, 0.03));
+    assert_eq!(poll(0, idle, idle), Some(0));
+    assert_eq!(poll(10, idle, held), Some(1));
+    assert_eq!(poll(30, drift, idle), Some(1));
+    assert_eq!(poll(100, held, idle), Some(1));
+    assert_eq!(poll(410, held, idle), Some(0));
+    assert_eq!(poll(420, None, idle), Some(1));
+    assert_eq!(poll(430, held, idle), Some(1), "connecting is not a press");
+    assert_eq!(poll(440, None, None), None);
+    assert_eq!(poll(450, idle, None), Some(0));
 }

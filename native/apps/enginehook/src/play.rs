@@ -19,6 +19,10 @@ pub(crate) struct Play {
     /// Only the VINT desktop launcher supplies an explicit plugin selection.
     #[arg(long, hide = true, conflicts_with = "no_mods")]
     pub(crate) vint_vise: Option<crate::vise::Mode>,
+    /// VINT Play only. Connected storage, never the native data or cache folder.
+    #[cfg(windows)]
+    #[arg(long, hide = true)]
+    pub(crate) vint_saves: Option<PathBuf>,
     /// The title's own arguments, after `--`.
     #[arg(last = true)]
     pub(crate) title_args: Vec<String>,

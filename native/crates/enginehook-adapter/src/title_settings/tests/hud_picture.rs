@@ -17,9 +17,7 @@ const LANGUAGES: [Lang; 6] = [Lang::En, Lang::It, Lang::Fr, Lang::De, Lang::Es, 
 fn every_notice() -> Vec<Notice> {
     vec![
         Notice::Loading { seconds: 12 },
-        Notice::Compiling { left: 12_345, of: 20_000 },
-        Notice::Pipelines { making: 12 },
-        Notice::Ready,
+        Notice::Pipelines { done: 123_456, total: 200_000, known: 102_411 },
         Notice::Recording { seconds: 754 },
         Notice::Saved("enginehook-frames-20261228-153012.csv".into()),
         Notice::NotSaved,
@@ -58,11 +56,43 @@ fn every_text_fits_in_the_six_languages() {
 }
 
 #[test]
+fn pipeline_count_aligns_with_the_caption() {
+    let (mut canvas, mut ink) = (Canvas::default(), Ink::new().unwrap());
+    let mut state = State::default();
+    for (output, windows) in [((1920, 1080), 1.0), ((2560, 1440), 1.25), ((3840, 2160), 1.5)] {
+        for size in Size::ALL {
+            let hud = Hud { corner: Corner::TopLeft, size, notices: &[Notice::Pipelines { done: 20_505, total: 93_577, known: 700 }], panel: None };
+            enginehook_text::in_language(Lang::En, || picture(&mut state, &mut canvas, &mut ink, &hud, (output, windows), true));
+            let texts: Vec<_> = state.shown.iter().filter_map(|s| match s {
+                Shape::Text { text, .. } => Some(text.as_ref()),
+                _ => None,
+            }).collect();
+            assert_eq!(texts, ["Preparing pipelines", "20505 / 93577", "Known pipelines", "700"]);
+            // Check visible ink on either side of both rows, excluding the meter.
+            let split = canvas.width / 2;
+            let bounds = |rows: std::ops::Range<usize>, columns: std::ops::Range<usize>| {
+                let mut ink = rows.filter(|r| {
+                    let row = &canvas.pixels[r * canvas.width..(r + 1) * canvas.width];
+                    row[columns.clone()].iter().any(|p| p & 255 > 150)
+                });
+                let top = ink.next().expect("visible text");
+                (top, ink.next_back().unwrap_or(top))
+            };
+            for rows in [0..(37.0 * state.scale).round() as usize, (44.0 * state.scale).round() as usize..canvas.height] {
+                let (top, bottom) = bounds(rows.clone(), 0..split);
+                let (a, b) = bounds(rows, split..canvas.width);
+                assert!(top.abs_diff(a) <= 1 && bottom.abs_diff(b) <= 1, "{output:?} {size:?}: {top}..{bottom} vs {a}..{b}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_picture_is_drawn_again_only_when_it_changed() {
     let (mut canvas, mut ink) = (Canvas::default(), Ink::new().expect("a drawing context"));
     let mut state = State::default();
     let at = ((1920, 1080), 1.0);
-    let notices = [Notice::Ready];
+    let notices = [Notice::Loading { seconds: 4 }];
     let hud = Hud { corner: Corner::TopLeft, size: Size::Medium, notices: &notices, panel: None };
     let Drawn::New((x, y)) = picture(&mut state, &mut canvas, &mut ink, &hud, at, false) else { panic!("a notice") };
     assert!((x * 2 + canvas.width as u32).abs_diff(1920) <= 1);
@@ -118,7 +148,7 @@ fn screen(hud: &Hud<'_>, output: (u32, u32), windows: f32, light: bool) -> Vec<u
 fn the_pictures_are_drawn() {
     let folder = std::env::temp_dir().join("enginehook-counter");
     std::fs::create_dir_all(&folder).expect("a folder");
-    let notices = [Notice::Compiling { left: 1284, of: 2038 }, Notice::Recording { seconds: 42 }];
+    let notices = [Notice::Pipelines { done: 754, total: 2038, known: 742 }, Notice::Recording { seconds: 42 }];
     let outputs = [("1080p", (1920, 1080), 1.0), ("1080p-150", (1920, 1080), 1.5), ("1440p", (2560, 1440), 1.0), ("4k", (3840, 2160), 1.0), ("3440x1440", (3440, 1440), 1.0)];
     for (name, output, windows) in outputs {
         for (i, corner) in Corner::ALL.into_iter().enumerate() {

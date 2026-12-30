@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Route fixed and switchable controller artwork to the same verified icon movie hook.
 use std::cell::OnceCell;
 use std::ffi::{CString, c_char, c_void};
 use std::mem::offset_of;
@@ -247,7 +248,7 @@ fn made_of(original: Box<[u8]>) -> Option<&'static [u8]> {
     }
     let fonts = OnceCell::new();
     let glyph = |character| fonts.get_or_init(Fonts::open).glyph(character);
-    let warning = match live::make(&original, &glyph, SHOWN.playstation()) {
+    let warning = match live::make(&original, &glyph, SHOWN.pad()) {
         Err(Refusal::NotIconMovie) => return None,
         Err(Refusal::Unreadable) => Warning::Unreadable,
         Err(Refusal::NothingDrawn) => Warning::NothingDrawn,
@@ -259,10 +260,11 @@ fn made_of(original: Box<[u8]>) -> Option<&'static [u8]> {
             }
             tracing::info!(
                 bytes = made.movie.len(),
-                icons = made.has.live.len(),
-                keys = made.has.labels.len(),
-                playstation = made.has.pad.len(),
-                "prompts: the icon movie has live icons"
+                live_icons = made.has.live.len(),
+                key_labels = made.has.labels.len(),
+                live_playstation = made.has.pad.len(),
+                pad = ?SHOWN.pad(),
+                "prompts: the icon movie is ready"
             );
             let made: &'static [u8] = Box::leak(made.movie.into_boxed_slice());
             kept.drawn.push(Drawn { original, made });

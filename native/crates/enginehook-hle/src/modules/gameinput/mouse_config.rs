@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Controller-only input disables the native mouse even when MNK is unset.
 use super::*;
 
 pub(super) const DEFAULT_MOUSE_SENS: f32 = 0.0015;
@@ -19,7 +20,7 @@ pub(super) const UI_PHASE_FALLBACK_US: u64 = 80_000;
 pub(super) const HALF_F32_BITS: u32 = 0x3f00_0000;
 
 pub(super) static NATIVE_MOUSE_ON: LazyLock<bool> = LazyLock::new(|| {
-    std::env::var_os("ENGINEHOOK_MNK").is_none_or(|v| v != "0")
+    typed_keys()
         && std::env::var_os("ENGINEHOOK_NATIVE_MOUSE").is_none_or(|v| v != "0")
 });
 pub(super) static MENU_MOUSE_ON: LazyLock<bool> =

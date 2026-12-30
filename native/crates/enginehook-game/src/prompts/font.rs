@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Use VINT’s Enter and Backspace vectors when Windows lacks their outlines.
 use std::ptr;
 
 use windows_sys::Win32::Graphics::Gdi::{
@@ -40,13 +41,70 @@ impl Fonts {
 
     pub(super) fn glyph(&self, character: char) -> Option<Glyph> {
         let from = |font: &Option<Font>| font.as_ref()?.glyph(character);
-        from(&self.letters).or_else(|| from(&self.signs))
+        from(&self.letters)
+            .or_else(|| from(&self.signs))
+            .or_else(|| key_symbol(character))
     }
+}
+
+// Some Windows font sets lack either of the key symbols. Keep both keyboard
+// prompts readable, using the same outline path and advance as host glyphs.
+fn key_symbol(character: char) -> Option<Glyph> {
+    fn polygon(points: &[[u8; 2]]) -> Contour<EmPoint> {
+        let point = |[x, y]: [u8; 2]| [f64::from(x) / 100.0, f64::from(y) / 100.0];
+        let start = point(points[0]);
+        let edges = points[1..]
+            .iter()
+            .copied()
+            .map(point)
+            .chain([start])
+            .map(Edge::Line)
+            .collect();
+        Contour { start, edges }
+    }
+    let contours = match character {
+        '↵' => vec![polygon(&[
+            [4, 31],
+            [31, 58],
+            [40, 49],
+            [28, 37],
+            [79, 37],
+            [79, 71],
+            [93, 71],
+            [93, 24],
+            [28, 24],
+            [40, 12],
+            [31, 3],
+        ])],
+        '⌫' => vec![
+            polygon(&[[2, 37], [29, 68], [97, 68], [97, 6], [29, 6]]),
+            // Counter-clockwise inner contour leaves a hollow key.
+            polygon(&[[15, 37], [33, 16], [87, 16], [87, 58], [33, 58]]),
+            polygon(&[
+                [42, 48],
+                [48, 54],
+                [59, 43],
+                [70, 54],
+                [76, 48],
+                [65, 37],
+                [76, 26],
+                [70, 20],
+                [59, 31],
+                [48, 20],
+                [42, 26],
+                [53, 37],
+            ]),
+        ],
+        _ => return None,
+    };
+    Some(Glyph {
+        contours,
+        advance_ems: 1.0,
+    })
 }
 const EM_PIXELS: i32 = 1024;
 const LARGEST_OUTLINE_BYTES: u32 = 1 << 20;
 const MISSING_GLYPH: u16 = 0xFFFF;
-const OUTLINE_FAILED: u32 = u32::MAX;
 
 struct Font {
     dc: HDC,
@@ -103,14 +161,14 @@ impl Font {
         let mut index = MISSING_GLYPH;
         let mut metrics = GLYPHMETRICS::default();
         let size = unsafe {
-            GetGlyphIndicesW(
+            let count = GetGlyphIndicesW(
                 self.dc,
                 &raw const unit,
                 1,
                 &raw mut index,
                 GGI_MARK_NONEXISTING_GLYPHS,
             );
-            if index == MISSING_GLYPH {
+            if count != 1 || index == MISSING_GLYPH {
                 return None;
             }
             GetGlyphOutlineW(
@@ -123,7 +181,7 @@ impl Font {
                 &raw const identity,
             )
         };
-        if size == OUTLINE_FAILED || size > LARGEST_OUTLINE_BYTES {
+        if !(1..=LARGEST_OUTLINE_BYTES).contains(&size) {
             return None;
         }
         let mut bytes = vec![0u8; usize::try_from(size).ok()?];
@@ -209,7 +267,7 @@ fn contours(bytes: &[u8]) -> Option<Vec<Contour<EmPoint>>> {
         found.push(Contour { start, edges });
         at = end;
     }
-    Some(found)
+    (!found.is_empty()).then_some(found)
 }
 
 #[cfg(test)]
@@ -220,6 +278,22 @@ mod tests {
     use enginehook_formats::gfx::{Contour, Edge};
 
     use super::{EM_PIXELS, Fonts, contours};
+
+    #[test]
+    fn missing_signs_have_closed_distinct_outlines() {
+        let fonts = Fonts {
+            letters: None,
+            signs: None,
+        };
+        for (key, count) in [('↵', 1), ('⌫', 3)] {
+            let glyph = fonts.glyph(key).unwrap();
+            assert_eq!(glyph.contours.len(), count);
+            for contour in glyph.contours {
+                assert_eq!(contour.edges.last().unwrap().points()[1], contour.start);
+            }
+        }
+        assert!(fonts.glyph('A').is_none());
+    }
 
     #[test]
     fn the_host_font_outlines_every_label_character_within_its_advance() {

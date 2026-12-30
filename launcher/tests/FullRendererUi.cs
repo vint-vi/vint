@@ -120,6 +120,7 @@ namespace Vint.Launcher.Tests
             shell.PadAction(Pad.Cancel);
             Assert(shell.Current == Section.Experiments && Find<ToggleButton>(shell, "FullRenderer").IsChecked == true,
                 "Controller Back returns to the opt-in switch.");
+            await VerifyApplicability(shell);
             shell.Navigate(Section.Overview);
             var scheduler = Find<ComboBox>(shell, "FgScheduler");
             var generator = Find<ComboBox>(shell, "FrameGen");

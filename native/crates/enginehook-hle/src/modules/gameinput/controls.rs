@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Keep keyboard pictures independent of permission to send input.
 use super::*;
 
 #[cfg(windows)]
@@ -35,7 +36,7 @@ pub(super) fn pads_only_for(controls: Controls, mnk: bool) -> bool {
     }
 }
 
-/// Whether the player's own bindings are read ([`typed_pad`]).
+/// Whether the player can use keyboard and mouse input.
 #[cfg(windows)]
 pub(super) fn typed_keys() -> bool {
     !pads_only_for(controls(), mnk_on())
@@ -57,13 +58,12 @@ pub(crate) fn pads_only() -> bool {
     false
 }
 
-#[cfg(windows)]
+/// Binding labels can be pinned even when their physical input is off.
 pub fn key_prompts() -> bool {
-    typed_keys()
-}
-#[cfg(not(windows))]
-pub fn key_prompts() -> bool {
-    false
+    static PINNED: LazyLock<bool> = LazyLock::new(|| {
+        std::env::var("ENGINEHOOK_PROMPTS").is_ok_and(|p| p.eq_ignore_ascii_case("keys"))
+    });
+    typed_keys() || *PINNED
 }
 
 #[cfg(windows)]

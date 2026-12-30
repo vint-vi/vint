@@ -63,7 +63,7 @@ pub(super) fn draw(canvas: &mut Canvas, ink: &mut Ink, look: &Look) -> Drawn {
 /// Draws `hud` for `output` on a monitor at `windows` scaling, unless what it
 /// would show is on the screen already (`again`: draw it all the same).
 fn picture(state: &mut State, canvas: &mut Canvas, ink: &mut Ink, hud: &Hud<'_>, (output, windows): ((u32, u32), f32), again: bool) -> Drawn {
-    let k = hud::scale(output, windows, hud.size);
+    let k = hud::picture_scale(hud, output, windows);
     if k != state.scale {
         state.scale = k;
         ink.clear();

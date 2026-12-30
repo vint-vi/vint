@@ -19,4 +19,6 @@ On 2026-12-30 VINT also added a supervised host for the optional VISE 1.2.2 and 
 
 On 2026-12-30 VINT added an explicit completion mark for a full walk with zero pipeline recipes and a pipeline-only warmup. Setup and play share the same checks. See [preparation and first launch](../docs/engineering/full-renderer.md#warming-pipelines-before-play).
 
+On 2026-12-30 VINT connected supervised Play to the standard connected save profile, launcher icon, device preferences, prompt artwork and ultrawide modes. The native pipeline panel reports settled and submitted jobs and resident pipelines. See [controls](../docs/engineering/full-renderer.md#controls-and-display) and [shared saves](../docs/engineering/full-renderer.md#shared-saves-and-removal).
+
 Keep [LICENSE](LICENSE), [NOTICE](NOTICE), [third-party notices](THIRD-PARTY-NOTICES.txt) and [file provenance](docs/provenance.tsv) with this source. The two stuck-weather files identified in NOTICE are GPL version 3 only. Distribute a build containing those files under GPL version 3 and preserve the existing per-file notices. Supply complete matching source with any binary release. SDK files are separate and subject to their own redistribution terms. No SDK files or play data are part of this import.

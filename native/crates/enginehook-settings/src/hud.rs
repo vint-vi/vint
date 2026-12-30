@@ -5,7 +5,7 @@
 use std::borrow::Cow;
 use std::fmt::Write as _;
 
-use enginehook_text::{m, t};
+use enginehook_text::t;
 
 use crate::menu_view::{Align, Area, Font, Shape, Tone};
 
@@ -129,12 +129,8 @@ impl Size {
 /// Something the port says for a while.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Notice {
-    /// Shaders are compiled before they are needed: how many are left of how many.
-    Compiling { left: u64, of: u64 },
-    /// The game asked for pipelines that are being made now.
-    Pipelines { making: u64 },
-    /// The compiling has just ended.
-    Ready,
+    /// Pipeline preparation jobs this run and distinct pipelines held.
+    Pipelines { done: u64, total: u64, known: u64 },
     /// No frame of the game for this long.
     Loading { seconds: u32 },
     /// A frame log is being recorded, for this long.
@@ -147,25 +143,23 @@ pub enum Notice {
 
 impl Notice {
     /// Kinds of notice: each keeps the width of its own value.
-    const KINDS: usize = 7;
+    const KINDS: usize = 5;
 
     const fn kind(&self) -> usize {
         match self {
-            Notice::Compiling { .. } => 0,
-            Notice::Pipelines { .. } => 1,
-            Notice::Ready => 2,
-            Notice::Loading { .. } => 3,
-            Notice::Recording { .. } => 4,
-            Notice::Saved(_) => 5,
-            Notice::NotSaved => 6,
+            Notice::Pipelines { .. } => 0,
+            Notice::Loading { .. } => 1,
+            Notice::Recording { .. } => 2,
+            Notice::Saved(_) => 3,
+            Notice::NotSaved => 4,
         }
     }
 
     /// The colour of its mark: work going on, done, wrong.
     const fn tone(&self) -> Tone {
         match self {
-            Notice::Compiling { .. } | Notice::Pipelines { .. } | Notice::Loading { .. } => Tone::Accent,
-            Notice::Ready | Notice::Saved(_) => Tone::Now,
+            Notice::Pipelines { .. } | Notice::Loading { .. } => Tone::Accent,
+            Notice::Saved(_) => Tone::Now,
             Notice::Recording { .. } => Tone::Bad,
             Notice::NotSaved => Tone::Warn,
         }
@@ -175,19 +169,12 @@ impl Notice {
     pub fn words(&self) -> (Cow<'static, str>, String) {
         let mut value = String::new();
         let label = match self {
-            Notice::Compiling { left, of } => {
-                let done = of.saturating_sub(*left);
-                value = m::hud_left(&thousands(*left));
-                if *of > 0 {
-                    let _ = write!(value, " · {}%", u128::from(done) * 100 / u128::from(*of));
+            Notice::Pipelines { done, total, .. } => {
+                if *total > 0 {
+                    let _ = write!(value, "{done} / {total}");
                 }
-                t::HUD_COMPILING
-            }
-            Notice::Pipelines { making } => {
-                value = thousands(*making);
                 t::HUD_PIPELINES
             }
-            Notice::Ready => t::HUD_READY,
             Notice::Loading { seconds } => {
                 let _ = write!(value, "{seconds} s");
                 t::HUD_LOADING
@@ -203,15 +190,6 @@ impl Notice {
             Notice::NotSaved => t::HUD_NOT_SAVED,
         };
         (Cow::Borrowed(label.get()), value)
-    }
-}
-
-/// `12345` as `12,345`.
-pub fn thousands(n: u64) -> String {
-    match (n / 1_000_000, n / 1000 % 1000, n % 1000) {
-        (0, 0, n) => format!("{n}"),
-        (0, k, n) => format!("{k},{n:03}"),
-        (m, k, n) => format!("{m},{k:03},{n:03}"),
     }
 }
 
@@ -314,12 +292,13 @@ fn template(text: &str, least: &str) -> String {
 /// top corner.
 struct Plate {
     wide: f32,
+    tall: f32,
     shapes: Vec<Shape>,
 }
 
 impl Plate {
     fn new() -> Plate {
-        Plate { wide: 0.0, shapes: Vec::new() }
+        Plate { wide: 0.0, tall: PLATE, shapes: Vec::new() }
     }
 
     fn text(&mut self, x: f32, align: Align, most: f32, font: Font, tone: Tone, text: impl Into<Cow<'static, str>>) {
@@ -327,9 +306,53 @@ impl Plate {
     }
 }
 
+// Match VINT's 50-column top panel (12-pixel cells and margins).
+const PROGRESS_WIDTH: f32 = 624.0;
+
+/// Fit the progress panel beside F9 on narrow windows, including large DPI.
+pub fn picture_scale(hud: &Hud<'_>, output: (u32, u32), windows: f32) -> f32 {
+    let wanted = scale(output, windows, hud.size);
+    if !hud.notices.iter().any(|n| matches!(n, Notice::Pipelines { .. })) {
+        return wanted;
+    }
+    let side = hud.panel.map_or(0, |(w, _)| w);
+    let spare = output.0.saturating_sub(side + 2 * margin(output, windows));
+    wanted.min((spare as f32 / (PROGRESS_WIDTH + BETWEEN)).max(0.1))
+}
+
+/// Two equal-height rows separated by a four-pixel meter. Keep the labels
+/// and right-aligned digits on the same baseline as the count grows.
+fn progress(label: Cow<'static, str>, value: String, done: u64, total: u64, known: u64) -> Plate {
+    const INSET: f32 = 12.0;
+    const WIDTH: f32 = PROGRESS_WIDTH - 2.0 * INSET;
+    const ROW: f32 = 25.0;
+    const METER: f32 = 4.0;
+    const STEP: f32 = ROW + METER + 3.0;
+    let mut plate = Plate { wide: PROGRESS_WIDTH, tall: 2.0 * INSET + ROW + STEP, shapes: Vec::with_capacity(6) };
+    let track = Area::new(INSET, INSET + ROW + 1.0, WIDTH, METER);
+    plate.shapes.push(Shape::Fill { area: track, radius: 0.0, tone: Tone::Rule });
+    if total != 0 && done != 0 {
+        let w = WIDTH * done.min(total) as f32 / total as f32;
+        plate.shapes.push(Shape::Fill { area: Area { w, ..track }, radius: 0.0, tone: Tone::Accent });
+    }
+    let rows = [(label, value), (Cow::Borrowed(t::HUD_KNOWN_PIPELINES.get()), known.to_string())];
+    for (i, (text, count)) in rows.into_iter().enumerate() {
+        let y = INSET + 18.5 + i as f32 * STEP;
+        let font = Font::Title;
+        plate.shapes.push(Shape::Text { x: INSET, y, align: Align::Left, most: WIDTH * 0.55, font, tone: Tone::Text, text });
+        plate.shapes.push(Shape::Text {
+            x: INSET + WIDTH, y, align: Align::Right, most: WIDTH * 0.44, font, tone: Tone::Accent, text: count.into(),
+        });
+    }
+    plate
+}
+
 fn notice(notice: &Notice, kept: &mut Kept, measure: &mut dyn FnMut(Font, &str) -> f32) -> Plate {
     const WORDS: f32 = 15.0;
     let (label, value) = notice.words();
+    if let Notice::Pipelines { done, total, known } = *notice {
+        return progress(label, value, done, total, known);
+    }
     let mut plate = Plate::new();
     plate.shapes.push(Shape::Fill { area: Area::new(0.0, 0.0, 3.0, PLATE), radius: 0.0, tone: notice.tone() });
     let most = WIDEST - WORDS - PAD;
@@ -337,20 +360,11 @@ fn notice(notice: &Notice, kept: &mut Kept, measure: &mut dyn FnMut(Font, &str) 
     plate.text(WORDS, Align::Left, label_wide + 1.0, Font::Title, Tone::Text, label);
     plate.wide = WORDS + label_wide + PAD;
     if !value.is_empty() {
+        let font = Font::Strong;
         let room = &mut kept.room[notice.kind()];
-        *room = room.max(measure(Font::Strong, &template(&value, ""))).min((most - label_wide - 6.0).max(0.0));
+        *room = room.max(measure(font, &template(&value, ""))).min((most - label_wide - 6.0).max(0.0));
         plate.wide += 6.0 + *room;
-        plate.text(plate.wide - PAD, Align::Right, *room + 1.0, Font::Strong, Tone::Text, value);
-    }
-    if let Notice::Compiling { left, of } = notice
-        && *of > 0 && left < of
-    {
-        let fraction = of.saturating_sub(*left) as f32 / *of as f32;
-        plate.shapes.push(Shape::Fill {
-            area: Area::new(0.0, PLATE - 2.0, plate.wide * fraction, 2.0),
-            radius: 0.0,
-            tone: Tone::Accent,
-        });
+        plate.text(plate.wide - PAD, Align::Right, *room + 1.0, font, Tone::Text, value);
     }
     plate
 }
@@ -368,7 +382,7 @@ pub fn build(
     shapes: &mut Vec<Shape>,
 ) -> Option<Laid> {
     shapes.clear();
-    let k = scale(output, windows, hud.size);
+    let k = picture_scale(hud, output, windows);
     if kept.scale != k {
         *kept = Kept { scale: k, ..Kept::default() };
     }
@@ -384,9 +398,9 @@ pub fn build(
     }
     // Whole pixels for every plate, so that none is blurred.
     let px = |units: f32| (units * k).round().max(1.0);
-    let (tall, between) = (px(PLATE), px(BETWEEN));
+    let between = px(BETWEEN);
     let wide = plates.iter().map(|p| px(p.wide)).fold(0.0, f32::max);
-    let high = tall * plates.len() as f32 + between * (plates.len() - 1) as f32;
+    let high = plates.iter().map(|p| px(p.tall)).sum::<f32>() + between * (plates.len() - 1) as f32;
     let size = (wide as u32, high as u32);
     let margin = margin(output, windows);
     let inset = margin + hud.panel.map_or(0, |(w, _)| w) + between as u32;
@@ -399,8 +413,11 @@ pub fn build(
         }
     };
     let at = if centred { ((output.0 - size.0) / 2, margin) } else { place(hud.corner, output, size, margin, after) };
-    for (i, plate) in plates.into_iter().enumerate() {
-        let row = if !centred && hud.corner.bottom() { (size.1 as f32 - tall) - i as f32 * (tall + between) } else { i as f32 * (tall + between) };
+    let mut offset = 0.0;
+    for plate in plates {
+        let tall = px(plate.tall);
+        let row = if !centred && hud.corner.bottom() { high - offset - tall } else { offset };
+        offset += tall + between;
         let own = px(plate.wide);
         let left = if centred { ((wide - own) / 2.0).round() } else if hud.corner.right() { wide - own } else { 0.0 };
         let (x, y) = (left / k, row / k);

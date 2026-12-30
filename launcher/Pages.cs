@@ -137,7 +137,7 @@ namespace Vint.Launcher
             });
 
             if (FullSelected)
-                Row("Full renderer", FullReady ? "Files checked. The game uses separate saves." : "Check the files and review your settings before playing.",
+                Row("Full renderer", FullReady ? "Files checked. Uses your VINT profile." : "Check the files and review your settings before playing.",
                     ButtonFor("Open setup", OpenFullRenderer, "TextButton", "Arrow", true));
             Heading("Quick settings", ButtonFor("Display settings", () => Navigate(Section.Display), "TextButton", "Arrow", true));
             Line();
@@ -197,6 +197,7 @@ namespace Vint.Launcher
             });
             AutomationProperties.SetAutomationId(hustlerAll, "HustlerAll");
             UpdateHustler();
+            hustlerAll.IsEnabled = !FullSelected;
             Row("All Hustler-AMD experiments", "Toggle just this group. The two stability options change the image. This selects the normal renderer and keeps your display settings.", hustlerAll);
         }
 
@@ -215,8 +216,8 @@ namespace Vint.Launcher
             var options = GroupOptions("Runtime");
             bool recommended = options.All(o => Settings[o.Key] == defaults[o.Key]);
             runtimeRecommended.Content = recommended ? "Applied" : "Use recommended";
-            runtimeRecommended.IsEnabled = !recommended;
-            runtimeOff.IsEnabled = options.Any(o => Settings[o.Key] != "Off");
+            runtimeRecommended.IsEnabled = !FullSelected && !recommended;
+            runtimeOff.IsEnabled = !FullSelected && options.Any(o => Settings[o.Key] != "Off");
         }
 
         void RuntimePreset()
@@ -275,7 +276,11 @@ namespace Vint.Launcher
             foreach (var group in groups)
             {
                 bool first = group == groups[0];
-                Heading(group.Key, first ? ButtonFor("Reset page", () => Reset(Current), "TextButton", "Refresh") : null, first);
+                // The System page also has shared Warm up and Logs actions.
+                bool normalGroup = FullSelected && Current != Section.System && group.All(FullRenderer.NormalOnly);
+                string heading = normalGroup ? group.Key + "  ·  Normal renderer only" : group.Key;
+                Heading(heading, first && !(FullSelected && Current == Section.System)
+                    ? ButtonFor("Reset page", () => Reset(Current), "TextButton", "Refresh") : null, first);
                 ((FrameworkElement)ContentStack.Children[ContentStack.Children.Count - 1]).Tag = group.Key;
                 Line();
                 if (group.Key == "Runtime") RuntimePreset();
@@ -283,10 +288,10 @@ namespace Vint.Launcher
                 foreach (var option in group)
                 {
                     if (RuntimeCaptions.TryGetValue(option.Key, out var caption)) Caption(caption);
-                    Setting(option);
+                    Setting(option, normalGroup);
                 }
                 if (group.Key == "Full renderer" && FullSelected)
-                    Row("Preparation and saves", "Manage converted files and copy saves between renderers.", FullButton("Manage", "Open setup", OpenFullRenderer));
+                    Row("Preparation and saves", "Manage converted files and recover earlier saves.", FullButton("Manage", "Open setup", OpenFullRenderer));
                 if (Current == Section.System && group.Key == "Shaders") ShaderRows();
                 if (Current == Section.System && group.Key == "Diagnostics") DiagnosticRows();
             }
@@ -364,7 +369,7 @@ namespace Vint.Launcher
             return muted;
         }
 
-        void Setting(Option opt)
+        void Setting(Option opt, bool normalGroup = false)
         {
             FrameworkElement control;
             if (opt.Key == "FrameRate")
@@ -421,6 +426,32 @@ namespace Vint.Launcher
                     "Requires FSR 4 upscaling. Request experimental denoising on supported reflections at launch.";
             if (opt.Key == "FsrMasks" && FullSelected)
                 help = "FSR 4 can use extra shading and motion information. VINT fills missing masks only. Uses extra VRAM.";
+            if (FullSelected)
+            {
+                help = opt.Key switch {
+                    "Resolution" => "Output size for 16:9. The minimum is 1080p. An active ultrawide size takes priority.",
+                    "Window" => "Choose Borderless or Windowed. Fullscreen and No Signal fix use Borderless.",
+                    "Ultrawide" => "Uses built-in wide output. Auto matches a listed monitor size. A width of 5120 requires upscaling.",
+                    "FsrVersion" => "The full renderer uses FSR 4 even when FSR 3.1 is selected.",
+                    "UpscaleQuality" => "Auto picks Balanced on PS5 Pro. Ultra Performance uses Performance. At 5120 wide, Native AA uses 77% render scale.",
+                    "FrameRate" => "Includes generated frames. Choose 20–1000 FPS, 0 for uncapped or Auto for 60.",
+                    "RayRaw" => "Requires FSR Ray Regeneration on opaque surfaces. Water and glass alone cannot use Beer.",
+                    "Overlay" => "On shows the compact panel. Expanded opens the full panel. Cycle with F9.",
+                    "D_texture_detail" => "Use F10 to adjust the distance at which textures become more detailed.",
+                    "Ultimate" => "The full renderer does not provide add-on licenses.",
+                    "Theme" => "The full renderer uses the standard VINT colours.",
+                    _ => help
+                };
+                if (FullRenderer.NormalOnly(opt))
+                {
+                    // Show saved preferences in place, including Search. Only
+                    // settings with an effect on this renderer are editable.
+                    control.IsEnabled = false;
+                    ToolTipService.SetShowOnDisabled(control, true);
+                    if (!normalGroup) help = "Normal renderer only. " + help;
+                }
+                control.ToolTip = help;
+            }
             AutomationProperties.SetHelpText(control, help);
             var description = Row(opt.Label, help, control, missing);
             if (opt.Key == "FrameRate" && Current != Section.Overview)

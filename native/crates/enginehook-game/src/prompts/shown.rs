@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Distinguish fixed PlayStation pictures from live controller switching.
 //! What each icon shows now. The title's lookup of a class by its name comes
 //! here first ([`answer`]): the name of one of its icons becomes that of the
 //! live icon, and the names the live icons ask for become those of the
@@ -18,13 +19,20 @@ use super::live::{
 };
 use super::{Style, controls, labels_for};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PadPictures {
+    Xbox,
+    PlayStation,
+    Active,
+}
+
 /// Where the choice of the pictures comes from. All three are asked on the
 /// title's own threads, `pick` and `changes` once a frame for each prompt on
 /// the screen.
 #[derive(Clone, Copy)]
 pub struct Pictures {
-    /// Draw the PlayStation pad's too.
-    pub playstation: bool,
+    /// Draw one fixed layout or live pictures for both pads.
+    pub pad: PadPictures,
     /// What to show now; `None`: the title's own.
     pub pick: fn() -> Option<Style>,
     /// The keys of each button, for each of [`Meant::ALL`].
@@ -121,8 +129,8 @@ impl Shown {
         self.pictures.set(pictures).is_ok()
     }
 
-    pub(super) fn playstation(&self) -> bool {
-        self.pictures.get().is_some_and(|p| p.playstation)
+    pub(super) fn pad(&self) -> PadPictures {
+        self.pictures.get().map_or(PadPictures::Xbox, |p| p.pad)
     }
 
     /// The movie served has these classes; `false` when an earlier one has

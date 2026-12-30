@@ -4,6 +4,19 @@ use anyhow::{Context, Result};
 
 use crate::{Console, RunArgs, Unimplemented};
 
+// Matches the launcher backup/import guard and the native Play process.
+// A child keeps its own handle even if the launcher exits.
+fn lock_profile(title_folder: &Path) -> Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        .open(title_folder.join("vint-saves.lock"))
+        .context("Cannot lock the VINT profile. Close the other game or save operation first.")
+}
+
 pub fn run(args: &RunArgs) -> Result<()> {
     use std::sync::Arc;
     use vint_hle::{HleResolver, HostPolicy};
@@ -90,6 +103,7 @@ pub fn run(args: &RunArgs) -> Result<()> {
         std::fs::read_to_string(title_dir.join("MicrosoftGame.config")).unwrap_or_default();
     let title = vint_hle::runtime::Title::from_manifest(&manifest);
     let storage = cfg.data_subdir(&format!("{:08X}/storage", title.id))?;
+    let _save_guard = args.execute.then(|| lock_profile(storage.parent().expect("title folder"))).transpose()?;
     println!(
         "title          {:08X}, storage {} ({} MB)",
         title.id,

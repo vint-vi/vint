@@ -144,7 +144,11 @@ namespace Vint.Launcher
             var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff");
             if (!precompile)
             {
-                if (benchmark == null) Backup(Path.Combine(Data, Title.Id));
+                if (benchmark == null)
+                {
+                    string title = Path.Combine(Data, Title.Id);
+                    using (LockSaves(title)) Backup(title);
+                }
                 ConfigureUltrawide();
                 game.Write(Plan.Game);
             }
@@ -181,6 +185,17 @@ namespace Vint.Launcher
                 text = Regex.IsMatch(text, pattern) ? Regex.Replace(text, pattern, line) : text.TrimEnd() + "\r\n" + line + "\r\n";
             }
             Store.Write(file, text, false);
+        }
+
+        // The game holds the same exclusive file during play, including
+        // direct starts outside this launcher. Keep it out of the archive.
+        internal static FileStream LockSaves(string titleFolder)
+        {
+            Paths.CheckOutput(titleFolder);
+            Directory.CreateDirectory(titleFolder);
+            var file = Path.Combine(titleFolder, "vint-saves.lock");
+            FullRenderer.Plain(file);
+            return new FileStream(file, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
         }
 
         internal static void Backup(string titleFolder)

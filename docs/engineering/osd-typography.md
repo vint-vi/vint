@@ -2,7 +2,7 @@
 id: "osd-typography"
 title: "VINT overlay typography"
 kind: "source"
-revision: "275b5b44c3471b586221f8bb4e80efdf473a58c6f466597a4e12dd56899340d1"
+revision: "1870761cdc279aa510b2f8e2a6ae1ce3c70930a8c8afdf326956d29086f78240"
 tags: ["OSD","HUD","Kumbh Sans","font","DPI","localisation","themes","Mocha","startup"]
 symbols: ["Grid","Text","Cache","text_grid","raster","pick_palette","rasterize","gauge","VINT_THEME","VINT_THEME_ACCENT","VINT_THEME_BG","overlay_blur","VINT_OVERLAY_BLUR"]
 ---
@@ -66,7 +66,7 @@ The [regular HUD](../../crates/vint-gpu/src/overlay.rs#L628) uses Bebas Neue for
 
 The regular [per-thread cache](../../crates/vint-osd/src/lib.rs#L284) reuses greyscale masks by character, size, weight and fallback choice. It clears when the next insertion would exceed 2,048 entries or 4 MiB of masks. Oversized masks bypass the cache. The Windows fallback uses the metrics of the replacement glyph (`?`) when the requested glyph is missing.
 
-The native [glyph cache](../../native/crates/enginehook-d3d12/src/overlay/panel/canvas.rs) calls [`vint_osd::rasterize`](../../crates/vint-osd/src/lib.rs#L197) for a mask, baseline-relative origin and advance. A missing character falls through to the existing GDI fonts in [interface language order](../../native/crates/enginehook-adapter/src/title_settings/menu_picture.rs). The same advances drive measurement and drawing. The menu fits long labels before adding an ellipsis. Keep the [notice placement](../../native/crates/enginehook-settings/src/hud.rs#L362) and the [panel dimensions](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L54) in agreement.
+The native [glyph cache](../../native/crates/enginehook-d3d12/src/overlay/panel/canvas.rs) calls [`vint_osd::rasterize`](../../crates/vint-osd/src/lib.rs#L197) for a mask, baseline-relative origin and advance. A missing character falls through to the existing GDI fonts in [interface language order](../../native/crates/enginehook-adapter/src/title_settings/menu_picture.rs). The same advances drive measurement and drawing. Pipeline captions and right-aligned counts share the title font and baseline. [Pixel tests](../../native/crates/enginehook-adapter/src/title_settings/tests/hud_picture.rs) compare their visible bounds across output sizes. The menu fits long labels before adding an ellipsis. Keep the [notice placement](../../native/crates/enginehook-settings/src/hud.rs#L376) and the [panel dimensions](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L54) in agreement.
 
 ## Dusk palette
 

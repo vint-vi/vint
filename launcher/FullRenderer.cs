@@ -163,7 +163,7 @@ namespace Vint.Launcher
             });
         }
 
-        internal static ProcessStartInfo Child(string binary, string args, string data, string config)
+        internal static ProcessStartInfo Child(string binary, string args, string data, string config, Values play = null)
         {
             var info = new ProcessStartInfo(binary, args)
             {
@@ -177,6 +177,7 @@ namespace Vint.Launcher
                     key.StartsWith("ENGINEHOOK_", StringComparison.OrdinalIgnoreCase)) env.Remove(key);
             env["ENGINEHOOK_HOME"] = data;
             if (config != null) env["ENGINEHOOK_CONFIG"] = config;
+            if (play != null) ControllerOptions(play, env);
             return info;
         }
 
@@ -229,10 +230,11 @@ namespace Vint.Launcher
             if (operation == "play")
             {
                 // Stage only for Play, after the readiness and idle checks.
+                args += " --vint-saves \"" + PrepareSharedSaves(settings) + "\"";
                 args += NativeMenuArguments(settings, custom => Vise.PrepareNativeSelection(store.Root, home, custom));
                 if (settings["Intro"] == "Skip") args += " -- -skipToIIS";
             }
-            var start = Child(exe, args, home, Path.Combine(home, "enginehook.toml"));
+            var start = Child(exe, args, home, Path.Combine(home, "enginehook.toml"), operation == "play" ? settings : null);
             if (settings["Window"] != "Windowed") start.EnvironmentVariables["ENGINEHOOK_FULLSCREEN"] = "1";
             using var log = new StreamWriter(LogPath, true, new UTF8Encoding(false)) { AutoFlush = true };
             using var process = new Process { StartInfo = start };

@@ -164,3 +164,51 @@ pub(crate) fn run(action: Action) -> Result<()> {
     }
     Ok(())
 }
+
+/// The desktop launcher backs up this exact profile before Play. Refuse a
+/// wrong title or a missing parent instead of starting with empty saves.
+#[cfg(windows)]
+pub(crate) fn share(root: &Path, title: u32, game: &Path) -> Result<std::fs::File> {
+    use enginehook_host::policy;
+    anyhow::ensure!(
+        root.is_absolute() && title != 0 && root.ends_with(format!("{title:08X}/saves")),
+        "Shared saves do not match this title"
+    );
+    let title_folder = root.parent().expect("title folder");
+    policy::ensure_outside_repo(title_folder)?;
+    anyhow::ensure!(!policy::in_game_folder(title_folder, game)?, "Keep saves outside the game");
+    anyhow::ensure!(root.is_dir(), "VINT save folder is missing");
+    use std::os::windows::fs::OpenOptionsExt as _;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        .open(title_folder.join("vint-saves.lock"))
+        .context("Cannot lock the VINT profile. Close the other game or save operation first.")
+}
+
+#[cfg(all(windows, test))]
+#[test]
+fn shared_profile_uses_connected_storage_and_excludes_a_second_writer() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("VINT data/7952987A/saves");
+    let game = dir.path().join("game");
+    let mut title = enginehook_hle::runtime::Title {
+        id: 0x7952_987a,
+        storage: dir.path().join("native/storage"),
+        ..Default::default()
+    };
+    assert_eq!(title.saves(), dir.path().join("native/saves"));
+    assert!(share(&root, title.id, &game).is_err());
+    std::fs::create_dir_all(&root).unwrap();
+    assert!(share(&root, 1, &game).is_err());
+    assert!(share(&root, title.id, dir.path()).is_err());
+    let held = share(&root, title.id, &game).unwrap();
+    assert!(share(&root, title.id, &game).is_err());
+    title.connected = Some(root.clone());
+    assert_eq!(title.saves(), root);
+    assert_eq!(title.screenshots(), dir.path().join("native/screenshots"));
+    drop(held);
+    assert!(share(&root, title.id, &game).is_ok());
+}

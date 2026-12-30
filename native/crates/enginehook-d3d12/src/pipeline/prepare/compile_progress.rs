@@ -1,25 +1,13 @@
-//! How much shader compilation is pending, as a few atomics the overlay
-//! reads once per present.
+// VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
+//! Pipeline jobs admitted and settled, and which driver calls are slow enough
+//! to show a notice. The prewarm process owns the walk. During play the title
+//! and worker threads discover more jobs as they go. Neither the driver cache
+//! nor the number of known pipelines predicts that total.
 //!
-//! Two kinds of work are counted, honestly apart:
-//!
-//! - the pre-create walk knows its total (the listed records): `queued` and
-//!   `queued_done` give a real percentage;
-//! - driver compiles the title asks for have no known total: only
-//!   `in_flight` and `done` are shown, never a percentage. Only creates past
-//!   25 ms count: the driver answers the others from its own cache. With that
-//!   cache cold a title thread can sit in the driver for minutes, and the line
-//!   says so.
-//!
-//! The walk's own driver creates are shown as `walk_in_flight` beside its
-//! percentage.
-//!
-//! The shader translation ([`super::precompile`]) ends before the title
-//! starts and shows in the first window, not here. When that window waits for
-//! the walk, it reads the same counts ([`super::prewarm`]).
-//!
-//! [`active`] is a few relaxed loads, the whole cost while nothing compiles.
-//! No time left is computed or shown: such estimates were too unreliable.
+//! The walk counts each listed job once, even if already cached or skipped.
+//! An on-demand job counts a driver request, including a fast cache hit. The
+//! existing slow-call threshold controls visibility, not the tally. Shader
+//! translation happens before play and is reported separately.
 
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::Duration;
@@ -33,8 +21,48 @@ static WALK_IN_FLIGHT: AtomicU64 = AtomicU64::new(0);
 static QUEUED: AtomicU64 = AtomicU64::new(0);
 static QUEUED_DONE: AtomicU64 = AtomicU64::new(0);
 
+/// Driver requests outside the walk. A walk's create is already accounted
+/// for by queue/queued_settled, unlike a title, variant or ahead request.
+struct Requests {
+    started: AtomicU64,
+    ended: AtomicU64,
+}
+
+impl Requests {
+    const fn new() -> Self {
+        Self { started: AtomicU64::new(0), ended: AtomicU64::new(0) }
+    }
+
+    fn started(&self, origin: Origin) {
+        if origin != Origin::Walk {
+            self.started.fetch_add(1, Relaxed);
+        }
+    }
+
+    fn ended(&self, origin: Origin) {
+        if origin != Origin::Walk {
+            self.ended.fetch_add(1, Relaxed);
+        }
+    }
+
+    fn progress(&self, settled: u64, queued: u64, known: u64) -> Progress {
+        // Read completions first. Never paint a numerator larger than the
+        // denominator if a different worker advanced between relaxed loads.
+        let ended = self.ended.load(Relaxed);
+        let started = self.started.load(Relaxed);
+        Progress {
+            done: settled.saturating_add(ended),
+            total: queued.max(settled).saturating_add(started.max(ended)),
+            known,
+        }
+    }
+}
+
+static REQUESTS: Requests = Requests::new();
+
 /// A driver create for `origin` starts.
 pub(in crate::pipeline) fn compile_started(origin: Origin) {
+    REQUESTS.started(origin);
     if origin != Origin::Title {
         WALK_IN_FLIGHT.fetch_add(1, Relaxed);
     }
@@ -42,6 +70,7 @@ pub(in crate::pipeline) fn compile_started(origin: Origin) {
 
 /// That create ended after `took`.
 pub(in crate::pipeline) fn compile_finished(origin: Origin, took: Duration) {
+    REQUESTS.ended(origin);
     if origin != Origin::Title {
         WALK_IN_FLIGHT.fetch_sub(1, Relaxed);
     } else if took >= LONG {
@@ -91,6 +120,20 @@ pub fn snapshot() -> Snapshot {
         queued: QUEUED.load(Relaxed),
         queued_done,
     }
+}
+
+/// The progress panel counts jobs and distinct resident pipelines separately.
+/// A completed job need not have added a new driver object.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Progress {
+    pub done: u64,
+    pub total: u64,
+    pub known: u64,
+}
+
+/// Read only by the HUD worker, without taking the pipeline book's lock.
+pub fn progress() -> Progress {
+    REQUESTS.progress(QUEUED_DONE.load(Relaxed), QUEUED.load(Relaxed), ready())
 }
 
 /// Distinct pipelines this process holds ready to draw with.

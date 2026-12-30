@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Keep merged keyboard and mouse coverage separate from pad-only isolation.
 use super::*;
 
 #[test]
@@ -226,22 +227,48 @@ fn controller_prompts_unless_mouse_and_keyboard_is_on() {
 }
 
 #[test]
-fn captured_mouse_drives_the_pad_without_exposing_a_mouse_device() {
+fn controller_only_rejects_keys_mouse_and_emulation_but_preserves_the_pad() {
+    for one_pad in [false, true] {
+        let (hub, _) = fake_with(one_pad);
+        let hardware = PadState { buttons: A, left_x: -0.5, ..Default::default() };
+        let mut mouse = MouseState::default();
+        let pretend = PadState { buttons: B, left_y: 1.0, ..Default::default() };
+        for connected in [false, true] {
+            let sample = apply_mouse_sample(&mut mouse, (100, -80), 0b11, false);
+            let overlay = PadOverlay {
+                pad: pretend,
+                typed: connected.then_some(pretend),
+                lt_override: Some(1.0),
+                rt_override: Some(1.0),
+                ..Default::default()
+            };
+            let routing = InputRouting { one_pad, pads_only: true, menu_open: false, scripted: false };
+            let pads = [connected.then_some(hardware), None, None, None];
+            hub.publish(routing, pads, &[key(b'W'), key(0x0d)], Some(sample), overlay);
+            assert_eq!(current(hub, MOUSE_KIND, MOUSE), Err(DEVICE_DISCONNECTED));
+            assert_eq!(current(hub, KEYBOARD_KIND, KEYBOARD), Err(DEVICE_DISCONNECTED));
+            let slot = if one_pad || !connected { FALLBACK } else { 0 };
+            let reading = current(hub, GAMEPAD_KIND, slot).unwrap();
+            assert_eq!(pad(reading), if connected { hardware } else { PadState::default() });
+            release(reading);
+        }
+    }
+}
+
+#[test]
+fn captured_mouse_drives_the_pad_when_keyboard_and_mouse_are_enabled() {
     let (hub, _) = fake_with(true);
     let mut raw_mouse = MouseState::default();
     let poll = |sample, menu_open, pads, one_pad| {
         let routing = InputRouting {
             one_pad,
-            pads_only: true,
+            pads_only: false,
             menu_open,
             scripted: false,
         };
         hub.publish(routing, pads, &[key(b'W')], sample, PadOverlay::default());
-        assert_eq!(current(hub, MOUSE_KIND, MOUSE), Err(DEVICE_DISCONNECTED));
-        assert_eq!(
-            current(hub, KEYBOARD_KIND, KEYBOARD),
-            Err(DEVICE_DISCONNECTED)
-        );
+        assert_eq!(hub.is_connected(MOUSE), sample.is_some());
+        assert!(hub.is_connected(KEYBOARD));
         let slot = if one_pad { FALLBACK } else { 0 };
         let reading = current(hub, GAMEPAD_KIND, slot).unwrap();
         let state = pad(reading);

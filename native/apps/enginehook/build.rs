@@ -129,9 +129,8 @@ fn entry(out: &mut Vec<u8>, kind: u16, id: u16, data: &[u8]) {
 fn resources() {
     let mut res = Vec::new();
     entry(&mut res, 0, 0, &[]);
-    if let Some(icons) = icon() {
-        res.extend(icons);
-    }
+    // The game window loads group 1 from this same executable.
+    res.extend(icon().expect("invalid VINT launcher icon"));
     entry(&mut res, 16, 1, &version("EngineHook", "EngineHook: native PC host for console titles"));
     let out = std::path::Path::new(&std::env::var("OUT_DIR").expect("cargo sets OUT_DIR")).join("enginehook.res");
     std::fs::write(&out, res).expect("the .res is written into OUT_DIR");
@@ -139,14 +138,11 @@ fn resources() {
 }
 
 fn icon() -> Option<Vec<u8>> {
-    let dir = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
-    let file = std::path::Path::new(&dir).join("enginehook.ico");
-    println!("cargo:rerun-if-changed={}", file.display());
-    let ico = std::fs::read(&file).ok()?;
+    println!("cargo:rerun-if-changed=../../../assets/vint.ico");
+    let ico = include_bytes!("../../../assets/vint.ico");
     let word = |at: usize| u16::from_le_bytes([ico[at], ico[at + 1]]) as usize;
     let long = |at: usize| u32::from_le_bytes([ico[at], ico[at + 1], ico[at + 2], ico[at + 3]]) as usize;
-    if ico.len() < 6 || word(0) != 0 || word(2) != 1 || ico.len() < 6 + 16 * word(4) {
-        println!("cargo:warning=enginehook.ico is not an icon file: no icon");
+    if ico.len() < 6 || word(0) != 0 || word(2) != 1 || word(4) == 0 || ico.len() < 6 + 16 * word(4) {
         return None;
     }
     let mut res = Vec::new();
@@ -156,7 +152,6 @@ fn icon() -> Option<Vec<u8>> {
         let at = 6 + 16 * i;
         let (size, offset) = (long(at + 8), long(at + 12));
         let Some(picture) = ico.get(offset..offset + size) else {
-            println!("cargo:warning=enginehook.ico is cut short: no icon");
             return None;
         };
         entry(&mut res, 3, i as u16 + 1, picture);

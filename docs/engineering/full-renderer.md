@@ -2,9 +2,9 @@
 id: "full-renderer"
 title: "Full renderer in the VINT launcher"
 kind: "source"
-revision: "275b5b44c3471b586221f8bb4e80efdf473a58c6f466597a4e12dd56899340d1"
+revision: "1870761cdc279aa510b2f8e2a6ae1ce3c70930a8c8afdf326956d29086f78240"
 tags: ["EngineHook","Windows","WPF","Full renderer","PS5 Pro","AVX2","preparation","saves","F9","F10","FSR 4","temporal masks","sharpening","frame generation","HDR10","tone mapping","pacing","Ray Regeneration","Beer","VISE","Kerosene","texture filtering","texture sharpness","weather","rain","overlay blur"]
-symbols: ["FullRenderer","FullRendererStatus","FullRendererFolder","FullRendererPage","RunFullRenderer","CopySaves","inspect_preparation","ENGINEHOOK_HOME","ENGINEHOOK_CONFIG","fsr_masks","fsr_sharpness","frame_inputs_supported","Snapshots","texture_filter","texture_bias","dynamic_weather","weather_variance","fix_dry_rain","weather_sites","overlay_blur"]
+symbols: ["FullRenderer","FullRendererStatus","FullRendererFolder","FullRendererPage","RunFullRenderer","PrepareSharedSaves","RecoverLegacySaves","inspect_preparation","ENGINEHOOK_HOME","ENGINEHOOK_CONFIG","fsr_masks","fsr_sharpness","frame_inputs_supported","Snapshots","texture_filter","texture_bias","dynamic_weather","weather_variance","fix_dry_rain","weather_sites","overlay_blur"]
 ---
 
 # Full renderer in the VINT launcher
@@ -76,6 +76,12 @@ Measure an independent Full cache for each reader count before promoting a defau
 ## Settings and saves
 
 [Settings mapping](../../launcher/FullRendererSettings.cs) applies the console table before explicit graphics overrides. The [native reader](../../native/crates/enginehook-settings/src/file.rs) expands `vint_profile` and saves resolved controls through F10. The launcher compares the last settings it sent with the next selection to preserve unrelated F10 edits. The [F9 panels](osd-design-system.md#f9-performance) share the same cycle and gauge painter. Native measurements, persistence and F10 options differ. Shared preferences apply on launch. The two renderers keep separate runtime files.
+
+### Controls and display
+
+The [launcher checks](../../launcher/tests/FullRendererApplicability.cs) cover 102 options. Of these, 43 affect the native settings, nine take other paths or have a forced provider, and 50 are specific to normal VINT. Search, the settings pages and Play disclose these limits. Reset on a page preserves disabled preferences. The full renderer uses FSR 4 when FSR is selected. Six ultrawide sizes map directly to the native display settings. Auto requires an exact monitor match. At 5120 pixels wide, the launcher warns before changing 100% FSR rendering to 77% or using a 16∶9 fallback without scaling.
+
+[Play](../../launcher/FullRenderer.cs) supplies the controls, mouse and keyboard gate and prompt choice after clearing inherited settings. [Input routing](../../native/crates/enginehook-hle/src/modules/gameinput/hub.rs) keeps keyboard, mouse and emulated pad actions out of the game in Controller only mode. Host shortcuts such as F9 and F10 remain usable. Mods may handle their own shortcuts. [Auto prompts](../../native/crates/enginehook-game/src/prompts/live.rs) track the accepted active device. XInput retains priority over duplicate raw HID devices. Select PlayStation explicitly when a remapper reports a Sony pad as Xbox. Fixed prompts change the artwork independently of input filtering. The [native executable](../../native/apps/enginehook/build.rs) and its game window use the same icon as the launcher.
 
 ### Console profiles and overrides
 
@@ -188,9 +194,13 @@ The [tagged source review](runtime.md#review-experimental-menu-compatibility) fo
 
 On 30 December 2026 the audit covered 75 tables and 7,092 static checks. A different table digest blocks plugin activation until reviewed. [Launcher tests](../../tools/test-vise.ps1) covered isolated installation and refusal of altered or linked files. [The ABI check](../../native/apps/enginehook/src/vise/tests.rs) validated three staged selections, resolved the pinned DLL exports and read its stopped status without bootstrapping the game. This does not verify either menu in play. The 85 dynamic profile locators and hooks installed after startup require separate validation. Check inputs, menu rendering under HDR and generation, plugin exit and title restarts on a private save copy.
 
-### Save transfer and removal
+### Shared saves and removal
 
-[Save transfer and removal](../../launcher/FullRendererFiles.cs) run only while both renderers are idle. The first play offers a copy if there are standard story saves and no full renderer slots. The two stores live in `data/` and `native-data/saves/`. The launcher stages only story slot versions in a temporary profile and runs [native import validation](../../native/crates/enginehook-saves/src/import.rs). It then [backs up the destination](../../launcher/Runtime.cs) and adds each validated slot as a new version. A failed validation leaves the destination unchanged. Each slot commits independently. A disk failure during a multi-slot transfer can leave some slots copied. Compare dates before copying back. EngineHook’s save-writing `fix_weather` stays off in this path.
+Both launcher Play paths use the standard connected storage tree under `data/<title>/saves`, including `Player`, `SettingsProfileSettings` and story containers. A recognized `VINT_DATA_DIR` changes the base for both. [Full renderer Play](../../launcher/FullRendererFiles.cs) backs up the shared profile before passing `--vint-saves` via the [supervisor](../../native/apps/enginehook/src/supervision.rs). [Native title initialization](../../native/apps/enginehook/src/run/mod.rs) redirects only [connected storage](../../native/crates/enginehook-hle/src/runtime.rs). Local storage, screenshots, conversion data, benchmark copies and standalone native profiles stay separate. [Standard Play](../../apps/vint/src/run.rs), [native Play](../../native/apps/enginehook/src/saves.rs) and [launcher backup and recovery](../../launcher/Runtime.cs) take an exclusive `vint-saves.lock` beside the save directory. Native `fix_weather` remains off.
+
+A .5 launch showed first-run setup after transfer. All 11 story containers matched the originals, but both profile containers were absent from the old import. That omission could explain the setup flow. On an independent copy of the standard profile, the [native reader](../../native/crates/enginehook-saves/src/store.rs) opened all 13 containers and read 26 blobs. [Save validation](../../native/crates/enginehook-saves/src/title_rules.rs) accepted all 13 without a version fallback. Confirm the title’s reaction in a play session. The [launcher fixture](../../launcher/tests/FullRendererChecks.cs) checks that all three kinds of data reach the child and that a write from the child appears in the original profile.
+
+**Recover earlier saves** is for divergent slots in `native-data/saves/` from earlier builds. A former copy with identical story manifests and blobs needs no action. Ignore version numbers, write dates and the optional integrity sidecar when comparing content. On first full Play with different story progress, choose whether to use VINT saves or recover earlier slots. Recovery [validates](../../native/crates/enginehook-saves/src/import.rs) into a temporary profile, backs up VINT and adds committed versions. It preserves existing player and setup data and leaves the old tree intact. A disk failure between slot commits may leave a partial recovery. Check the backup before retrying.
 
 **Clear & rebuild** shows the folder, conversion mode and size before confirmation. It checks the title, recognized stores and available space again before deletion, checks the resulting empty cache and starts normal supervised preparation. Clearing is irreversible. A stop during conversion preserves the new checkpoints. A VINT package update never clears a cache automatically.
 

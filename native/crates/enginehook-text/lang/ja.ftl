@@ -224,3 +224,7 @@ f10-value-quarter = 1/4
 f10-value-eighth = 1/8
 f10-value-normal = 標準
 f10-value-double = 2 倍
+
+# VINT, 2026-12-30. Pipeline jobs and distinct resident pipelines.
+hud-pipelines = パイプラインを準備中
+hud-known-pipelines = 既知のパイプライン

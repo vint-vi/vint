@@ -158,8 +158,7 @@ fn about(output: (u32, u32), windows: f32) -> panel::figures::About {
     }
 }
 
-/// The menu, the counter or the panel shows, shaders are compiling or
-/// translating (on the title's own frames too, until the work ended), the lane
+/// The menu or a panel shows, pipelines are compiling, the lane
 /// draws a loading frame, or the frame log has a sign up. With none of them: a
 /// few relaxed loads and no clock.
 fn visible() -> bool {
@@ -187,7 +186,7 @@ fn now_ms() -> u64 {
     EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
 }
 
-/// Whether shaders are compiling now, or stopped less than [`LINGER`] ago.
+/// Whether pipelines are compiling now, or stopped less than [`LINGER`] ago.
 fn compiling_or_lingering() -> bool {
     if compile_progress::active() {
         LAST_ACTIVE_MS.store(now_ms(), Relaxed);
@@ -208,13 +207,13 @@ fn compiling_or_lingering() -> bool {
 
 /// What the port has to say now, in the order it is shown from the counter
 /// on: the loading frame's silence (`stalled_ms`, 0 on the title's own
-/// frames), the shaders, the frame log. On the counter's worker.
+/// frames), the pipelines, the frame log. On the counter's worker.
 pub(super) fn notices(stalled_ms: u32, out: &mut Vec<Notice>) {
     out.clear();
     if stalled_ms != 0 {
         out.push(Notice::Loading { seconds: stalled_ms / 1000 });
     }
-    out.extend(compile_notice(&compile_progress::snapshot(), || lingers(LAST_ACTIVE_MS.load(Relaxed), now_ms())));
+    out.extend(compile_notice(compile_progress::progress(), compiling_or_lingering()));
     if frame_log::shows() {
         out.extend(frame_log::sign().map(|sign| match sign {
             frame_log::Sign::Recording(seconds) => Notice::Recording { seconds },
@@ -224,18 +223,10 @@ pub(super) fn notices(stalled_ms: u32, out: &mut Vec<Notice>) {
     }
 }
 
-/// The shaders' notice for the counts `s`: what is left of the work listed
-/// before play, else the pipelines the title waits for, else, for a while
-/// after the last of them (`lingers`), that they are ready.
-pub fn compile_notice(s: &compile_progress::Snapshot, lingers: impl FnOnce() -> bool) -> Option<Notice> {
-    let left = s.queued.saturating_sub(s.queued_done);
-    if left > 0 {
-        Some(Notice::Compiling { left, of: s.queued })
-    } else if s.in_flight > 0 {
-        Some(Notice::Pipelines { making: s.in_flight })
-    } else {
-        lingers().then_some(Notice::Ready)
-    }
+/// Keep the actual final tally visible briefly after a burst, including
+/// work that finished between the present and the worker's next refresh.
+fn compile_notice(p: compile_progress::Progress, visible: bool) -> Option<Notice> {
+    (visible && p.total > 0).then_some(Notice::Pipelines { done: p.done, total: p.total, known: p.known })
 }
 
 /// Whether a last activity at `last` (0: never) still shows at `now`.
@@ -246,17 +237,16 @@ pub fn lingers(last: u64, now: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{LINGER, Notice, compile_notice, lingers};
-    use enginehook_d3d12::pipeline::prepare::compile_progress::Snapshot;
+    use enginehook_d3d12::pipeline::prepare::compile_progress::Progress;
 
     #[test]
-    fn the_shaders_notice_says_the_work_that_counts() {
-        let idle = Snapshot::default();
-        assert_eq!(compile_notice(&idle, || false), None);
-        assert_eq!(compile_notice(&idle, || true), Some(Notice::Ready), "for a while after the last one");
-        let listed = Snapshot { queued: 100, queued_done: 40, in_flight: 2, walk_in_flight: 5, ..idle };
-        assert_eq!(compile_notice(&listed, || true), Some(Notice::Compiling { left: 60, of: 100 }));
-        let asked = Snapshot { in_flight: 3, done: 7, ..idle };
-        assert_eq!(compile_notice(&asked, || true), Some(Notice::Pipelines { making: 3 }));
+    fn the_panel_preserves_the_tally_until_the_notice_expires() {
+        let jobs = Progress { done: 44, total: 100, known: 11 };
+        assert_eq!(compile_notice(Progress::default(), true), None);
+        assert_eq!(compile_notice(jobs, true), Some(Notice::Pipelines { done: 44, total: 100, known: 11 }));
+        let done = Progress { done: 100, ..jobs };
+        assert_eq!(compile_notice(done, true), Some(Notice::Pipelines { done: 100, total: 100, known: 11 }));
+        assert_eq!(compile_notice(done, false), None);
     }
 
     #[test]

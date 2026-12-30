@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. With controller-only input, leave system shortcuts and F10 usable but skip game mouse handling.
 #![allow(non_snake_case)]
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 #![allow(clippy::too_many_arguments)]
@@ -262,16 +263,8 @@ static MOUSE_CAPTURE: std::sync::LazyLock<Mutex<MouseCapture>> =
     std::sync::LazyLock::new(|| Mutex::new(MouseCapture::default()));
 
 fn mouse_capture_enabled() -> bool {
-    use super::gameinput::{Controls, controls};
-
-    match controls() {
-        // Read once: this runs on every input poll.
-        Controls::Auto | Controls::Keyboard => {
-            static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-            *ON.get_or_init(|| enabled("ENGINEHOOK_MOUSE_CAPTURE"))
-        }
-        Controls::Gamepad | Controls::DualSense => false,
-    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !super::gameinput::pads_only() && enabled("ENGINEHOOK_MOUSE_CAPTURE"))
 }
 
 static MOUSE_DRAGGING: AtomicBool = AtomicBool::new(false);
@@ -658,6 +651,15 @@ extern "system" fn window_proc(
     if menu_open && let Some(answer) = menu_input::hand(hwnd, message, wparam, lparam, to_front) {
         return answer;
     }
+    if is_alt_enter(message, wparam, lparam) {
+        if message == wm::WM_SYSKEYDOWN && lparam & (1 << 30) == 0 && unsafe { wm::GetParent(hwnd) }.is_null() {
+            window_mode::toggle(hwnd);
+        }
+        return 0;
+    }
+    if super::gameinput::pads_only() && keys_or_mouse(message) {
+        return unsafe { wm::DefWindowProcW(hwnd, message, wparam, lparam) };
+    }
     let for_title = !menu_open && !to_front;
     match message {
         wm::WM_SETCURSOR => {
@@ -813,12 +815,6 @@ extern "system" fn window_proc(
         }
         _ => {}
     }
-    if is_alt_enter(message, wparam, lparam) {
-        if message == wm::WM_SYSKEYDOWN && lparam & (1 << 30) == 0 && unsafe { wm::GetParent(hwnd) }.is_null() {
-            window_mode::toggle(hwnd);
-        }
-        return 0;
-    }
     if message == wm::WM_WINDOWPOSCHANGING
         && lparam != 0
         && offscreen()
@@ -828,9 +824,6 @@ extern "system" fn window_proc(
         pos.x = OFFSCREEN;
         pos.y = OFFSCREEN;
         pos.flags = (pos.flags & !wm::SWP_NOMOVE) | wm::SWP_NOACTIVATE;
-    }
-    if super::gameinput::pads_only() && keys_or_mouse(message) {
-        return unsafe { wm::DefWindowProcW(hwnd, message, wparam, lparam) };
     }
     unsafe {
         let title = wm::GetPropW(hwnd, TITLE_PROC);

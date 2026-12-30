@@ -224,3 +224,7 @@ f10-value-quarter = Ćwierć
 f10-value-eighth = Jedna ósma
 f10-value-normal = Normalny
 f10-value-double = Podwójny
+
+# VINT, 2026-12-30. Pipeline jobs and distinct resident pipelines.
+hud-pipelines = Przygotowanie potoków
+hud-known-pipelines = Znane potoki

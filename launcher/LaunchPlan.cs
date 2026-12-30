@@ -272,7 +272,7 @@ namespace Vint.Launcher
 
         internal static bool Allowed(string key) => Variables.Contains(key);
 
-        static void ApplyOverrides(Values env, string text)
+        internal static void ApplyOverrides(Values env, string text)
         {
             foreach (var token in Preferences.CleanExtra(text).Split(';'))
             {

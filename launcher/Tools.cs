@@ -124,11 +124,14 @@ namespace Vint.Launcher
         async void Reset(Section? page)
         {
             var scope = page.HasValue ? Label(page.Value) : "all settings";
-            string message = page.HasValue ? "Restore the original choices for this page." :
+            bool onlyFull = page.HasValue && FullSelected;
+            string message = onlyFull ? "Reset this page's full renderer settings. Normal-only choices stay unchanged." :
+                page.HasValue ? "Restore the original choices for this page." :
                 "Restore all gameplay settings and clear advanced switches. Keep your profiles, colour, folders and local preferences.";
             if (!await Ask("Reset " + scope + "?", message, "Reset")) return;
             var defaults = Preferences.Defaults();
-            foreach (var opt in Option.All.Where(x => page.HasValue ? x.Page == page.Value : x.Portable))
+            foreach (var opt in Option.All.Where(x => page.HasValue
+                ? x.Page == page.Value && (!onlyFull || !FullRenderer.NormalOnly(x)) : x.Portable))
                 Settings[opt.Key] = defaults[opt.Key];
             if (!page.HasValue) { Settings["FullRenderer"] = "Off"; Settings["Extra"] = ""; Settings["Profile"] = defaults["Profile"]; }
             Changed(); Draw(true);
@@ -198,7 +201,8 @@ namespace Vint.Launcher
                     ButtonFor("Review", SharingOverride));
             Row("Lighting and recording", "Try the RX 9070 XT and Ryzen 9 5950X indoor settings for eight lighting shaders and command recording.",
                 ButtonFor("Review", LightingTrial));
-            ContentStack.Children.Add(LabelText("Enter supported VINT_ settings as NAME=value pairs separated by semicolons. Overrides take precedence on Play.",
+            ContentStack.Children.Add(LabelText(FullSelected ? "VINT_DATA_DIR sets the shared save location. Other switches apply only to the normal renderer."
+                : "Enter supported VINT_ settings as NAME=value pairs separated by semicolons. Overrides take precedence on Play.",
                 13.5, "Muted", null, true));
             var text = new TextBox { Text = Settings["Extra"], Margin = new Thickness(0,12,0,0), TextWrapping = TextWrapping.Wrap,
                 MinHeight = 70, MaxHeight = 170, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalContentAlignment = VerticalAlignment.Top };

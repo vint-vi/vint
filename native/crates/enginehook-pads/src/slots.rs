@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Expose the actual controller family after remapper and slot assignment.
 //! The four slots: which pad sits in which, reading them all, and writing
 //! to the pad of a slot through whatever reads it.
 
@@ -77,6 +78,11 @@ impl Pads {
     /// The pad of `slot` as last read.
     pub fn pad(&self, slot: usize) -> Option<PadState> {
         self.pads[slot]
+    }
+
+    /// The same Sony HID identity used to route light and motor commands.
+    pub fn is_playstation(&self, slot: usize) -> bool {
+        self.hid_slots[slot].is_some_and(|id| id & generic::ID == 0)
     }
 
     /// What the pad in `slot` can do, as far as the last read knows it.
@@ -217,6 +223,20 @@ where
 mod tests {
     use super::*;
     use crate::{A, B, X, Y};
+
+    #[cfg(windows)]
+    #[test]
+    fn pictures_distinguish_sony_from_generic_hid_and_follow_remapper_takeover() {
+        let mut reader = Pads::default();
+        let idle = PadState::default();
+        let hid = || [(7, idle), (generic::ID | 3, idle)];
+        let _ = slots(Mode::Auto, [None; PADS], &mut reader.hid_slots, hid);
+        assert!(reader.is_playstation(0));
+        assert!(!reader.is_playstation(1));
+        let xinput = [Some(idle), None, None, None];
+        let _ = slots(Mode::Auto, xinput, &mut reader.hid_slots, hid);
+        assert!(!reader.is_playstation(0), "XInput now owns that slot");
+    }
 
     #[test]
     fn automatic_input_prefers_the_remapper_in_any_slot_and_falls_back_to_hid() {

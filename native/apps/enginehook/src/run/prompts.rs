@@ -1,80 +1,90 @@
-//! Which pictures the title's prompts show: the pad's or the keys'.
+// VINT, 2026-12-30. Apply the launcher's fixed layouts or follow the active controller.
+//! The title's prompt artwork is independent of permitted input devices.
 
-/// The pictures of `ENGINEHOOK_PROMPTS` and of the devices in use: the pad's
-/// and, with keyboard and mouse on, the keys while those were used last.
 #[cfg(windows)]
-fn pictures(prompts: Option<&str>, controls: Option<&str>, keys: bool) -> PromptChoice {
-    let asked = |choice: Option<&str>, name: &str| choice.is_some_and(|c| c.eq_ignore_ascii_case(name));
-    let pad = if asked(controls, "dualsense") || asked(prompts, "playstation") {
-        PadPictures::PlayStation
-    } else if asked(prompts, "auto") {
-        PadPictures::Connected
-    } else {
-        PadPictures::Xbox
-    };
-    PromptChoice { keys: keys && !asked(prompts, "xbox"), pad }
-}
+use enginehook_game::prompts::{Style, shown::PadPictures};
 
 #[cfg(windows)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PadPictures {
-    Xbox,
-    PlayStation,
-    /// PlayStation's while such a pad is connected.
-    Connected,
+enum KeyPictures {
+    Never,
+    WhenUsed,
+    Always,
 }
 
 #[cfg(windows)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PromptChoice {
-    keys: bool,
+    keys: KeyPictures,
     pad: PadPictures,
 }
 
 #[cfg(windows)]
+fn pictures(prompts: Option<&str>, controls: Option<&str>, keys: bool) -> PromptChoice {
+    let asked = |name: &str| prompts.is_some_and(|p| p.eq_ignore_ascii_case(name));
+    let (keys, pad) = if asked("keys") {
+        (KeyPictures::Always, PadPictures::Xbox)
+    } else if asked("xbox") {
+        (KeyPictures::Never, PadPictures::Xbox)
+    } else if asked("playstation") || controls == Some("dualsense") {
+        (KeyPictures::Never, PadPictures::PlayStation)
+    } else {
+        // The standalone default remains Xbox with keycaps when typing.
+        let pad = if asked("auto") { PadPictures::Active } else { PadPictures::Xbox };
+        (if keys { KeyPictures::WhenUsed } else { KeyPictures::Never }, pad)
+    };
+    PromptChoice { keys, pad }
+}
+
+#[cfg(windows)]
 impl PromptChoice {
-    fn style(
-        self,
-        keyboard_last: bool,
-        playstation_there: impl FnOnce() -> bool,
-    ) -> Option<enginehook_game::prompts::Style> {
-        use enginehook_game::prompts::Style;
-        if self.keys && keyboard_last {
+    fn style(self, keyboard_last: bool, sony_active: bool) -> Option<Style> {
+        if self.keys == KeyPictures::Always || self.keys == KeyPictures::WhenUsed && keyboard_last {
             return Some(Style::KeyCaps);
         }
         match self.pad {
             PadPictures::Xbox => None,
             PadPictures::PlayStation => Some(Style::PlayStation),
-            PadPictures::Connected => playstation_there().then_some(Style::PlayStation),
+            PadPictures::Active => sony_active.then_some(Style::PlayStation),
         }
     }
 }
 
-#[cfg(windows)]
-#[cfg(test)]
+#[cfg(all(windows, test))]
 mod prompt_choice_tests {
-    use super::{PadPictures, PromptChoice, pictures};
-    use enginehook_game::prompts::Style;
+    use super::*;
 
     #[test]
-    fn keys_while_the_keyboard_was_used_last_else_the_pads_own() {
-        let normal = pictures(None, None, true);
-        assert_eq!(normal.style(true, || false), Some(Style::KeyCaps));
-        assert_eq!(normal.style(false, || true), None, "Xbox is the title's own");
-        assert_eq!(pictures(None, None, false).style(true, || true), None, "keyboard and mouse off");
-        let sony = pictures(Some("PlayStation"), None, true);
-        assert_eq!(sony.style(true, || false), Some(Style::KeyCaps));
-        assert_eq!(sony.style(false, || false), Some(Style::PlayStation));
-        assert_eq!(pictures(None, Some("dualsense"), false).style(false, || false), Some(Style::PlayStation));
+    fn pinned_pictures_never_follow_another_device() {
+        for (value, style) in [
+            ("PlayStation", Some(Style::PlayStation)),
+            ("Xbox", None),
+            ("keys", Some(Style::KeyCaps)),
+        ] {
+            for keys in [true, false] {
+                let fixed = pictures(Some(value), None, keys);
+                for keyboard in [true, false] {
+                    for sony in [true, false] {
+                        assert_eq!(fixed.style(keyboard, sony), style);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
-    fn auto_asks_which_pad_is_there_and_xbox_is_always_xbox() {
-        let auto = pictures(Some("auto"), None, false);
-        assert_eq!((auto.style(false, || true), auto.style(false, || false)), (Some(Style::PlayStation), None));
-        let xbox = pictures(Some("Xbox"), None, true);
-        assert_eq!(xbox, PromptChoice { keys: false, pad: PadPictures::Xbox });
-        assert_eq!(xbox.style(true, || true), None);
+    fn auto_follows_the_active_pad_and_only_allowed_key_input() {
+        for keys in [true, false] {
+            let auto = pictures(Some("auto"), None, keys);
+            assert_eq!(auto.style(false, false), None);
+            assert_eq!(auto.style(false, true), Some(Style::PlayStation));
+            assert_eq!(auto.style(true, true), Some(if keys { Style::KeyCaps } else { Style::PlayStation }));
+            assert_eq!(auto.style(true, false), keys.then_some(Style::KeyCaps));
+        }
+        let standalone = pictures(None, None, true);
+        assert_eq!(standalone.style(true, false), Some(Style::KeyCaps));
+        assert_eq!(standalone.style(false, true), None);
+        assert_eq!(pictures(None, Some("dualsense"), false).style(false, false), Some(Style::PlayStation));
     }
 }
 
@@ -88,7 +98,7 @@ pub(super) fn live_prompts(image: &enginehook_loader::LoadedImage, build: Option
         let controls = std::env::var("ENGINEHOOK_CONTROLS").ok();
         pictures(prompts.as_deref(), controls.as_deref(), gameinput::key_prompts())
     });
-    if choice == (PromptChoice { keys: false, pad: PadPictures::Xbox }) {
+    if choice == (PromptChoice { keys: KeyPictures::Never, pad: PadPictures::Xbox }) {
         println!("prompts        gamepad pictures: the title's own");
         return;
     }
@@ -96,19 +106,21 @@ pub(super) fn live_prompts(image: &enginehook_loader::LoadedImage, build: Option
         println!("prompts        gamepad pictures: other ones require a known build");
         return;
     };
-    if choice.keys {
+    if choice.keys != KeyPictures::Never {
         use_printed_letters(gameinput::printed_letters());
     }
     let pictures = shown::Pictures {
-        playstation: choice.pad != PadPictures::Xbox,
-        pick: || CHOICE.get().and_then(|c| c.style(gameinput::keyboard_last(), gameinput::playstation_pad_present)),
+        pad: choice.pad,
+        pick: || CHOICE.get().and_then(|c| c.style(gameinput::keyboard_last(), gameinput::playstation_pad_active())),
         keys: gameinput::prompt_keys,
         changes: gameinput::prompt_key_changes,
     };
     match unsafe { hook::install(image, build.key_prompts, pictures) } {
         Ok(()) => {
-            enginehook_adapter::prompt_icons::answer_with(shown::answer);
-            println!("prompts        keys {}, pad {:?}: they follow the device used last", choice.keys, choice.pad);
+            if choice.pad != PadPictures::PlayStation {
+                enginehook_adapter::prompt_icons::answer_with(shown::answer);
+            }
+            println!("prompts        keys {:?}, pad {:?}", choice.keys, choice.pad);
         }
         Err(refused) => println!("prompts        gamepad pictures: {refused}"),
     }

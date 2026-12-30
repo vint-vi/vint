@@ -145,6 +145,8 @@ pub struct Title {
     pub id: u32,
     pub store_id: String,
     pub storage: PathBuf,
+    /// Only connected storage is shared. Local storage and screenshots stay private.
+    pub connected: Option<PathBuf>,
     pub storage_bytes: u64,
 }
 
@@ -163,12 +165,13 @@ impl Title {
             id: id.unwrap_or(0),
             store_id: get("Game/StoreId").unwrap_or_default().to_owned(),
             storage: PathBuf::new(),
+            connected: None,
             storage_bytes: storage_mb.unwrap_or(0).saturating_mul(1 << 20),
         }
     }
 
     pub fn saves(&self) -> PathBuf {
-        self.storage.with_file_name(enginehook_host::layout::CONNECTED_STORAGE)
+        self.connected.clone().unwrap_or_else(|| self.storage.with_file_name(enginehook_host::layout::CONNECTED_STORAGE))
     }
 
     pub fn screenshots(&self) -> PathBuf {

@@ -635,11 +635,9 @@ f10-knob-graphics-card-about = La carte avec laquelle le jeu dessine
 f10-knob-monitor = Moniteur
 f10-knob-monitor-about = Le moniteur sur lequel le jeu s'affiche
 
-hud-low = 1 % low
-hud-compiling = Compilation des shaders
-hud-left = { $count } restants
-hud-pipelines = Compilation des pipelines
-hud-ready = Shaders prêts
+# VINT, 2026-12-30. Pipeline jobs and distinct resident pipelines.
+hud-pipelines = Préparation des pipelines
+hud-known-pipelines = Pipelines connus
 hud-loading = Chargement
 hud-recording = Enregistrement des images
 hud-saved = Journal des images enregistré

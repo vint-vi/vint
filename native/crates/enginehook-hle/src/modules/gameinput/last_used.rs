@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Track the physical pad used for automatic button pictures.
 //! Which device the player used last: the button pictures, the arrow in the
 //! menus and the map's cursor follow it. Pads, keyboard and mouse all work at
 //! any time whatever it says.
@@ -28,6 +29,18 @@ const TRIGGER_PRESSED: f32 = 0.3;
 const TRIGGER_FREE: f32 = 0.15;
 
 static LAST: AtomicU8 = AtomicU8::new(LastUsed::Unknown as u8);
+static SONY: AtomicBool = AtomicBool::new(false);
+
+/// Called for every live icon on every frame. Device discovery belongs in
+/// the existing controller poll, never in the title's class lookup.
+pub fn playstation_pad_active() -> bool {
+    SONY.load(Ordering::Relaxed)
+}
+
+#[cfg(windows)]
+pub(super) fn note_pad_family(sony: bool) {
+    SONY.store(sony, Ordering::Relaxed);
+}
 static MOUSE_DX: AtomicI32 = AtomicI32::new(0);
 static MOUSE_DY: AtomicI32 = AtomicI32::new(0);
 static MOUSE_NOTCHED: AtomicBool = AtomicBool::new(false);
@@ -131,6 +144,9 @@ impl PadWatch {
 pub(super) struct Devices {
     down: [u64; 4],
     pads: [PadWatch; PADS],
+    pub(super) active_slot: Option<usize>,
+    wanted_slot: Option<usize>,
+    slot_changed_at: Option<u64>,
     /// The way of the mouse since it last rested, and when it last moved.
     way: (f32, f32),
     way_at: u64,
@@ -167,11 +183,31 @@ impl Devices {
     /// The device to show after a poll at `now`, in microseconds.
     pub(super) fn step(&mut self, last: LastUsed, hands: &Hands, pads: &[Option<PadState>; PADS], now: u64) -> LastUsed {
         let hand = self.hands(hands, now);
-        let pad = self.pads.iter_mut().zip(pads).map(|(watch, pad)| watch.step(*pad)).fold(Use::default(), |a, b| Use {
-            pressed: a.pressed || b.pressed,
-            moved: a.moved || b.moved,
-            held: a.held || b.held,
-        });
+        let mut pad = Use::default();
+        for (slot, (watch, sample)) in self.pads.iter_mut().zip(pads).enumerate() {
+            let action = watch.step(*sample);
+            if action.pressed || action.moved && !pad.pressed {
+                self.wanted_slot = Some(slot);
+            }
+            pad.pressed |= action.pressed;
+            pad.moved |= action.moved;
+            pad.held |= action.held;
+        }
+        // Never keep showing a disconnected controller. A held button or
+        // resting stick on another slot must not steal the prompt back.
+        if self.active_slot.is_none_or(|slot| pads[slot].is_none()) {
+            self.active_slot = pads.iter().position(Option::is_some);
+            self.slot_changed_at = None;
+        }
+        if let Some(slot) = self.wanted_slot {
+            if pads[slot].is_none() || Some(slot) == self.active_slot {
+                self.wanted_slot = None;
+            } else if self.slot_changed_at.is_none_or(|at| now.saturating_sub(at) >= SETTLE_US) {
+                self.active_slot = Some(slot);
+                self.slot_changed_at = Some(now);
+                self.wanted_slot = None;
+            }
+        }
         let rests = |at: Option<u64>, does: Use| {
             !does.held && !does.pressed && !does.moved && at.is_none_or(|at| now.saturating_sub(at) >= SETTLE_US)
         };

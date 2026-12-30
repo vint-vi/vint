@@ -34,13 +34,21 @@ Two attribution traps matter for the [observed slowdown](observations.md).
 
 ## Detail asked for at driving speed
 
-Reviewed on 2765748, from the title's code. Not yet run in the game. The title chooses each texture's [level by distance](../../crates/vint-game/src/hooks.rs), then a second rule lowers every level that would rise while the player is in a land vehicle at 28 m/s (about 100 km/h) or more. Large surfaces ahead stop one level short of the finest. With the camera turned off the travel they stop two short. Anything small, or asked for without a size, gets the coarsest level only. Levels already loaded stay. This happens before any storage request, so faster reads cannot recover those levels.
+Reviewed on 2765748, from the title's code, then tried in the game on 30 December 2026. The title chooses each texture's [level by distance](../../crates/vint-game/src/hooks.rs), then a second rule lowers every level that would rise while the player is in a land vehicle at 28 m/s (about 100 km/h) or more. Large surfaces ahead stop one level short of the finest. With the camera turned off the travel they stop two short. Anything small, or asked for without a size, gets the coarsest level only. Levels already loaded stay. This happens before any storage request, so faster reads cannot recover those levels.
 
-`VINT_STREAM_SPEED` places a [replacement of that rule](../../apps/vint/src/stream_speed.rs). Unset leaves the title's code alone. `count` keeps the rule and logs what it lowers every five seconds. `1` keeps the asked level for large surfaces while the camera looks along the travel. `2` also keeps requests without a size. View caps, the title's memory budget and its job limits still apply.
+`VINT_STREAM_SPEED` places a [replacement of that rule](../../apps/vint/src/stream_speed.rs). Unset leaves the title's code alone. `count` keeps the rule and logs what it lowers every five seconds. `1` keeps the asked level for large surfaces while the camera looks along the travel. `2` also keeps requests without a size. `3` keeps everything while the camera looks along the travel. View caps, the title's memory budget and its job limits still apply.
 
 The storage layer honours the title's [queue priority](../../crates/vint-hle/src/modules/dstorage.rs) in three classes. Reads inside one queue start in order, so an urgent read can wait behind earlier bulk ones there. It has no position or visibility to sort by.
 
-Hypothesis to test: the late road textures are this rule. Drive one route into the city above 28 m/s with `count`, `1` and `2`. Compare the counts, the time the road stays coarse in a recording, frame times and video memory. If `count` shows few lowered requests while the road is coarse, look at request-to-visible time instead.
+One player drove into the city once per setting from the same save. RX 9070 XT, 1440p, FSR Balanced, 2x generation, unguided release build with bench counters. FPS excludes generated frames and covers only windows with requests at speed. Routes and lengths differ.
+
+| Setting | Windows | Rising requests at speed | Lowered by the title's rule | Kept | FPS | p99 ms | Mean video memory |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `count` | 195 s | 993,344 | 971,565 | 0 | 33.6 | 43.4 | 10,863 MB |
+| `1` | 180 s | 575,292 | 551,786 | 8,484 | 33.9 | 41.5 | 10,822 MB |
+| `3` | 45 s | 8,728 | 3,534 | 3,534 | 35.9 | 33.5 | 10,460 MB |
+
+A lowered request is asked again every frame, so the totals count repeats. The fall with `1` and `3` fits requests being met instead of repeated. No request came without a size, so `2` matched `1`. The player saw the usual late road with `count` and noticed it less with `1`. The `3` drive was short and ended in a hang while parked, with faults inside a mod menu's calls into the title. No rising request was at speed then. Next, repeat `3` over the full route without the menu, and compare video memory in a longer session.
 
 ## Indoor descriptor lookup experiment
 

@@ -13,7 +13,8 @@
 //! - `count`: the title's rule, counted;
 //! - `1`: large surfaces keep the band their distance asks for while the
 //!   camera looks along the travel; the rest is the title's rule;
-//! - `2`: as `1`, and so do requests that come without a size.
+//! - `2`: as `1`, and so do requests that come without a size;
+//! - `3`: everything keeps its band while the camera looks along the travel.
 //!
 //! The title's distance bands, view caps, memory budget and job limits all
 //! still apply to what is asked.
@@ -27,6 +28,7 @@ enum Mode {
     Count,
     Large,
     LargeAndUnsized,
+    Ahead,
 }
 
 fn mode_of(value: Option<&str>) -> Option<Mode> {
@@ -34,6 +36,7 @@ fn mode_of(value: Option<&str>) -> Option<Mode> {
         Some("count") => Some(Mode::Count),
         Some("1") => Some(Mode::Large),
         Some("2") => Some(Mode::LargeAndUnsized),
+        Some("3") => Some(Mode::Ahead),
         _ => None,
     }
 }
@@ -73,6 +76,7 @@ fn band(mode: Mode, new: u8, of: Of, turned: bool) -> u8 {
             Mode::Count => false,
             Mode::Large => of == Of::Large,
             Mode::LargeAndUnsized => of != Of::Small,
+            Mode::Ahead => true,
         };
     if keep {
         new
@@ -81,7 +85,7 @@ fn band(mode: Mode, new: u8, of: Of, turned: bool) -> u8 {
     }
 }
 
-/// 1, 2 or 3: the mode; set before the hook is placed.
+/// 1 to 4: the mode; set before the hook is placed.
 static MODE: AtomicUsize = AtomicUsize::new(0);
 /// The title's motion state, in the image.
 static MOTION: AtomicUsize = AtomicUsize::new(0);
@@ -146,6 +150,7 @@ extern "system" fn motion_band(new: u8, current: u8, record: *const u8) -> u32 {
     let mode = match MODE.load(Relaxed) {
         2 => Mode::Large,
         3 => Mode::LargeAndUnsized,
+        4 => Mode::Ahead,
         _ => Mode::Count,
     };
     let title = title_band(new, of, turned);
@@ -190,12 +195,13 @@ mod tests {
 
     #[test]
     fn only_known_values_place_the_hook() {
-        for off in [None, Some(""), Some("0"), Some("on"), Some("3")] {
+        for off in [None, Some(""), Some("0"), Some("on"), Some("4")] {
             assert_eq!(mode_of(off), None);
         }
         assert_eq!(mode_of(Some("count")), Some(Mode::Count));
         assert_eq!(mode_of(Some("1")), Some(Mode::Large));
         assert_eq!(mode_of(Some(" 2 ")), Some(Mode::LargeAndUnsized));
+        assert_eq!(mode_of(Some("3")), Some(Mode::Ahead));
     }
 
     #[test]
@@ -230,8 +236,10 @@ mod tests {
             assert_eq!(band(Mode::Large, new, Of::Large, false), new);
             assert_eq!(band(Mode::Large, new, Of::Unsized, false), 0);
             assert_eq!(band(Mode::LargeAndUnsized, new, Of::Unsized, false), new);
-            for mode in [Mode::Large, Mode::LargeAndUnsized] {
-                assert_eq!(band(mode, new, Of::Small, false), 0);
+            assert_eq!(band(Mode::Large, new, Of::Small, false), 0);
+            assert_eq!(band(Mode::LargeAndUnsized, new, Of::Small, false), 0);
+            assert_eq!(band(Mode::Ahead, new, Of::Small, false), new);
+            for mode in [Mode::Large, Mode::LargeAndUnsized, Mode::Ahead] {
                 for of in [Of::Unsized, Of::Small, Of::Large] {
                     assert_eq!(band(mode, new, of, true), title_band(new, of, true));
                 }

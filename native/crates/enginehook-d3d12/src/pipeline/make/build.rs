@@ -103,6 +103,8 @@ impl Pipeline {
                 Self::build_graphics(device, plan, ids, given, name.as_ref())
             }
         })?;
+        // VINT, 2026-12-30. Identify title stages on cache hits as well as fresh builds.
+        crate::ray_regeneration::pipeline(&pso, plan.stages);
         Ok(Pipeline { pso, inputs: name.map(|name| name.key.0) })
     }
 
@@ -250,6 +252,7 @@ impl Pipeline {
         #[cfg(feature = "shader-capture")]
         let name = name.filter(|_| !crate::measure::capture::wanted(std::slice::from_ref(&plan.stage)));
         let pso = book::pipeline(device, name.as_ref(), || Self::build_compute(device, plan, &ids))?;
+        crate::ray_regeneration::pipeline(&pso, std::slice::from_ref(&plan.stage));
         Ok(Pipeline { pso, inputs: name.map(|name| name.key.0) })
     }
 

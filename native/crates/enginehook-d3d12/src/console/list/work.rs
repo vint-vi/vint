@@ -373,6 +373,10 @@ pub(super) extern "system" fn dispatch(this: This, x: u32, y: u32, z: u32) -> HR
             super::trail::step(this, native, crate::measure::gpu_trail::steps::Work::Dispatch([x, y, z]), None, record);
             #[cfg(not(feature = "diagnostics"))]
             record();
+            // VINT, 2026-12-30. The title producer always executes first.
+            if let Err(shape) = super::reflections::after(this, native.raw()) {
+                return refuse_shape(this, console_slot::DISPATCH, shape);
+            }
             S_OK
         }
         Err(answer) => answer,
@@ -590,6 +594,8 @@ pub(super) extern "system" fn execute_indirect(
         _ if !count_draw(this) => return,
         _ => {}
     }
+    // Graphics consumers may also arrive through mesh or indirect draws.
+    let _reflection = super::reflections::bind(this, native.raw());
     if let Some(plan) = plan {
         let list = this_ref(this);
         // Full measuring tier only: the execute joins the list's run of

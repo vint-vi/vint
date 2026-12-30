@@ -310,6 +310,8 @@ pub use refusal::*;
 mod recording;
 pub use recording::*;
 mod dispatch;
+// VINT, 2026-12-30. Optional direct-list reflection processing.
+mod reflections;
 use dispatch::*;
 mod arena_cpu;
 pub use arena_cpu::ARENA_CPU_ADDRESS;

@@ -305,6 +305,8 @@ pub(super) fn place(
             unsafe {
                 device.CopyDescriptorsSimple(1, heap.visible_cpu(index), staging, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV)
             };
+            // VINT, 2026-12-30. Propagate the title resource identity with its view.
+            crate::ray_regeneration::views::copy(heap.visible_cpu(index).ptr, staging.ptr, 1);
             #[cfg(feature = "shader-capture")]
             crate::measure::capture::note_copy(device, 1, heap.visible_cpu(index).ptr, staging.ptr, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         }
@@ -409,6 +411,7 @@ pub(super) fn place_srv(
     // SAFETY: a live resource (or a null descriptor), a checked desc and a
     // descriptor handle of a live CBV/SRV/UAV heap.
     place(device, dst, word, |at| {
+        crate::ray_regeneration::views::srv(at.ptr, resource, &desc);
         #[cfg(feature = "shader-capture")]
         crate::measure::capture::note_srv(at.ptr, resource, &desc);
         unsafe { device.CreateShaderResourceView(resource, Some(&desc), at) }
@@ -436,6 +439,7 @@ pub(super) fn place_uav(
     // SAFETY: a live resource, a checked desc, no counter resource and a
     // descriptor handle of a live CBV/SRV/UAV heap.
     place(device, dst, word, |at| {
+        crate::ray_regeneration::views::uav(at.ptr, resource, &desc);
         #[cfg(feature = "shader-capture")]
         crate::measure::capture::note_uav(at.ptr, resource, &desc);
         unsafe { device.CreateUnorderedAccessView(resource, None, Some(&desc), at) }
@@ -465,6 +469,7 @@ pub fn create_srv(
             // SAFETY: a null resource, a checked RTAS desc and a descriptor
             // handle of a live CBV/SRV/UAV heap.
             return place(device, dst, view_word::VIEW_RTAS, |at| {
+                crate::ray_regeneration::views::srv(at.ptr, None, &desc);
                 #[cfg(feature = "shader-capture")]
                 crate::measure::capture::note_srv(at.ptr, None, &desc);
                 unsafe { device.CreateShaderResourceView(None, Some(&desc), at) }
@@ -480,6 +485,7 @@ pub fn create_srv(
         // SAFETY: a live resource, a checked desc and a descriptor handle of
         // a live CBV/SRV/UAV heap.
         place(device, dst, word, |at| {
+            crate::ray_regeneration::views::srv(at.ptr, resource, &desc);
             #[cfg(feature = "shader-capture")]
             crate::measure::capture::note_srv(at.ptr, resource, &desc);
             unsafe { device.CreateShaderResourceView(resource, Some(&desc), at) }
@@ -537,6 +543,7 @@ pub fn create_uav(
         note(ViewKind::Uav, raw as usize, desc.Format.0, desc.ViewDimension.0);
         // SAFETY: as for the SRV; no counter resource.
         place(device, dst, word, |at| {
+            crate::ray_regeneration::views::uav(at.ptr, resource, &desc);
             #[cfg(feature = "shader-capture")]
             crate::measure::capture::note_uav(at.ptr, resource, &desc);
             unsafe { device.CreateUnorderedAccessView(resource, None, Some(&desc), at) }

@@ -524,6 +524,8 @@ impl FillBatch {
                 D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
             );
         }
+        // VINT, 2026-12-30. Only the visible copy exists for per-draw tables.
+        crate::ray_regeneration::views::filled(self.table, &scratch.words, &scratch.src_starts, false);
         #[cfg(feature = "shader-capture")]
         crate::measure::capture::registry::note_copy_runs(
             self.heap.device(),
@@ -604,6 +606,9 @@ impl FillBatch {
                     None,
                     D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
                 );
+            }
+            if destinations.as_ptr() == scratch.dst_starts.as_ptr() {
+                crate::ray_regeneration::views::filled(self.table, &scratch.words, &scratch.src_starts, true);
             }
             #[cfg(feature = "shader-capture")]
             crate::measure::capture::registry::note_copy_runs(

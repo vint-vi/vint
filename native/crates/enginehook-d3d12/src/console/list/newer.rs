@@ -199,6 +199,8 @@ pub(super) extern "system" fn dispatch_mesh(this: This, x: u32, y: u32, z: u32) 
     #[cfg(feature = "diagnostics")]
     super::traced_work::check(this, false, "mesh dispatch");
     super::pass_time::mesh_direct(this);
+    // VINT, 2026-12-30. Only recognized glass and water pixel stages.
+    let _reflection = super::reflections::bind(this, newer);
     // SAFETY: a live, open host list; plain group counts.
     unsafe { newer.DispatchMesh(x, y, z) };
 }

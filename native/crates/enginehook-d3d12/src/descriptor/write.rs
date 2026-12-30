@@ -121,6 +121,10 @@ fn write_cbv(
                     D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
                 );
             }
+            // VINT, 2026-12-30. Follow the reflection camera packet.
+            for at in [staging, heap.visible_cpu(index)] {
+                crate::ray_regeneration::views::cbv(at.ptr, desc);
+            }
             #[cfg(feature = "shader-capture")]
             for at in [staging, heap.visible_cpu(index)] {
                 crate::measure::capture::note_cbv(at.ptr, Some(desc));
@@ -129,6 +133,7 @@ fn write_cbv(
         Target::Native(range) if range.heap_type == TYPE_VIEWS => {
             // SAFETY: `dst` is a descriptor of a live CBV/SRV/UAV heap.
             unsafe { device.CreateConstantBufferView(Some(desc), D3D12_CPU_DESCRIPTOR_HANDLE { ptr: dst }) };
+            crate::ray_regeneration::views::cbv(dst, desc);
             #[cfg(feature = "shader-capture")]
             crate::measure::capture::note_cbv(dst, Some(desc));
         }
@@ -226,7 +231,7 @@ fn locks_of(first: usize, count: u32) -> impl Iterator<Item = usize> {
 /// and another batch never wait for each other in a circle. No allocation. The
 /// first one given back waits for the batch's write-combined stores, before
 /// any of them is free; the others find nothing left to wait for.
-pub(super) fn batch_locks(slots: impl Iterator<Item = usize>) -> [Option<MutexGuard<'static, ()>>; SLOT_LOCKS] {
+pub(crate) fn batch_locks(slots: impl Iterator<Item = usize>) -> [Option<MutexGuard<'static, ()>>; SLOT_LOCKS] {
     let wanted = slots.fold(0u64, |wanted, dst| wanted | 1 << (dst / super::ENGINE_DESCRIPTOR_BYTES as usize % SLOT_LOCKS));
     std::array::from_fn(|at| (wanted >> at & 1 != 0).then(|| lock(at)))
 }
@@ -286,6 +291,9 @@ pub fn copy_simple(
                     device.CopyDescriptorsSimple(count, heap.staging_cpu(index), source, kind);
                     device.CopyDescriptorsSimple(count, heap.visible_cpu(index), source, kind);
                 }
+                for to in [heap.staging_cpu(index), heap.visible_cpu(index)] {
+                    crate::ray_regeneration::views::copy(to.ptr, source.ptr, count);
+                }
                 #[cfg(feature = "shader-capture")]
                 for to in [heap.staging_cpu(index), heap.visible_cpu(index)] {
                     crate::measure::capture::note_copy(device, count, to.ptr, source.ptr, kind);
@@ -296,6 +304,9 @@ pub fn copy_simple(
                 unsafe {
                     device.CopyDescriptorsSimple(count, D3D12_CPU_DESCRIPTOR_HANDLE { ptr: dst }, source, kind)
                 };
+                if heap_type == TYPE_VIEWS {
+                    crate::ray_regeneration::views::copy(dst, source.ptr, count);
+                }
                 #[cfg(feature = "shader-capture")]
                 crate::measure::capture::note_copy(device, count, dst, source.ptr, kind);
             }

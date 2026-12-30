@@ -173,7 +173,7 @@ impl RootArgs {
     }
 
     /// Word 0 of parameter `param`, a table's base word.
-    #[cfg(any(feature = "telemetry", feature = "diagnostics"))]
+    // VINT, 2026-12-30. Also used by the optional reflection pass.
     pub(super) fn first_word(&self, param: u32) -> Option<u32> {
         let at = param as usize;
         (at < ROOT_PARAMS && self.words[at] & 1 != 0 && self.views & (1u64 << at) == 0).then(|| self.values[at][0])
@@ -472,9 +472,12 @@ impl Bound {
         self.bias = Some(bias);
     }
 
-    /// The host pipeline last set, 0 for none (the diagnostics build's
-    /// address report, `va_check`, and the shader capture).
-    #[cfg(any(feature = "diagnostics", feature = "shader-capture"))]
+    // VINT, 2026-12-30. Restrict pass injection to known native state.
+    pub(super) fn reflection_ready(&self) -> bool {
+        !self.native_unknown && self.check().is_ok()
+    }
+
+    /// The host pipeline last set, zero for none.
     pub(super) fn pipeline_raw(&self) -> usize {
         self.pipeline
     }

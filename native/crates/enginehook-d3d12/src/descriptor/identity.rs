@@ -153,7 +153,7 @@ impl IdentityPlan {
 }
 
 /// Writes the null view at `at`: a texture of no resource, which reads 0.
-fn write_null_view(device: &ID3D12Device, at: usize) {
+pub(crate) fn write_null_view(device: &ID3D12Device, at: usize) {
     let desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
         Format: DXGI_FORMAT_R8G8B8A8_UNORM,
         ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
@@ -172,6 +172,7 @@ fn write_null_view(device: &ID3D12Device, at: usize) {
 /// The two native heaps of the placed range, published once.
 pub struct IdentityHeap {
     plan: IdentityPlan,
+    private_slots: u32,
     device: ID3D12Device,
     visible: ID3D12DescriptorHeap,
     staging: ID3D12DescriptorHeap,
@@ -227,9 +228,18 @@ pub fn create(
     let increment =
         unsafe { device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) };
     let plan = IdentityPlan::new(engine_base, bytes, count, increment)?;
-    let made = plan.made();
-    let visible = create_heap(device, made, true)?;
-    let staging = create_heap(device, made, false)?;
+    // VINT, 2026-12-30. The title retains its original index space. Only
+    // private, fence-retired lighting tables can address the optional tail.
+    let original = plan.made();
+    let extra = crate::ray_regeneration::extra_slots(original);
+    let (made, visible) = match extra {
+        0 => (original, create_heap(device, original, true)?),
+        _ => match create_heap(device, original + extra, true) {
+            Ok(heap) => (original + extra, heap),
+            Err(_) => (original, create_heap(device, original, true)?),
+        },
+    };
+    let staging = create_heap(device, original, false)?;
     let visible_words = VisibleWords::create(device, made)?;
     // SAFETY: both heaps are live; the start handles are valid for their life.
     let (visible_cpu, visible_gpu, staging_cpu) = unsafe {
@@ -253,13 +263,14 @@ pub fn create(
     }
     let heap = IdentityHeap {
         plan,
+        private_slots: made - original,
         device: device.clone(),
         visible,
         staging,
         visible_cpu,
         visible_gpu,
         staging_cpu,
-        staging_words: WordTable::leak(made),
+        staging_words: WordTable::leak(original),
         visible_words,
     };
     IDENTITY.set(heap).map_err(|_| IDENTITY_SECOND)?;
@@ -267,6 +278,11 @@ pub fn create(
 }
 
 impl IdentityHeap {
+    /// Number of visible-only slots after the engine's descriptor range.
+    pub(crate) fn private_slots(&self) -> u32 {
+        self.private_slots
+    }
+
     /// The decoded request.
     #[inline]
     pub fn plan(&self) -> &IdentityPlan {

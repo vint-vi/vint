@@ -661,6 +661,10 @@ impl ConsoleList {
     /// none). The native allocator is held until that value completed.
     pub fn stamp_clock(&mut self, clock: usize, value: u64) {
         self.sent = Some((clock, value));
+        // VINT, 2026-12-30. Retire reflection descriptors by queue fence.
+        if clock == 0 {
+            crate::ray_regeneration::submitted((self as *const Self as usize, self.generation()), value);
+        }
         if let Some(lease) = self.lease.take() {
             lease.submitted(clock, value);
         }

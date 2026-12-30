@@ -277,6 +277,8 @@ pub(super) extern "system" fn draw_instanced(
         #[cfg(feature = "diagnostics")]
         super::traced_work::check(this, false, "draw");
         super::pass_time::work(this, list.raw(), crate::measure::gpu_time::Work::Draw);
+        // VINT, 2026-12-30. Restore the title table immediately after this draw.
+        let _reflection = super::reflections::bind(this, list.raw());
         list.draw_instanced(vertex_count, instance_count, start_vertex, start_instance);
     }
 }
@@ -308,6 +310,8 @@ pub(super) extern "system" fn draw_indexed_instanced(
         #[cfg(feature = "diagnostics")]
         super::traced_work::check(this, false, "draw");
         super::pass_time::work(this, list.raw(), crate::measure::gpu_time::Work::Draw);
+        // VINT, 2026-12-30. Restore the title table immediately after this draw.
+        let _reflection = super::reflections::bind(this, list.raw());
         list.draw_indexed_instanced(
             index_count,
             instance_count,

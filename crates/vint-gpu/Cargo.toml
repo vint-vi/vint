@@ -13,6 +13,7 @@ zlib-rs.workspace = true
 tracing.workspace = true
 vint-core.workspace = true
 vint-osd.workspace = true
+vint-pacing.workspace = true
 vint-tracy.workspace = true
 anyhow.workspace = true
 vint-formats.workspace = true

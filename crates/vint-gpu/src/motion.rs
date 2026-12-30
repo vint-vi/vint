@@ -169,79 +169,17 @@ pub(crate) fn traced() -> Option<Start> {
     tracing().then(shown).flatten()
 }
 
-const SAMPLES: usize = 30;
-const STALL: Duration = Duration::from_millis(250);
-/// The longest a picture is held after it is ready.
-const HOLD: Duration = Duration::from_millis(20);
-
-/// The reserve: how long after its start a frame is shown.
 #[derive(Default)]
-pub(crate) struct Clock {
-    /// Recent times from a frame's start to the card finishing it.
-    work: VecDeque<Duration>,
-    reserve: Option<Duration>,
-    period: Duration,
-    last: Option<Start>,
-}
+pub(crate) struct Clock(vint_pacing::motion::Clock);
 
 impl Clock {
-    /// When to show a picture that the card finished at `ready`. `blocked` is
-    /// what our own queue held this frame up by: it is not the game's work
-    /// and must not feed back into the reserve. None after a stall: show it
-    /// now.
     pub(crate) fn due(
         &mut self,
         start: Start,
         ready: Instant,
         blocked: Duration,
     ) -> Option<Instant> {
-        let work = ready.saturating_duration_since(start.at);
-        let Some(last) = self.last.replace(start) else {
-            self.learn(work.saturating_sub(blocked));
-            return None;
-        };
-        let step = start.at.saturating_duration_since(last.at);
-        if step.is_zero() || step > STALL || work > STALL {
-            *self = Self {
-                last: Some(start),
-                ..Self::default()
-            };
-            return None;
-        }
-        let sample = step.clamp(Duration::from_millis(4), Duration::from_millis(100));
-        self.period = if self.period.is_zero() {
-            sample
-        } else {
-            (self.period * 7 + sample.clamp(self.period / 2, self.period * 3 / 2)) / 8
-        };
-        let reserve = self.reserve();
-        self.learn(work.saturating_sub(blocked));
-        let latest = ready + (self.period * 3 / 4).min(HOLD);
-        Some((start.at + reserve).clamp(ready, latest))
-    }
-
-    fn learn(&mut self, work: Duration) {
-        if self.work.len() == SAMPLES {
-            self.work.pop_front();
-        }
-        self.work.push_back(work);
-    }
-
-    /// Covers all but the slowest frames, and moves slowly: a change of the
-    /// reserve is itself a motion error.
-    fn reserve(&mut self) -> Duration {
-        let mut sorted: Vec<_> = self.work.iter().copied().collect();
-        sorted.sort_unstable();
-        let Some(&median) = sorted.get(sorted.len() / 2) else {
-            return Duration::ZERO;
-        };
-        let high = sorted[(sorted.len() * 19 / 20).min(sorted.len() - 1)];
-        let goal = high.min(median + Duration::from_millis(16));
-        let next = self.reserve.map_or(goal, |now| {
-            goal.clamp(now.saturating_sub(goal * 3 / 100), now + goal * 6 / 100)
-        });
-        self.reserve = Some(next);
-        next
+        self.0.due(start.at, ready, blocked)
     }
 }
 
@@ -350,7 +288,7 @@ mod tests {
     fn a_hold_is_bounded_and_a_late_picture_is_shown_at_once() {
         let work = (0..300).map(|i| if i % 40 == 39 { 60 } else { 18 + i % 5 });
         for (_, ready, due) in play(&mut Clock::default(), work) {
-            assert!(due >= ready && due <= ready + HOLD);
+            assert!(due >= ready && due <= ready + vint_pacing::motion::HOLD);
         }
         let mut clock = Clock::default();
         let shown = play(&mut clock, (0..60).map(|_| 20));
@@ -368,7 +306,7 @@ mod tests {
             clock.due(start(id, at), ready, ms(10));
             at += ms(25);
         }
-        assert_eq!(clock.reserve, Some(ms(20)));
+        assert_eq!(clock.0.current_reserve(), Some(ms(20)));
     }
 
     #[test]
@@ -377,7 +315,7 @@ mod tests {
         let shown = play(&mut clock, (0..60).map(|_| 20));
         let at = shown.last().unwrap().1 + ms(400);
         assert_eq!(clock.due(start(61, at), at + ms(20), Duration::ZERO), None);
-        assert_eq!(clock.reserve, None);
+        assert_eq!(clock.0.current_reserve(), None);
         assert_eq!(clock.due(start(61, at), at + ms(40), Duration::ZERO), None);
     }
 

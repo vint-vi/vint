@@ -18,6 +18,7 @@ vint-loader = { path = "crates/vint-loader" }
 vint-hle = { path = "crates/vint-hle" }
 vint-gpu = { path = "crates/vint-gpu" }
 vint-osd = { path = "crates/vint-osd" }
+vint-pacing = { path = "crates/vint-pacing" }
 vint-shader = { path = "crates/vint-shader" }
 vint-formats = { path = "crates/vint-formats" }
 vint-pipeline = { path = "crates/vint-pipeline" }

@@ -640,6 +640,7 @@ dependencies = [
  "vint-core",
  "vint-formats",
  "vint-osd",
+ "vint-pacing",
  "vint-pipeline",
  "vint-shader",
  "vint-tracy",
@@ -688,6 +689,10 @@ dependencies = [
  "fontdue",
  "windows-sys",
 ]
+
+[[package]]
+name = "vint-pacing"
+version = "0.1.0"
 
 [[package]]
 name = "vint-pe"

@@ -205,7 +205,7 @@ namespace Vint.Launcher
             buttons.Children.Add(ButtonFor("Choose", PickCache));
             Row("Cache location", Settings["CacheDir"].Length > 0 ? Settings["CacheDir"] : "Auto uses the shared cache or an existing local cache.", buttons);
             Row("Shader cache", "Inspect precompiled shaders and pipeline files.", ButtonFor("Open folder", () => Open("cache"), icon:"Open", trail:true));
-            Row("Precompile shaders", "Build pipelines using your current graphics settings.", ButtonFor("Compile", () => Run(ActionKind.Precompile)));
+            Row("Precompile shaders", "Build every known pipeline using your current graphics settings. Repeat after a graphics driver update.", ButtonFor("Compile", () => Run(ActionKind.Precompile)));
             Heading("Diagnostics");
             Line();
             Row("Isolated benchmark", @"Use a new copy of bench\save with the 1440p benchmark preset. Your normal saves stay separate.",

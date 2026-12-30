@@ -73,7 +73,7 @@ namespace Vint.Launcher
             return null;
         }
 
-        internal Values EnvironmentForRun(bool dualSense)
+        internal Values EnvironmentForRun(bool dualSense, bool precompile = false)
         {
             var env = new Values(Plan.Env)
             {
@@ -87,6 +87,9 @@ namespace Vint.Launcher
             if (dualSense && !env.ContainsKey("VINT_SDL_PATH") && !Regex.IsMatch(Settings["Extra"],
                 @"VINT_(DS_TRIGGERS|DUALSENSE)\s*=\s*(0|off|false|no)\b", RegexOptions.IgnoreCase))
                 env["VINT_SDL_PATH"] = Path.Combine(Store.Bin, "no-sdl");
+            // Play only prepares compute used before. Compile covers every
+            // listed one, unless Extra sets the switch either way.
+            if (precompile && env["VINT_COMPUTE_ALL"].Length == 0) env["VINT_COMPUTE_ALL"] = "1";
             return env;
         }
 
@@ -120,7 +123,7 @@ namespace Vint.Launcher
             // diagnostic summaries limited to non-sensitive settings.
             Store.Write(Path.Combine(Store.Logs, "settings-" + stamp + ".txt"), summary);
             var log = Path.Combine(Store.Logs, (precompile ? "precompile-" : "run-") + stamp + ".log");
-            var env = EnvironmentForRun(!precompile && Hardware.DualSensePresent());
+            var env = EnvironmentForRun(!precompile && Hardware.DualSensePresent(), precompile);
             benchmark?.Configure(env);
             var completion = ChildProcess.Start(Store.Engine, Command(precompile), Store.Root,
                 env, log, highPriority: !precompile, benchmark: benchmark);

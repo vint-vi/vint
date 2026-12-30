@@ -167,6 +167,10 @@ namespace Vint.Launcher.Tests
             VerifyPlayStation(store);
             var runtime = new Runtime(store, new Values(s), hw, true);
             var env = runtime.EnvironmentForRun(false);
+            var kept = new Values(s) { ["Extra"] = "VINT_COMPUTE_ALL=0" };
+            Assert(env["VINT_COMPUTE_ALL"] == "" && runtime.EnvironmentForRun(false, true)["VINT_COMPUTE_ALL"] == "1"
+                && new Runtime(store, kept, hw, false).EnvironmentForRun(false, true)["VINT_COMPUTE_ALL"] == "0",
+                "Only Compile prepares every listed compute pipeline, and Extra can turn that off.");
             var tuned = new LaunchPlan(store, defaults, hw).Env;
             var output = new Values(defaults) { ["Extra"] = "VINT_SWAPCHAIN_OUTPUT=0;VINT_REFRESH_STATS=1;VINT_FSR_SWAPCHAIN=0" };
             var displayTrial = new LaunchPlan(store, output, hw).Env;

@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Stage verified generation and denoising providers.
 //! The Microsoft and AMD libraries EngineHook is built with: the one list of
 //! their versions and hashes, and the download of what `vendor/` lacks.
 //!
@@ -97,6 +98,9 @@ pub const LIBRARIES: &[Library] = &[
         files: &[
             file("FidelityFX-SDK-2.4.0/Kits/FidelityFX/signedbin/amd_fidelityfx_loader_dx12.dll", "Kits/FidelityFX/signedbin/amd_fidelityfx_loader_dx12.dll", "e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb", Some("amd_fidelityfx_loader_dx12.dll")),
             file("FidelityFX-SDK-2.4.0/Kits/FidelityFX/signedbin/amd_fidelityfx_upscaler_dx12.dll", "Kits/FidelityFX/signedbin/amd_fidelityfx_upscaler_dx12.dll", "aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace", Some("amd_fidelityfx_upscaler_dx12.dll")),
+            file("FidelityFX-SDK-2.4.0/Kits/FidelityFX/signedbin/amd_fidelityfx_framegeneration_dx12.dll", "Kits/FidelityFX/signedbin/amd_fidelityfx_framegeneration_dx12.dll", "e6843252f58b0341a0d80f6a20bc0d840643ee95bc48c22cac08745344577bb6", Some("amd_fidelityfx_framegeneration_dx12.dll")),
+            file("FidelityFX-SDK-2.4.0/Kits/FidelityFX/signedbin/amd_fidelityfx_denoiser_dx12.dll", "Kits/FidelityFX/signedbin/amd_fidelityfx_denoiser_dx12.dll", "4ca5182d5c8a855441e0c82673716e4776f9afcfadfdb4225d2fc6113b0f853c", Some("amd_fidelityfx_denoiser_dx12.dll")),
+            file("FidelityFX-SDK-2.4.0/Kits/FidelityFX/docs/3rdpartynotice.md", "Kits/FidelityFX/docs/3rdpartynotice.md", "3b69b1a1011622557a81b55a9a211dd797d01b8160924a5ec51b4c3432d33a4f", Some("licenses/FidelityFX/3rdpartynotice.md")),
             file("FidelityFX-SDK-2.4.0/Kits/FidelityFX/docs/license.md", "Kits/FidelityFX/docs/license.md", "32357259b965d6a8001e9e508ba60eda6034027c5923a7d226ffbaff813c2bfb", Some("licenses/FidelityFX/license.md")),
         ],
     },

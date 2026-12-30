@@ -604,12 +604,45 @@ impl FsrMasks {
     }
 }
 
+/// The launcher requests a denoiser only on specific lighting passes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u32)]
+pub enum RayScope {
+    #[default]
+    Auto = 0,
+    Opaque = 1,
+    Water = 2,
+    Glass = 4,
+    All = 7,
+}
+
+impl RayScope {
+    pub const ALL: [Self; 5] = [Self::Auto, Self::Opaque, Self::Water, Self::Glass, Self::All];
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Opaque => "opaque",
+            Self::Water => "water",
+            Self::Glass => "glass",
+            Self::All => "all",
+        }
+    }
+}
+
 /// Every setting.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub fps_cap: FpsCap,
     pub frame_pacing: FramePacing,
     pub fsr_masks: FsrMasks,
+    pub fsr_sharpness: Option<u8>,
+    pub frame_generation: bool,
+    pub ray_regeneration: bool,
+    pub ray_scope: RayScope,
+    pub ray_raw: bool,
+    pub ray_full: bool,
+    pub ray_rough: bool,
     pub present: PresentMode,
     pub internal: InternalResolution,
     /// A size wider than 16:9 in place of `internal`'s (next start).
@@ -709,6 +742,13 @@ impl Default for Settings {
             fps_cap: FpsCap::whole(60),
             frame_pacing: FramePacing::default(),
             fsr_masks: FsrMasks::default(),
+            fsr_sharpness: None,
+            frame_generation: false,
+            ray_regeneration: false,
+            ray_scope: RayScope::Auto,
+            ray_raw: false,
+            ray_full: false,
+            ray_rough: false,
             present: PresentMode::TearingVrr,
             internal: InternalResolution::P1440,
             wide: crate::wide::WideOutput::Off,

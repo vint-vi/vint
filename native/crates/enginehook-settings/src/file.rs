@@ -23,7 +23,7 @@ use crate::knobs::{self, KNOBS};
 use crate::profiles::Profile;
 use crate::model::{
     FRAME_LOG_KEYS, Field, FirstPersonFov, FpsCap, InternalResolution, MAX_CONVERSION_THREADS, OVERLAY_SCALES, PerfOverlay, PresentMode, RENDER_SCALES, Settings, TextureDetail,
-    Upscaler, CopyRoute, Fsr4Model, Language, FramePacing, FsrMasks,
+    Upscaler, CopyRoute, Fsr4Model, Language, FramePacing, FsrMasks, RayScope,
 };
 
 /// The file's name in the data folder.
@@ -137,6 +137,27 @@ pub fn parse_all(text: &str) -> Result<(Settings, Vec<Unknown>), FileError> {
             "fps_cap" => settings.fps_cap = FpsCap::parse(value).ok_or_else(bad)?,
             "frame_pacing" => settings.frame_pacing = choice(&FramePacing::ALL, FramePacing::key, value).ok_or_else(bad)?,
             "fsr_masks" => settings.fsr_masks = choice(&FsrMasks::ALL, FsrMasks::key, value).ok_or_else(bad)?,
+            "fsr_sharpness" => {
+                settings.fsr_sharpness = match value {
+                    "default" => None,
+                    _ => Some(value.parse::<u8>().ok().filter(|v| *v <= 100).ok_or_else(bad)?),
+                };
+            }
+            "frame_generation" => settings.frame_generation = match value {
+                "off" => false,
+                "fsr-2x" => true,
+                _ => return Err(bad()),
+            },
+            "ray_scope" => settings.ray_scope = choice(&RayScope::ALL, RayScope::key, value).ok_or_else(bad)?,
+            "ray_regeneration" | "ray_raw" | "ray_full" | "ray_rough" => {
+                let on = match value { "on" => true, "off" => false, _ => return Err(bad()) };
+                match key {
+                    "ray_regeneration" => settings.ray_regeneration = on,
+                    "ray_raw" => settings.ray_raw = on,
+                    "ray_full" => settings.ray_full = on,
+                    _ => settings.ray_rough = on,
+                }
+            }
             "present" => settings.present = choice(&PresentMode::ALL, PresentMode::key, value).ok_or_else(bad)?,
             "internal_resolution" => {
                 settings.internal = choice(&InternalResolution::ALL, InternalResolution::key, value).ok_or_else(bad)?
@@ -310,6 +331,18 @@ pub fn render(settings: &Settings) -> String {
     out.push_str(&format!("fps_cap = {}\n", settings.fps_cap.key()));
     out.push_str(&format!("frame_pacing = {}\n", settings.frame_pacing.key()));
     out.push_str(&format!("fsr_masks = {}\n", settings.fsr_masks.key()));
+    let sharpness = settings.fsr_sharpness.map_or_else(|| String::from("default"), |v| v.to_string());
+    out.push_str(&format!("fsr_sharpness = {sharpness}\n"));
+    out.push_str(&format!("frame_generation = {}\n", if settings.frame_generation { "fsr-2x" } else { "off" }));
+    out.push_str(&format!("ray_scope = {}\n", settings.ray_scope.key()));
+    for (name, on) in [
+        ("ray_regeneration", settings.ray_regeneration),
+        ("ray_raw", settings.ray_raw),
+        ("ray_full", settings.ray_full),
+        ("ray_rough", settings.ray_rough),
+    ] {
+        out.push_str(&format!("{name} = {}\n", if on { "on" } else { "off" }));
+    }
     out.push_str(&format!("present = {}\n", settings.present.key()));
     let picture = |field, value: String| if settings.undecided.has(field) { FIRST_START.to_owned() } else { value };
     if settings.undecided.any() {

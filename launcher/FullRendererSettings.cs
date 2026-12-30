@@ -14,25 +14,42 @@ namespace Vint.Launcher
             ["D_motion_blur"] = "motion_blur", ["D_particle_quality"] = "particles",
             ["D_reflection_quality"] = "reflections", ["D_rt_directional_shadows"] = "rt_sun",
             ["D_rt_dynamic_shadows"] = "rt_moving_things", ["D_global_illumination_quality"] = "global_illumination",
-            ["D_texture_streaming_quality"] = "texture_streaming", ["D_hair_gpu_memory_budget"] = "hair_memory"
+            ["D_texture_streaming_quality"] = "texture_streaming", ["D_hair_gpu_memory_budget"] = "hair_memory",
+            ["D_lod_scale"] = "draw_distance", ["D_small_cull_threshold"] = "small_cull",
+            ["D_directional_shadow_quality"] = "sun_cascades"
         };
+
+        internal static bool Generate(Values s) => s["FrameGen"] is "FSR 2x" or "FSR 4 2x";
+
+        internal static bool UsesFsr(Values s) => Generate(s) || s["Upscaler"] is not ("Game" or "Off");
+
+        static string Sharpness(string selected)
+        {
+            if (selected == "off") return "0";
+            if (decimal.TryParse(selected, System.Globalization.NumberStyles.AllowDecimalPoint,
+                System.Globalization.CultureInfo.InvariantCulture, out decimal value) && value >= 0 && value <= 1)
+                return ((int)(value * 100)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return "default";
+        }
 
         internal static string[] Unsupported(Values s, Hardware hw)
         {
             var changes = new List<string>();
             void If(bool show, string note) { if (show) changes.Add(note); }
-            If(s["FrameGen"] != "Off", "Frame generation is off");
+            If(s["FrameGen"] != "Off" && !Generate(s), s["FrameGen"] + " is off. Select FSR 2x or FSR 4 2x.");
+            If(Generate(s) && s["Upscaler"] is "Off" or "Game", "Frame generation requires FSR 4 upscaling");
             If(s["Hdr"] == "On" || s["Hdr"] == "Auto" && hw.Hdr, "SDR replaces HDR");
-            If(s["RayRegeneration"] == "On", "Ray Regeneration is off");
-            If(s["RayRaw"] == "On", "Beer reflections are off");
+            If(s["RayRegeneration"] == "On" && !UsesFsr(s), "Ray Regeneration requires FSR 4 upscaling");
+            If(s["RayRaw"] == "On" && (s["RayRegeneration"] != "On" || s["RayScope"] is "Glass" or "Water"),
+                "Beer requires Ray Regeneration on opaque surfaces");
             If(s["ModMenu"] == "On", "VISE is off");
-            If(s["Upscaler"] is not ("Off" or "Game") && s["FsrVersion"].StartsWith("3.1"), "FSR 4 replaces FSR 3.1");
+            If(UsesFsr(s) && s["FsrVersion"].StartsWith("3.1"), "FSR 4 replaces FSR 3.1");
             If(s["UpscaleQuality"] == "Ultra Performance", "FSR Performance replaces Ultra Performance");
-            If(s["FsrMasks"] != "Off", "VINT temporal masks are off");
+            If(s["FsrMasks"] != "Off" && !UsesFsr(s), "Temporal masks require FSR 4");
+            If(s["D_upscaler_sharpening"] != "Profile" && !UsesFsr(s), "Sharpening requires FSR 4");
             If(s["Resolution"] is "720p" or "936p", "1080p is the minimum output");
             If(s["Ultrawide"] != "Off", "Ultrawide is off");
             If(s["Window"] is "Fullscreen" or "Borderless (No Signal fix)", "Borderless window");
-            If(s["FgScheduler"] != "Immediate", "EngineHook controls pacing. VINT " + s["FgScheduler"] + " is unavailable.");
             If(int.TryParse(s["FrameRate"], out int fps) && fps < 20, "20 FPS minimum cap");
             If(s["TextureFilter"] != "Game" || s["TextureBias"] != "Off", "VINT texture filtering and sharpness overrides are off");
             If(s["Weather"] != "Off" || s["RainFix"] == "On", "VINT weather and rain fixes are off");
@@ -41,7 +58,7 @@ namespace Vint.Launcher
             If(s["Language"] != "English", "Choose the interface language in the full renderer’s F10 menu");
             If(s["UiScale"] != "Auto", "Choose panel and text sizes in the full renderer’s F10 menu");
             If(!string.IsNullOrWhiteSpace(s["Extra"]), "Extra VINT switches are ignored");
-            foreach (var opt in Option.All.Where(o => o.Key.StartsWith("D_") && !Graphics.ContainsKey(o.Key)))
+            foreach (var opt in Option.All.Where(o => o.Key.StartsWith("D_") && o.Key != "D_upscaler_sharpening" && !Graphics.ContainsKey(o.Key)))
                 If(s[opt.Key] != "Profile", opt.Label + " override stays in normal VINT");
             return changes.ToArray();
         }
@@ -53,7 +70,10 @@ namespace Vint.Launcher
                 "Monitor" or "Profile" => hw.Height >= 2160 ? "2160p" : hw.Height >= 1440 ? "1440p" : "1080p",
                 "Game" or "4K" => "2160p", "1440p" => "1440p", _ => "1080p"
             };
-            string preset = s["UpscaleQuality"];
+            bool generate = Generate(s);
+            bool ray = UsesFsr(s) && s["RayRegeneration"] == "On";
+            bool beer = ray && s["RayRaw"] == "On" && s["RayScope"] is "Auto" or "All" or "Opaque";
+            string preset = generate && s["Upscaler"] == "Off" ? "Native" : s["UpscaleQuality"];
             if (preset == "Profile") preset = s["Console"] == "PS5 Pro" ? "Balanced" :
                 size == "2160p" ? "Performance" : size == "1440p" ? "Quality" : "Native";
             var values = new Values {
@@ -62,8 +82,17 @@ namespace Vint.Launcher
                 ["internal_resolution"] = size,
                 ["fps_cap"] = int.TryParse(s["FrameRate"], out int fps) ? Math.Max(20, Math.Min(fps, 1000)).ToString() :
                     s["FrameRate"] == "Uncapped" ? "uncapped" : "60",
-                ["upscaler"] = s["Upscaler"] switch { "Off" => "native", "Game" => "rockstar", _ => "fsr" },
+                ["upscaler"] = UsesFsr(s) ? "fsr" : s["Upscaler"] == "Game" ? "rockstar" : "native",
+                ["frame_generation"] = generate ? "fsr-2x" : "off",
+                ["fsr_sharpness"] = Sharpness(s["D_upscaler_sharpening"]),
+                ["ray_regeneration"] = ray ? "on" : "off",
+                ["ray_scope"] = s["RayScope"].ToLowerInvariant(),
+                ["ray_raw"] = beer ? "on" : "off",
+                ["ray_full"] = beer && s["RayResolution"] == "Full" ? "on" : "off",
+                ["ray_rough"] = beer ? On("RayRough") : "off",
                 ["fsr4_model"] = "auto",
+                ["frame_pacing"] = GameLink.ToGame("FgScheduler", s["FgScheduler"], "enginehook"),
+                ["fsr_masks"] = s["FsrMasks"].ToLowerInvariant(),
                 ["render_scale"] = preset switch { "Quality" => "67", "Balanced" => "59", "Native" => "100", _ => "50" },
                 ["anti_lag"] = On("AntiLag"), ["first_person"] = On("FirstPerson"),
                 ["perf_overlay"] = s["Overlay"] switch { "Expanded" => "full", "On" => "compact", _ => "off" },
@@ -99,7 +128,10 @@ namespace Vint.Launcher
                 if (profile && (key == "console_profile" || key.StartsWith("title."))) continue;
                 if (wanted.ContainsKey(key))
                 {
-                    if (Changed(key) || key == "fix_weather" || key == "hdr" || key == "wide_output") continue;
+                    // Generation requires the selected FSR path even after a live F10 upscaler change.
+                    if (Changed(key) || key is "fix_weather" or "hdr" or "wide_output" or "frame_pacing" or "frame_generation" ||
+                        (key == "upscaler" && wanted[key] == "fsr" && (wanted["frame_generation"] == "fsr-2x" ||
+                            wanted["ray_regeneration"] == "on" || wanted["fsr_masks"] != "off"))) continue;
                     edits.Remove(key);
                 }
                 keep.AppendLine(line);

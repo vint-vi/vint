@@ -406,13 +406,18 @@ namespace Vint.Launcher
                 AutomationProperties.SetName(control, opt.Label);
                 AutomationProperties.SetAutomationId(control, opt.Key);
             }
-            bool missing = opt.Key == "RayRegeneration" && !HasDenoiser;
+            bool missing = opt.Key == "RayRegeneration" && !(FullSelected ?
+                System.IO.File.Exists(System.IO.Path.Combine(Files.Bin, "native", "amd_fidelityfx_denoiser_dx12.dll")) : HasDenoiser);
             string help = missing ? "Missing the denoiser DLL in bin\\fsr. Extract the complete VINT release to use this feature." : opt.Help;
-            if (opt.Key == "FgScheduler")
-            {
-                if (FullSelected) help = "This choice applies to normal VINT. The full renderer uses its own frame pacing.";
-                else if (Current == Section.Overview) help = "Smooth and Smooth+ steady frame delivery at the cost of input delay. Smooth+ needs a restart.";
-            }
+            if (opt.Key == "FgScheduler" && Current == Section.Overview)
+                help = "Smooth and Smooth+ can add input delay. Smooth+ needs a restart. EngineHook uses the FPS cap before input.";
+            if (opt.Key == "FrameGen" && FullSelected)
+                help = "FSR 2× and FSR 4 2× request experimental generation with FSR 4. F9 shows extra frames separately.";
+            if (opt.Key == "RayRegeneration" && FullSelected)
+                help = missing ? "Missing the denoiser DLL in bin\\native." :
+                    "Requires FSR 4 upscaling. Request experimental denoising on supported reflections at launch.";
+            if (opt.Key == "FsrMasks" && FullSelected)
+                help = "FSR 4 can use extra shading and motion information. VINT fills missing masks only. Uses extra VRAM.";
             AutomationProperties.SetHelpText(control, help);
             var description = Row(opt.Label, help, control, missing);
             if (opt.Key == "FrameRate" && Current != Section.Overview)
@@ -425,8 +430,13 @@ namespace Vint.Launcher
         Action commitRate;
         TextBlock displayTiming, transientTiming;
         TextBlock CurrentTiming => Current == Section.Display ? displayTiming : transientTiming;
-        string TimingText(Values values) => FullSelected ? "Frame generation is unavailable with the full renderer."
-            : new LaunchPlan(Files, values, Machine).Timing();
+        string TimingText(Values values)
+        {
+            if (!FullSelected) return new LaunchPlan(Files, values, Machine).Timing();
+            if (FullRenderer.Generate(values)) return "FSR 4 2× requested. F9 shows extra frames when active.";
+            if (values["FrameGen"] != "Off") return "This generator needs normal VINT. Choose FSR 2× for the full renderer.";
+            return "Frame generation off.";
+        }
 
         TextBlock TimingLabel()
         {
@@ -573,11 +583,11 @@ namespace Vint.Launcher
         {
             if (FullSelected)
             {
-                string scaling = Settings["Upscaler"] switch
+                string scaling = FullRenderer.Generate(Settings) ? "FSR 4" : Settings["Upscaler"] switch
                 {
                     "Off" => "Upscaling off", "Game" => "Game renderer", _ => "FSR 4"
                 };
-                launchSummary.Text = "Full renderer  ·  " + scaling + "  ·  Check setup for unsupported settings.";
+                launchSummary.Text = "Full renderer  ·  " + scaling + "  ·  " + Settings["FgScheduler"] + " pacing";
                 return;
             }
             var plan = new LaunchPlan(Files, Settings, Machine);

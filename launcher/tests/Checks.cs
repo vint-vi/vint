@@ -422,6 +422,10 @@ namespace Vint.Launcher.Tests
                 selected["FgScheduler"] = "Smooth+";
                 var plus = new LaunchPlan(store, selected, Radeon());
                 Assert(plus.Env["VINT_FG_SCHEDULER"] == "smooth+" && plus.Game["frame_pacing"] == "smooth+", "Smooth+ reaches the runner and F10.");
+                selected["FgScheduler"] = "EngineHook";
+                var engineHook = new LaunchPlan(store, selected, Radeon());
+                Assert(engineHook.Env["VINT_FG_SCHEDULER"] == "enginehook" && engineHook.Game["frame_pacing"] == "enginehook",
+                    "EngineHook reaches the normal runner and F10.");
                 Assert(plan.Game["frame_gen"] == generation.ToLowerInvariant() && plan.Env["VINT_FSR_FG_VERSION"] == "" &&
                     plan.Env["VINT_FRAME_GENERATOR"] == "fsr" && plan.Env["VINT_FRAME_GENERATION"] == "2x" &&
                     plan.Game["fsr_version"] == (superResolution.StartsWith("3.") ? "3.1" : "4.1") &&

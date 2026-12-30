@@ -48,6 +48,19 @@ namespace Vint.Launcher.Tests
             shell.PadAction(Pad.Cancel);
             Assert(shell.Current == Section.Experiments && Find<ToggleButton>(shell, "FullRenderer").IsChecked == true,
                 "Controller Back returns to the opt-in switch.");
+            shell.Navigate(Section.Overview);
+            var scheduler = Find<ComboBox>(shell, "FgScheduler");
+            var generator = Find<ComboBox>(shell, "FrameGen");
+            int oldPacing = scheduler.SelectedIndex, oldGeneration = generator.SelectedIndex;
+            scheduler.SelectedIndex = Array.IndexOf(Option.ByKey["FgScheduler"].Values, "EngineHook");
+            generator.SelectedIndex = Array.IndexOf(Option.ByKey["FrameGen"].Values, "FSR 4 2x");
+            Assert(Find<TextBlock>(shell, "LaunchSummary").Text.Contains("EngineHook pacing") &&
+                Find<TextBlock>(shell, "FrameTiming").Text.Contains("FSR 4 2× requested"),
+                "Full renderer Overview follows both pacing and generation.");
+            await Shot(shell, "overview-generation", 1110, 1320, 1);
+            scheduler.SelectedIndex = oldPacing;
+            generator.SelectedIndex = oldGeneration;
+            shell.Navigate(Section.Experiments);
             Click(Find<Button>(shell, "FullRendererManage"));
 
             void SetStatus(bool ready, long available)
@@ -75,8 +88,13 @@ namespace Vint.Launcher.Tests
             Assert(Find<Button>(shell, "FullRendererPlay").IsEnabled && !shell.Running &&
                 !Directory.Exists(FullRenderer.DefaultFolder(store)), "Only checked stores show Play. Cancel made no files.");
             // Many overrides can make the disclosure taller than the smallest launcher window.
-            var overrides = Option.All.Where(o => o.Key.StartsWith("D_")).ToDictionary(o => o.Key, o => shell.Settings[o.Key]);
-            foreach (var key in overrides.Keys) shell.Settings[key] = Option.ByKey[key].Values.Last();
+            var extra = new Values { ["Language"] = "French", ["UiScale"] = "150%", ["Theme"] = "Slate",
+                ["OverlayBlur"] = "On", ["Ultrawide"] = "Auto (this monitor)", ["Window"] = "Fullscreen",
+                ["Hdr"] = "On", ["FrameGen"] = "XeSS 2x", ["Resolution"] = "720p", ["FsrVersion"] = "3.1 (FSR 3)" };
+            var overrides = Option.All.Where(o => o.Key.StartsWith("D_") || extra.ContainsKey(o.Key))
+                .ToDictionary(o => o.Key, o => shell.Settings[o.Key]);
+            foreach (var key in overrides.Keys)
+                shell.Settings[key] = extra.ContainsKey(key) ? extra[key] : Option.ByKey[key].Values.Last();
             Click(Find<Button>(shell, "FullRendererPlay"));
             Assert(shell.Shade.Visibility == Visibility.Visible && !shell.Running, "Unsupported choices require consent.");
             await Shot(shell, "full-renderer-consent", 700, 520, 1.5);

@@ -135,6 +135,50 @@ namespace Vint.Launcher.Tests
             var skipped = FullRenderer.Unsupported(custom, hw);
             Check(skipped.Contains("Exposure override stays in normal VINT") && !skipped.Any(x => x.Contains("Beer")),
                 "identify individual exceptions to the chosen profile");
+            foreach (string pacing in new[] { "Immediate", "Smooth", "Smooth+", "EngineHook" })
+            foreach (string masks in new[] { "Off", "Reactive", "Composition", "Both" })
+            {
+                var chosen = new Values(s) { ["FgScheduler"] = pacing, ["FsrMasks"] = masks, ["Upscaler"] = "FSR" };
+                var mapped = FullRenderer.NativeOptions(chosen, hw);
+                Check(mapped["frame_pacing"] == pacing.ToLowerInvariant() && mapped["fsr_masks"] == masks.ToLowerInvariant(),
+                    "independent pacing and FSR mask modes");
+                Check(!FullRenderer.Unsupported(chosen, hw).Any(x => x.Contains("pacing") || x.Contains("masks")),
+                    "no spurious warnings with FSR");
+                chosen["Upscaler"] = "Game";
+                Check(FullRenderer.Unsupported(chosen, hw).Any(x => x.Contains("masks")) == (masks != "Off"),
+                    "explain skipped mask selection without FSR");
+            }
+            foreach (string mode in Option.ByKey["FrameGen"].Values)
+            {
+                var chosen = new Values(s) { ["FrameGen"] = mode, ["Upscaler"] = "Off", ["UpscaleQuality"] = "Quality" };
+                var mapped = FullRenderer.NativeOptions(chosen, hw);
+                bool supported = mode == "FSR 2x" || mode == "FSR 4 2x";
+                Check(mapped["frame_generation"] == (supported ? "fsr-2x" : "off") &&
+                    mapped["upscaler"] == (supported ? "fsr" : "native") && mapped["render_scale"] == (supported ? "100" : "67") &&
+                    chosen["Upscaler"] == "Off", "generation requires FSR without modifying regular VINT");
+                if (supported)
+                {
+                    var saved = FullRenderer.MergeSettings("upscaler = rockstar\nfps_cap = 75\n",
+                        new JavaScriptSerializer().Serialize(mapped), mapped);
+                    Check(saved.Contains("upscaler = fsr") && saved.Contains("fps_cap = 75"), "keep compatible F10 edits while generating");
+                }
+            }
+            var picture = new Values(s) { ["RayRegeneration"] = "On", ["RayScope"] = "All", ["RayRaw"] = "On",
+                ["RayResolution"] = "Full", ["RayRough"] = "On", ["D_upscaler_sharpening"] = "0.7",
+                ["D_lod_scale"] = "1.5", ["D_small_cull_threshold"] = "0", ["D_directional_shadow_quality"] = "high" };
+            var effects = FullRenderer.NativeOptions(picture, hw);
+            Check(effects["ray_regeneration"] == "on" && effects["ray_scope"] == "all" && effects["ray_raw"] == "on" &&
+                effects["ray_full"] == "on" && effects["ray_rough"] == "on" && effects["fsr_sharpness"] == "70" &&
+                effects["title.draw_distance"] == "1.5" && effects["title.small_cull"] == "0" && effects["title.sun_cascades"] == "high",
+                "native reflection, FSR and title options");
+            picture["RayScope"] = "Water";
+            effects = FullRenderer.NativeOptions(picture, hw);
+            Check(effects["ray_raw"] == "off" && effects["ray_full"] == "off" && effects["ray_rough"] == "off" &&
+                FullRenderer.Unsupported(picture, hw).Any(x => x.Contains("Beer")), "Beer only on opaque reflections");
+            picture["Upscaler"] = "Game";
+            Check(FullRenderer.NativeOptions(picture, hw)["ray_regeneration"] == "off" &&
+                FullRenderer.Unsupported(picture, hw).Any(x => x.Contains("Ray Regeneration requires FSR")),
+                "non-FSR paths retain title lighting");
             var alternate = new Values(s) { ["Theme"] = "Slate", ["Language"] = "French", ["UiScale"] = "150%" };
             Check(FullRenderer.Unsupported(alternate, hw).Length == FullRenderer.Unsupported(s, hw).Length + 3,
                 "explain native language, scaling and palette choices");

@@ -218,7 +218,7 @@ namespace Vint.Launcher
                 Arguments += " --card-budget " + cardBudget;
 
             var xe = e["VINT_XESS_FG"];
-            g["frame_pacing"] = e["VINT_FG_SCHEDULER"] is "immediate" or "smooth+" ? e["VINT_FG_SCHEDULER"] : "smooth";
+            g["frame_pacing"] = e["VINT_FG_SCHEDULER"] is "immediate" or "smooth+" or "enginehook" ? e["VINT_FG_SCHEDULER"] : "smooth";
             g["fg_reserve"] = e["VINT_FG_RESERVE"] == "1" ? "on" : "off";
             var fg = e["VINT_FRAME_GENERATION"];
             // The F10 line selects the provider family. Auto follows a specific

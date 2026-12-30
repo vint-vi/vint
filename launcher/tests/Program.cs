@@ -472,7 +472,7 @@ namespace Vint.Launcher.Tests
                     Assert(full.SelectedItem.Equals(opt.Caption("Profile")) && shell.Settings[key] == "Profile",
                         key + " auto choice synchronises from Overview.");
                 else
-                    Assert(labels.SequenceEqual(new[] { "Immediate", "Smooth", "Smooth+" }), "All frame pacing choices are available.");
+                    Assert(labels.SequenceEqual(new[] { "Immediate", "Smooth", "Smooth+", "EngineHook" }), "All frame pacing choices are available.");
                 full.SelectedIndex = opt.Values.Length - 1;
                 shell.Navigate(Section.Overview);
                 quick = Find<ComboBox>(shell, key);

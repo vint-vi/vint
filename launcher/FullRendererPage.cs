@@ -69,6 +69,11 @@ namespace Vint.Launcher
         string[] FullLimitations()
         {
             var names = new List<string>(FullRenderer.Unsupported(Settings, Machine));
+            bool Installed(string effect) => File.Exists(Path.Combine(Files.Bin, "native", "amd_fidelityfx_" + effect + "_dx12.dll"));
+            if (FullRenderer.Generate(Settings) && !Installed("framegeneration"))
+                names.Add("Missing the full renderer frame generation DLL");
+            if (Settings["RayRegeneration"] == "On" && !Installed("denoiser"))
+                names.Add("Missing the full renderer denoiser DLL");
             try
             {
                 var mods = ModFiles;
@@ -179,7 +184,7 @@ namespace Vint.Launcher
 
             Heading("Compatibility");
             Line();
-            Row("Features still in development", "Frame generation, HDR, VISE, Kerosene and Ray Regeneration are unavailable here. Your normal settings are preserved.",
+            Row("Experimental features", "FSR 2× uses FSR 4 upscaling. Frame generation and Ray Regeneration are experimental. HDR, VISE and Kerosene still require the normal renderer.",
                 FullButton("Display", "Display settings", () => Navigate(Section.Display), "TextButton"));
             string unavailable = string.Join("  ·  ", FullLimitations());
             if (unavailable.Length > 0)

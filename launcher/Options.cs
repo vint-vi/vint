@@ -162,6 +162,8 @@ namespace Vint.Launcher
             group = "Geometry and textures";
             Add("D_texture_detail", "Textures", "Set the highest available texture resolution.", "Profile|full|1 level down|2 levels down");
             Add("D_texture_streaming_quality", "Texture streaming", "Control the quality of streamed textures.", quality);
+            Add("TextureFilter", "Texture filtering", "Sharpen roads, floors and walls seen at a shallow angle. Game keeps the original 2x to 8x.", "16x|8x|4x|2x|Game");
+            Add("TextureBias", "Texture sharpness", "How sharp textures are when upscaling. Match output aims for the detail of your output resolution. Full is the game's own setting and can make skin and wet surfaces look glossy.", "Off|Match output|Full");
             Add("D_lod_scale", "World detail", "Adjust the distance at which geometry simplifies.", "Profile|0.5|0.75|1|1.5");
             Add("D_grass_lod", "Grass detail", "Adjust grass detail over distance.", "Profile|0.25|0.5|1|1.5");
             Add("D_small_cull_threshold", "Small objects", "Lower values keep more small objects in view.", "Profile|0|1|2|4");

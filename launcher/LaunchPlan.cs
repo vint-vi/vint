@@ -224,6 +224,10 @@ namespace Vint.Launcher
             if (On("RayRaw") && On("RayRough")) e["VINT_RAY_ROUGH"] = "1";
             if (s["FsrMasks"] == "Reactive" || s["FsrMasks"] == "Composition" || s["FsrMasks"] == "Both")
                 e["VINT_FSR_MASKS"] = s["FsrMasks"].ToLowerInvariant();
+            // The runner filters at 16x and leaves the bias out unless told otherwise.
+            if (Option.ByKey["TextureFilter"].Values.Skip(1).Contains(s["TextureFilter"])) e["VINT_ANISOTROPY"] = s["TextureFilter"].TrimEnd('x').ToLowerInvariant();
+            if (s["TextureBias"] == "Match output") e["VINT_UPSCALER_BIAS"] = "match";
+            else if (s["TextureBias"] == "Full") e["VINT_UPSCALER_BIAS"] = "1";
             if (On("RainFix")) e["VINT_RAIN_FIX"] = "1";
             if (s["Weather"] == "Off") e["VINT_WEATHER"] = "off";
             if (s["Weather"] == "Varied") {

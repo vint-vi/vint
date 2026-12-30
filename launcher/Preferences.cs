@@ -118,6 +118,7 @@ namespace Vint.Launcher
                 ["UiScale"] = "Auto", ["CrashSeen"] = "", ["StreamBudget"] = "Auto", ["Vignette"] = "Off",
                 ["RayRegeneration"] = "Off", ["RayScope"] = "Auto", ["RayRaw"] = "Off",
                 ["RayResolution"] = "Half", ["RayRough"] = "Off", ["FsrMasks"] = "Off",
+                ["TextureFilter"] = "16x", ["TextureBias"] = "Off",
                 ["Weather"] = "Seasonal", ["WeatherVariance"] = "High", ["RainFix"] = "Off", ["CompileThreads"] = "Auto",
                 ["WaveWidth"] = "Auto", ["DepthOfField"] = "On", ["Ultimate"] = "On",
                 ["Mods"] = "On", ["ShaderOptSeen"] = "", ["DebugMode"] = "Off",

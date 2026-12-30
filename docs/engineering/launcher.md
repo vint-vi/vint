@@ -59,6 +59,10 @@ Controls → Background opacity and Background blur apply to the [in-game overla
 
 The [controller reader](../../launcher/Controller.cs) polls packaged SDL3 with XInput fallback while the window is active. The [navigation layer](../../launcher/PadNavigation.cs) waits for neutral before accepting the first press and repeats only directions. Cross or A activates a focused control. Triangle or Y opens search. Options or Menu requests Play. The [launch gate](../../launcher/Actions.cs) waits for explicit confirmation before Play, benchmark or training. The local MenuGuide option defaults to On and can be restored from Controls. Cancel preserves the previous choice. Shader precompilation skips this gate. See the [shortcut and motion reference](osd-design-system.md).
 
+## Texture filtering and sharpness
+
+World detail → Geometry and textures has two controls that apply on the next launch. **Texture filtering** (`TextureFilter`) sends `VINT_ANISOTROPY` for 8x, 4x, 2x or Game and omits it at the default 16x. **Texture sharpness** (`TextureBias`) sends `VINT_UPSCALER_BIAS=match` for Match output or `1` for Full and omits it when Off. See [texture filtering](effects.md#texture-filtering) for what each one changes.
+
 ## Weather and reflections
 
 World → Dynamic weather selects one [schedule](../../apps/vint/src/weather.rs) at startup. Seasonal keeps the existing fixes and honours `VINT_WEATHER_FIX=0` when no mode is set. Explicit `VINT_WEATHER=fix` requests the seasonal hooks. VINT checks all eleven sites before installation and rolls back partial placement. Off (`VINT_WEATHER=off`) follows the title. Varied (`VINT_WEATHER=varied`) uses [Beer 0.13.0](../../crates/vint-weather/src/lib.rs) on the supported build. The [scheduler](../../crates/vint-weather/src/brain.rs) alternates title weather and unsettled spells on the game clock and yields during story missions. `VINT_WEATHER_VARIANCE` accepts low, medium, high (default) or extreme.

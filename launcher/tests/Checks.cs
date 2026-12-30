@@ -116,6 +116,10 @@ namespace Vint.Launcher.Tests
             pro["OverlayBlur"] = "On";
             pro["RayRaw"] = pro["RainFix"] = "On";
             Assert(!ps.Env.ContainsKey("VINT_RAY_ROUGH") && !ps.Env.ContainsKey("VINT_FSR_MASKS"), "Temporal experiments default off.");
+            Assert(pro["TextureFilter"] == "16x" && pro["TextureBias"] == "Off" && !ps.Env.ContainsKey("VINT_ANISOTROPY")
+                && !ps.Env.ContainsKey("VINT_UPSCALER_BIAS"), "Texture filtering follows the runner's defaults.");
+            pro["TextureFilter"] = "Game";
+            pro["TextureBias"] = "Match output";
             pro["RayRough"] = "On";
             pro["FsrMasks"] = "Both";
             pro["RayResolution"] = "Full";
@@ -125,6 +129,9 @@ namespace Vint.Launcher.Tests
             Assert(ps.Env["VINT_OVERLAY_OPACITY"] == "60" && ps.Env["VINT_OVERLAY_BLUR"] == "1"
                 && !ps.Env.ContainsKey("VINT_PERF_OVERLAY"), "Panel style is independent of F9 visibility.");
             Assert(ps.Env["VINT_RAY_ROUGH"] == "1" && ps.Env["VINT_FSR_MASKS"] == "both", "Temporal experiments selected.");
+            Assert(ps.Env["VINT_ANISOTROPY"] == "game" && ps.Env["VINT_UPSCALER_BIAS"] == "match", "The game's own filtering and matched sharpness.");
+            var filtered = new LaunchPlan(store, new Values(pro) { ["TextureFilter"] = "8x", ["TextureBias"] = "Full" }, hw).Env;
+            Assert(filtered["VINT_ANISOTROPY"] == "8" && filtered["VINT_UPSCALER_BIAS"] == "1", "A chosen filtering level and the game's sharpness.");
             Assert(ps.Env["VINT_RAY_RAW"] == "1" && ps.Env["VINT_RAY_FULL"] == "1" && !ps.Env.ContainsKey("VINT_RAY_REGENERATION")
                 && ps.Env["VINT_RAIN_FIX"] == "1" && ps.Env["VINT_WEATHER"] == "varied"
                 && ps.Env["VINT_WEATHER_VARIANCE"] == "medium", "Independent weather and reflection options.");

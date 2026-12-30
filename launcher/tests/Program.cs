@@ -41,6 +41,10 @@ namespace Vint.Launcher.Tests
                 while (input.ReadByte() >= 0) { }
                 return 0;
             }
+            if (args.Length == 3 && args[2] == "--progress-json")
+                return FullRendererChecks.StatusFixture(args);
+            if (args.Length >= 2 && args[0] == "saves" && args[1] == "import")
+                return FullRendererChecks.ImportFixture(args);
             if (PadReader.RunChild(args)) return 0;
             if (args.Length == 1 && args[0] == "--priority")
             {
@@ -77,7 +81,11 @@ namespace Vint.Launcher.Tests
                 {
                     if (Part("ui")) await VerifyUi();
                     if (Part("mods")) await VerifyMods();
-                    if (Part("core")) await VerifyCore();
+                    if (Part("core"))
+                    {
+                        FullRendererChecks.Run(scratch);
+                        await VerifyCore();
+                    }
                     if (Part("updater")) await VerifyUpdater();
                     status = 0;
                     Console.WriteLine("PASS, " + checks + " checks. " + Elapsed.ElapsedMilliseconds + " ms");
@@ -114,6 +122,11 @@ namespace Vint.Launcher.Tests
             shell.Settings["FrameRate"] = "60";
             shell.Navigate(Section.Overview);
             await Shot(shell, "overview", 1110,768,1);
+            Assert(shell.RailWidth.ActualWidth == 426, "Full sidebar uses the doubled width.");
+            var quickRows = new[] { "Console", "Resolution", "FrameGen", "Upscaler", "UpscaleQuality" }
+                .Select(key => Find<ComboBox>(shell, key).TranslatePoint(new Point(), shell.PageHost).Y).ToArray();
+            Assert(quickRows.Zip(quickRows.Skip(1), (a,b) => a < b).All(inOrder => inOrder), "Overview uses one column.");
+            await VerifyMotion(shell);
             using (var controller = new Controller())
             {
                 using (var reader = new PadReader())
@@ -182,6 +195,7 @@ namespace Vint.Launcher.Tests
             shell.PadAction(Pad.Next);
             Assert(shell.Current == Section.Profiles, "R1 advances pages.");
             shell.PadAction(Pad.Search);
+            await VerifyEditorPrompts(shell);
             shell.PadAction(Pad.Select);
             shell.PadAction(Pad.Delete);
             shell.PadAction(Pad.Down);
@@ -223,7 +237,9 @@ namespace Vint.Launcher.Tests
             Find<ComboBox>(shell, "FsrMasks").SelectedIndex = 3;
             Assert(await shell.Flush() && store.Load()["FsrMasks"] == "Both", "Temporal choices persist.");
             await Shot(shell, "display",1110,768,1);
-            Assert(RowHeight(shell, "FsrMasks") == pictureRow, "Picture options get the same space as other pages.");
+            // Match single-line descriptions. Longer descriptions wrap on the wider sidebar.
+            Assert(RowHeight(shell, "Resolution") == pictureRow, "Picture options get the same space as other pages.");
+            Assert(RowHeight(shell, "FsrMasks") >= pictureRow, "Wrapped descriptions retain room for their text.");
             shell.Navigate(Section.World);
             await Shot(shell, "weather",1110,768,1);
             Assert(Find<ComboBox>(shell, "Weather").SelectedIndex == 0
@@ -234,6 +250,7 @@ namespace Vint.Launcher.Tests
             shell.Navigate(Section.System);
             await Shot(shell, "system-small",700,520,1.5);
             shell.Navigate(Section.Experiments);
+            await VerifyFullRendererPage(shell, store);
             await Shot(shell, "experiments",1110,768,1);
             T ReachExperiment<T>(string key) where T : FrameworkElement
             {
@@ -267,82 +284,12 @@ namespace Vint.Launcher.Tests
                 Assert(await shell.Flush(), "Hustler group saved.");
                 var saved = store.Load();
                 Assert(hustlerKeys.Length == 6 && hustlerKeys.All(key => saved[key] == target)
-                    && Preferences.HybridCore().All(p => saved[p.Key] == beforeHustler[p.Key]),
+                    && Option.All.Where(o => o.Group != "Hustler-AMD").All(o => saved[o.Key] == beforeHustler[o.Key]),
                     "Only Hustler-AMD toggles change.");
             }
-            var applyCore = ReachExperiment<Button>("HybridCore");
-            Assert((string)applyCore.Content == "Apply", "Core preset is opt-in.");
-            applyCore.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Assert(await shell.Flush(), "Core settings saved.");
-            var loadedCore = store.Load();
-            Assert(Preferences.HybridCore().All(p => loadedCore[p.Key] == p.Value)
-                && ReachExperiment<ComboBox>("NativeGather").SelectedIndex == 4
-                && ReachExperiment<ComboBox>("NativeMarch").SelectedIndex == 6
-                && ReachExperiment<ComboBox>("NativeMeshAllocation").SelectedIndex == 4
-                && ReachExperiment<ToggleButton>("NativeSharedGeometry").IsChecked == true
-                && ReachExperiment<ToggleButton>("NativeTemporal").IsChecked == true,
-                "The preset updates visible controls and stored settings together.");
-            var undoCore = ReachExperiment<Button>("HybridCore");
-            Assert((string)undoCore.Content == "Undo", "Core can be undone.");
-            undoCore.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Assert(await shell.Flush() && store.Load()["NativeGather"] == "Off"
-                && store.Load()["NativeSharedGeometry"] == "Off" && store.Load()["NativeBlur"] == "Off",
-                "Undo restores the previous renderer.");
-            var gather = ReachExperiment<ComboBox>("NativeGather");
-            Assert(gather.SelectedIndex == 0 && gather.Items.Cast<string>().SequenceEqual(
-                new[] { "Off", "Shader and batch", "Shader only", "Batch only", "Handwritten", "Prefetch" }), "Gather can isolate either change.");
-            gather.SelectedIndex = 4;
-            Assert(await shell.Flush() && store.Load()["NativeGather"] == "Handwritten", "Gather isolation persists.");
-            gather.SelectedIndex = 5;
-            Assert(await shell.Flush() && store.Load()["NativeGather"] == "Prefetch", "Gather prefetch persists.");
-            var march = ReachExperiment<ComboBox>("NativeMarch");
-            Assert(march.SelectedIndex == 0 && march.Items.Cast<string>().SequenceEqual(
-                new[] { "Off", "Reuse inputs", "Scalar loads", "Guarded rows", "Grouped constants", "Shared depth", "Shared depth + slices" }), "Ray marching defaults to off.");
-            march.SelectedIndex = 5;
-            Assert(await shell.Flush() && store.Load()["NativeMarch"] == "Shared depth", "Ray marching choice persists.");
-            march.SelectedIndex = 6;
-            Assert(await shell.Flush() && store.Load()["NativeMarch"] == "Shared depth + slices", "Shared depth and slices persist.");
-            var lights = ReachExperiment<ComboBox>("NativeLightRecords");
-            Assert(lights.SelectedIndex == 0 && lights.Items.Cast<string>().SequenceEqual(
-                new[] { "Off", "Grouped reads", "Include planes" }), "Material light reads default to off.");
-            lights.SelectedIndex = 1;
-            Assert(await shell.Flush() && store.Load()["NativeLightRecords"] == "Grouped reads", "Grouped reads persist.");
-            lights.SelectedIndex = 2;
-            Assert(await shell.Flush() && store.Load()["NativeLightRecords"] == "Include planes", "Light plane reads persist.");
-            var meshReads = ReachExperiment<ComboBox>("NativeMeshConstants");
-            Assert(meshReads.SelectedIndex == 0 && meshReads.Items.Cast<string>().SequenceEqual(
-                new[] { "Off", "Restore after draw", "Retain pipeline" }), "Mesh constants are opt-in.");
-            meshReads.SelectedIndex = 2;
-            Assert(await shell.Flush() && store.Load()["NativeMeshConstants"] == "Retain pipeline", "Mesh pipeline selection persists.");
-            var zeros = ReachExperiment<ComboBox>("NativeZeroTests");
-            Assert(zeros.SelectedIndex == 0 && zeros.Items.Cast<string>().SequenceEqual(
-                new[] { "Off", "Pairs", "Chains" }), "Lighting zero checks are opt-in.");
-            zeros.SelectedIndex = 2;
-            Assert(await shell.Flush() && store.Load()["NativeZeroTests"] == "Chains", "Chained zero checks persist.");
-            var blur = ReachExperiment<ComboBox>("NativeBlur");
-            Assert(blur.SelectedIndex == 0 && blur.Items.Cast<string>().SequenceEqual(
-                new[] { "Off", "Native", "Wave rounding" }), "Native blur defaults to off.");
-            blur.SelectedIndex = 2;
-            Assert(await shell.Flush() && store.Load()["NativeBlur"] == "Wave rounding", "Wave rounding persists.");
-            var exports = ReachExperiment<ComboBox>("NativeMeshAllocation");
-            Assert(exports.SelectedIndex == 0 && exports.Items.Cast<string>().SequenceEqual(
-                new[] { "Off", "Early allocation", "Early exports", "More shaders", "Merged indices", "Grouped counts" }), "Mesh outputs default to off.");
-            exports.SelectedIndex = 2;
-            Assert(await shell.Flush() && store.Load()["NativeMeshAllocation"] == "Early exports", "Early exports persist.");
-            exports.SelectedIndex = 4;
-            Assert(await shell.Flush() && store.Load()["NativeMeshAllocation"] == "Merged indices", "Merged mesh indices persist.");
-            exports.SelectedIndex = 5;
-            Assert(await shell.Flush() && store.Load()["NativeMeshAllocation"] == "Grouped counts", "Grouped counts persist.");
-            var views = ReachExperiment<ComboBox>("NativeResolved");
-            Assert(views.SelectedIndex == 0 && views.Items.Cast<string>().SequenceEqual(
-                new[] { "Off", "View indices", "Constant offsets", "Constant buffer", "Direct reads" }), "Shader view resolution defaults to off.");
-            views.SelectedIndex = 2;
-            Assert(await shell.Flush() && store.Load()["NativeResolved"] == "Constant offsets", "Constant offsets persist.");
-            views.SelectedIndex = 3;
-            Assert(await shell.Flush() && store.Load()["NativeResolved"] == "Constant buffer", "Constant buffer persists.");
-            views.SelectedIndex = 4;
-            Assert(await shell.Flush() && store.Load()["NativeResolved"] == "Direct reads", "Direct reads persist.");
-            var experiments = new[] { "V8Structures", "V3Compute", "RuntimeV1", "FgReserve", "TreeEdges", "TreeHold", "NativeDeferred", "NativePanelSource", "NativePlanePair", "NativeTileOrder", "NativeRayClasses", "NativePanelUpload", "NativeRayRoutes", "HustlerProfiles", "HustlerProbe", "HustlerConstants", "HustlerCounters", "HustlerGI", "HustlerReflections", "NativeProducts", "NativeSharedGeometry", "NativeBind", "NativeDepthTiles", "NativeLighting", "NativeTemporal", "NativeMasks", "NativeWide", "NativeDisocclusion", "NativeMeshRows", "NativeLuminance", "NativeRadiance", "NativeReconstruction", "NativeShadows", "NativeTiled", "NativePlacement", "NativeCompact", "NativeConstants", "NativeOwner", "NativeAudit" };
+            Assert(!Option.All.Any(o => o.Key.StartsWith("Native") || o.Group == "Hybrid native renderer")
+                && Option.ByKey["FullRenderer"].Page == Section.Experiments, "Full renderer replaces the hybrid group.");
+            var experiments = new[] { "V8Structures", "V3Compute", "RuntimeV1", "FgReserve", "TreeEdges", "TreeHold", "HustlerProfiles", "HustlerProbe", "HustlerConstants", "HustlerCounters", "HustlerGI", "HustlerReflections" };
             foreach (var key in experiments)
             {
                 var toggle = ReachExperiment<ToggleButton>(key);
@@ -357,14 +304,6 @@ namespace Vint.Launcher.Tests
             await Shot(shell, "experiments-small",700,520,1.5);
             foreach (var key in experiments)
                 Assert(ReachExperiment<ToggleButton>(key).IsChecked == true, key + " stays enabled in compact mode.");
-            Assert(ReachExperiment<ComboBox>("NativeBlur").SelectedIndex == 2, "Blur fits compact screens.");
-            Assert(ReachExperiment<ComboBox>("NativeMeshAllocation").SelectedIndex == 5, "Mesh outputs fit compact screens.");
-            Assert(ReachExperiment<ComboBox>("NativeResolved").SelectedIndex == 4, "Shader views fit compact screens.");
-            Assert(ReachExperiment<ComboBox>("NativeMeshConstants").SelectedIndex == 2, "Direct mesh choices fit compact screens.");
-            Assert(ReachExperiment<ComboBox>("NativeZeroTests").SelectedIndex == 2, "Zero checks fit compact screens.");
-            Assert(ReachExperiment<ComboBox>("NativeLightRecords").SelectedIndex == 2, "Light record reads fit compact screens.");
-            Assert(ReachExperiment<ComboBox>("NativeMarch").SelectedIndex == 6, "Ray marching is reachable on compact screens.");
-            Assert(ReachExperiment<ComboBox>("NativeGather").SelectedIndex == 5, "Gather is reachable on compact screens.");
             await Shot(shell, "experiments-small-end",700,520,1.5);
             var navScroll = (ScrollViewer)shell.Nav.Parent;
             Assert(navScroll.ScrollableHeight == 0, "Every tab fits on the compact rail.");
@@ -610,10 +549,12 @@ namespace Vint.Launcher.Tests
         static T Find<T>(Shell shell, string id) where T : FrameworkElement =>
             Tree(shell.ContentStack).OfType<T>().Single(x => AutomationProperties.GetAutomationId(x) == id);
 
-        static async Task Shot(Shell shell, string name, int width, int height, double scale)
+        static async Task Shot(Shell shell, string name, int width, int height, double scale, Action beforeCapture = null)
         {
             var root = shell.Root;
             var size = new Size(width,height);
+            // Settle edits at the previous DPI before asking WPF for a new layout pass.
+            root.UpdateLayout();
             VisualTreeHelper.SetRootDpi(root, new DpiScale(scale, scale));
             shell.Resize(width,height);
             root.Measure(size);
@@ -623,6 +564,14 @@ namespace Vint.Launcher.Tests
             root.Measure(size);
             root.Arrange(new Rect(size));
             root.UpdateLayout();
+            // The hidden test window has no controller polling timer after a resize.
+            if (beforeCapture != null)
+            {
+                beforeCapture();
+                root.Measure(size);
+                root.Arrange(new Rect(size));
+                root.UpdateLayout();
+            }
             var bitmap = new RenderTargetBitmap((int)Math.Ceiling(width * scale), (int)Math.Ceiling(height * scale),
                 96 * scale, 96 * scale, PixelFormats.Pbgra32);
             bitmap.Render(root);

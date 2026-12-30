@@ -33,6 +33,7 @@ namespace Vint.Launcher
                 if (path == null) return;
                 SetBusy(true);
                 var title = await Task.Run(() => Launcher.Title.Read(path));
+                ClearFullState();
                 Game = title; Settings["GameDir"] = title.Directory; gameError = null;
                 HideNotice();
                 Changed(); Draw(true);
@@ -123,6 +124,14 @@ namespace Vint.Launcher
         {
             if (Busy || Running) { Notify("Wait for the current session to finish."); return; }
             if (Game == null) { Notify("Choose the game folder first.", true); return; }
+            if (FullSelected)
+            {
+                if (kind == ActionKind.Play && !FullReady) OpenFullRenderer();
+                else if (kind == ActionKind.Play) await RunFullRenderer(FullAction.Play);
+                else if (kind == ActionKind.Precompile) OpenFullRenderer();
+                else Notify("The isolated benchmark uses the normal renderer. Turn off Full renderer first.", true);
+                return;
+            }
             bool benchmark = kind == ActionKind.Benchmark;
             if (benchmark && !await Ask("Run an isolated benchmark?",
                 @"Run one 1440p lap at 60 FPS using a fresh copy of bench\save. The watcher closes the game after the lap or after 25 minutes. Your saves and settings stay separate.", "Run benchmark")) return;

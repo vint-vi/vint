@@ -14,14 +14,14 @@
   <Grid Name="Root">
     <Grid.Background><ImageBrush ImageSource="/dusk.png" Stretch="UniformToFill"/></Grid.Background>
     <Grid.ColumnDefinitions>
-      <ColumnDefinition Name="RailWidth" Width="213"/>
+      <ColumnDefinition Name="RailWidth" Width="426"/>
       <ColumnDefinition Width="*"/>
     </Grid.ColumnDefinitions>
     <Grid Background="{StaticResource Paper}" Name="Rail">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/>
       </Grid.RowDefinitions>
-      <StackPanel Name="Brand" HorizontalAlignment="Center" Margin="0,26,0,25">
+      <StackPanel Name="Brand" HorizontalAlignment="Left" Margin="0,26,0,25">
         <!-- Bebas Neue outlines at 70% cap height. Scale the geometry only to keep a uniform stroke. -->
         <Viewbox Name="BrandScale" Width="155">
           <Canvas Width="155" Height="55">
@@ -34,13 +34,13 @@
           </Canvas>
         </Viewbox>
         <TextBlock Name="BrandSubtitle" Text="Launcher" FontSize="17" FontWeight="Medium"
-                   Margin="0,5,0,0" HorizontalAlignment="Center" Foreground="{StaticResource Ink}"/>
+                   Margin="0,5,0,0" HorizontalAlignment="Left" Foreground="{StaticResource Ink}"/>
       </StackPanel>
       <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
         <StackPanel Name="Nav" Margin="15,0"/>
       </ScrollViewer>
       <StackPanel Grid.Row="2" Name="RailFoot" Margin="20,18,20,22">
-        <Button Name="RailPlay" Style="{StaticResource Primary}" Background="{StaticResource MochaPeach}"
+        <Button Name="RailPlay" HorizontalContentAlignment="Left" Style="{StaticResource Primary}" Background="{StaticResource MochaPeach}"
                 Foreground="{StaticResource Rail}" Visibility="Collapsed" Margin="0,0,0,24"/>
         <Border Name="Build" BorderThickness="0,1,0,0" BorderBrush="#444444" Padding="4,16,0,0">
           <StackPanel>
@@ -86,8 +86,6 @@
         <StackPanel Name="PageHost" Margin="38,0,38,32" MaxWidth="1360"/>
       </ScrollViewer>
     </Grid>
-    <TextBlock Name="PadHint" Grid.Column="1" Margin="20,0,148,0" VerticalAlignment="Top" Height="29" LineHeight="29"
-        TextTrimming="CharacterEllipsis" Visibility="Collapsed" FontFamily="{StaticResource Display}" FontSize="17"/>
     <StackPanel Grid.Column="1" Orientation="Horizontal" Name="CaptionButtons"
                 VerticalAlignment="Top" HorizontalAlignment="Right" KeyboardNavigation.TabNavigation="Continue">
       <Button Name="Minimise" Style="{StaticResource CaptionButton}" AutomationProperties.Name="Minimise" ToolTip="Minimise">
@@ -105,7 +103,10 @@
               Background="{StaticResource Paper}" Padding="28" RenderTransformOrigin="0.5,0.5">
         <StackPanel KeyboardNavigation.TabNavigation="Cycle">
           <TextBlock Name="Question" FontFamily="{StaticResource Display}" FontSize="32" TextWrapping="Wrap"/>
-          <TextBlock Name="Description" TextWrapping="Wrap" Foreground="{StaticResource Muted}" LineHeight="21" Margin="0,12,0,24"/>
+          <ScrollViewer Name="DescriptionScroll" Margin="0,12,0,24" VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled" Focusable="False" PanningMode="VerticalOnly">
+            <TextBlock Name="Description" TextWrapping="Wrap" Foreground="{StaticResource Muted}" LineHeight="21"/>
+          </ScrollViewer>
           <StackPanel Name="Guide" Visibility="Collapsed" Margin="0,0,0,18">
             <TextBlock Text="Xbox    /    DualSense" FontFamily="{StaticResource Display}" FontSize="21" Foreground="{StaticResource Accent}"/>
             <Border BorderThickness="0,1" BorderBrush="{StaticResource Hairline}" Margin="0,6,0,12" Padding="0,12">

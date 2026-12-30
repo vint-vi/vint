@@ -69,10 +69,11 @@ namespace Vint.Launcher
             panel.Children.Add(item);
         }
 
+        internal Button overviewPlay;
         internal void Overview()
         {
             bool compact = twoColumns;
-            bool ready = Game != null && EnginePresent;
+            bool ready = Game != null && (FullSelected ? FullReady : EnginePresent);
             var header = new Grid();
             header.ColumnDefinitions.Add(new ColumnDefinition());
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -85,7 +86,8 @@ namespace Vint.Launcher
             signal.Margin = new Thickness(-2,0,7,0);
             readiness.Children.Add(signal);
             bool anonymous = Game != null && Game.Name == System.IO.Path.GetFileNameWithoutExtension(Game.Executable);
-            string state = Running ? "RUNNING" : ready ? anonymous ? "LOCAL GAME" : "READY" : Game == null ? "SETUP" : "CHECK INSTALLATION";
+            string state = Running ? "RUNNING" : FullSelected ? FullReady ? "FULL RENDERER" : "FULL RENDERER SETUP"
+                : ready ? anonymous ? "LOCAL GAME" : "READY" : Game == null ? "SETUP" : "CHECK INSTALLATION";
             readiness.Children.Add(LabelText(state, 11.5, ready ? "Accent" : "Muted", FontWeights.Bold));
             info.Children.Add(readiness);
             var name = LabelText(Game == null ? "Connect your game" : anonymous && ready ? Running ? "Game in progress" : "Ready to play" : Game.Name,
@@ -107,7 +109,8 @@ namespace Vint.Launcher
             path.Children.Add(pathText);
             info.Children.Add(path);
             var buttons = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            var play = ButtonFor(Running ? "Running" : Game == null ? "Choose game folder" : "Play game", Play, "Primary", Game == null ? "Folder" : "Play");
+            var play = ButtonFor(Running ? "Running" : Game == null ? "Choose game folder" : FullSelected && !FullReady ? "Review setup" : "Play game", Play, "Primary", Game == null ? "Folder" : "Play");
+            overviewPlay = play;
             play.ToolTip = "Ctrl Enter";
             play.Background = BrushOf("MochaPeach");
             play.Foreground = BrushOf("Paper");
@@ -130,23 +133,13 @@ namespace Vint.Launcher
                 Child = header
             });
 
+            if (FullSelected)
+                Row("Full renderer", FullReady ? "Files checked. The game uses separate saves." : "Check the files and review your settings before playing.",
+                    ButtonFor("Open setup", OpenFullRenderer, "TextButton", "Arrow", true));
             Heading("Quick settings", ButtonFor("Display settings", () => Navigate(Section.Display), "TextButton", "Arrow", true));
-            var quick = new Grid { Margin = new Thickness(-6,3,-6,0) };
-            string[] keys = { "Console", "Resolution", "FrameGen", "Upscaler", "UpscaleQuality", "FrameRate" };
-            int columns = compact ? 2 : 3;
-            for (int i = 0; i < columns; i++) quick.ColumnDefinitions.Add(new ColumnDefinition());
-            for (int i = 0; i < keys.Length/columns; i++) quick.RowDefinitions.Add(new RowDefinition());
-            for (int i = 0; i < keys.Length; i++)
-            {
-                var opt = Option.ByKey[keys[i]];
-                var field = new StackPanel { Margin = new Thickness(6, i >= columns ? 15 : 0, 6,0) };
-                var hint = LabelText(opt.Label, 13.5, "Muted", FontWeights.Medium);
-                hint.Margin = new Thickness(0,0,0,8);
-                field.Children.Add(hint);
-                field.Children.Add(opt.Key == "FrameRate" ? RateEditor(opt) : (FrameworkElement)Choice(opt));
-                AddTo(quick, field, i % columns, i / columns);
-            }
-            ContentStack.Children.Add(quick);
+            Line();
+            foreach (string key in new[] { "Console", "Resolution", "FrameGen", "Upscaler", "UpscaleQuality", "FrameRate" })
+                Setting(Option.ByKey[key]);
             var summary = new DockPanel { Margin = new Thickness(0, 15,0,0) };
             var picture = ButtonFor("Picture settings", () => Navigate(Section.Picture), "TextButton","Arrow",true);
             picture.Margin = new Thickness(10,0,-7,0);
@@ -162,40 +155,18 @@ namespace Vint.Launcher
             ContentStack.Children.Add(summary);
             Line(22);
             Heading("Hardware", ButtonFor("Detect again", Detect, "TextButton", "Refresh"));
-            var system = new Grid { Margin = new Thickness(0,3,0,0) };
-            system.ColumnDefinitions.Add(new ColumnDefinition());
-            system.ColumnDefinitions.Add(new ColumnDefinition());
-            system.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(compact ? 125 : 170) });
-            void Spec(int col, string title, string value, string sub)
+            Line();
+            void Spec(string title, string value, string sub)
             {
-                var stack = new StackPanel { Margin = new Thickness(0,0,col == 2 ? 0 : 20,0) };
-                stack.Children.Add(LabelText(title,13.5,"Muted",FontWeights.Medium));
-                var valueText = LabelText(value,15,"Ink",FontWeights.SemiBold);
-                valueText.ToolTip = value;
-                valueText.Margin = new Thickness(0,7,0,5);
-                stack.Children.Add(valueText);
-                stack.Children.Add(LabelText(sub,13,"Muted"));
-                AddTo(system, stack, col);
+                var reading = LabelText(value, 15, "Ink", FontWeights.SemiBold, true);
+                reading.MaxWidth = compact ? 224 : 345;
+                reading.ToolTip = value;
+                Row(title, sub, reading);
             }
-            Spec(0, "Graphics", Machine.Gpu, Machine.Vram > 0 ? Machine.Vram + " GB VRAM" : "VRAM unavailable");
+            Spec("Graphics", Machine.Gpu, Machine.Vram > 0 ? Machine.Vram + " GB VRAM" : "VRAM unavailable");
             string cpu = System.Text.RegularExpressions.Regex.Replace(Machine.Cpu, @"\s+(\d+-Core )?Processor\s*$", "");
-            Spec(1,"Processor", cpu, Machine.Threads + " threads" + (Machine.Ram > 0 ? "  ·  " + Machine.Ram + " GB RAM" : ""));
-            Spec(2,"Primary display", Machine.Width + " × " + Machine.Height, Machine.Hdr ? "Windows HDR on" : "Windows HDR off");
-            ContentStack.Children.Add(system);
-        }
-
-        Values beforeHybridCore;
-        Button hybridPresetButton;
-
-        void UpdateHybridPreset()
-        {
-            if (hybridPresetButton == null) return;
-            bool applied = Preferences.HybridCore().All(p => Settings[p.Key] == p.Value);
-            if (!applied) beforeHybridCore = null;
-            var label = !applied ? "Apply" : beforeHybridCore == null ? "Applied" : "Undo";
-            hybridPresetButton.Content = label;
-            hybridPresetButton.IsEnabled = !applied || beforeHybridCore != null;
-            AutomationProperties.SetName(hybridPresetButton, label + " 4K core preset");
+            Spec("Processor", cpu, Machine.Threads + " threads" + (Machine.Ram > 0 ? "  ·  " + Machine.Ram + " GB RAM" : ""));
+            Spec("Primary display", Machine.Width + " × " + Machine.Height, Machine.Hdr ? "Windows HDR on" : "Windows HDR off");
         }
 
         Button hustlerAll, runtimeRecommended, runtimeOff;
@@ -217,12 +188,13 @@ namespace Vint.Launcher
                 var options = GroupOptions("Hustler-AMD");
                 string value = options.All(o => Settings[o.Key] == "On") ? "Off" : "On";
                 foreach (var o in options) Settings[o.Key] = value;
+                Settings["FullRenderer"] = "Off";
                 Changed();
                 Draw(true);
             });
             AutomationProperties.SetAutomationId(hustlerAll, "HustlerAll");
             UpdateHustler();
-            Row("All Hustler-AMD experiments", "Toggle just this group. The two stability options change the image. Your 4K core and display settings stay as configured.", hustlerAll);
+            Row("All Hustler-AMD experiments", "Toggle just this group. The two stability options change the image. This selects the normal renderer and keeps your display settings.", hustlerAll);
         }
 
         // The first option under each caption in the Runtime section.
@@ -249,6 +221,7 @@ namespace Vint.Launcher
             void Set(Func<Option,string> value)
             {
                 foreach (var o in GroupOptions("Runtime")) Settings[o.Key] = value(o);
+                Settings["FullRenderer"] = "Off";
                 Changed();
                 Draw(true);
             }
@@ -292,34 +265,6 @@ namespace Vint.Launcher
             ContentStack.Children.Add(links);
         }
 
-        void HybridPreset()
-        {
-            var preset = Preferences.HybridCore();
-            var action = ButtonFor("Apply", () =>
-            {
-                if (beforeHybridCore != null)
-                {
-                    foreach (var p in beforeHybridCore) Settings[p.Key] = p.Value;
-                    beforeHybridCore = null;
-                }
-                else
-                {
-                    beforeHybridCore = new Values();
-                    foreach (var p in preset)
-                    {
-                        beforeHybridCore[p.Key] = Settings[p.Key];
-                        Settings[p.Key] = p.Value;
-                    }
-                }
-                Changed();
-                Draw(true);
-            });
-            AutomationProperties.SetAutomationId(action, "HybridCore");
-            hybridPresetButton = action;
-            UpdateHybridPreset();
-            Row("4K core preset", "Set the renderer options below to the combination tested at 4K on AMD. Display, frame rate and advanced overrides stay as configured.", action);
-        }
-
         void SettingsPage()
         {
             var groups = Option.All.Where(o => o.Page == Current).GroupBy(o => o.Group).ToArray();
@@ -332,12 +277,13 @@ namespace Vint.Launcher
                 Line();
                 if (group.Key == "Runtime") RuntimePreset();
                 if (group.Key == "Hustler-AMD") HustlerPreset();
-                if (group.Key == "Hybrid native renderer") HybridPreset();
                 foreach (var option in group)
                 {
                     if (RuntimeCaptions.TryGetValue(option.Key, out var caption)) Caption(caption);
                     Setting(option);
                 }
+                if (group.Key == "Full renderer" && FullSelected)
+                    Row("Preparation and saves", "Manage converted files and copy saves between renderers.", FullButton("Manage", "Open setup", OpenFullRenderer));
                 if (Current == Section.System && group.Key == "Shaders") ShaderRows();
                 if (Current == Section.System && group.Key == "Diagnostics") DiagnosticRows();
             }
@@ -409,6 +355,7 @@ namespace Vint.Launcher
             };
             AddTo(panel, text,0);
             AddTo(panel, control,1);
+            TrackRow(panel);
             ContentStack.Children.Add(panel);
             Line();
             return muted;
@@ -463,7 +410,7 @@ namespace Vint.Launcher
             bool missing = opt.Key == "RayRegeneration" && !HasDenoiser;
             string help = missing ? "Missing the denoiser DLL in bin\\fsr. Extract the complete VINT release to use this feature." : opt.Help;
             var description = Row(opt.Label, help, control, missing);
-            if (opt.Key == "FrameRate")
+            if (opt.Key == "FrameRate" && Current != Section.Overview)
             {
                 var text = (StackPanel)description.Parent;
                 text.Children.Add(TimingLabel());
@@ -473,9 +420,12 @@ namespace Vint.Launcher
         Action commitRate;
         TextBlock displayTiming, transientTiming;
         TextBlock CurrentTiming => Current == Section.Display ? displayTiming : transientTiming;
+        string TimingText(Values values) => FullSelected ? "Frame generation is unavailable with the full renderer."
+            : new LaunchPlan(Files, values, Machine).Timing();
+
         TextBlock TimingLabel()
         {
-            var timing = LabelText(new LaunchPlan(Files, Settings, Machine).Timing(), 13.5, "Muted", null, true);
+            var timing = LabelText(TimingText(Settings), 13.5, "Muted", null, true);
             timing.Margin = new Thickness(0,4,0,0);
             AutomationProperties.SetAutomationId(timing, "FrameTiming");
             if (Current == Section.Display) displayTiming = timing;
@@ -516,7 +466,7 @@ namespace Vint.Launcher
                 var value = opt.Read(input.Text);
                 if (value != null) Edit(opt, value);
                 ShowRate(Settings[opt.Key], true);
-                if (CurrentTiming != null) CurrentTiming.Text = new LaunchPlan(Files, Settings, Machine).Timing();
+                if (CurrentTiming != null) CurrentTiming.Text = TimingText(Settings);
             }
             slider.ValueChanged += (_, e) =>
             {
@@ -541,7 +491,7 @@ namespace Vint.Launcher
                 }
                 ShowRate(value, false);
                 var preview = new Values(Settings) { [opt.Key] = value };
-                CurrentTiming.Text = new LaunchPlan(Files, preview, Machine).Timing();
+                CurrentTiming.Text = TimingText(preview);
             };
             input.LostFocus += (_, _) => Commit();
             input.KeyDown += (_, e) =>
@@ -588,16 +538,23 @@ namespace Vint.Launcher
         {
             if (Settings[option.Key] == next) return;
             Settings[option.Key] = next;
+            if (option.Key == "FullRenderer")
+            {
+                ClearFullState();
+                Changed();
+                if (FullSelected) OpenFullRenderer();
+                else Draw(true);
+                return;
+            }
             if (option.Key == "FrameRate" || option.Key == "FrameGen")
             {
-                if (CurrentTiming != null) CurrentTiming.Text = new LaunchPlan(Files, Settings, Machine).Timing();
+                if (CurrentTiming != null) CurrentTiming.Text = TimingText(Settings);
             }
             if (Current == Section.Overview) UpdateSummary();
             if (Current == option.Page && Current != Section.Mods)
             {
                 if (Current == Section.Experiments)
                 {
-                    if (option.Group == "Hybrid native renderer") UpdateHybridPreset();
                     if (option.Group == "Runtime") UpdateRuntime();
                     if (option.Group == "Hustler-AMD") UpdateHustler();
                 }
@@ -609,6 +566,15 @@ namespace Vint.Launcher
         TextBlock launchSummary;
         void UpdateSummary()
         {
+            if (FullSelected)
+            {
+                string scaling = Settings["Upscaler"] switch
+                {
+                    "Off" => "Upscaling off", "Game" => "Game renderer", _ => "FSR 4"
+                };
+                launchSummary.Text = "Full renderer  ·  " + scaling + "  ·  Check setup for unsupported settings.";
+                return;
+            }
             var plan = new LaunchPlan(Files, Settings, Machine);
             string up = plan.Upscaler switch
             {

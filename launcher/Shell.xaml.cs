@@ -48,6 +48,7 @@ namespace Vint.Launcher
         {
             InitializeComponent();
             SetupPad();
+            SetupMotion();
             Minimise.Click += (_, _) => SystemCommands.MinimizeWindow(this);
             Maximise.Click += (_, _) =>
             {
@@ -167,8 +168,8 @@ namespace Vint.Launcher
                 {
                     try
                     {
-                        var runtime = new Runtime(store, settings, hardware, true);
-                        title = runtime.Title;
+                        title = settings["FullRenderer"] == "On" ? Launcher.Title.Read(settings["GameDir"])
+                            : new Runtime(store, settings, hardware, true).Title;
                     }
                     catch (Exception e) { error = e.Message; }
                 }
@@ -179,6 +180,7 @@ namespace Vint.Launcher
                     denoiser: File.Exists(Path.Combine(store.Bin, @"fsr\amd_fidelityfx_denoiser_dx12.dll")));
             });
             rootFolder = store.Root;
+            ClearFullState();
             Files = store; Settings = settings; lastSync = new Values(settings); Machine = hardware; Game = state.title;
             foreach (var page in pages.Values) PageHost.Children.Remove(page.Panel);
             pages.Clear();
@@ -202,7 +204,7 @@ namespace Vint.Launcher
 
         async void RefreshGame()
         {
-            if (refreshing || Game == null || Settings == null) return;
+            if (refreshing || FullSelected || Game == null || Settings == null) return;
             refreshing = true;
             try
             {
@@ -227,13 +229,15 @@ namespace Vint.Launcher
         {
             if (width < 1 || height < 1) return;
             bool narrow = width < 930;
-            double rail = narrow ? 75 : 213;
+            double rail = narrow ? 150 : 426;
             double pad = width < 840 ? 23 : width < 1030 ? 30 : 38;
             bool two = width - rail - 2 * pad < 737;
             bool shortMenu = height < 740;
             bool large = width >= 1260 && height >= 835;
             bool changed = mini != narrow || twoColumns != two || shortRail != shortMenu || wide != large;
             mini = narrow; twoColumns = two; shortRail = shortMenu; wide = large;
+            // Keep consent actions visible even for long paths or many unsupported settings.
+            DescriptionScroll.MaxHeight = Math.Max(126, height - 240);
             RailWidth.Width = new GridLength(rail);
             Head.Margin = new Thickness(pad, 2, pad, shortMenu ? 10 : 21);
             Head.MaxWidth = 1360;
@@ -243,8 +247,8 @@ namespace Vint.Launcher
             Shortcut.Visibility = Shown(!narrow && !Search.IsKeyboardFocusWithin && Search.Text.Length == 0);
             PageHost.Margin = new Thickness(pad, 0, pad, 23);
             if (!changed && tabs[Section.Overview].Content != null) return;
-            Brand.Margin = new Thickness(0, shortMenu ? 16 : 26, 0, shortMenu ? 16 : 25);
-            BrandScale.Width = mini ? 56 : shortMenu ? 120 : 155;
+            Brand.Margin = new Thickness(mini ? 24 : 29, shortMenu ? 16 : 26, 0, shortMenu ? 16 : 25);
+            BrandScale.Width = mini ? 92 : shortMenu ? 120 : 155;
             BrandSubtitle.FontSize = mini ? 11 : shortMenu ? 15 : 17;
             Build.Visibility = Shown(!mini && !shortRail);
             Nav.Margin = mini ? new Thickness(12, 0, 12, 0) : new Thickness(15, 0, 15, 0);
@@ -261,12 +265,13 @@ namespace Vint.Launcher
             foreach (var pair in tabs)
             {
                 var button = pair.Value;
-                button.HorizontalContentAlignment = mini ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-                button.Padding = mini ? new Thickness(0) : new Thickness(14,0,14,0);
-                button.Content = mini ? (object)Art.Icon(pair.Key.ToString(), 21)
+                button.HorizontalContentAlignment = HorizontalAlignment.Left;
+                button.Padding = mini ? new Thickness(9,0,4,0) : new Thickness(14,0,14,0);
+                button.Content = mini ? (object)WithIcon(pair.Key.ToString(), Label(pair.Key), 15, 6)
                     : WithIcon(pair.Key.ToString(), Label(pair.Key), 20, 13);
                 button.ToolTip = mini ? Label(pair.Key) : null;
-                button.Height = shortMenu ? 36 : 40;
+                button.FontSize = mini ? 12 : 15;
+                button.Height = shortMenu ? 33 : 40;
                 button.Margin = new Thickness(0);
             }
             if (Settings != null) { commitRate?.Invoke(); Draw(true); }
@@ -274,9 +279,10 @@ namespace Vint.Launcher
 
         static string Label(Section page) => page == Section.World ? "World detail" : page == Section.Search ? "Search results" : page.ToString();
 
-        internal void Navigate(Section section)
+        internal void Navigate(Section section, bool fullSetup = false)
         {
-            if (Busy || Settings == null) return;
+            if (Busy || FullWorking || Settings == null) return;
+            fullDetails = fullSetup;
             commitRate?.Invoke();
             if (section != Section.Search && Search.Text.Length > 0)
             {
@@ -292,13 +298,14 @@ namespace Vint.Launcher
         void Draw(bool retainScroll = false)
         {
             if (Settings == null) return;
+            StopScroll();
             var offset = retainScroll ? Scroll.VerticalOffset : 0;
-            PageTitle.Text = Label(Current);
+            PageTitle.Text = FullPage ? "Full renderer" : Label(Current);
             foreach (var pair in tabs)
                 pair.Value.Tag = pair.Key == Current ? "Active" : null;
             UpdatePlay();
             ContentStack.Visibility = Visibility.Collapsed;
-            if (Current >= Section.Display && Current <= Section.Experiments && Current != Section.Mods)
+            if (Current >= Section.Display && Current <= Section.Experiments && Current != Section.Mods && !FullPage)
             {
                 // Keep visited setting pages connected but collapsed. Reusing a
                 // warm WPF template tree avoids layout and font work on every
@@ -324,6 +331,7 @@ namespace Vint.Launcher
             }
             switch (Current)
             {
+                case Section.Experiments when FullPage: FullRendererPage(); break;
                 case Section.Overview: Overview(); break;
                 case Section.Mods: ModsPage(); break;
                 case Section.Profiles: Profiles(); break;
@@ -334,7 +342,7 @@ namespace Vint.Launcher
             Scroll.ScrollToVerticalOffset(offset);
         }
 
-        string PageStamp() => twoColumns + "|" + HasDenoiser + "|" + (Current == Section.Display ? Settings["Extra"] : "") + "|" +
+        string PageStamp() => twoColumns + "|" + FullSelected + "|" + HasDenoiser + "|" + (Current == Section.Display ? Settings["Extra"] : "") + "|" +
             (Current == Section.System ? Settings["CacheDir"] : "") + "|" +
             string.Join("|", Option.All.Where(x => x.Page == Current).Select(x => Settings[x.Key]));
 
@@ -344,9 +352,12 @@ namespace Vint.Launcher
             {
                 if (e.IsRepeat && (e.Key == Key.Enter || e.Key == Key.Space)) e.Handled = true;
                 if (e.Key == Key.Escape) { EndDialog(false); e.Handled = true; }
+                if (e.Key == Key.PageDown) { DescriptionScroll.PageDown(); e.Handled = true; }
+                if (e.Key == Key.PageUp) { DescriptionScroll.PageUp(); e.Handled = true; }
                 return;
             }
-            if (Busy || Settings == null) return;
+            if (Busy || FullWorking || Settings == null) return;
+            if (e.Key == Key.Escape && FullPage) { Navigate(Section.Experiments); e.Handled = true; return; }
             if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control)
             {
                 Search.Focus(); Search.SelectAll(); e.Handled = true;
@@ -416,6 +427,14 @@ namespace Vint.Launcher
         {
             commitRate?.Invoke();
             if (closeWhenClean) return;
+            if (FullWorking)
+            {
+                e.Cancel = true;
+                closeAfterFull = true;
+                if (answer != null) EndDialog(false);
+                StopFullRenderer();
+                return;
+            }
             if (closing || answer != null || Busy && !firstLoad)
             {
                 e.Cancel = true;
@@ -440,16 +459,19 @@ namespace Vint.Launcher
         {
             Busy = value;
             bool ready = !value && Settings != null;
-            SearchPanel.IsEnabled = PageHost.IsEnabled = Nav.IsEnabled = ready;
+            SearchPanel.IsEnabled = Nav.IsEnabled = ready && !FullWorking;
+            PageHost.IsEnabled = ready;
             Retry.IsEnabled = !value;
             UpdatePlay();
         }
 
         void UpdatePlay()
         {
-            string caption = Running ? "Running" : Game == null ? "Choose folder" : "Play game";
+            string caption = FullWorking ? "Preparing" : Running ? "Running" : Game == null ? "Choose folder"
+                : FullSelected && !FullReady ? "Review setup" : "Play game";
             string icon = Game == null ? "Folder" : "Play";
-            RailPlay.Content = mini ? (object)Art.Icon(icon, 19) : WithIcon(icon, caption, 16, 8);
+            RailPlay.Content = WithIcon(icon, caption, mini ? 14 : 16, mini ? 5 : 8);
+            RailPlay.FontSize = mini ? 12 : 16;
             RailPlay.Visibility = Shown(Current != Section.Overview);
             RailPlay.ToolTip = caption + "  ·  Ctrl Enter";
             AutomationProperties.SetName(RailPlay, caption);
@@ -490,6 +512,8 @@ namespace Vint.Launcher
             lastFocus = Keyboard.FocusedElement;
             Question.Text = title;
             Description.Text = detail;
+            DescriptionScroll.Visibility = Shown(!string.IsNullOrEmpty(detail));
+            DescriptionScroll.ScrollToTop();
             Accept.Content = accept;
             skipped = false;
             Skip.Content = skip;
@@ -523,6 +547,7 @@ namespace Vint.Launcher
         {
             dialogClosing = false;
             editor = null;
+            editorChoice = editorErase = null;
             dialogFocus = null;
             Dialog.IsHitTestVisible = true;
             Accept.IsEnabled = true;

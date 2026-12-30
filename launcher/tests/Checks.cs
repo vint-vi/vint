@@ -356,7 +356,7 @@ namespace Vint.Launcher.Tests
             void VerifyNativeOption(string key, string variable, string value = "On", string code = "1")
             {
                 var option = Option.ByKey[key];
-                Assert(option.Page == Section.Experiments && option.Group == (key.StartsWith("Tree", StringComparison.Ordinal) ? "Foliage" : key.StartsWith("Hustler", StringComparison.Ordinal) ? "Hustler-AMD" : "Hybrid native renderer")
+                Assert(option.Page == Section.Experiments && option.Group == (key.StartsWith("Tree", StringComparison.Ordinal) ? "Foliage" : "Hustler-AMD")
                     && defaults[key] == "Off" && !nativeWalk.Env.ContainsKey(variable), key + " stays off with Native AA.");
                 var enabled = new Values(quality) { [key] = value };
                 var restored = new Values(quality);
@@ -367,97 +367,11 @@ namespace Vint.Launcher.Tests
                     && plan.Game.Serialize() == nativeWalk.Game.Serialize() && plan.Arguments == nativeWalk.Arguments,
                     key + " changes only its own runner switch after profile reload.");
             }
-            var wider = new Values(quality) { ["NativeWide"] = "On" };
-            var widerRestored = new Values(quality);
-            Slot.From(wider, true).Apply(widerRestored, true);
-            var widePlan = new LaunchPlan(store, widerRestored, hw);
-            var wideEnv = new Values(nativeWalk.Env) {
-                ["VINT_RT_RECORD_BATCH"] = "1", ["VINT_RECORDER_SIBLINGS"] = "2",
-                ["VINT_TABLE_RECORDS"] = "1", ["VINT_ROOT_SPANS"] = "1",
-                ["VINT_SHADER_TUNE"] = Preferences.WideLightingSelection
-            };
-            var core = new Values(quality) { ["NativeOwner"] = "On", ["NativeMarch"] = "Scalar loads" };
-            foreach (var p in Preferences.HybridCore()) core[p.Key] = p.Value;
-            var corePlan = new LaunchPlan(store, core, hw);
-            var coreEnv = new Values(wideEnv) {
-                ["VINT_NATIVE_GATHER"] = "5", ["VINT_NATIVE_BLUR"] = "3",
-                ["VINT_NATIVE_MARCH"] = "6", ["VINT_NATIVE_MESH_ALLOCATION"] = "4",
-                ["VINT_NATIVE_LIGHT_ROWS"] = "1", ["VINT_PIECES_SHARED_GRAPHICS"] = "1"
-            };
-            foreach (var key in new[] { "PLACEMENT", "CONSTANTS", "TEMPORAL", "MASKS", "LUMINANCE",
-                                        "TILED", "DISOCCLUSION", "RADIANCE", "COMPACT", "RECONSTRUCTION", "RESOLVED" })
-                coreEnv["VINT_NATIVE_" + key] = "1";
-            Assert(ChildProcess.EnvironmentBlock(coreEnv) == ChildProcess.EnvironmentBlock(corePlan.Env)
-                && corePlan.Game.Serialize() == nativeWalk.Game.Serialize() && corePlan.Arguments == nativeWalk.Arguments,
-                "4K core replaces only the visible hybrid settings with the measured selection.");
-            core["Extra"] += ";VINT_NATIVE_TEMPORAL=0";
-            Assert(new LaunchPlan(store, core, hw).Env["VINT_NATIVE_TEMPORAL"] == "0", "Core permits advanced overrides.");
-            var selections = Preferences.WideLightingSelection.Split(',');
-            Assert(defaults["NativeWide"] == "Off" && !nativeWalk.Env.ContainsKey("VINT_SHADER_TUNE")
-                && selections.Length == 16 && selections.Select(t => t.Split('=')[0]).Distinct().Count() == 16
-                && selections.Contains("39f0e9aeb156a61c=2443182080") && selections.Contains("34fb51b8a0312e82=1117782016")
-                && selections.Contains("f0c91b4d2578f5bf=1117782016")
-                && ChildProcess.EnvironmentBlock(widePlan.Env) == ChildProcess.EnvironmentBlock(wideEnv)
-                && widePlan.Game.Serialize() == nativeWalk.Game.Serialize() && widePlan.Arguments == nativeWalk.Arguments,
-                "The extended lighting experiment changes just the five measured switches after reload.");
-            wider["Extra"] += ";VINT_SHADER_TUNE=39f0e9aeb156a61c=1048576;VINT_TABLE_RECORDS=0";
-            var customWide = new LaunchPlan(store, wider, hw);
-            Assert(customWide.Env["VINT_SHADER_TUNE"] == "39f0e9aeb156a61c=1048576" && customWide.Env["VINT_TABLE_RECORDS"] == "0"
-                && customWide.Env["VINT_RECORDER_SIBLINGS"] == "2", "Explicit shader and recording switches take precedence.");
-            VerifyNativeOption("NativeBind", "VINT_NATIVE_BIND");
-            VerifyNativeOption("NativeDepthTiles", "VINT_NATIVE_DEPTH_TILES");
-            VerifyNativeOption("NativeLighting", "VINT_NATIVE_LIGHTING");
-            VerifyNativeOption("NativeGather", "VINT_NATIVE_GATHER");
-            VerifyNativeOption("NativeGather", "VINT_NATIVE_GATHER", "Shader only", "2");
-            VerifyNativeOption("NativeGather", "VINT_NATIVE_GATHER", "Batch only", "3");
-            VerifyNativeOption("NativeGather", "VINT_NATIVE_GATHER", "Handwritten", "5");
-            VerifyNativeOption("NativeGather", "VINT_NATIVE_GATHER", "Prefetch", "6");
-            VerifyNativeOption("NativeTemporal", "VINT_NATIVE_TEMPORAL");
-            VerifyNativeOption("NativeMasks", "VINT_NATIVE_MASKS");
-            VerifyNativeOption("NativeMarch", "VINT_NATIVE_MARCH");
-            VerifyNativeOption("NativeMarch", "VINT_NATIVE_MARCH", "Scalar loads", "2");
-            VerifyNativeOption("NativeMarch", "VINT_NATIVE_MARCH", "Guarded rows", "3");
-            VerifyNativeOption("NativeMarch", "VINT_NATIVE_MARCH", "Grouped constants", "4");
-            VerifyNativeOption("NativeMarch", "VINT_NATIVE_MARCH", "Shared depth", "5");
-            VerifyNativeOption("NativeMarch", "VINT_NATIVE_MARCH", "Shared depth + slices", "6");
-            VerifyNativeOption("NativeDisocclusion", "VINT_NATIVE_DISOCCLUSION");
-            VerifyNativeOption("NativeMeshRows", "VINT_NATIVE_MESH_ROWS");
-            VerifyNativeOption("NativeMeshAllocation", "VINT_NATIVE_MESH_ALLOCATION");
-            VerifyNativeOption("NativeMeshAllocation", "VINT_NATIVE_MESH_ALLOCATION", "Early exports", "2");
-            VerifyNativeOption("NativeMeshAllocation", "VINT_NATIVE_MESH_ALLOCATION", "More shaders", "3");
-            VerifyNativeOption("NativeMeshAllocation", "VINT_NATIVE_MESH_ALLOCATION", "Merged indices", "4");
-            VerifyNativeOption("NativeMeshAllocation", "VINT_NATIVE_MESH_ALLOCATION", "Grouped counts", "5");
-            VerifyNativeOption("NativeLuminance", "VINT_NATIVE_LUMINANCE");
-            VerifyNativeOption("NativeBlur", "VINT_NATIVE_BLUR");
-            VerifyNativeOption("NativeBlur", "VINT_NATIVE_BLUR", "Wave rounding", "3");
-            VerifyNativeOption("NativeRadiance", "VINT_NATIVE_RADIANCE");
-            VerifyNativeOption("NativeReconstruction", "VINT_NATIVE_RECONSTRUCTION");
-            VerifyNativeOption("NativeShadows", "VINT_NATIVE_SHADOWS");
-            VerifyNativeOption("NativeTiled", "VINT_NATIVE_TILED");
-            VerifyNativeOption("NativePlacement", "VINT_NATIVE_PLACEMENT");
-            var retired = Preferences.Load("NativeLightRecords=On\nNativeBentAO=On");
-            Assert(retired["NativeLightRecords"] == "Off"
-                && !new LaunchPlan(store, retired, card16).Env.Keys.Any(k => k is "VINT_NATIVE_LIGHT_ROWS" or "VINT_NATIVE_BENT_AO"),
-                "Retired shader passes stay off in saved settings.");
-            VerifyNativeOption("NativeLightRecords", "VINT_NATIVE_LIGHT_ROWS", "Grouped reads", "1");
-            VerifyNativeOption("NativeLightRecords", "VINT_NATIVE_LIGHT_ROWS", "Include planes", "3");
-            VerifyNativeOption("NativeResolved", "VINT_NATIVE_RESOLVED");
-            VerifyNativeOption("NativeResolved", "VINT_NATIVE_RESOLVED", "Constant offsets", "3");
-            VerifyNativeOption("NativeResolved", "VINT_NATIVE_RESOLVED", "Constant buffer", "5");
-            VerifyNativeOption("NativeResolved", "VINT_NATIVE_RESOLVED", "Direct reads", "7");
-            VerifyNativeOption("NativeCompact", "VINT_NATIVE_COMPACT");
-            VerifyNativeOption("NativeConstants", "VINT_NATIVE_CONSTANTS");
-            VerifyNativeOption("NativeDeferred", "VINT_NATIVE_DEFERRED");
-            VerifyNativeOption("NativeMeshConstants", "VINT_NATIVE_MESH_CONSTANTS");
-            VerifyNativeOption("NativeMeshConstants", "VINT_NATIVE_MESH_CONSTANTS", "Retain pipeline", "2");
-            VerifyNativeOption("NativePanelSource", "VINT_NATIVE_PANEL_SOURCE");
-            VerifyNativeOption("NativeZeroTests", "VINT_NATIVE_ZERO_TESTS");
-            VerifyNativeOption("NativeZeroTests", "VINT_NATIVE_ZERO_TESTS", "Chains", "2");
-            VerifyNativeOption("NativePlanePair", "VINT_NATIVE_PLANE_PAIR");
-            VerifyNativeOption("NativeTileOrder", "VINT_NATIVE_TILE_ORDER");
-            VerifyNativeOption("NativeRayClasses", "VINT_NATIVE_RAY_CLASSES");
-            VerifyNativeOption("NativePanelUpload", "VINT_NATIVE_PANEL_UPLOAD");
-            VerifyNativeOption("NativeRayRoutes", "VINT_NATIVE_RAY_ROUTES");
+            var oldRenderer = Preferences.Load("NativeGather=On\nNativeOwner=On\nExtra=VINT_NATIVE_GATHER=5;VINT_PIECES_SHARED_GRAPHICS=1;VINT_NATIVE_MOUSE=1");
+            var migrated = new LaunchPlan(store, oldRenderer, hw);
+            Assert(!oldRenderer.ContainsKey("NativeGather") && oldRenderer["FullRenderer"] == "Off"
+                && !migrated.Env.ContainsKey("VINT_NATIVE_GATHER") && !migrated.Env.ContainsKey("VINT_PIECES_SHARED_GRAPHICS")
+                && migrated.Env["VINT_NATIVE_MOUSE"] == "1", "Retire hybrid switches without changing native mouse input.");
             VerifyNativeOption("TreeEdges", "VINT_TREE_EDGES");
             VerifyNativeOption("TreeHold", "VINT_TREE_HOLD");
             VerifyNativeOption("HustlerProfiles", "VINT_HUSTLER_PROFILES");
@@ -466,36 +380,6 @@ namespace Vint.Launcher.Tests
             VerifyNativeOption("HustlerCounters", "VINT_HUSTLER_COUNTERS");
             VerifyNativeOption("HustlerGI", "VINT_HUSTLER_GI");
             VerifyNativeOption("HustlerReflections", "VINT_HUSTLER_REFLECTIONS");
-            VerifyNativeOption("NativeProducts", "VINT_NATIVE_PRODUCTS");
-            VerifyNativeOption("NativeSharedGeometry", "VINT_PIECES_SHARED_GRAPHICS");
-            VerifyNativeOption("NativeOwner", "VINT_NATIVE_OWNER");
-            VerifyNativeOption("NativeAudit", "VINT_NATIVE_AUDIT");
-            var combined = new Values(defaults)
-            {
-                ["NativeBind"] = "On", ["NativeDepthTiles"] = "On", ["NativeLighting"] = "On",
-                ["NativeTemporal"] = "On", ["NativeMasks"] = "On",
-                ["NativeCompact"] = "On", ["NativeBlur"] = "On", ["NativeRadiance"] = "On",
-                ["NativeLightRecords"] = "Grouped reads", ["NativeResolved"] = "On",
-                ["NativeReconstruction"] = "On", ["NativeDisocclusion"] = "On", ["NativeMeshRows"] = "On", ["NativeMeshAllocation"] = "On",
-                ["NativeMarch"] = "On", ["NativeLuminance"] = "On", ["NativeShadows"] = "On", ["NativeTiled"] = "On",
-                ["NativeGather"] = "On", ["NativeAudit"] = "On", ["Extra"] = trial
-            };
-            var combinedEnv = new Values(lighting)
-            {
-                ["VINT_NATIVE_BIND"] = "1", ["VINT_NATIVE_DEPTH_TILES"] = "1", ["VINT_NATIVE_LIGHTING"] = "1",
-                ["VINT_NATIVE_TEMPORAL"] = "1", ["VINT_NATIVE_MASKS"] = "1",
-                ["VINT_NATIVE_COMPACT"] = "1", ["VINT_NATIVE_BLUR"] = "1", ["VINT_NATIVE_RADIANCE"] = "1",
-                ["VINT_NATIVE_LIGHT_ROWS"] = "1", ["VINT_NATIVE_RESOLVED"] = "1",
-                ["VINT_NATIVE_RECONSTRUCTION"] = "1", ["VINT_NATIVE_DISOCCLUSION"] = "1", ["VINT_NATIVE_MESH_ROWS"] = "1", ["VINT_NATIVE_MESH_ALLOCATION"] = "1",
-                ["VINT_NATIVE_MARCH"] = "1", ["VINT_NATIVE_LUMINANCE"] = "1", ["VINT_NATIVE_SHADOWS"] = "1", ["VINT_NATIVE_TILED"] = "1",
-                ["VINT_NATIVE_GATHER"] = "1", ["VINT_NATIVE_AUDIT"] = "1"
-            };
-            Assert(ChildProcess.EnvironmentBlock(new LaunchPlan(store, combined, hw).Env) == ChildProcess.EnvironmentBlock(combinedEnv),
-                "Native passes can run together and preserve explicit shader tuning.");
-            combined["Extra"] += ";VINT_NATIVE_LIGHTING=0;VINT_NATIVE_GATHER=0";
-            combinedEnv["VINT_NATIVE_LIGHTING"] = combinedEnv["VINT_NATIVE_GATHER"] = "0";
-            Assert(ChildProcess.EnvironmentBlock(new LaunchPlan(store, combined, hw).Env) == ChildProcess.EnvironmentBlock(combinedEnv),
-                "Advanced switches can turn off both specialisations independently of binding and diagnostics.");
             var preset = Option.ByKey["UpscaleQuality"];
             var smooth = new LaunchPlan(store, defaults, hw);
             Assert(defaults["Compile"] == "Smooth" && smooth.Env["VINT_PIPELINE_SMOOTH"] == "1"

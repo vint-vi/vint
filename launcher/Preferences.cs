@@ -80,27 +80,6 @@ namespace Vint.Launcher
 
     internal static class Preferences
     {
-        // Apply the measured combination to the visible controls. Every
-        // choice stays individually editable and Extra still takes precedence.
-        internal static Values HybridCore()
-        {
-            var defaults = Defaults();
-            var result = new Values();
-            foreach (var opt in Option.All.Where(o => o.Page == Section.Experiments && o.Group == "Hybrid native renderer"))
-                result[opt.Key] = defaults[opt.Key];
-            result["NativeGather"] = "Handwritten";
-            result["NativeBlur"] = "Wave rounding";
-            result["NativeMeshAllocation"] = "Merged indices";
-            result["NativeMarch"] = "Shared depth + slices";
-            result["NativeLightRecords"] = "Grouped reads";
-            foreach (var key in new[] {
-                "NativePlacement", "NativeConstants", "NativeWide", "NativeTemporal", "NativeMasks",
-                "NativeLuminance", "NativeTiled", "NativeRadiance", "NativeCompact",
-                "NativeReconstruction", "NativeResolved", "NativeDisocclusion", "NativeSharedGeometry"
-            }) result[key] = "On";
-            return result;
-        }
-
         internal static Values Defaults()
         {
             var result = new Values
@@ -114,7 +93,7 @@ namespace Vint.Launcher
                 ["DsStrength"] = "Strong", ["DsHaptics"] = "Auto", ["DsTouchpad"] = "Off", ["FirstPerson"] = "Off", ["Hdr"] = "Auto",
                 ["HdrMapper"] = "Game", ["HdrPeak"] = "Auto", ["HdrGame"] = "203", ["HdrUi"] = "203",
                 ["FsrVersion"] = "Auto", ["CrashData"] = "Off", ["Extra"] = "", ["Shortcut"] = "",
-                ["CacheDir"] = "", ["SmoothOnce"] = "6", ["Theme"] = "Purple", ["Language"] = "English",
+                ["CacheDir"] = "", ["FullRendererFolder"] = "", ["SmoothOnce"] = "6", ["Theme"] = "Purple", ["Language"] = "English",
                 ["UiScale"] = "Auto", ["CrashSeen"] = "", ["StreamBudget"] = "Auto", ["Vignette"] = "Off",
                 ["RayRegeneration"] = "Off", ["RayScope"] = "Auto", ["RayRaw"] = "Off",
                 ["RayResolution"] = "Half", ["RayRough"] = "Off", ["FsrMasks"] = "Off",
@@ -160,24 +139,14 @@ namespace Vint.Launcher
 
         internal static string CleanExtra(string text) => string.Join(";", (text ?? "").Split(';')
             .Select(x => x.Trim()).Where(x => x.Length > 0 &&
-            !Regex.IsMatch(x, @"^VINT_INPUT_SCRIPT\s*=", RegexOptions.IgnoreCase)));
+            !Regex.IsMatch(x, @"^VINT_(INPUT_SCRIPT|NATIVE_(?!(MOUSE|OUTPUT|SIZE)\s*=)\w+|PIECES_SHARED_GRAPHICS)\s*=", RegexOptions.IgnoreCase)));
 
-        // Keep the eight-shader advanced switch preset and its legacy
-        // removal rules independent of the explicit 16-shader experiment.
         internal const string LightingSelection =
             "39f0e9aeb156a61c=295698432," + LightingTail;
         const string LightingTail =
             "87df99711607dd60=67108864,5cf00dc39042edaf=101187584," +
             "915ed81ea580a276=67108864,34fb51b8a0312e82=33554432,f0c91b4d2578f5bf=33554432," +
             "5a51983c7d66607b=33554432,9938c251a313fe28=33554432";
-
-        internal const string WideLightingSelection =
-            "39f0e9aeb156a61c=2443182080,87df99711607dd60=67108864,5cf00dc39042edaf=1185415168," +
-            "915ed81ea580a276=67108864,34fb51b8a0312e82=1117782016,f0c91b4d2578f5bf=1117782016," +
-            "5a51983c7d66607b=33554432,9938c251a313fe28=33554432,48e74d16cbfa45e3=1084227584," +
-            "21e71a8255a23fba=1084227584,e3bcc5316b65b7b0=1084227584,2dc364df5d3278b8=1084227584," +
-            "8cb27ccf2d50c606=1084227584,117143a278e9a631=1084227584,940c2635dc1312f4=1084227584," +
-            "0a5ecfee6b79e13b=1084227584";
 
         internal static string[] LightingSwitches(string selection) => new[] {
             "VINT_RT_RECORD_BATCH=1", "VINT_RECORDER_SIBLINGS=2", "VINT_TABLE_RECORDS=1", "VINT_ROOT_SPANS=1",
@@ -219,6 +188,7 @@ namespace Vint.Launcher
             var result = Defaults();
             foreach (var entry in source)
             {
+                if (entry.Key.StartsWith("Native", StringComparison.OrdinalIgnoreCase)) continue;
                 string value = entry.Value;
                 if (Option.ByKey.TryGetValue(entry.Key, out var opt))
                 {
@@ -243,7 +213,7 @@ namespace Vint.Launcher
         internal static Values Export(Values source)
         {
             var result = new Values();
-            foreach (var opt in Option.All.Where(x => x.Key != "MenuGuide")) result[opt.Key] = source[opt.Key];
+            foreach (var opt in Option.All.Where(x => x.Key != "MenuGuide" && x.Key != "FullRenderer")) result[opt.Key] = source[opt.Key];
             return result;
         }
 
@@ -258,7 +228,7 @@ namespace Vint.Launcher
                 int separator = line.IndexOf('=');
                 if (separator > 0) source[line.Substring(0, separator).Trim()] = line.Substring(separator + 1).Trim();
                 if (separator > 0 && Option.ByKey.TryGetValue(line.Substring(0, separator).Trim(), out var opt)
-                    && opt.Key != "MenuGuide" && opt.Read(line.Substring(separator + 1)) is string value)
+                    && opt.Key != "MenuGuide" && opt.Key != "FullRenderer" && opt.Read(line.Substring(separator + 1)) is string value)
                     result[opt.Key] = value;
             }
             foreach (var entry in UpgradeRuntime(source)) result[entry.Key] = entry.Value;
@@ -281,6 +251,7 @@ namespace Vint.Launcher
 
         internal static void IndoorQuality(Values s)
         {
+            s["FullRenderer"] = "Off";
             s["Resolution"] = "1440p";
             s["Upscaler"] = "FSR";
             s["FsrVersion"] = "4.1 (FSR 4)";
@@ -295,7 +266,7 @@ namespace Vint.Launcher
         internal static void Recommend(Values s, Hardware hw)
         {
             var defaults = Defaults();
-            foreach (var key in new[] { "FrameGen", "FgScheduler", "AntiLag", "Compile", "CrashFix", "CrashData", "Window",
+            foreach (var key in new[] { "FullRenderer", "FrameGen", "FgScheduler", "AntiLag", "Compile", "CrashFix", "CrashData", "Window",
                 "Console", "Resolution", "Upscaler", "UpscaleQuality", "FrameRate", "FsrVersion", "StreamBudget" })
                 s[key] = defaults[key];
             foreach (var opt in Option.All.Where(o => o.Group == "Runtime")) s[opt.Key] = defaults[opt.Key];
@@ -336,6 +307,7 @@ namespace Vint.Launcher
             if (changes.Count == 0) throw new InvalidDataException("This profile contains no matching VINT settings.");
             if (new[] { "Auto", "RX 9000", "RX 7000", "RX 6000", "Other" }.Contains(Profile)) changes["Profile"] = Profile;
             if (local) changes["Extra"] = Preferences.CleanExtra(Extra);
+            changes["FullRenderer"] = "Off";
             changes.Serialize(); // validate before applying any key
             foreach (var change in changes) target[change.Key] = change.Value;
         }

@@ -130,7 +130,7 @@ namespace Vint.Launcher
             var defaults = Preferences.Defaults();
             foreach (var opt in Option.All.Where(x => page.HasValue ? x.Page == page.Value : x.Portable))
                 Settings[opt.Key] = defaults[opt.Key];
-            if (!page.HasValue) { Settings["Extra"] = ""; Settings["Profile"] = defaults["Profile"]; }
+            if (!page.HasValue) { Settings["FullRenderer"] = "Off"; Settings["Extra"] = ""; Settings["Profile"] = defaults["Profile"]; }
             Changed(); Draw(true);
             Notify("Restored defaults.");
         }
@@ -174,6 +174,7 @@ namespace Vint.Launcher
                 if (changes.Count == 0) throw new InvalidDataException("No matching settings in this file.");
                 if (!await Ask("Import " + changes.Count + " settings?", "Replace matching choices from this file. Game and cache folders, crash preferences and advanced switches stay unchanged.", "Import")) return;
                 foreach (var change in changes) Settings[change.Key] = change.Value;
+                Settings["FullRenderer"] = "Off";
                 Changed(); Draw(true); Notify("Imported " + changes.Count + " settings.");
             }
             catch (Exception e) { Notify(e.Message, true); }
@@ -212,6 +213,11 @@ namespace Vint.Launcher
 
         void ShaderRows()
         {
+            if (FullSelected)
+            {
+                Row("Full renderer", "Check the separate cache and prepare files in Experiments.", ButtonFor("Open setup", OpenFullRenderer));
+                return;
+            }
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
             var useDefault = ButtonFor("Auto", () => SetCache(""), "TextButton");
             useDefault.IsEnabled = Settings["CacheDir"].Length > 0;

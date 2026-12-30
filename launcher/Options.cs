@@ -19,7 +19,7 @@ namespace Vint.Launcher
         internal readonly string[] Switches;
         internal bool IsToggle => Values.Length == 2 && Values.Contains("Off") && Values.Contains("On");
         internal bool IsSlider => Key == "FrameRate" || Key == "D_upscaler_sharpening" || Key == "D_exposure";
-        internal bool Portable => Key != "MenuGuide" && Key != "Theme";
+        internal bool Portable => Key != "MenuGuide" && Key != "Theme" && Key != "FullRenderer";
 
         private Option(Section page, string group, string key, string label, string help, string choices, string switches)
         {
@@ -60,13 +60,6 @@ namespace Vint.Launcher
 
         internal string Caption(string value)
         {
-            if (Key == "NativeBlur" && value == "On") return "Native";
-            if (Key == "NativeMeshAllocation" && value == "On") return "Early allocation";
-            if (Key == "NativeResolved" && value == "On") return "View indices";
-            if (Key == "NativeMeshConstants" && value == "On") return "Restore after draw";
-            if (Key == "NativeZeroTests" && value == "On") return "Pairs";
-            if (Key == "NativeMarch" && value == "On") return "Reuse inputs";
-            if (Key == "NativeGather" && value == "On") return "Shader and batch";
             if (Key == "Prompts" && value == "PlayStation") return "PS5 (PlayStation)";
             if (value == "Profile") return "Auto";
             if (Key == "FrameRate" && int.TryParse(value, out _)) return value + " FPS";
@@ -194,7 +187,7 @@ namespace Vint.Launcher
             Add("DsTouchpad", "DualSense touchpad", "Map enables one-finger pan and two-finger pinch zoom. On adds D-pad swipes outside the map. Split adds right-side clicks for Options.", "Off|Map|On|Split");
             group = "In-game panels";
             Add("Overlay", "Performance overlay", "On shows the compact panel. Expanded opens the full panel. Cycle with F9 or View + Y.", "Off|On|Expanded");
-            Add("OverlayOpacity", "Background opacity", "F9, F10 and status panels. Text stays sharp. FPS-only stays clear.", "100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|0%");
+            Add("OverlayOpacity", "Background opacity", "F9, F10 and status panels. Text stays sharp.", "100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|0%");
             Add("OverlayBlur", "Background blur", "Soften the game behind translucent panels. Choose less than 100% opacity to see the effect.");
             Add("Theme", "Overlay colour", "Select the colour palette for in-game notices.", "Purple|Slate|Midnight|Santos|Gold|Red|Synth");
             group = "Starting the game";
@@ -222,6 +215,9 @@ namespace Vint.Launcher
             Add("CrashData", "GPU crash details", "Collect D3D12 device removal data locally.");
             Add("DebugMode", "Debug logging", "Collect extra timing and stack data. This can slow down play.");
             page = Section.Experiments;
+            group = "Full renderer";
+            Add("FullRenderer", "Use the full renderer", "Based on EngineHook. Opens setup for a separate cache and saves. Preparation needs about 190 GiB. Keep the original game installed.");
+
             group = "Runtime";
             Add("RuntimeSubmission", "Work submission", "Sends finished work to the graphics card sooner and in smaller groups.", toggle,
                 "V2_RELAY V2_SUBMISSION V4_SUBMISSION V5_SUBMISSION V7_SUBMISSION V8_SUBMISSION V8_CONSOLIDATE V9_SUBMISSION");
@@ -260,42 +256,6 @@ namespace Vint.Launcher
             group = "Foliage";
             Add("TreeEdges", "Distant tree outline fix", "May remove the blocky outline around distant trees on AMD cards. Not proven in the game yet, and its effect on speed has not been measured. The affected shaders compile again after a change.");
             Add("TreeHold", "Keep distant trees longer", "Untested. Keeps the distant version of a tree until you are closer, which may stop trees vanishing before the detailed version appears. Both can be drawn for a moment. The affected shaders compile again after a change.");
-            group = "Hybrid native renderer";
-            Add("NativeBind", "Native compute bindings", "Prepare reusable binding layouts for compute shaders. Unsupported shaders use the standard binding path.");
-            Add("NativeDepthTiles", "Native depth tiles", "Use a native shader for 4K alpha-transmission depth reduction. Unsupported shaders or dispatches use the standard path.");
-            Add("NativeLighting", "Native lighting", "Specialise 4K screen probe activation on matching shaders. First launch may take several minutes to compile.");
-            Add("NativeGather", "Native final gather", "Handwritten uses two native lighting shaders. Prefetch reads the first layer of four cells together. Shader only had one unexplained GPU hang.", "Off|On|Shader only|Batch only|Handwritten|Prefetch");
-            Add("NativeTemporal", "Temporal GI reprojection", "Use a native 4K shader to combine current indirect lighting with reprojected history.");
-            Add("NativeMasks", "Material mask generation", "Use a native 4K shader to classify materials and prepare normals, roughness and lighting flags.");
-            Add("NativeWide", "Extended lighting trial", "Optimise 16 lighting shaders and enable parallel recording. First launch may take several minutes. Advanced switches take precedence.");
-            Add("NativeMarch", "Ray marching", "Reuse depth samples across lanes in AMD ray marching shaders. Choose Shared depth + slices to group volume writes while keeping them in order.", "Off|On|Scalar loads|Guarded rows|Grouped constants|Shared depth|Shared depth + slices");
-            Add("NativeLuminance", "Local exposure grid", "Use a native 4K shader to build the luminance grid for local exposure.");
-            Add("NativeBlur", "Alpha transmission blur", "Filter the five 4K transmission levels horizontally and vertically. Wave rounding checks all samples before using an alternative half-precision rounding sequence.", "Off|On|Wave rounding");
-            Add("NativeRadiance", "Probe radiance filter", "Use a native shader to filter screen probe lighting at 4K.");
-            Add("NativeDisocclusion", "History rejection", "Use a native 4K shader to reject previously hidden pixels and compute history weights from depth, motion and material masks.");
-            Add("NativeMeshRows", "Mesh constant reads", "Combine adjacent constant reads in selected mesh shaders on AMD GPUs. Out-of-range data uses the original reads.");
-            Add("NativeMeshAllocation", "Mesh outputs", "Reserve space and export vertices earlier in selected AMD mesh shaders. Merged indices combines triangle writes. Choose Grouped counts to share output counts before vertex transforms in eight more shaders.", "Off|On|Early exports|More shaders|Merged indices|Grouped counts");
-            Add("NativeReconstruction", "Ray-march reconstruction", "Reconstruct lighting from the original list of classified tiles using a native shader.");
-            Add("NativeShadows", "Checkerboard shadows", "Group aligned light and shadow record reads in the AMD checkerboard pass.");
-            Add("NativeTiled", "Tiled material lighting", "Share uniform light data in six tiled lighting shaders on supported AMD GPUs. Descriptor broadcasts only change when the heap workaround is active.");
-            Add("NativePlacement", "AMD expression placement", "Move repeated probe calculations closer to their uses on AMD GPUs. Includes native probe specialisation when supported.");
-            Add("NativeLightRecords", "Light record reads", "Group adjacent light fields in six AMD material shaders. Choose Include planes to group all four coefficients of each light plane.", "Off|Grouped reads|Include planes");
-            Add("NativeResolved", "Resolve shader views", "Prepare view indices once for selected AMD shaders. Choose Direct reads to bind constant data separately when every access fits.", "Off|On|Constant offsets|Constant buffer|Direct reads");
-            Add("NativeCompact", "Compact shader bindings", "Pass resource indices directly to native temporal GI, material masks and handwritten final gather. Requires at least one of those shaders.");
-            Add("NativeConstants", "Constant buffer cache", "Share matching constant data within a command list. Changes to bindings or GPU writes invalidate reuse.");
-            Add("NativeDeferred", "Water lighting", "Use the visible mip level directly for deferred water lighting when all three textures expose one level.");
-            Add("NativeMeshConstants", "Direct mesh constants", "Read fixed mesh constants from their bound GPU range in eight AMD shaders. Choose Retain pipeline to reuse it while rechecking each command.", "Off|On|Retain pipeline");
-            Add("NativePanelSource", "Direct overlay blur input", "Read the original frame for the first translucent panel when a 4K SDR copy preserves the same pixels.");
-            Add("NativeZeroTests", "Zero checks in lighting", "Combine pairs of zero checks in selected AMD lighting shaders. Choose Chains to combine checks across several multiplications while preserving intermediate results.", "Off|On|Chains");
-            Add("NativePlanePair", "Combined depth and stencil", "Copy compatible depth and stencil planes together on GPUs that support pixel shader stencil output.");
-            Add("NativeTileOrder", "Tiled GI and masks", "Process compact temporal GI and material mask groups in 16 × 16 pixel tiles. Requires compact bindings and the corresponding shader.");
-            Add("NativeRayClasses", "Ray value checks", "Test floating-point bit patterns directly for infinities and NaNs in five supported ray shaders.");
-            Add("NativePanelUpload", "GPU-local performance panel", "Keep the expanded performance panel in CPU-visible graphics memory on supported 4K SDR systems. Falls back to normal uploads.");
-            Add("NativeRayRoutes", "Shared ray traversal", "Combine mutually exclusive ray queries while keeping each lane’s original hit decisions and traversal cap. Works independently of Ray value checks.");
-            Add("NativeProducts", "Legacy multiplication", "Remove redundant zero checks in selected AMD shaders only when the result is identical, including the sign of zero.");
-            Add("NativeSharedGeometry", "Shared geometry uploads", "Send uploads to shared geometry buffers through the graphics queue to keep them in order with earlier draws.");
-            Add("NativeOwner", "Native buffer reuse", "Skip repeated buffer scans when write tracking proves prior data is current. New writes still upload.");
-            Add("NativeAudit", "Native pass diagnostics", "Compare bindings while using the standard values and log candidate passes. Logging may affect performance.");
             group = "Hustler-AMD";
             Add("HustlerProfiles", "Shader register tuning", "Tune work placement and buffer reads for selected lighting, mesh and compute programs. First use recompiles affected shaders.");
             Add("HustlerProbe", "Probe loop split", "Separate the remaining clear passes after a wave runs out of probe samples.");

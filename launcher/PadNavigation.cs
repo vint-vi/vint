@@ -23,7 +23,7 @@ namespace Vint.Launcher
         {
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(25) };
             Activated += (_, _) => timer.Start();
-            void Stop() { timer.Stop(); controller.Dispose(); }
+            void Stop() { timer.Stop(); controller.Dispose(); PadPrompts(false, false); }
             Deactivated += (_, _) => Stop();
             Closed += (_, _) => Stop();
             timer.Tick += (_, _) =>
@@ -31,11 +31,8 @@ namespace Vint.Launcher
                 if (!IsActive || WindowState == WindowState.Minimized) { controller.Dispose(); return; }
                 if (Settings == null || firstLoad) return;
                 var action = controller.Poll();
-                PadHint.Visibility = Shown(controller.Connected);
-                string hint = controller.Sony ? "L1 / R1   Pages     Cross   Select     Circle   Back     Triangle   Search     Options   Play"
-                    : "LB / RB   Pages     A   Select     B   Back     Y   Search     Menu   Play";
-                if (PadHint.Text != hint) PadHint.Text = hint;
                 if (action != 0) PadAction(action);
+                PadPrompts(controller.Connected, controller.Sony);
             };
         }
 
@@ -65,9 +62,12 @@ namespace Vint.Launcher
         internal void PadAction(Pad action)
         {
             if (dialogClosing) return;
+            StopScroll();
             if ((action & Pad.Cancel) != 0)
             {
                 if (answer != null) EndDialog(false);
+                else if (FullWorking) return;
+                else if (FullPage) Navigate(Section.Experiments);
                 else if (Current == Section.Search) EndSearch();
                 else if (Current != Section.Overview) Navigate(Section.Overview);
                 else CloseWindow.Focus();
@@ -76,6 +76,13 @@ namespace Vint.Launcher
             if (editor != null) { editor(action); return; }
             if (answer != null)
             {
+                // Scroll long disclosures with the D-pad, keeping Left/Right for the actions.
+                if (DescriptionScroll.ScrollableHeight > 0 && (action & (Pad.Up | Pad.Down)) != 0)
+                {
+                    if (action.HasFlag(Pad.Down)) DescriptionScroll.PageDown();
+                    else DescriptionScroll.PageUp();
+                    return;
+                }
                 ButtonBase[] choices = Guide.Visibility == Visibility.Visible ?
                     new ButtonBase[] { HideGuide, Cancel, Accept } : Skip.Visibility == Visibility.Visible ?
                     new ButtonBase[] { Cancel, Skip, Accept } : new ButtonBase[] { Cancel, Accept };
@@ -97,6 +104,7 @@ namespace Vint.Launcher
                 return;
             }
             if (Busy || Settings == null) return;
+            if (FullWorking && (action & (Pad.Start | Pad.Search | Pad.Prev | Pad.Next)) != 0) return;
             if ((action & Pad.Start) != 0) { usingPad = true; try { Play(); } finally { usingPad = false; } return; }
             if ((action & Pad.Search) != 0) { TypeWithPad(Search); return; }
             if ((action & (Pad.Prev | Pad.Next)) != 0)
@@ -149,23 +157,37 @@ namespace Vint.Launcher
             if (n != 0) list.SelectedIndex = (list.SelectedIndex + direction + n) % n;
         }
 
+        FrameworkElement editorChoice;
+        Button editorErase;
+
+        void EditorPanel(TextBlock display, Button tool, FrameworkElement choices)
+        {
+            var row = new DockPanel();
+            DockPanel.SetDock(tool, Dock.Right);
+            tool.Margin = new Thickness(22,0,0,0);
+            row.Children.Add(tool);
+            row.Children.Add(display);
+            var stack = new StackPanel { Width = 464, Margin = new Thickness(0,14,0,0) };
+            stack.Children.Add(row);
+            stack.Children.Add(choices);
+            PadContent.Content = stack;
+        }
+
         async void TypeWithPad(TextBox field)
         {
             string value = field.Text;
             int cursor = 0;
             const int columns = 10;
             const string chars = "1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ .,_-+=;:/\\|()[]{}@'\"!?<>%$#&*^~" + "`" + " ";
-            var prompt = Ask(field == Search ? "Find a setting" : "Edit value",
-                "D-pad to move  ·  A / Cross to type  ·  X / Square to erase  ·  Menu / Options to finish", "Done");
-            var stack = new StackPanel();
+            var prompt = Ask(field == Search ? "Find a setting" : "Edit value", "", "Done");
             var display = LabelText(value,16);
             var grid = new UniformGrid { Columns = columns, Margin = new Thickness(0,8,0,0) };
-            stack.Children.Add(display);
-            stack.Children.Add(grid);
-            PadContent.Content = stack;
+            editorErase = ButtonFor("Erase", () => PadAction(Pad.Delete), "TextButton");
+            EditorPanel(display, editorErase, grid);
             void Show()
             {
                 display.Text = value.Length > 42 ? "…" + value.Substring(value.Length-42) : value + "▏";
+                editorChoice = (FrameworkElement)grid.Children[cursor];
                 for (int i=0; i<grid.Children.Count; i++)
                 {
                     var key = (TextBlock)grid.Children[i];
@@ -206,11 +228,14 @@ namespace Vint.Launcher
         {
             if (!usingPad) return FolderPicker.Choose(this, title, initial);
             string path = Directory.Exists(initial) ? initial : "";
-            var folders = new ListBox { Height = 190, DisplayMemberPath = "", FontSize = 14 };
+            var folders = new ListBox { Height = 190, DisplayMemberPath = "", FontSize = 14, Margin = new Thickness(0,8,0,0) };
             var prompt = Ask(title, "", import ? accept : "Use this folder");
             folders.SelectionChanged += (_, _) =>
                 Accept.IsEnabled = import ? folders.SelectedItem is string entry && File.Exists(entry) : path.Length > 0;
-            PadContent.Content = folders;
+            var location = LabelText("", 14);
+            var up = ButtonFor("←  Up one level", () => PadAction(Pad.Left), "TextButton");
+            editorChoice = folders;
+            EditorPanel(location, up, folders);
             void Browse(string next)
             {
                 try
@@ -223,11 +248,17 @@ namespace Vint.Launcher
                     folders.SelectedIndex = 0;
                     path = next;
                     Accept.IsEnabled = import ? folders.SelectedItem is string entry && File.Exists(entry) : path.Length > 0;
-                    Description.Text = (path.Length == 0 ? "Drives" : path) +
-                        "\nA / Cross opens   ·   Left goes up   ·   Menu / Options selects";
+                    location.Foreground = BrushOf("Ink");
+                    location.Text = path.Length == 0 ? "Drives" : path;
+                    location.ToolTip = path;
+                    up.IsEnabled = path.Length > 0;
                 }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-                { Description.Text = e.Message; }
+                {
+                    location.Text = e.Message;
+                    location.ToolTip = e.Message;
+                    location.Foreground = BrushOf("Error");
+                }
             }
             Browse(path);
             editor = action =>

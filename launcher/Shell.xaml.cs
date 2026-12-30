@@ -85,6 +85,7 @@ namespace Vint.Launcher
             Activated += (_, _) =>
             {
                 if (!firstLoad && !Busy && !Running && answer == null && revision == persisted) RefreshGame();
+                RefreshMods();
             };
             saving.Tick += async (_, _) => { saving.Stop(); await Flush(); };
             toast.Tick += (_, _) => HideNotice();
@@ -324,6 +325,7 @@ namespace Vint.Launcher
             switch (Current)
             {
                 case Section.Overview: Overview(); break;
+                case Section.Mods: ModsPage(); break;
                 case Section.Profiles: Profiles(); break;
                 case Section.Tools: Tools(); break;
                 case Section.Search: SearchResults(); break;
@@ -467,7 +469,7 @@ namespace Vint.Launcher
             if (!error && !reload) toast.Start();
         }
 
-        void HideNotice()
+        internal void HideNotice()
         {
             toast.Stop();
             if (Notice.Visibility != Visibility.Visible) return;
@@ -509,7 +511,7 @@ namespace Vint.Launcher
         }
 
         bool dialogClosing;
-        void EndDialog(bool value)
+        internal void EndDialog(bool value)
         {
             if (answer == null || dialogClosing) return;
             dialogClosing = true;

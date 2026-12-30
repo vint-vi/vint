@@ -6,8 +6,8 @@ using System.Text.RegularExpressions;
 namespace Vint.Launcher
 {
     // Sidebar and bumper order. Settings pages stay contiguous, from Display to
-    // Experiments. A page for mods belongs between Controls and System.
-    internal enum Section { Overview, Profiles, Display, Picture, World, Controls, System, Experiments, Tools, Search }
+    // Experiments. Mods is drawn from the files on disk.
+    internal enum Section { Overview, Profiles, Display, Picture, World, Controls, Mods, System, Experiments, Tools, Search }
 
     // Stable wire values are shared with F10 and older five-slot exports.
     internal sealed class Option

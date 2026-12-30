@@ -64,6 +64,9 @@ namespace Vint.Launcher.Tests
             Paths.CheckOutput(output);
             scratch = Path.Combine(output, "fixture-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(scratch);
+            // Optional second argument: one part, so the parts can run side by side.
+            string part = args.Length > 1 ? args[1] : null;
+            bool Part(string name) => part == null || part == name;
             var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
             int status = 1;
@@ -72,9 +75,10 @@ namespace Vint.Launcher.Tests
             {
                 try
                 {
-                    await VerifyUi();
-                    await VerifyCore();
-                    await VerifyUpdater();
+                    if (Part("ui")) await VerifyUi();
+                    if (Part("mods")) await VerifyMods();
+                    if (Part("core")) await VerifyCore();
+                    if (Part("updater")) await VerifyUpdater();
                     status = 0;
                     Console.WriteLine("PASS, " + checks + " checks. " + Elapsed.ElapsedMilliseconds + " ms");
                 }

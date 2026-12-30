@@ -201,12 +201,13 @@ namespace Vint.Launcher
             field.Focus();
         }
 
-        async Task<string> ChooseFolder(string title, string initial, bool import = false)
+        async Task<string> ChooseFolder(string title, string initial, bool import = false,
+            string pattern = "*.ini", string accept = "Import")
         {
             if (!usingPad) return FolderPicker.Choose(this, title, initial);
             string path = Directory.Exists(initial) ? initial : "";
             var folders = new ListBox { Height = 190, DisplayMemberPath = "", FontSize = 14 };
-            var prompt = Ask(title, "", import ? "Import" : "Use this folder");
+            var prompt = Ask(title, "", import ? accept : "Use this folder");
             folders.SelectionChanged += (_, _) =>
                 Accept.IsEnabled = import ? folders.SelectedItem is string entry && File.Exists(entry) : path.Length > 0;
             PadContent.Content = folders;
@@ -217,7 +218,7 @@ namespace Vint.Launcher
                     var entries = next.Length == 0 ? Directory.GetLogicalDrives() :
                         Directory.GetDirectories(next).OrderBy(x => x, StringComparer.CurrentCultureIgnoreCase).ToArray();
                     if (import && next.Length != 0)
-                        entries = Directory.GetFiles(next,"*.ini").OrderBy(x => x).Concat(entries).ToArray();
+                        entries = Directory.GetFiles(next, pattern).OrderBy(x => x).Concat(entries).ToArray();
                     folders.ItemsSource = entries;
                     folders.SelectedIndex = 0;
                     path = next;

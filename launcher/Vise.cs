@@ -35,7 +35,7 @@ namespace Vint.Launcher
             return data;
         }
 
-        static string Target(string bin, string name)
+        internal static string Target(string bin, string name)
         {
             string path = bin;
             foreach (string part in name.Split('/'))
@@ -85,6 +85,8 @@ namespace Vint.Launcher
             var pending = new List<(string Path, byte[] Data)>();
             void Plan(string name, byte[] data, bool required)
             {
+                // The Mods page can switch the menu off. Its plugin then waits in .disabled.
+                if (name == "plugins/vise-menu.asi" && File.Exists(Target(bin, "plugins/.disabled/vise-menu.asi"))) return;
                 string path = Target(bin, name);
                 if (Directory.Exists(path)) throw new IOException("A directory blocks the VISE file " + path + ".");
                 if (File.Exists(path))

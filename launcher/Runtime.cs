@@ -81,7 +81,7 @@ namespace Vint.Launcher
             }
             if (Vise.Bundled(Store.Root)) return null;
             bool vise = Has(@"bin\vise_core.dll");
-            if (Enabled("ModMenu") != vise || vise && (!Has(@"bin\xinput1_4.dll") || !Has(@"bin\plugins\vise-menu.asi")
+            if (Enabled("ModMenu") != vise || vise && (!Has(@"bin\xinput1_4.dll") || !Has(@"bin\plugins\vise-menu.asi") && !Has(@"bin\plugins\.disabled\vise-menu.asi")
                 || !Has(@"bin\plugins\vise-luau.asi") || !Has(@"bin\plugins\vise-vfs.asi")
                 || Has(@"vise\ViceHook.dll") && !Has(@"bin\ViceHook.dll")))
                 return "Extract the full VINT package to restore the VISE bundle or match the installed menu setting.";

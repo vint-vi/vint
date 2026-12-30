@@ -62,6 +62,13 @@ foreach ($item in 'scripts\nofilter.luau','scripts\user.luau','plugins\user.asi'
 [IO.File]::Move($scriptPath, "$scriptPath.off")
 Assert-Vise (Set-Vise $true) 'repeat setup'
 Assert-Vise (-not (Test-Path -LiteralPath $scriptPath)) 'respect disabled No Filter'
+$menu = "$Bin\plugins\vise-menu.asi"
+$null = [IO.Directory]::CreateDirectory("$Bin\plugins\.disabled")
+[IO.File]::Move($menu, "$Bin\plugins\.disabled\vise-menu.asi")
+Assert-Vise (Set-Vise $true) 'setup with the menu off'
+Assert-Vise (-not (Test-Path -LiteralPath $menu)) 'respect disabled VISE menu'
+[IO.File]::Move("$Bin\plugins\.disabled\vise-menu.asi", $menu)
+Assert-Vise (Set-Vise $true) 'setup with the menu on again'
 Assert-Vise (Set-Vise $false) 'disable again'
 [IO.File]::WriteAllText("$Bin\xinput1_4.dll",'unrelated')
 Assert-ViseRefusal 'existing file'

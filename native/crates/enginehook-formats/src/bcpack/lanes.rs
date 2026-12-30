@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. AVX2 BCPack lane scheduler.
 use super::*;
 
 pub(super) const BC1_WIDTHS: [u8; 12] = [7, 7, 4, 5, 4, 4, 5, 4, 7, 7, 7, 7];
@@ -172,6 +173,18 @@ pub(super) fn lanes_strip<const LANES: usize, const PER: usize, const STRIDE: us
         == lanes[0].remaining + usize::from(lanes[0].out >= 0);
     let mut slots = 0u32;
     let mut idle = 0;
+    #[cfg(target_arch = "x86_64")]
+    if avx2::enabled() {
+        // SAFETY: enabled() checks the processor.
+        let full = unsafe {
+            avx2::strip::<LANES, PER, STRIDE>(
+                t, widths, lanes, src, src_pos, records, &mut pos, &mut slots, &mut idle,
+            )
+        }?;
+        if full && !final_strip {
+            return Ok(());
+        }
+    }
     loop {
         let mut rounds = u32::MAX as usize;
         for lane in lanes.iter() {

@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. AVX2 BCPack lane scheduler.
 use std::fmt;
 
 #[path = "bcpack_bc2_tables.rs"]
@@ -502,6 +503,8 @@ pub fn decode(bc: u8, src: &[u8], dst: &mut [u8], tables: &Tables) -> Result<(),
     }
 }
 
+#[cfg(target_arch = "x86_64")]
+mod avx2;
 mod lanes;
 mod bc1_5;
 mod bc7;

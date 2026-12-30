@@ -147,15 +147,15 @@ impl Recipes {
         self.contents.payload(record).get(BODY..).unwrap_or_default()
     }
 
-    /// A complete log can contain import marks and root signatures before
-    /// any pipelines. Require the import mark so a missing file never qualifies.
+    /// VINT, 2026-12-30. An initial walk can finish before any pipelines
+    /// exist. Distinguish a growing log from a missing or damaged one.
+    pub fn intact_after_import(&self, import: &str) -> bool {
+        self.marked(import) && self.unread == 0 && self.contents.whole() && self.contents.tail == 0
+    }
+
+    /// Import marks and root signatures can precede the first pipeline.
     pub fn empty_after_import(&self, import: &str) -> bool {
-        self.marked(import)
-            && self.recipes.is_empty()
-            && self.listed.is_empty()
-            && self.unread == 0
-            && self.contents.whole()
-            && self.contents.tail == 0
+        self.intact_after_import(import) && self.recipes.is_empty() && self.listed.is_empty()
     }
 
     /// Every recipe by its key, in the order they came.
@@ -452,6 +452,15 @@ impl Prepared {
 
     pub fn read(root: &Path, driver: &Driver) -> io::Result<Self> {
         look(&driver.path(root), &driver.header()).map(|contents| Self::of(&contents))
+    }
+
+    /// A completed empty walk writes the driver's header even though it
+    /// has no links. A missing file or an interrupted append proves nothing.
+    pub fn read_intact(root: &Path, driver: &Driver) -> io::Result<Option<Self>> {
+        Ok(match log_file::read(&driver.path(root), &driver.header())? {
+            Found::Held(c) if c.whole() && c.tail == 0 => Some(Self::of(&c)),
+            _ => None,
+        })
     }
 
     pub fn get(&self, key: u128) -> Option<&Answer> {

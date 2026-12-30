@@ -98,19 +98,19 @@ impl Front {
     }
 
     /// Draws picture `slot` ([`Front::take`]) into the bound render target.
-    pub(crate) fn draw(&self, list: &ID3D12GraphicsCommandList, slot: usize, inv: [f32; 2], bg: crate::overlay::blur::View) {
+    pub(crate) fn draw(&self, list: &ID3D12GraphicsCommandList, slot: usize, inv: [f32; 2], bg: crate::overlay::blur::View, motion: [f32; 2]) {
         let Some(drawer) = DRAWER.get() else { return };
         let slot = &self.slots[slot];
         let load = |v: &AtomicU32| v.load(Ordering::Relaxed);
         let pq = drawer.pq.as_ref().filter(|_| crate::overlay::output_pq());
         let white = pq.and_then(|_| crate::overlay::hdr10_white(drawer.format)).unwrap_or_default();
-        let constants = [inv[0].to_bits(), inv[1].to_bits(), load(&slot.at), load(&slot.size), white.to_bits(), bg.pitch, bg.format, bg.size];
+        let constants = [inv[0].to_bits(), inv[1].to_bits(), load(&slot.at), load(&slot.size), white.to_bits(), bg.pitch, bg.format, bg.size, motion[0].to_bits(), motion[1].to_bits()];
         // SAFETY: a recording list with its target, viewport and topology set;
         // the buffer behind the address stays while the back buffer names it.
         unsafe {
             list.SetGraphicsRootSignature(&drawer.root);
             list.SetPipelineState(pq.unwrap_or(&drawer.pso));
-            list.SetGraphicsRoot32BitConstants(0, 8, constants.as_ptr().cast(), 0);
+            list.SetGraphicsRoot32BitConstants(0, constants.len() as u32, constants.as_ptr().cast(), 0);
             let background = if bg.pitch == 0 { slot.address.load(Ordering::Relaxed) } else { bg.address };
             list.SetGraphicsRootShaderResourceView(1, background);
             list.SetGraphicsRootShaderResourceView(2, slot.address.load(Ordering::Relaxed));

@@ -25,6 +25,12 @@ pub const fn colour(rgb: [u8; 3]) -> Paint {
     Paint(u32::from_be_bytes([0, rgb[0], rgb[1], rgb[2]]), 1.0)
 }
 
+pub const FOCUS_EDGE: Paint = colour(mocha::FOCUS_EDGE);
+
+pub fn focus_band(position: f32) -> Paint {
+    colour(mocha::focus_band(position))
+}
+
 pub const GROUND: Paint = colour(mocha::INK);
 pub const EDGE: Paint = colour(mocha::RULE);
 pub const RULE: Paint = Paint(EDGE.0, 0.85);

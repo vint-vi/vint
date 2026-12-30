@@ -62,6 +62,9 @@ pub(in crate::pipeline) enum State {
     Finished,
     /// The whole list contained no pipeline recipes, including derived ones.
     FinishedEmpty,
+    /// VINT, 2026-12-30. Only the screen effects differ. Play can
+    /// translate those forms, but the walk did not prepare their PSOs.
+    OtherEffects { empty: bool },
     /// None did, or the last one that began did not end.
     None,
     OtherDriver,
@@ -107,9 +110,28 @@ impl Mark {
         Ok(match read(&self.path, self.tag)? {
             Sealed::Payload(bytes) if bytes == self.covers.as_bytes() => State::Finished,
             Sealed::Payload(bytes) if bytes.strip_prefix(self.covers.as_bytes()) == Some(EMPTY_WALK) => State::FinishedEmpty,
-            Sealed::Payload(_) => State::OtherInputs,
+            Sealed::Payload(bytes) => self.other_inputs(&bytes),
             Sealed::Missing | Sealed::Stale | Sealed::Corrupt => State::None,
         })
+    }
+
+    /// Accept only a canonical mask after the same full walk key and
+    /// derivation revision. Unknown or extra fields still require a walk.
+    fn other_inputs(&self, bytes: &[u8]) -> State {
+        let (body, empty) = bytes.strip_suffix(EMPTY_WALK).map_or((bytes, false), |b| (b, true));
+        if let Some((base, _)) = self.covers.rsplit_once("\nleft_out = ")
+            && base.contains("\nderive = ")
+            && let Ok(text) = std::str::from_utf8(body)
+            && let Some((prefix, mask)) = text.rsplit_once("\nleft_out = ")
+            && prefix == base
+            && let Some(mask) = mask.strip_suffix('\n')
+            && let Ok(bits) = mask.parse::<u8>()
+            && bits.to_string() == mask
+            && super::super::Effects::from_bits(bits).bits() == bits
+        {
+            return State::OtherEffects { empty };
+        }
+        State::OtherInputs
     }
 
     /// Whether what is listed is prepared, as far as this file goes. One that

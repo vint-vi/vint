@@ -405,6 +405,31 @@ pub fn running() -> Settings {
     .unwrap_or_default()
 }
 
+fn cycle_counter(hub: &mut Hub) {
+    hub.settings.perf_overlay = hub.settings.perf_overlay.next();
+    hub.menu.dirty |= hub.menu.open;
+    if !hub.menu.open {
+        save(hub);
+    }
+    hub.publish_flags();
+}
+
+/// Handle physical pad edges directly. The user's frame-log virtual key
+/// and the keyboard's repeat policy do not apply to controller shortcuts.
+pub fn pad_shortcuts(pressed: input::PadShortcuts) {
+    if pressed.counter || pressed.menu {
+        with(|hub| {
+            if pressed.counter {
+                cycle_counter(hub);
+            }
+            if pressed.menu {
+                hub.menu.by_pad = true;
+                press_key(hub, Key::F10);
+            }
+        });
+    }
+}
+
 /// A key down from the title client (virtual-key `code`, Shift held or
 /// not, auto-repeat or not). `true`: the key is ours and the title must not
 /// see it. F9 repeats are ignored (one cycle per press).
@@ -420,13 +445,8 @@ pub fn key(code: u32, shift: bool, repeat: bool) -> bool {
     let answer = with(|hub| {
         if key == Key::F9 {
             if !repeat {
-                hub.settings.perf_overlay = hub.settings.perf_overlay.next();
-                hub.menu.dirty |= hub.menu.open;
-                if !hub.menu.open {
-                    save(hub);
-                }
+                cycle_counter(hub);
             }
-            hub.publish_flags();
             return true;
         }
         if key != Key::F10 && !hub.menu.open {
@@ -692,4 +712,24 @@ pub(crate) fn reset_for_test(settings: Settings) {
 #[cfg(test)]
 pub(crate) fn show_for_test(field: Field) {
     with(|hub| hub.menu.show_field(field));
+}
+
+#[test]
+fn pad_shortcuts_use_the_live_counter_and_open_the_settings_as_a_controller() {
+    let _guard = crate::tests::HUB_TESTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    reset_for_test(Settings { perf_overlay: PerfOverlay::Off, ..Settings::default() });
+    let counter_edge = input::PadShortcuts { counter: true, menu: false };
+    let menu_edge = input::PadShortcuts { counter: false, menu: true };
+    pad_shortcuts(counter_edge);
+    assert_eq!(counter().0, PerfOverlay::Compact);
+    pad_shortcuts(menu_edge);
+    assert!(menu_open());
+    assert_eq!(with(|hub| hub.menu.by_pad), Some(true));
+    pad_shortcuts(counter_edge);
+    assert_eq!(counter().0, PerfOverlay::Off, "F10 owns the screen until closed");
+    pad_shortcuts(menu_edge);
+    assert!(!menu_open());
+    assert_eq!(counter().0, PerfOverlay::Full);
+    assert!(key(input::vk::F9, false, false));
+    assert_eq!(counter().0, PerfOverlay::Off);
 }

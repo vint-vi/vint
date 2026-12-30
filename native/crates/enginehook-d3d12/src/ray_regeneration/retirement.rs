@@ -224,6 +224,7 @@ pub(crate) fn submitting(id: Recording) {
                     );
                 }
                 held.objects.push(Box::new(output.work.clone()));
+                ACTIVITY[d.channel.index()].mark(BOUND);
                 static LOG: [AtomicBool; 3] = [const { AtomicBool::new(false) }; 3];
                 if !LOG[d.channel.index()].swap(true, Ordering::Relaxed) {
                     tracing::info!(channel=?d.channel, frame=d.frame, "Ray Regeneration lighting bound");

@@ -82,7 +82,7 @@ fn work(source: Source, device: &ID3D12Device, format: DXGI_FORMAT) -> Result<()
         // Read before the drawing: a change during it asks for another.
         let (opening, revision, output) = ((source.opening)(), (source.revision)(), OUTPUT.load(Ordering::Relaxed));
         if opening == 0 {
-            FRONT.hide();
+            // Leave the last immutable picture available for the closing animation.
             std::thread::park();
             continue;
         }

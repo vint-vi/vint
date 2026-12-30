@@ -256,6 +256,49 @@ fn controller_only_rejects_keys_mouse_and_emulation_but_preserves_the_pad() {
 }
 
 #[test]
+fn settings_menu_hides_keyboard_fallback_and_emulated_pads_even_in_merged_mode() {
+    for one_pad in [false, true] {
+        for pads_only in [false, true] {
+            let (hub, _) = fake_with(one_pad);
+            let routing = InputRouting { one_pad, pads_only, menu_open: true, scripted: false };
+            // A resting device first appears to the game after real input.
+            let active = PadState { buttons: B, ..Default::default() };
+            hub.publish(
+                InputRouting { one_pad, pads_only, menu_open: false, scripted: false },
+                [Some(active), None, None, None],
+                &[],
+                None,
+                PadOverlay::default(),
+            );
+            let pads = [Some(PadState::default()), None, None, None];
+            let pretend = PadState { buttons: A | MENU, left_y: 1.0, ..Default::default() };
+            let overlay = PadOverlay {
+                pad: pretend,
+                typed: Some(pretend),
+                rt_override: Some(1.0),
+                ..Default::default()
+            };
+            let click = MouseState { buttons: 1, position_x: 30, ..Default::default() };
+            hub.publish(routing, pads, &[key(b'W'), key(0x0d)], Some(click), overlay);
+            assert_eq!(hub.is_connected(MOUSE), !pads_only);
+            if !pads_only {
+                let r = current(hub, MOUSE_KIND, MOUSE).unwrap();
+                let mut got = MouseState::default();
+                let get = slot::<extern "system" fn(*const Reading, *mut MouseState) -> bool, _>(r, 0x80);
+                assert!(get(r, &mut got));
+                assert_eq!(got, MouseState { buttons: 0, ..click });
+                release(r);
+            }
+            let slot = if one_pad { FALLBACK } else { 0 };
+            let reading = current(hub, GAMEPAD_KIND, slot).unwrap();
+            assert_eq!(pad(reading), PadState::default());
+            release(reading);
+            assert_eq!(hub.is_connected(KEYBOARD), !pads_only);
+        }
+    }
+}
+
+#[test]
 fn captured_mouse_drives_the_pad_when_keyboard_and_mouse_are_enabled() {
     let (hub, _) = fake_with(true);
     let mut raw_mouse = MouseState::default();

@@ -81,6 +81,11 @@ pub enum Tone {
     Rule,
     /// A control, and one under the mouse.
     Raised,
+    Field,
+    Rail,
+    SwitchOn,
+    SwitchOff,
+    Knob,
     Over,
     /// The focused row.
     Focus,
@@ -204,12 +209,9 @@ impl Scene {
             self.place(area, hit);
             return;
         }
-        match (chosen, over) {
-            (true, _) => self.fill(area, 6.0, Tone::Chosen),
-            (false, true) => self.fill(area, 6.0, Tone::Over),
-            (false, false) => {}
-        }
-        let tone = if chosen { Tone::Accent } else if over { Tone::Text } else { Tone::Dim };
+        let ground = if chosen { Tone::SwitchOn } else if over { Tone::Over } else { Tone::Field };
+        self.fill(Area { x: area.x + 1., w: area.w - 2., ..area }, 0., ground);
+        let tone = if chosen { Tone::OnPaper } else { Tone::Text };
         self.label(area, (if chosen { Font::Strong } else { Font::Body }, tone), text);
         self.place(area, hit);
     }
@@ -393,14 +395,18 @@ fn head(view: &MenuView<'_>, s: &mut Scene) {
 /// The places on the left; the one the focus is in is marked.
 fn places(view: &MenuView<'_>, s: &mut Scene) {
     let here = view.menu.jumps().map(|(at, _)| at).filter(|at| *at <= view.menu.row).last();
+    s.fill(Area::new(PAD, LIST_TOP, SIDE_W, LIST_H as f32), 0., Tone::Rail);
     for (i, (at, name)) in view.menu.jumps().enumerate() {
         let area = Area::new(PAD, LIST_TOP + i as f32 * SIDE_STEP, SIDE_W, SIDE_STEP - 3.0);
         let (chosen, over) = (here == Some(at), view.menu.hover == Some(Hit::Jump(at)));
         if chosen || over {
-            s.fill(area, 6.0, if chosen { Tone::Chosen } else { Tone::Over });
+            s.fill(area, 0., if chosen { Tone::Chosen } else { Tone::Over });
+            if chosen {
+                s.fill(Area { w: 3., ..area }, 0., Tone::Accent);
+            }
         }
         let tone = if chosen { Tone::Accent } else if over { Tone::Text } else { Tone::Dim };
-        s.text(area.x + 12.0, area.y + 18.5, SIDE_W - 16.0, (Font::Body, tone), name);
+        s.text(area.x + 12.0, area.y + 18.5, SIDE_W - 16.0, (if chosen { Font::Strong } else { Font::Body }, tone), name);
         s.place(area, Hit::Jump(at));
     }
 }
@@ -425,7 +431,7 @@ fn rows(view: &MenuView<'_>, s: &mut Scene, left: f32) {
         match row {
             Row::Warning => warning(s, area),
             Row::Heading(group) => {
-                s.text(left + 12.0, area.y + 26.0, 300.0, (Font::Strong, Tone::Accent), group.label());
+                s.text(left + 12.0, area.y + 26.0, 300.0, (Font::Title, Tone::Accent), group.label());
                 s.fill(Area::new(left + 12.0, area.y + 34.0, area.w - 20.0, 1.0), 0.0, Tone::Rule);
             }
             Row::Button(action) => button(view, s, area, i, action),
@@ -438,13 +444,13 @@ fn rows(view: &MenuView<'_>, s: &mut Scene, left: f32) {
     if let Some((top, tall)) = thumb(menu) {
         s.place(Area::new(RIGHT - 12.0, LIST_TOP, 14.0, LIST_H as f32), Hit::ScrollBar);
         let tone = if menu.hover == Some(Hit::ScrollBar) { Tone::Dim } else { Tone::Thumb };
-        s.fill(Area::new(RIGHT - 7.0, top, 6.0, tall), 3.0, tone);
+        s.fill(Area::new(RIGHT - 7.0, top, 6.0, tall), 0., tone);
     }
 }
 
 fn warning(s: &mut Scene, area: Area) {
     let sign = Area::new(area.x + 4.0, area.y + 4.0, area.w - 8.0, area.h - 12.0);
-    s.fill(sign, 6.0, Tone::WarnGround);
+    s.fill(sign, 0., Tone::WarnGround);
     s.text(sign.x + 14.0, sign.y + 25.0, 16.0, (Font::Title, Tone::Warn), "!");
     s.text(sign.x + 30.0, sign.y + 25.0, sign.w - 40.0, (Font::Body, Tone::Warn), warning_text());
 }
@@ -477,7 +483,7 @@ fn button(view: &MenuView<'_>, s: &mut Scene, area: Area, i: usize, action: Acti
     let sure = menu.sure && menu.row == i;
     let (text, tone) = if sure { (t::F10_PRESS_AGAIN.get(), Tone::Warn) } else { (name, Tone::Text) };
     let area = Area::new(area.x + 10.0, area.y + 5.0, 290.0, 30.0);
-    s.fill(area, 6.0, if sure { Tone::WarnGround } else { Tone::Raised });
+    s.fill(area, 0., if sure { Tone::WarnGround } else { Tone::Field });
     s.label(area, (Font::Body, tone), text);
 }
 
@@ -496,7 +502,6 @@ fn choices(view: &MenuView<'_>, s: &mut Scene, area: Area, i: usize, field: Fiel
         return;
     }
     let step = (end - from) / all.len().max(1) as f32;
-    s.fill(Area::new(from, area.y + 6.0, end - from, 28.0), 6.0, Tone::Raised);
     let mut custom = true;
     for (n, choice) in all.iter().enumerate() {
         let part = Area::new(from + n as f32 * step, area.y + 6.0, step, 28.0);
@@ -536,7 +541,7 @@ fn setting(view: &MenuView<'_>, s: &mut Scene, area: Area, i: usize, field: Fiel
     match state {
         State::Works => {}
         State::Elsewhere(to, _) => {
-            s.fill(value, 6.0, Tone::Raised);
+            s.fill(value, 0., Tone::Field);
             s.label(value, (Font::Body, Tone::Accent), m::f10_go_to(label_text(to)));
             return;
         }
@@ -558,7 +563,7 @@ fn setting(view: &MenuView<'_>, s: &mut Scene, area: Area, i: usize, field: Fiel
         s.fill(Area::new(left - 9.0, area.y + 15.0, 5.0, 5.0), 2.5, Tone::Accent);
         let (part, hit) = (Area::new(RESET_X, value.y + 3.0, 56.0, 22.0), Hit::Reset(i));
         let over = view.menu.hover == Some(hit);
-        s.fill(part, 6.0, if over { Tone::Over } else { Tone::Raised });
+        s.fill(part, 0., if over { Tone::Over } else { Tone::Field });
         s.label(part, (Font::Small, Tone::Accent), t::F10_RESET.get());
         s.place(part, hit);
     }
@@ -570,18 +575,45 @@ fn setting(view: &MenuView<'_>, s: &mut Scene, area: Area, i: usize, field: Fiel
             text = m::f10_default_is(live).into();
         }
     }
-    s.fill(value, 6.0, Tone::Raised);
     let ink = if !usable { Tone::Off } else if own { Tone::Dim } else { Tone::Text };
+    // Only true two-state fields get a switch. A title boolean also has
+    // "Game default", so it must keep its three-way stepper.
+    let on = match field {
+        Field::Effect(effect) => Some(view.settings.effects.on(effect)),
+        Field::FirstPerson => Some(view.settings.first_person),
+        Field::Subtitles => Some(view.settings.subtitles),
+        Field::AntiLag => Some(view.settings.anti_lag),
+        _ => None,
+    };
+    if let Some(on) = on {
+        let hit = Hit::More(i);
+        let track = Area::new(value.x + value.w - 48., value.y + 3., 44., 22.);
+        if usable && view.menu.hover == Some(hit) {
+            s.fill(value, 0., Tone::Over);
+        }
+        s.ending(track.x - 12., middle, value.w - 64., (Font::Strong, ink), text);
+        s.fill(track, 0., if !usable { Tone::Raised } else if on { Tone::SwitchOn } else { Tone::SwitchOff });
+        let thumb = Area::new(track.x + if on { 25. } else { 3. }, track.y + 3., 16., 16.);
+        s.fill(thumb, 0., if !usable { Tone::Off } else if on { Tone::OnPaper } else { Tone::Knob });
+        if usable {
+            s.place(value, hit);
+        }
+        return;
+    }
+
+    s.fill(value, 0., Tone::Field);
     let inner = Area::new(value.x + ARROW, value.y, value.w - 2.0 * ARROW, value.h);
     s.label(inner, (if own { Font::Body } else { Font::Strong }, ink), text);
-    for (x, hit, sign) in [(value.x, Hit::Less(i), "\u{2039}"), (value.x + value.w - ARROW, Hit::More(i), "\u{203A}")] {
+    for (x, hit, direction) in [(value.x, Hit::Less(i), -1.), (value.x + value.w - ARROW, Hit::More(i), 1.)] {
         let part = Area::new(x, value.y, ARROW, value.h);
         let over = usable && view.menu.hover == Some(hit);
-        if over {
-            s.fill(part, 6.0, Tone::Over);
+        s.fill(part, 0., if over { Tone::SwitchOn } else { Tone::Raised });
+        let ink = if !usable { Tone::Off } else if over { Tone::OnPaper } else { Tone::Accent };
+        // A geometric chevron remains legible with every fallback font.
+        for d in -5i32..=5 {
+            let dx = direction * (2.5 - d.abs() as f32);
+            s.fill(Area::new(x + ARROW / 2. + dx - 1.5, part.y + 13.5 + d as f32, 3., 1.), 0., ink);
         }
-        let ink = if !usable { Tone::Off } else if over { Tone::Text } else { Tone::Accent };
-        s.label(part, (Font::Title, ink), sign);
         if usable {
             s.place(part, hit);
         }
@@ -604,7 +636,8 @@ fn note(view: &MenuView<'_>, s: &mut Scene, left: f32, y: f32) {
 /// The focused row in words: what it is, what it holds, when it applies.
 fn detail(view: &MenuView<'_>, s: &mut Scene) {
     let card = Area::new(PAD, DETAIL_TOP, RIGHT - PAD, DETAIL_H);
-    s.fill(card, 8.0, Tone::Raised);
+    s.fill(card, 0., Tone::Rail);
+    s.fill(Area { w: 3., ..card }, 0., Tone::Accent);
     let (x, wide) = (card.x + 14.0, card.w - 28.0);
     let field = match view.menu.focused() {
         Some(Row::Set(field)) => field,
@@ -671,6 +704,36 @@ fn key_width(text: &str) -> f32 {
     text.chars().map(|c| if u32::from(c) >= 0x1100 { 12.5 } else { 6.2 }).sum::<f32>() + 4.0
 }
 
+/// Select one controller family for the help strip, using the same
+/// preference and active pad as the title. The offline menu follows input.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Hints {
+    Keyboard,
+    Xbox,
+    PlayStation,
+}
+
+static HINTS: std::sync::OnceLock<fn(bool) -> Hints> = std::sync::OnceLock::new();
+
+pub fn set_hints(select: fn(bool) -> Hints) {
+    let _ = HINTS.set(select);
+}
+
+fn pad_label(key: &str, hints: Hints) -> &str {
+    match key.split_once(',') {
+        Some((_, sony)) if hints == Hints::PlayStation => sony.trim(),
+        Some((xbox, _)) => xbox.trim(),
+        None => key,
+    }
+}
+
+#[test]
+fn pad_hints_use_just_one_family_and_keep_the_translated_direction_pad() {
+    assert_eq!(pad_label("A, Cross", Hints::PlayStation), "Cross");
+    assert_eq!(pad_label("LB RB, L1 R1", Hints::Xbox), "LB RB");
+    assert_eq!(pad_label("D-pad", Hints::PlayStation), "D-pad");
+}
+
 fn keys(view: &MenuView<'_>, s: &mut Scene) {
     let y = HEIGHT - 17.0;
     // A message takes the line: what went wrong, or what is waited for.
@@ -679,14 +742,18 @@ fn keys(view: &MenuView<'_>, s: &mut Scene) {
         return;
     }
     let mut x = PAD + 4.0;
-    for (key, what) in if view.menu.by_pad { PAD_KEYS } else { KEYS } {
-        let (key, what) = (key.get(), what.get());
+    let hints = HINTS.get().map_or(if view.menu.by_pad { Hints::Xbox } else { Hints::Keyboard }, |pick| pick(view.menu.by_pad));
+    let pad = hints != Hints::Keyboard;
+    for (key, what) in if pad { PAD_KEYS } else { KEYS } {
+        let key = if pad { pad_label(key.get(), hints) } else { key.get() };
+        let what = what.get();
         let (wide, room) = (key_width(key), key_width(what));
-        s.text(x, y, wide, (Font::Small, Tone::Text), key);
+        s.fill(Area::new(x - 3., y - 15., wide + 5., 20.), 0., Tone::Field);
+        s.text(x, y, wide, (Font::Small, Tone::Accent), key);
         s.text(x + wide + 5.0, y, room, (Font::Small, Tone::Dim), what);
         x += wide + room + 14.0;
     }
-    if !view.menu.by_pad {
+    if !pad {
         s.ending(RIGHT - 4.0, y, (RIGHT - 4.0 - x).max(0.0), (Font::Small, Tone::Dim), t::F10_SAVED_ON_CLOSING.get());
     }
 }

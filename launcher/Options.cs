@@ -7,7 +7,7 @@ namespace Vint.Launcher
 {
     // Sidebar and bumper order. Settings pages stay contiguous, from Display to
     // Experiments. Mods is drawn from the files on disk.
-    internal enum Section { Overview, Profiles, Display, Picture, World, Controls, Mods, System, Experiments, Tools, Search }
+    internal enum Section { Overview, Profiles, Display, Picture, World, Controls, Mods, System, Experiments, FullRenderer, Tools, Search }
 
     // Stable wire values are shared with F10 and older five-slot exports.
     internal sealed class Option
@@ -21,7 +21,7 @@ namespace Vint.Launcher
         internal bool IsSlider => Key == "FrameRate" || Key == "D_upscaler_sharpening" || Key == "D_exposure";
         internal bool Portable => Key != "MenuGuide" && Key != "Theme" && Key != "FullRenderer" && Key != "FullRendererCustomMods";
 
-        private Option(Section page, string group, string key, string label, string help, string choices, string switches)
+        internal Option(Section page, string group, string key, string label, string help, string choices, string switches)
         {
             Page = page;
             Group = group;
@@ -60,6 +60,15 @@ namespace Vint.Launcher
 
         internal string Caption(string value)
         {
+            if (Page == Section.FullRenderer && Key != "FullRenderer")
+            {
+                if (Key == "texture_detail") return value + "%";
+                return value switch {
+                    "Profile" => "Use profile", "title" => "Game default", "auto" => "Auto",
+                    "int8" => "INT8", "int8-lite" => "INT8 Lite", "tearing" => "VRR / tearing", "vsync" => "V-Sync",
+                    _ => string.IsNullOrEmpty(value) ? value : char.ToUpperInvariant(value[0]) + value.Substring(1)
+                };
+            }
             if (Key == "Prompts" && value == "PlayStation") return "PS5 (PlayStation)";
             if (value == "Profile") return "Auto";
             if (Key == "FrameRate" && int.TryParse(value, out _)) return value + " FPS";
@@ -216,10 +225,11 @@ namespace Vint.Launcher
             group = "Diagnostics";
             Add("CrashData", "GPU crash details", "Collect D3D12 device removal data locally.");
             Add("DebugMode", "Debug logging", "Collect extra timing and stack data. This can slow down play.");
-            page = Section.Experiments;
-            group = "Full renderer";
+            page = Section.FullRenderer;
+            group = "Setup";
             Add("FullRenderer", "Use the full renderer", "Based on EngineHook. Uses a separate cache and shares your VINT saves. Allow 190 GiB for Full or 150 GiB for Selective conversion. Keep the original game installed.");
 
+            page = Section.Experiments;
             group = "Runtime";
             Add("RuntimeSubmission", "Work submission", "Sends finished work to the graphics card sooner and in smaller groups.", toggle,
                 "V2_RELAY V2_SUBMISSION V4_SUBMISSION V5_SUBMISSION V7_SUBMISSION V8_SUBMISSION V8_CONSOLIDATE V9_SUBMISSION");

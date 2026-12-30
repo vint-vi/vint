@@ -103,7 +103,7 @@ namespace Vint.Launcher
                 ["WaveWidth"] = "Auto", ["DepthOfField"] = "On", ["Ultimate"] = "On",
                 ["Mods"] = "On", ["ShaderOptSeen"] = "", ["DebugMode"] = "Off",
                 ["RayTracing"] = "Profile", ["AutoUpdate"] = "On",
-                ["Console"] = "PS5 Pro", ["RuntimeRecording"] = "Lightweight"
+                ["FullRenderer"] = "Off", ["Console"] = "PS5 Pro", ["RuntimeRecording"] = "Lightweight"
             };
             foreach (var opt in Option.All)
                 if (!result.ContainsKey(opt.Key))

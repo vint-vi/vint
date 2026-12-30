@@ -11,13 +11,13 @@ using System.Windows.Input;
 
 namespace Vint.Launcher
 {
-    // A detail view of Experiments, with the same rail, keyboard and pad controls.
+    // Full renderer setup and graphics share one sidebar destination.
     // Only an explicit Check, Prepare, Play or file action can start a child.
     internal partial class Shell
     {
         enum FullAction { Check, Prepare, WarmPipelines, Play, Recover, Remove, Rebuild }
 
-        bool fullDetails, fullStarted, fullStoppable, fullStopping, closeAfterFull;
+        bool fullStarted, fullStoppable, fullStopping, closeAfterFull;
         bool legacySaves;
         FullRenderer fullJob;
         internal FullRendererStatus FullState;
@@ -26,7 +26,7 @@ namespace Vint.Launcher
         bool fullStopped, fullSummary;
         Button setupFocus;
 
-        bool FullPage => fullDetails && Current == Section.Experiments && FullSelected;
+        bool FullPage => Current == Section.FullRenderer && FullSelected;
         bool FullSelected => Settings?["FullRenderer"] == "On";
         bool FullWorking => fullJob != null && !fullStarted;
         bool Preparing => FullWorking || standardWarmup != null;
@@ -44,18 +44,8 @@ namespace Vint.Launcher
 
         void OpenFullRenderer()
         {
-            Navigate(Section.Experiments, true);
+            Navigate(Section.FullRenderer);
             FocusSetupAction();
-        }
-
-        void UseStandardRenderer()
-        {
-            if (Running || Busy) return;
-            Settings["FullRenderer"] = "Off";
-            ClearFullState();
-            Changed();
-            Navigate(Section.Overview);
-            Notify("Normal renderer selected.");
         }
 
         Button FullButton(string id, string label, Action action, string style = null, string icon = null)
@@ -72,11 +62,11 @@ namespace Vint.Launcher
 
         string[] FullLimitations()
         {
-            var names = new List<string>(FullRenderer.Unsupported(Settings, Machine));
+            var names = new List<string>(FullRenderer.Unsupported(DisplaySettings, Machine));
             bool Installed(string effect) => File.Exists(Path.Combine(Files.Bin, "native", "amd_fidelityfx_" + effect + "_dx12.dll"));
-            if (FullRenderer.Generate(Settings) && !Installed("framegeneration"))
+            if (FullRenderer.Generate(DisplaySettings) && !Installed("framegeneration"))
                 names.Add("Missing the full renderer frame generation DLL");
-            if (Settings["RayRegeneration"] == "On" && !Installed("denoiser"))
+            if (DisplaySettings["RayRegeneration"] == "On" && !Installed("denoiser"))
                 names.Add("Missing the full renderer denoiser DLL");
             try
             {
@@ -173,7 +163,7 @@ namespace Vint.Launcher
                 setupFocus = null;
                 PrepCheck.Focus();
             }
-            PrepTitle.Text = "ENGINEHOOK   /   EXPERIMENTAL";
+            PrepTitle.Text = "VINT   /   FULL RENDERER";
             PrepStage.Text = fullError != null ? "Full renderer stopped"
                 : !installed ? "Package incomplete" : Game == null ? "Choose a game"
                 : fullStopped ? "Preparation stopped" : FullReady ? "Ready to play" : checking ? "Check your setup"
@@ -190,6 +180,113 @@ namespace Vint.Launcher
         bool CanRebuild => FullState?.Type == "status" &&
             FullRenderer.RebuildSpace(FullState.AvailableBytes, FullState.UsedBytes, RebuildBytes);
 
+        static readonly Option AllQuality = new Option(Section.FullRenderer, "Graphics profile", "FullQuality",
+            "All quality levels", "Set the same quality rows as F10. Game default leaves those rows to the game. Other controls stay unchanged.",
+            string.Join("|", FullRenderer.QualityLevels), null);
+
+        // The selected level is a readout of the actual individual choices,
+        // including F10 saves. Custom is never a preset sent to the renderer.
+        Action refreshQuality;
+        ComboBox QualityControl()
+        {
+            var combo = new ComboBox();
+            bool refreshing = false;
+            void Refresh()
+            {
+                refreshing = true;
+                string selected = FullRenderer.CurrentQuality(nativeValues);
+                var choices = AllQuality.Values.Select(AllQuality.Caption).ToList();
+                if (selected == "Custom") choices.Insert(0, selected);
+                combo.ItemsSource = choices;
+                combo.SelectedItem = AllQuality.Caption(selected);
+                refreshing = false;
+            }
+            refreshQuality = Refresh;
+            Refresh();
+            combo.SelectionChanged += (_, _) =>
+            {
+                if (refreshing || !(combo.SelectedItem is string item) || item == "Custom") return;
+                string level = AllQuality.Values.Single(v => AllQuality.Caption(v) == item);
+                FullRenderer.ApplyQuality(Settings, level);
+                Changed();
+                Draw(true);
+            };
+            combo.PreviewMouseWheel += ForwardWheel;
+            return combo;
+        }
+
+        void ApplyConsole(string console)
+        {
+            FullRenderer.RecordEdit(Settings, "Console", console);
+            Changed();
+            Draw(true);
+        }
+
+        void RendererHeading(string group)
+        {
+            Button action = null;
+            if (group == AllQuality.Group)
+            {
+                string console = DisplaySettings["Console"];
+                action = ButtonFor("Reapply profile", () => ApplyConsole(console), "TextButton", "Refresh");
+                AutomationProperties.SetAutomationId(action, "FullReapplyProfile");
+                action.IsEnabled = console is "PS5" or "PS5 Pro" or "Series S" or "Series X";
+            }
+            Heading(group, action);
+            ((FrameworkElement)ContentStack.Children[ContentStack.Children.Count - 1]).Tag = group;
+            Line();
+        }
+
+        // Reuse the original controls for shared fields, including the search
+        // and Overview edit path. The native catalog supplies the extra rows.
+        static IEnumerable<(string group, Option option)> RendererOptions()
+        {
+            var shared = new[] {
+                ("Display and scaling", "Resolution Ultrawide Upscaler UpscaleQuality FsrMasks D_upscaler_sharpening"),
+                ("Frame pacing", "FrameRate FgScheduler FrameGen AntiLag"),
+                ("HDR", "Hdr HdrMapper HdrPeak HdrGame HdrUi"),
+                ("Camera effects", "Vignette DepthOfField D_motion_blur"),
+                ("World and textures", "D_lod_scale D_small_cull_threshold D_texture_streaming_quality TextureFilter TextureBias"),
+                ("Lighting and shadows", "D_directional_shadow_quality D_global_illumination_quality D_rt_directional_shadows D_rt_dynamic_shadows"),
+                ("Reflections", "D_reflection_quality RayRegeneration RayScope RayRaw RayResolution RayRough"),
+                ("Water and effects", "D_particle_quality D_hair_gpu_memory_budget Weather WeatherVariance RainFix")
+            };
+            foreach (var (group, keys) in shared)
+            {
+                foreach (string key in keys.Split(' ')) yield return (group, Option.ByKey[key]);
+                foreach (var option in NativeGraphics.Options.Where(o => o.Group == group)) yield return (group, option);
+            }
+        }
+
+        void RendererPage()
+        {
+            refreshQuality = null;
+            Heading("Setup", first: true);
+            Line();
+            Setting(Option.ByKey["FullRenderer"]);
+            if (!FullSelected)
+            {
+                Heading("Before you start");
+                Line();
+                Row("Installation", "Enable the renderer to check the package and choose a cache folder. Conversion starts only when you select Prepare.",
+                    LabelText(FullRenderer.Enabled(Files) ? "Installed" : "Package needed", 14, "Muted"));
+                Row("Graphics", "Once enabled, you can adjust the full renderer here or in the game with F10.",
+                    ButtonFor("Display settings", () => Navigate(Section.Display), "TextButton"));
+                return;
+            }
+            var groups = RendererOptions().GroupBy(item => item.group).ToArray();
+            Contents(new[] { AllQuality.Group, "Converted files", "Shared saves", "Compatibility" }.Concat(groups.Select(g => g.Key)));
+            RendererHeading(AllQuality.Group);
+            Setting(Option.ByKey["Console"]);
+            Setting(AllQuality);
+            SetupDetails();
+            foreach (var group in groups)
+            {
+                RendererHeading(group.Key);
+                foreach (var item in group) Setting(item.option);
+            }
+        }
+
         void SetupDetails()
         {
             if (fullError != null)
@@ -198,11 +295,7 @@ namespace Vint.Launcher
                 log.Visibility = Shown(File.Exists(fullLog));
                 Row("Full renderer stopped", fullError, log, true);
             }
-            var normal = FullButton("Normal", "Use normal renderer", UseStandardRenderer, "TextButton");
-            Row("Renderer selection", "Keep the original game installed. Both renderers use the same VINT saves.", normal);
-
-            Heading("Converted files", FullButton("Back", "Back to Experiments", () => Navigate(Section.Experiments), "TextButton"));
-            Line();
+            RendererHeading("Converted files");
             PipelineRow();
             DrawConversionMode();
             var folder = FullButton("Choose", "Choose", ChooseFullFolder, icon: "Folder");
@@ -230,8 +323,7 @@ namespace Vint.Launcher
             if (Machine.Ram > 0 && Machine.Ram < 32)
                 ContentStack.Children.Add(LabelText("You have " + Machine.Ram + " GB of RAM. We recommend at least 32 GB.", 14, "Error", wrap: true));
 
-            Heading("Compatibility");
-            Line();
+            RendererHeading("Compatibility");
             Row("Experimental features", "FSR 2× uses FSR 4 upscaling. Frame generation and Ray Regeneration are experimental. HDR follows the primary Windows display.",
                 FullButton("Display", "Display settings", () => Navigate(Section.Display), "TextButton"));
             Row("VISE and Kerosene", "Insert opens VISE and F7 opens Kerosene. With either menu active, use F10 for graphics.",
@@ -249,8 +341,7 @@ namespace Vint.Launcher
             evidence.Margin = new Thickness(0,12,0,0);
             ContentStack.Children.Add(evidence);
 
-            Heading("Shared saves");
-            Line();
+            RendererHeading("Shared saves");
             if (saveIssue != null) ContentStack.Children.Add(LabelText(saveIssue, 14, "Error", wrap: true));
             var recover = FullButton("Import", "Recover earlier saves", () => StartFull(FullAction.Recover));
             recover.IsEnabled &= legacySaves;
@@ -409,9 +500,11 @@ namespace Vint.Launcher
             if (action == FullAction.Play)
             {
                 if (!FullReady) return;
+                ReloadNative();
+                ProjectNative();
                 var unsupported = FullLimitations();
                 if (unsupported.Length > 0 && !await Ask("Play without these settings?",
-                    Settings["Console"] + " is the starting profile. Supported overrides and saved F10 edits still apply. These exceptions affect only the full renderer.\n\n" +
+                    DisplaySettings["Console"] + " is the starting profile. Supported overrides and saved F10 edits still apply. These exceptions affect only the full renderer.\n\n" +
                     "•  " + string.Join("\n•  ", unsupported), "Play game")) return;
                 if (!await ConfirmPlay()) return;
             }
@@ -556,6 +649,7 @@ namespace Vint.Launcher
                     fullSummary = !FullPage && FullSelected && !closeAfterFull &&
                         (fullError != null || action == FullAction.Check || action == FullAction.Prepare ||
                             action == FullAction.Rebuild || action == FullAction.WarmPipelines || fullStopped);
+                    ReloadNative();
                     Draw(true);
                     if (closeAfterFull)
                     {

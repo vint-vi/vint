@@ -6,7 +6,11 @@
 
 On the RX 9070 XT, the tested settings were **2560 × 1440**, **FSR 4.1 Quality** and **frame generation off**. The frame limit is a cap. Native AA uses more GPU time.
 
-With the optional EngineHook 3.2.0 runtime installed, **Experiments → Use the full renderer** opens setup. Check game support and choose a separate folder. Allow 190 GiB for Full or 150 GiB for Selective. Selective reads CPU data from the game archives and may use more CPU during play. Switching modes preserves completed work. **Clear & rebuild** permanently removes converted files before starting over. You can browse other pages while preparation runs. **Texture readers** defaults to 1. On an SSD, try 2 or 4 to overlap texture reads on the next Prepare or Resume. This experimental choice leaves already converted data in place. Higher values may slow other disk activity. Keep the original game installed. Both renderers share the same VINT profile, setup and story saves. To restore different progress from an older full renderer, review **Recover earlier saves** before replacing any slots. VINT backs up your saves first. Select **Use normal renderer** to switch back. The full renderer offers experimental FSR 4 upscaling with 2× frame generation, temporal masks, Ray Regeneration and Beer. HDR10 uses the same tone mapper and brightness controls for original and generated frames. Enable HDR in Windows before starting. The bundled [VISE and Kerosene menus](#optional-vise-mods) are experimental on the full renderer.
+With the optional EngineHook 3.2.0 runtime installed, **Full renderer → Use the full renderer** opens setup. Check game support and choose a separate folder. Allow 190 GiB for Full or 150 GiB for Selective. Selective reads CPU data from the game archives and may use more CPU during play. Switching modes preserves completed work. **Clear & rebuild** permanently removes converted files before starting over. You can browse other pages while preparation runs. **Texture readers** defaults to 1. On an SSD, try 2 or 4 to overlap texture reads on the next Prepare or Resume. This experimental choice leaves already converted data in place. Higher values may slow other disk activity. Keep the original game installed. Both renderers share the same VINT profile, setup and story saves. To restore different progress from an older full renderer, review **Recover earlier saves** before replacing any slots. VINT backs up your saves first. Turn the same switch off to return to normal VINT. The full renderer offers experimental FSR 4 upscaling with 2× frame generation, temporal masks, Ray Regeneration and Beer. HDR10 uses the same tone mapper and brightness controls for original and generated frames. Enable HDR in Windows before starting. The bundled [VISE and Kerosene menus](#optional-vise-mods) are experimental on the full renderer.
+
+The **Full renderer** page also offers the console profiles and quality presets from F10. Choosing a console sets its starting graphics values. **All quality levels** changes the ordinary quality rows together and leaves the output size, FPS cap and advanced choices alone. A mix of levels shows Custom. F10 changes appear in the launcher after play. For the dark corners that appear while driving, turn off **Aiming and speed vignette** and restart the game.
+
+Press **View + Y** (Create + Triangle) for F9. **View + Menu** (Create + Options) or **LB + RB + View** (L1 + R1 + Create) opens and closes F10.
 
 Controller only blocks mouse and keyboard gameplay. F9, F10 and window shortcuts still work. Select PlayStation prompts if a controller remapper presents your pad as Xbox. During pipeline compilation, the bar shows completed jobs out of the work submitted so far. The total can rise as the game discovers more pipelines.
 
@@ -80,13 +84,15 @@ The optional offline reader needs Python 3.10 or later. From this folder run `py
 
 ## Optional VISE mods
 
+On either renderer, press **RB / R1 + D-pad Left** for VISE. New Kerosene installs use **LB / L1 + D-pad Down**. Press the two buttons together. Existing settings take priority. If both menus use the same shortcut, change Kerosene’s **Open / Close Menu** binding in its settings.
+
 **Full renderer (experimental)**
 
 1. In **Mods**, turn on **VISE loader**. Keep **VISE menu** enabled for **Insert**. Enable **Kerosene menu** if you also want **F7**. Close one menu before opening the other.
 2. Choose **Play game**. Only the bundled VISE 1.2.2 and Kerosene 0.15.0-alpha versions are supported. If you installed a different Kerosene ZIP, disable that copy or restore the bundled version first.
 3. With either menu enabled, use **F10** for graphics settings. The extra EngineHook Graphics tab stays hidden because it changes a function VISE checks at startup.
 
-The full renderer keeps separate menu settings. Turn on **Custom VISE plugins and scripts** to include enabled ASI plugins and Luau scripts such as No Filter from Mods. Only enable trusted code. Loose file overrides still require the normal renderer.
+The full renderer keeps separate menu settings. Turn on **Custom VISE plugins and scripts** to include enabled ASI plugins and Luau scripts such as No Filter from Mods. Only enable trusted code. Script changes take effect on the next launch. To check No Filter, look for `nofilter:` in the latest `native-data/vise/custom-…/vise.log`. Loose file overrides still require the normal renderer.
 
 **Normal renderer**
 

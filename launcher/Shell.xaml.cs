@@ -192,6 +192,8 @@ namespace Vint.Launcher
             HasDenoiser = state.denoiser; EnginePresent = state.hasEngine;
             gameError = state.error; slots = state.saved; slotsError = state.profileError;
             revision = persisted = 0;
+            nativeIni = nativeSnapshot = "";
+            ReloadNative();
             ShowVersion();
             Status.Text = "Settings loaded";
             SetBusy(false);
@@ -209,7 +211,13 @@ namespace Vint.Launcher
 
         async void RefreshGame()
         {
-            if (refreshing || Running || FullSelected || Game == null || Settings == null) return;
+            if (refreshing || Running || Settings == null) return;
+            if (FullSelected)
+            {
+                if (!Preparing && ReloadNative()) Draw(true);
+                return;
+            }
+            if (Game == null) return;
             refreshing = true;
             try
             {
@@ -237,9 +245,9 @@ namespace Vint.Launcher
             double rail = narrow ? 150 : 426;
             double pad = width < 840 ? 23 : width < 1030 ? 30 : 38;
             bool two = width - rail - 2 * pad < 737;
-            bool shortMenu = height < 740;
+            bool shortMenu = height < 780;
             bool large = width >= 1260 && height >= 835;
-            bool changed = mini != narrow || twoColumns != two || shortRail != shortMenu || wide != large;
+            bool changed = mini != narrow || twoColumns != two || shortRail != shortMenu || wide != large || tabs[Section.Overview].Height != (height < 620 ? 29 : 38);
             mini = narrow; twoColumns = two; shortRail = shortMenu; wide = large;
             // Keep consent actions visible even for long paths or many unsupported settings.
             DescriptionScroll.MaxHeight = Math.Max(126, height - 240);
@@ -277,20 +285,21 @@ namespace Vint.Launcher
                     : WithIcon(pair.Key.ToString(), Label(pair.Key), 20, 13);
                 button.ToolTip = mini ? Label(pair.Key) : null;
                 button.FontSize = mini ? 12.5 : 16;
-                button.Height = shortMenu ? 33 : 40;
+                // Leave space for all eleven destinations at the minimum height.
+                button.MinHeight = shortMenu ? 29 : 32;
+                button.Height = shortMenu && height < 620 ? 29 : 38;
                 button.Margin = new Thickness(0);
             }
             if (Settings != null) { commitRate?.Invoke(); Draw(true); }
         }
 
-        static string Label(Section page) => page == Section.World ? "World detail" : page == Section.Search ? "Search results" : page.ToString();
+        static string Label(Section page) => page == Section.FullRenderer ? "Full renderer" : page == Section.World ? "World detail" : page == Section.Search ? "Search results" : page.ToString();
 
-        internal void Navigate(Section section, bool fullSetup = false)
+        internal void Navigate(Section section)
         {
             if (Busy || Settings == null || answer != null) return;
             commitRate?.Invoke();
             if (Current != Section.Search) pageOffsets[(Current, FullPage)] = Scroll.VerticalOffset;
-            fullDetails = fullSetup;
             if (section != Section.Search && Search.Text.Length > 0)
             {
                 updatingSearch = true;
@@ -305,10 +314,11 @@ namespace Vint.Launcher
         void Draw(bool retainScroll = false, bool restorePage = false)
         {
             if (Settings == null) return;
+            ProjectNative();
             StopScroll();
             double offset = retainScroll ? Scroll.VerticalOffset : 0;
             if (restorePage) pageOffsets.TryGetValue((Current, FullPage), out offset);
-            PageTitle.Text = FullPage ? "Full renderer" : Label(Current);
+            PageTitle.Text = Label(Current);
             foreach (var pair in tabs)
                 pair.Value.Tag = pair.Key == Current ? "Active" : null;
             UpdatePlay();
@@ -340,7 +350,7 @@ namespace Vint.Launcher
             }
             switch (Current)
             {
-                case Section.Experiments when FullPage: SetupDetails(); break;
+                case Section.FullRenderer: RendererPage(); break;
                 case Section.Overview: Overview(); break;
                 case Section.Mods: ModsPage(); break;
                 case Section.Profiles: Profiles(); break;
@@ -353,7 +363,8 @@ namespace Vint.Launcher
 
         string PageStamp() => twoColumns + "|" + Running + "|" + FullSelected + "|" + HasDenoiser + "|" + (Current == Section.Display ? Settings["Extra"] : "") + "|" +
             (Current == Section.System ? Settings["CacheDir"] + (Game != null) + (FullState?.CanWarm != false) : "") + "|" +
-            string.Join("|", Option.All.Where(x => x.Page == Current).Select(x => Settings[x.Key]));
+            (FullSelected ? FullRenderer.Profile(nativeValues) : "") + "|" +
+            string.Join("|", Option.All.Where(x => x.Page == Current).Select(Selected));
 
         void OnShortcut(object sender, KeyEventArgs e)
         {
@@ -366,7 +377,7 @@ namespace Vint.Launcher
                 return;
             }
             if (Busy || Settings == null) return;
-            if (e.Key == Key.Escape && FullPage) { Navigate(Section.Experiments); e.Handled = true; return; }
+            if (e.Key == Key.Escape && Current == Section.FullRenderer) { Navigate(Section.Overview); e.Handled = true; return; }
             if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control)
             {
                 Search.Focus(); Search.SelectAll(); e.Handled = true;
@@ -388,7 +399,7 @@ namespace Vint.Launcher
             ClearSearch.Visibility = Shown(Search.Text.Length != 0);
             if (updatingSearch || Settings == null) return;
             findDelay.Stop();
-            if (Search.Text.Trim().Length == 0) { if (Current == Section.Search) Navigate(previous, fullDetails); return; }
+            if (Search.Text.Trim().Length == 0) { if (Current == Section.Search) Navigate(previous); return; }
             // The search page shares the transient control tree with Overview.
             // Commit the live editor before replacing it or changing its page.
             commitRate?.Invoke();
@@ -404,7 +415,7 @@ namespace Vint.Launcher
         void EndSearch()
         {
             Search.Text = "";
-            if (Current == Section.Search) Navigate(previous, fullDetails);
+            if (Current == Section.Search) Navigate(previous);
             tabs[Current].Focus();
         }
 

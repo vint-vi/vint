@@ -41,6 +41,7 @@ impl Status {
             (_, _, Inspection::Missing(why @ (Unprepared::NoShaders | Unprepared::StagesMissing))) => ("shaders", why.text()),
             (_, _, Inspection::Missing(why)) => ("pipelines", why.text()),
             (_, _, Inspection::Ready) => ("ready", "Preparation complete"),
+            (_, _, Inspection::Optional) => ("ready", "Ready to play. Pipeline warmup is optional."),
             (_, _, Inspection::Empty) => ("ready", "No pipeline recipes yet. Play once to record them."),
         };
         let ready = pieces && textures && !matches!(inspection, Inspection::Missing(_));
@@ -158,6 +159,17 @@ mod tests {
             let status = Status::of(pieces, textures, Inspection::Empty, INITIAL, INITIAL, false);
             assert_eq!(status.ready, pieces && textures);
             assert_eq!(status.event("ready").message.contains("Play once"), pieces && textures);
+        }
+    }
+
+    #[test]
+    fn optional_pipeline_work_never_substitutes_for_converted_data() {
+        for (pieces, textures) in [(false, false), (true, false), (false, true), (true, true)] {
+            let status = Status::of(pieces, textures, Inspection::Optional, 0, 0, false);
+            let event = status.event("status");
+            assert_eq!(event.ready, pieces && textures);
+            assert_eq!(event.message.contains("optional"), pieces && textures);
+            assert_eq!(event.stage, if !pieces { "pieces" } else if !textures { "textures" } else { "ready" });
         }
     }
 

@@ -125,15 +125,29 @@ namespace Vint.Launcher
         {
             var scope = page.HasValue ? Label(page.Value) : "all settings";
             bool onlyFull = page.HasValue && FullSelected;
-            string message = onlyFull ? "Reset this page's full renderer settings. Normal-only choices stay unchanged." :
+            string message = onlyFull && page == Section.World
+                ? "Restore the full renderer’s PS5 Pro profile, its graphics choices and this page’s shared settings. Normal VINT keeps its profile and detail choices." :
+                onlyFull ? "Reset this page's full renderer settings. Normal-only choices stay unchanged." :
                 page.HasValue ? "Restore the original choices for this page." :
                 "Restore all gameplay settings and clear advanced switches. Keep your profiles, colour, folders and local preferences.";
             if (!await Ask("Reset " + scope + "?", message, "Reset")) return;
             var defaults = Preferences.Defaults();
             foreach (var opt in Option.All.Where(x => page.HasValue
                 ? x.Page == page.Value && (!onlyFull || !FullRenderer.NormalOnly(x)) : x.Portable))
+            {
+                if (onlyFull && (opt.Key == "Console" || FullRenderer.Graphics.ContainsKey(opt.Key)))
+                {
+                    FullRenderer.RecordEdit(Settings, opt.Key, defaults[opt.Key]);
+                    continue;
+                }
                 Settings[opt.Key] = defaults[opt.Key];
-            if (!page.HasValue) { Settings["FullRenderer"] = "Off"; Settings["Extra"] = ""; Settings["Profile"] = defaults["Profile"]; }
+                if (onlyFull || !page.HasValue) FullRenderer.RecordEdit(Settings, opt.Key);
+            }
+            if (!page.HasValue)
+            {
+                foreach (var opt in NativeGraphics.Options) FullRenderer.RecordEdit(Settings, opt.Key, opt.Values[0]);
+                Settings["FullRenderer"] = "Off"; Settings["Extra"] = ""; Settings["Profile"] = defaults["Profile"];
+            }
             Changed(); Draw(true);
             Notify("Restored defaults.");
         }
@@ -220,7 +234,7 @@ namespace Vint.Launcher
             PipelineRow();
             if (FullSelected)
             {
-                Row("Full renderer", "Check the separate cache and prepare files in Experiments.", ButtonFor("Open setup", OpenFullRenderer));
+                Row("Full renderer", "Check the cache, prepare files and adjust full renderer graphics.", ButtonFor("Open setup", OpenFullRenderer));
                 return;
             }
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };

@@ -51,6 +51,9 @@ pub(crate) fn pipeline(pipeline: &ID3D12PipelineState, stages: &[ShaderBytecode<
         }
     }
     if let Some(role) = selected {
+        if let Role::Producer(channel, Trace::Spatial) = role {
+            ACTIVITY[channel.index()].mark(REGISTERED);
+        }
         PIPELINES
             .write()
             .unwrap_or_else(|e| e.into_inner())
@@ -209,6 +212,7 @@ impl State {
         retirement::hold(list.id, (work.clone(), bindings.clone(), src));
         let rc = work.denoise(list.native, frame, &packet, &old, reset);
         if rc == ffx::OK {
+            ACTIVITY[channel.index()].mark(RECORDED);
             let open = Open {
                 list: list.id,
                 frame,
@@ -330,12 +334,18 @@ pub(crate) fn after(
     if !channel.active() {
         return false;
     }
-    let Some(heap) = crate::descriptor::identity::get() else {
+    let heap = crate::descriptor::identity::get().filter(|h| h.private_slots() != 0);
+    if pass == Trace::Spatial {
+        let stage = if heap.is_some() {
+            PRODUCER
+        } else {
+            HEAP_MISSING
+        };
+        ACTIVITY[channel.index()].mark(stage);
+    }
+    let Some(heap) = heap else {
         return false;
     };
-    if heap.private_slots() == 0 {
-        return false;
-    }
     let info = *FRAME.lock().unwrap_or_else(|e| e.into_inner());
     if info.sizes == [0; 4] {
         return false;

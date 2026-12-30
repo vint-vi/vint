@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Use the standard HUD and settings shortcuts on native pads.
 //! The keys the overlay and the menu take, from the title client's own
 //! keyboard messages (`WM_KEYDOWN` virtual-key codes). Nothing here asks the
 //! system for focus or input: the client's message handler hands each key
@@ -76,6 +77,13 @@ pub fn from_vk(code: u32, shift: bool) -> Option<Key> {
         vk::DELETE | vk::BACK => Key::Reset,
         _ => return None,
     })
+}
+
+/// Edges detected on individual controllers before their inputs are merged.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PadShortcuts {
+    pub counter: bool,
+    pub menu: bool,
 }
 
 /// What the menu reads of a gamepad: which of these are held.

@@ -19,17 +19,22 @@
   <SolidColorBrush x:Key="Warning" Color="#F33C283F"/>
   <SolidColorBrush x:Key="Panel" Color="#E125233C"/>
   <FontFamily x:Key="Display">pack://application:,,,/Display/#Bebas Neue</FontFamily>
-  <LinearGradientBrush x:Key="FocusBand" StartPoint="0,0" EndPoint="1,0.22">
-    <GradientStop Color="White" Offset="0.74"/>
-    <GradientStop Color="#FFE4FF" Offset="0.88"/>
-    <GradientStop Color="#E4BCE6" Offset="1"/>
+  <SolidColorBrush x:Key="FocusEdge" Color="#E5E5E5"/>
+  <LinearGradientBrush x:Key="FocusBand" StartPoint="0,0" EndPoint="1,0">
+    <GradientStop Color="White" Offset="0.78"/>
+    <GradientStop Color="#DDDDDD" Offset="0.91"/>
+    <GradientStop Color="#424242" Offset="1"/>
   </LinearGradientBrush>
   <SolidColorBrush x:Key="MochaMauve" Color="#CBA6F7"/>
   <SolidColorBrush x:Key="MochaPeach" Color="#FFD3FF"/>
   <SolidColorBrush x:Key="MochaBlue" Color="#FFD3FF"/>
   <SolidColorBrush x:Key="MochaGreen" Color="#A6E3A1"/>
   <SolidColorBrush x:Key="MochaRed" Color="#F38BA8"/>
-  <SolidColorBrush x:Key="WordmarkStroke" Color="#FEB5ED"/>
+  <LinearGradientBrush x:Key="WordmarkStroke" StartPoint="0,0" EndPoint="1,0">
+    <GradientStop Color="#FEB5ED" Offset="0"/>
+    <GradientStop Color="#89B4FA" Offset="0.5"/>
+    <GradientStop Color="#89B4FA" Offset="1"/>
+  </LinearGradientBrush>
 
   <Style TargetType="TextBlock">
     <Setter Property="FontFamily" Value="{StaticResource Body}"/>
@@ -151,7 +156,8 @@
   <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
     <Setter Property="Background" Value="{StaticResource FocusBand}"/>
     <Setter Property="Foreground" Value="{StaticResource Paper}"/>
-    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="BorderBrush" Value="{StaticResource FocusEdge}"/>
     <Setter Property="Padding" Value="22,11"/>
     <Setter Property="MinHeight" Value="43"/>
     <Setter Property="FontSize" Value="15"/>
@@ -179,7 +185,8 @@
         <ControlTemplate TargetType="Button">
           <Grid Background="Transparent">
             <Border Name="Hover" Background="#35FFFFFF" Opacity="0"/>
-            <Border Name="Selected" Background="{StaticResource FocusBand}" Opacity="0"/>
+            <Border Name="Selected" Background="{StaticResource FocusBand}" Opacity="0"
+                    BorderThickness="1" BorderBrush="{StaticResource FocusEdge}"/>
             <DockPanel Margin="{TemplateBinding Padding}" VerticalAlignment="Center">
               <StackPanel Name="PadSlot" DockPanel.Dock="Right" VerticalAlignment="Center"/>
               <ContentPresenter VerticalAlignment="Center"/>

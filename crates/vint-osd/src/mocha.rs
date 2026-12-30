@@ -21,6 +21,26 @@ pub const FIXED: [u8; 3] = PEACH;
 pub const NOW: [u8; 3] = GREEN;
 pub const LATER: [u8; 3] = YELLOW;
 
+/// Selected rows, tabs and buttons. Match FocusBand and FocusEdge in Theme.xaml.
+pub const FOCUS_EDGE: [u8; 3] = [0xe5; 3];
+
+pub fn focus_band(position: f32) -> [u8; 3] {
+    let shade = if position <= 0.91 {
+        255. - 34. * ((position - 0.78) / 0.13).clamp(0., 1.)
+    } else {
+        221. - 155. * ((position - 0.91) / 0.09).min(1.)
+    };
+    [shade.round() as u8; 3]
+}
+
+#[test]
+fn focus_band_keeps_dark_type_on_paper_and_a_neutral_trailing_edge() {
+    assert_eq!(focus_band(0.78), PAPER);
+    assert_eq!(focus_band(0.91), [0xdd; 3]);
+    assert_eq!(focus_band(1.), [0x42; 3]);
+    assert!(FOCUS_EDGE[0] > focus_band(0.98)[0]);
+}
+
 /// Resolve the host's graph and status colours consistently in values and keys.
 pub fn label(colour: [u8; 3]) -> [u8; 3] {
     match colour {

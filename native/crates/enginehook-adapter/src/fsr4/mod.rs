@@ -8,7 +8,7 @@
 //!   FidelityFX technique in place of its TAA and builds the complete upscale
 //!   request itself; else the title's own pick runs;
 //! - the technique's render size (vtable `+0x50`) uses the user's render scale
-//!   ([`enginehook_settings::model::fsr4_scale`]);
+//!   ([`enginehook_settings::model::fsr4_render`]);
 //! - the four FidelityFX import thunks reach [`hooks`], which decode the
 //!   title's description once, translate the device and the command list
 //!   (console objects -> native) and forward to the signed PC SDK DLLs
@@ -24,7 +24,7 @@ mod install;
 mod tests;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use enginehook_contract::refusal::Refusal;
@@ -53,8 +53,6 @@ enginehook_telemetry::counters! {
 pub struct Choice {
     /// The render scale in percent (one of the settings' render scales).
     pub percent: u8,
-    /// The render scale the title multiplies the display size by.
-    pub scale: f32,
     /// The folder the two FidelityFX DLLs are loaded from.
     pub dll_dir: PathBuf,
     /// The FSR 4 model (AMD's choice unless the user forced one).
@@ -70,10 +68,9 @@ pub const DLL_DIR: Refusal = Refusal::new("fsr4-dll-dir-invalid");
 
 /// The taken choice, `None` under another upscaler.
 static CHOICE: Mutex<Option<Choice>> = Mutex::new(None);
-/// Whether [`CHOICE`] is `Some`: the pick's answer.
-static CHOSEN: AtomicBool = AtomicBool::new(false);
-/// The taken render scale (bits): the patched render-size code loads it.
-static SCALE: AtomicU32 = AtomicU32::new(0x3F80_0000);
+/// One atomic snapshot for both the technique pick and size callback.
+/// Zero means use the original technique and size.
+static PERCENT: AtomicU8 = AtomicU8::new(0);
 
 /// The taken choice, if it is FSR 4.
 pub fn choice() -> Option<Choice> {
@@ -83,12 +80,9 @@ pub fn choice() -> Option<Choice> {
 /// Makes `choice` what the title's next size query and technique create use
 /// ([`crate::upscaler::take`], its one caller).
 pub(crate) fn take_choice(choice: Option<Choice>) {
-    if let Some(choice) = &choice {
-        SCALE.store(choice.scale.to_bits(), Ordering::Release);
-    }
-    let chosen = choice.is_some();
+    let percent = choice.as_ref().map_or(0, |choice| choice.percent);
     *CHOICE.lock().unwrap_or_else(PoisonError::into_inner) = choice;
-    CHOSEN.store(chosen, Ordering::Release);
+    PERCENT.store(percent, Ordering::Release);
 }
 
 /// The DLL folder of the settings value `setting`: empty = the folder of
@@ -116,7 +110,6 @@ pub fn of_settings(settings: &enginehook_settings::model::Settings) -> Result<Op
     let exe = std::env::current_exe().ok();
     Ok(Some(Choice {
         percent,
-        scale: enginehook_settings::model::fsr4_scale(percent),
         dll_dir: dll_dir(&settings.fsr4_dll_dir, exe.as_deref())?,
         model: model_of(settings.fsr4_model),
         masks: settings.fsr_masks,

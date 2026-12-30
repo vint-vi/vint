@@ -496,3 +496,15 @@ pub fn gauge(diameter: u32, fraction: f32, mut paint: impl FnMut(u32, u32, bool,
         }
     }
 }
+
+/// VINT panel opacity and signed perspective for elapsed seconds.
+pub fn panel_motion(age: f32, closing: Option<f32>) -> (f32, f32) {
+    let enter = |t: f32| 1. - (1. - (t / 0.185).clamp(0., 1.)).powi(3);
+    if let Some(elapsed) = closing {
+        let exit = (elapsed / 0.145).clamp(0., 1.).powi(2);
+        (enter(age - elapsed) * (1. - exit), -exit)
+    } else {
+        let fade = enter(age);
+        (fade, 1. - fade)
+    }
+}

@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 use enginehook_d3d12::upscale::ffx::{CREATE_UPSCALE, CREATE_UPSCALE_VERSION, CreatePlan, Header};
 use enginehook_d3d12::upscale::model::Model;
 use enginehook_seam::sitetable::SiteTable;
-use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, PAGE_READWRITE, VirtualAlloc, VirtualFree};
+use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc, VirtualFree};
 
 use super::decode::*;
-use super::hooks::ORIGINAL_PICK;
+use super::hooks::{ORIGINAL_PICK, ORIGINAL_SIZE, render_size};
 use super::install::{IMPORTS, Row, decode, rows_text};
 use super::*;
 // VINT, 2026-12-30. Cover explicit mask selection and the default-off path.
@@ -23,7 +23,7 @@ fn the_rows_decode_one_pick_one_scale_the_four_imports_and_the_jitter() {
     assert!(table.verify_sites().is_empty());
     let rows: Vec<Row<'_>> = table.sites.iter().map(|s| decode(s).expect("a row")).collect();
     assert!(matches!(rows[0], Row::Pick { rva: 0x7e93f0, .. }));
-    assert!(matches!(rows[1], Row::Scale { rva: 0x28ef6a4, .. }));
+    assert!(matches!(rows[1], Row::Size { rva: 0x28ef680, .. }));
     let thunks: Vec<(usize, usize)> = rows
         .iter()
         .filter_map(|r| if let Row::Thunk { rva, entry, .. } = r { Some((*rva, *entry)) } else { None })
@@ -48,27 +48,17 @@ fn a_thunk_to_another_slot_or_another_answer_is_refused() {
     assert_eq!(decode(&table.sites[0]).err().map(|r| r.name()), Some("fsr4-site-row"));
 }
 
-#[cfg(target_arch = "x86_64")]
-#[test]
-fn the_render_scale_code_loads_the_scale_as_it_is_now() {
-    let scale = AtomicU32::new(0);
-    let mut code = scale_code(scale.as_ptr() as usize, 22);
-    assert_eq!(code.len(), 22);
-    assert!(code[14..].iter().all(|&b| b == 0x90));
-    code.push(0xC3);
-    // SAFETY: a fresh executable page holding the leaf function above, which
-    // loads `scale` into xmm0; released after the last call.
+extern "system" fn title_size(object: usize, w: *mut i32, h: *mut i32, _: i32, _: i32) -> i32 {
+    // SAFETY: the fixture supplies both results.
     unsafe {
-        let page = VirtualAlloc(std::ptr::null(), 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
-        assert!(!page.is_null());
-        std::ptr::copy_nonoverlapping(code.as_ptr(), page.cast::<u8>(), code.len());
-        let run: extern "system" fn() -> f32 = std::mem::transmute(page);
-        for value in [2.0f32 / 3.0, 0.5, 1.0] {
-            scale.store(value.to_bits(), Ordering::Release);
-            assert_eq!(run(), value);
-        }
-        VirtualFree(page, 0, MEM_RELEASE);
+        w.write(object as i32);
+        h.write(847);
     }
+    123
+}
+
+#[test]
+fn the_import_thunk_names_its_slot() {
     assert_eq!(thunk_slot(0x5f3ff90, &[0xFF, 0x25, 0x32, 0x40, 0x85, 0x00]), Some(0x6793fc8));
 }
 
@@ -84,7 +74,7 @@ fn a_device_without_fsr4_is_refused_by_name() {
     use enginehook_d3d12::device::{AdapterRequest, DeviceRequirements, open};
     let open = open(AdapterRequest::Software, DeviceRequirements::NATIVE).expect("the software device");
     let vendored = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/fidelityfx-sdk-2.4.0/Kits/FidelityFX/signedbin");
-    let choice = |dll_dir: PathBuf, model| Choice { percent: 67, scale: 2.0 / 3.0, dll_dir, model, masks: FsrMasks::Off, sharpness: None };
+    let choice = |dll_dir: PathBuf, model| Choice { percent: 67, dll_dir, model, masks: FsrMasks::Off, sharpness: None };
     let ask = |choice: &Choice| {
         check(choice, None, open.device(), (1706, 960), (2560, 1440)).err().map(|r| r.name()).expect("a refusal")
     };
@@ -169,7 +159,7 @@ fn only_fsr4_makes_a_choice() {
     settings.render_scale = 50;
     settings.fsr4_model = enginehook_settings::model::Fsr4Model::Int8Lite;
     let choice = of_settings(&settings).expect("a folder").expect("FSR 4");
-    assert_eq!((choice.percent, choice.scale), (50, 0.5));
+    assert_eq!(choice.percent, 50);
     assert_eq!(choice.model, enginehook_d3d12::upscale::model::Model::Int8Lite);
     assert_eq!(choice.masks, FsrMasks::Off);
     assert_eq!(choice.sharpness, None);
@@ -226,23 +216,35 @@ fn a_byte_mismatch_or_another_image_refuses_and_patches_nothing() {
 }
 
 #[test]
-fn install_detours_the_pick_loads_the_scale_and_jumps_the_thunks() {
+fn install_detours_pick_and_size_and_jumps_the_thunks() {
     let table = table();
     let image = FakeImage::new(&table);
     install_table(&table, image.base, &table.image).expect("installed");
     assert_eq!(image.bytes()[0x7e93f0], 0xE9, "the pick jumps to its hook");
-    assert_eq!(&image.bytes()[0x28ef6a4..0x28ef6ba], &scale_code(SCALE.as_ptr() as usize, 22)[..]);
+    assert_eq!(image.bytes()[0x28ef680], 0xE9, "the render size uses the verified entry");
+    assert_ne!(ORIGINAL_SIZE.load(Ordering::Acquire), 0);
     for rva in [0x5f3ff90usize, 0x5f3ffa0, 0x5f3ffb0, 0x5f3ffc0] {
         assert_eq!(image.bytes()[rva], 0xE9, "thunk {rva:#x} jumps to its stub");
     }
     // The pick follows the taken choice both ways.
     ORIGINAL_PICK.store(title_pick as *const () as usize, Ordering::Release);
-    let fsr4 = Choice { percent: 50, scale: 0.5, dll_dir: PathBuf::from("C:/fsr4"), model: Model::Auto, masks: FsrMasks::Off, sharpness: None };
+    ORIGINAL_SIZE.store(title_size as *const () as usize, Ordering::Release);
+    let size = |output: (i32, i32)| {
+        let (mut width, mut height) = (0, 0);
+        // SAFETY: live output pointers, original set to the fixture above.
+        let result = unsafe { render_size(1505, &mut width, &mut height, output.0, output.1) };
+        (width, height, result)
+    };
+    let fsr4 = Choice { percent: 59, dll_dir: PathBuf::from("C:/fsr4"), model: Model::Auto, masks: FsrMasks::Off, sharpness: None };
     take_choice(Some(fsr4.clone()));
-    assert_eq!((pick(), choice()), (7, Some(fsr4)));
-    assert_eq!(f32::from_bits(SCALE.load(Ordering::Acquire)), 0.5);
+    assert_eq!((pick(), choice()), (7, Some(fsr4.clone())));
+    assert_eq!(size((2560, 1440)), (1504, 848, 848));
+    assert_eq!(size((0, 0)), (1505, 847, 123));
+    take_choice(Some(Choice { percent: 67, ..fsr4 }));
+    assert_eq!(size((2560, 1440)), (1712, 960, 960));
     take_choice(None);
     assert_eq!((pick(), choice()), (6, None));
+    assert_eq!(size((2560, 1440)), (1505, 847, 123));
 }
 
 #[test]

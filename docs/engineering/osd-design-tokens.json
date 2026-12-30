@@ -53,11 +53,11 @@
     "surface": { "fill": "#26263D", "opacity": 0.8, "radius": 0, "secondaryText": "#BCBDD3", "attention": "#FFFA94" },
     "launcherSidebar": {
       "units": "DIP", "fill": "#26263D", "opacity": 1, "alignment": "left", "width": 426, "compactWidth": 150,
-      "wordmark": { "text": "VINT", "family": "Bebas Neue", "fill": null, "stroke": "#FEB5ED", "strokeWidth": 2, "canvas": [155, 55], "capHeight": 49, "heightScale": 0.7 },
+      "wordmark": { "text": "VINT", "family": "Bebas Neue", "fill": null, "strokeStops": [[0, "#FEB5ED"], [0.5, "#89B4FA"], [1, "#89B4FA"]], "strokeWidth": 2, "canvas": [155, 55], "capHeight": 49, "heightScale": 0.7 },
       "subtitle": { "text": "Launcher", "family": "Kumbh Sans", "weight": 500, "fill": "#FFFFFF" },
       "regular": { "width": 155, "subtitleSize": 17 },
       "short": { "width": 120, "subtitleSize": 15 },
-      "compact": { "width": 92, "subtitleSize": 11 }
+      "compact": { "width": 92, "subtitleSize": 12 }
     },
     "sharedSurface": {
       "appliesTo": ["pictureEditor", "compactHud", "expandedHud", "preparation", "notices"],
@@ -73,7 +73,8 @@
     "focus": {
       "radius": 0,
       "text": "#2D2D41",
-      "stops": [[0, "#FFFFFF"], [0.78, "#FFFFFF"], [0.91, "#FFE4FF"], [1, "#E4BCE6"]]
+      "border": "#E5E5E5",
+      "stops": [[0, "#FFFFFF"], [0.78, "#FFFFFF"], [0.91, "#DDDDDD"], [1, "#424242"]]
     },
     "type": {
       "display": { "family": "Bebas Neue", "weight": 400, "widthScale": 1.095, "size": 49, "targetCapHeight": 35, "case": "uppercase" },

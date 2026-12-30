@@ -2,7 +2,7 @@
 id: "osd-design-system"
 title: "VINT on-screen display design system"
 kind: "source"
-revision: "1870761cdc279aa510b2f8e2a6ae1ce3c70930a8c8afdf326956d29086f78240"
+revision: "cdb75db7c874e2eb3bffbcc48f8749f681a05f55b21f26c89a1b7c07aa442174"
 tags: ["OSD","design system","UI","moodboard","typography","HUD","F9","F10","settings","notifications","Bebas Neue","Kumbh Sans"]
 symbols: ["Panel","Band","Grid","show_controls","show_hud","show_pad","summary","gauge","PerfOverlay","progress_panel","show_at_top_numbered"]
 ---
@@ -26,17 +26,19 @@ Press F9 to cycle from hidden to compact to expanded and back to hidden. Expande
 
 The [regular summary](../../crates/vint-gpu/src/overlay/perf.rs#L1099) honours the groups enabled in the F10 HUD tab. It can also show temperature, memory amounts, the video memory budget bar, errors and recording status. The PC RAM gauge covers the whole machine. The RAM amount below it covers the process. Expanded adds CPU, GPU, memory pools, render and presentation settings, pipelines, controller and version details. The [HUD menu](../../crates/vint-hle/src/settings/menu.rs#L1785) saves group switches in `hud.ini`. Its F9 mode lasts for the session.
 
-The [native panel](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L173) reuses the entire compact image at the top of expanded. It includes controller power when known. Expanded adds render dimensions, upscaler and version, a ten-second graph, an explanation of frame limits, CPU and busiest thread, memory and page file use, pipeline counts and hardware names. The GPU gauge uses the busiest engine on native and the host busy reading on regular VINT. See [F9 timing and readings](osd-typography.md#f9-timing-and-readings) before comparing captures.
+The [native panel](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L179) reuses the entire compact image at the top of expanded. It includes controller power when known. Expanded adds render dimensions, upscaler and version, a ten-second graph, an explanation of frame limits, CPU and busiest thread, memory and page file use, pipeline counts and hardware names. The GPU gauge uses the busiest engine on native and the host busy reading on regular VINT. See [F9 timing and readings](osd-typography.md#f9-timing-and-readings) before comparing captures.
 
-The [launcher](../../launcher/FullRendererSettings.cs#L187) maps its three choices to `perf_overlay=off`, `compact` or `full` in `enginehook-settings.ini`. The [native settings hub](../../native/crates/enginehook-settings/src/hub.rs#L411) saves a mode change immediately during play or on closing F10 if the menu is open. An unchanged launcher choice preserves the saved native selection.
+The [launcher](../../launcher/FullRendererSettings.cs#L191) maps its three choices to `perf_overlay=off`, `compact` or `full` in `enginehook-settings.ini`. The [native settings hub](../../native/crates/enginehook-settings/src/hub.rs#L436) saves a mode change immediately during play or on closing F10 if the menu is open. An unchanged launcher choice preserves the saved native selection.
 
 ## F10 settings
 
-The [regular menu](../../crates/vint-gpu/src/overlay/settings.rs#L140) uses the L1 full-screen Dusk backdrop, slanted tabs and two columns for settings and help. Its Picture editor follows L3 over the live scene.
+The [regular menu](../../crates/vint-gpu/src/overlay/settings.rs#L144) uses the L1 full-screen Dusk backdrop, slanted tabs and two columns for settings and help. Its Picture editor follows L3 over the live scene.
 
-The [native menu](../../native/crates/enginehook-settings/src/menu_view.rs#L362) centres a 1000 × 760 logical panel over play. The [tabs](../../native/crates/enginehook-settings/src/menu.rs) are Graphics, Advanced, Display, Overlay and Game. Overlay controls the performance mode, corner, panel size, menu text size and interface language. Group links appear beside the scrolling list where applicable. The detail card sits below the rows. Status messages can replace the footer controls.
+The [native menu](../../native/crates/enginehook-settings/src/menu_view.rs#L364) centres a 1000 × 760 logical panel over play. The [tabs](../../native/crates/enginehook-settings/src/menu.rs) are Graphics, Advanced, Display, Overlay and Game. Overlay controls the performance mode, corner, panel size, menu text size and interface language. Group links appear beside the scrolling list where applicable. The detail card sits below the rows. Status messages can replace the footer controls.
 
-The [native painter](../../native/crates/enginehook-adapter/src/title_settings/menu_picture.rs) slants tab shapes while keeping the type upright and mouse targets rectangular. Focus runs across the selected row, white for the first 78% and tapering to pink. Keep labels, values and chevrons dark on that band. Preserve the Advanced warning and explain unavailable settings in the detail card.
+The [native painter](../../native/crates/enginehook-adapter/src/title_settings/menu_picture.rs) slants tab shapes and keeps type and hit areas upright. [F10 widgets](../../native/crates/enginehook-settings/src/menu_view.rs) use square buttons, segmented preset choices, steppers with drawn chevrons, and a square description footer. Two-state switches keep the localized value next to a moving handle. Settings with an additional game default keep both arrows. The small round marks indicate changes and timing. Fixed or automatic controller hints identify one family at a time.
+
+The launcher’s [FocusBand](../../launcher/Theme.xaml), the [regular settings panel](../../crates/vint-gpu/src/overlay/settings.rs) and the native focus row use a [neutral ramp](../../crates/vint-osd/src/mocha.rs) with a light border. Place dark text on the light part of the band. The native value field and arrow backgrounds keep the trailing controls readable. Solid accent colours are independent.
 
 | Native [keyboard controls](../../native/crates/enginehook-settings/src/input.rs) | Action |
 |---|---|
@@ -67,7 +69,7 @@ The [input hub](../../crates/vint-hle/src/modules/gameinput.rs) reserves R3 and 
 
 ## Launcher
 
-Keep the [desktop sidebar](../../launcher/Shell.xaml#L24) solid `#26263D` at all opacity settings. Left-align the unfilled Bebas Neue VINT outlines with a 2 DIP `#FEB5ED` stroke on a 155 × 55 DIP canvas. Keep the 148.5 DIP outline width and use a 49 DIP cap height, 70% of the original. Scale the whole outline to 120 DIP wide for short windows and 92 DIP for the compact rail. Left-align “Launcher” below in white Kumbh Sans Medium at 17, 15 or 11 DIP respectively.
+Keep the [desktop sidebar](../../launcher/Shell.xaml#L24) solid `#26263D` at all opacity settings. Left-align the unfilled Bebas Neue VINT outlines with a 2 DIP stroke from #FEB5ED at the left to #89B4FA from the midpoint onward on a 155 × 55 DIP canvas. Keep the 148.5 DIP outline width and use a 49 DIP cap height, 70% of the original. Scale the whole outline to 120 DIP wide for short windows and 92 DIP for the compact rail. Left-align “Launcher” below in white Kumbh Sans Medium at 17, 15 or 12 DIP respectively. The [render checks](../../launcher/tests/Program.cs) compare the first visible columns of the wordmark and subtitle.
 
 Build launcher screens with [Theme.xaml](../../launcher/Theme.xaml) and [Pages.cs](../../launcher/Pages.cs). Keep headings condensed, align editable controls to the value column and invert the focused row with FocusBand. Keep tab order complete in compact mode. The [pad router](../../launcher/PadNavigation.cs) uses the D-pad or left stick to traverse, left/right to adjust and a keyboard or file picker for controller-only input.
 
@@ -111,7 +113,7 @@ For the regular full-screen menu, scale uniformly by the smaller of output width
 | Role | Swatch or starting size | Use |
 |---|---|---|
 | Ink | `#2D2D41` | Sampled selected text and dark panel colour. Use the shared `#26263D` backing at 80% by default. Preserve user opacity and blur choices. |
-| Paper | `#FFFFFF` | Primary light text and the first 78% of focus. Fade diagonally through `#FFE4FF` to `#E4BCE6` at the trailing edge. Keep the focus rectangle square. |
+| Paper | `#FFFFFF` | Primary light text and the first 78% of focus. Fade through #DDDDDD at 91% to #424242. Use a square #E5E5E5 border. |
 | Control | `#FFD3FF` | Sampled slider fill. Use sparingly for active indicators, hitches and secondary rates. Pair with a position, shape or text label. |
 | Atmosphere | `#664079`, `#975DA1`, `#DE7BCF` | Samples at bottom left, top left and top right of capture 1. Keep any silhouette away from controls. Darken behind long text as required. |
 | Attention | `#FFFA94` | Proposed warning accent derived from map markers. Include an actionable message. |
@@ -123,7 +125,7 @@ The reference word SETTINGS measures about 149 × 35 px and AIM & LOOK SENSITIVI
 
 At 1440p the [regular renderer](../../crates/vint-gpu/src/overlay.rs) starts compact and expanded F9 at 1.16 and 1.02 scale before fitting them to the available space. The gauges occupy four rows. Preparation and notices use 1.20, the Picture editor uses 1.18 and full-screen settings use 85% of their initial type sizes.
 
-The [native scale](../../native/crates/enginehook-settings/src/hud.rs#L244) accounts for output height, Windows scaling and the selected size. Both F9 modes fit using the expanded bounds, so the width stays constant. The [native layout](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L54) uses 348 × 327 logical units for compact and 348 × 938 for expanded. It leaves 27 units between the lows and stutter baselines and uses 62-unit dials.
+The [native scale](../../native/crates/enginehook-settings/src/hud.rs#L244) accounts for output height, Windows scaling and the selected size. Both F9 modes fit using the expanded bounds, so the width stays constant. The [native layout](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L60) uses 348 × 327 logical units for compact and 348 × 938 for expanded. It leaves 27 units between the lows and stutter baselines and uses 62-unit dials.
 
 ## Component recipes
 

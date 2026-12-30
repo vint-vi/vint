@@ -229,16 +229,7 @@ pub fn show_picture(panel: Panel, pinned: bool) {
     put(Place::Middle, panel, Surface::Picture(pinned));
 }
 
-fn motion(age: f32, closing: Option<f32>) -> (f32, f32) {
-    let enter = |t: f32| 1. - (1. - (t / 0.185).clamp(0., 1.)).powi(3);
-    if let Some(elapsed) = closing {
-        let exit = (elapsed / 0.145).clamp(0., 1.).powi(2);
-        (enter(age - elapsed) * (1. - exit), -exit)
-    } else {
-        let fade = enter(age);
-        (fade, 1. - fade)
-    }
-}
+use vint_osd::panel_motion as motion;
 
 #[test]
 fn panel_motion_reverses_and_finishes() {

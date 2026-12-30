@@ -394,7 +394,7 @@ fn draw_alone(device: &ID3D12Device, size: (u32, u32), front: &show::Front, slot
             Default::default()
         };
         list.OMSetRenderTargets(1, Some(&rtv), false, None);
-        front.draw(&list, slot, [2.0 / size.0 as f32, 2.0 / size.1 as f32], bg);
+        front.draw(&list, slot, [2.0 / size.0 as f32, 2.0 / size.1 as f32], bg, [1.0, 0.0]);
         list.ResourceBarrier(&[crate::present::transition(&target, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
         let from = D3D12_TEXTURE_COPY_LOCATION {
             pResource: std::mem::transmute_copy(&target),

@@ -48,6 +48,7 @@ use crate::present::transition;
 mod blur;
 pub mod hud;
 pub mod menu;
+mod motion;
 pub mod panel;
 #[cfg(test)]
 mod tests;
@@ -105,6 +106,8 @@ struct Renderer {
     rtv: ID3D12DescriptorHeap,
     rtv_step: u32,
     last: Option<Instant>,
+    performance: motion::Motion,
+    settings: motion::Motion,
     backgrounds: [[Option<blur::Scratch>; 3]; MAX_IMAGES as usize],
 }
 
@@ -114,6 +117,9 @@ static BLUR: AtomicBool = AtomicBool::new(false);
 pub fn set_blur(enabled: bool) {
     BLUR.store(enabled, Ordering::Relaxed);
 }
+
+// Keep submitting the last visible pictures until their exit finishes.
+static ANIMATING: AtomicBool = AtomicBool::new(false);
 
 /// A present showed nothing since the last frame time was taken: the next
 /// shown frame has no time of its own (the gap is not one frame).
@@ -176,7 +182,7 @@ fn record_frame(
     stalled: bool,
 ) -> Result<()> {
     let Some(source) = SOURCE.get() else { return Ok(()) };
-    if !(source.visible)() {
+    if !(source.visible)() && !ANIMATING.load(Ordering::Relaxed) {
         HIDDEN.store(true, Ordering::Relaxed);
         return Ok(());
     }
@@ -224,7 +230,7 @@ impl Renderer {
         crate::machine::memory::shared_ledger::descriptors(&device, &rtv, desc.Type, desc.NumDescriptors, false);
         // SAFETY: a live device.
         let rtv_step = unsafe { device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV) };
-        Ok(Renderer { device, format, rtv, rtv_step, last: None, backgrounds: Default::default() })
+        Ok(Renderer { device, format, rtv, rtv_step, last: None, performance: Default::default(), settings: Default::default(), backgrounds: Default::default() })
     }
 
     fn draw(
@@ -252,15 +258,25 @@ impl Renderer {
         } else {
             None
         };
-        let panel = if (source.panel.shown)() {
+        let opening = (source.menu.opening)();
+        let watching = opening == 0 && (source.panel.shown)();
+        let panel = if watching {
             panel::present(&source.panel, (&self.device, self.format), image, extent, frame_ms)
         } else {
             None
         };
-        let menu = match (source.menu.opening)() {
+        let menu = match opening {
             0 => None,
             opening => menu::present(&source.menu, opening, (&self.device, self.format), image, extent),
         };
+        let now = Instant::now();
+        // F10 exclusively owns the screen. Suppress any outgoing F9 picture.
+        if opening != 0 {
+            self.performance = Default::default();
+        }
+        let panel = self.performance.frame(now, &panel::FRONT, image, watching, panel);
+        let menu = self.settings.frame(now, &menu::FRONT, image, opening != 0, menu);
+        ANIMATING.store(self.performance.visible() || self.settings.visible(), Ordering::Relaxed);
         if (hud.is_none() && panel.is_none() && menu.is_none()) || extent.0 == 0 || extent.1 == 0 {
             return Ok(());
         }
@@ -288,16 +304,16 @@ impl Renderer {
                 MaxDepth: 1.0,
             }]);
             list.RSSetScissorRects(&[RECT { left: 0, top: 0, right: extent.0 as i32, bottom: extent.1 as i32 }]);
-            let layers = [(&panel::FRONT, panel), (&hud::FRONT, hud), (&menu::FRONT, menu)];
+            let layers = [(&panel::FRONT, panel), (&hud::FRONT, hud.map(|slot| (slot, [1., 0.]))), (&menu::FRONT, menu)];
             for ((front, picture), scratch) in layers.into_iter().zip(&mut self.backgrounds[image as usize]) {
-                let Some(slot) = picture else { continue };
+                let Some((slot, motion)) = picture else { continue };
                 let bg = if BLUR.load(Ordering::Relaxed) {
                     blur::capture(scratch, &self.device, list, target, extent, front.bounds(slot))?
                 } else {
                     blur::View::default()
                 };
                 list.OMSetRenderTargets(1, Some(&rtv), false, None);
-                front.draw(list, slot, inv, bg);
+                front.draw(list, slot, inv, bg, motion);
                 if bg.pitch != 0 {
                     list.OMSetRenderTargets(0, None, false, None);
                 }
@@ -353,7 +369,7 @@ fn root_signature(device: &ID3D12Device) -> Result<ID3D12RootSignature> {
         D3D12_ROOT_PARAMETER {
             ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
             Anonymous: D3D12_ROOT_PARAMETER_0 {
-                Constants: D3D12_ROOT_CONSTANTS { ShaderRegister: 0, RegisterSpace: 0, Num32BitValues: 8 },
+                Constants: D3D12_ROOT_CONSTANTS { ShaderRegister: 0, RegisterSpace: 0, Num32BitValues: 10 },
             },
             // The vertex stage places the quad, the HDR10 pixel stage reads the white.
             ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,

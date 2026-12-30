@@ -89,9 +89,13 @@ impl Canvas {
                 let px = &mut self.pixels[(j * stride + i) as usize];
                 let f = (i - x) as f32 / (r - x) as f32;
                 if selected {
-                    let tail =
-                        ((f - 0.77) * 4.5 + (j - y) as f32 / (b - y) as f32 * 0.13).clamp(0., 1.);
-                    *px = mix([255; 3], [232, 190, 237], tail);
+                    let left = x + slant;
+                    let edge = (j - y).min(b - j - 1).min(i - left).min(end - i - 1);
+                    *px = if edge < self.scale.ceil() as u32 {
+                        vint_osd::mocha::FOCUS_EDGE
+                    } else {
+                        vint_osd::mocha::focus_band((i - left) as f32 / (end - left) as f32)
+                    };
                 } else if tab {
                     let edge = (j - y).min(b - j - 1).min(i - x - slant).min(end - i - 1);
                     *px = mix(
@@ -252,7 +256,7 @@ pub(super) fn full(panel: &Panel, page: usize, sony: bool, width: u32, height: u
             let end = row
                 .spans
                 .get(j + 1)
-                .map_or(width, |v| anchor(v.column))
+                .map_or(width - (width - 43) / 20, |v| anchor(v.column))
                 .saturating_sub(22);
             let ink = if selected {
                 INK

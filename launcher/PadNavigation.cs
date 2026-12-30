@@ -68,7 +68,6 @@ namespace Vint.Launcher
             if ((action & Pad.Cancel) != 0)
             {
                 if (answer != null) EndDialog(false);
-                else if (FullPage) Navigate(Section.Experiments);
                 else if (Current == Section.Search) EndSearch();
                 else if (Current != Section.Overview) Navigate(Section.Overview);
                 else CloseWindow.Focus();

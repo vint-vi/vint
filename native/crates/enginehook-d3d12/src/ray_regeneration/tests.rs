@@ -78,3 +78,42 @@ fn dx12_denoiser_layout_matches_sdk_2_4_0() {
     assert_eq!(offset_of!(Dispatch, render_size), 432);
     assert_eq!(offset_of!(Dispatch, flags), 444);
 }
+
+#[test]
+fn skip_reporting_distinguishes_tile_alignment_and_ignores_reset_markers() {
+    let output = [2560, 1440];
+    let mut frame = Frame::default();
+    let mut reports = Vec::new();
+    for _ in 1..=3601 {
+        frame = frame.next([1505, 847], output, false);
+        if report_due(frame) {
+            reports.push(frame.id);
+            assert!(!compatible([752, 423], [1505, 847], frame.sizes));
+            assert!(!report_due(Frame {
+                sizes: [0; 4],
+                ..frame
+            }));
+        }
+    }
+    assert_eq!(reports, [120, 1800, 3600]);
+    let aligned = frame.next([1504, 848], output, false);
+    assert!(compatible([752, 424], [1504, 848], aligned.sizes));
+}
+
+#[test]
+fn skip_reporting_retains_registration_and_clears_sample_activity() {
+    let activity = Activity::default();
+    let why = || skip_reason(activity.take()).unwrap();
+    assert_eq!(why(), "no recognised producer pipeline");
+    activity.mark(REGISTERED);
+    activity.mark(HEAP_MISSING);
+    assert!(why().contains("heap"));
+    assert_eq!(activity.take(), REGISTERED);
+    activity.mark(PRODUCER);
+    assert!(why().contains("producer seen"));
+    activity.mark(RECORDED);
+    assert!(why().contains("lighting draw"));
+    activity.mark(BOUND);
+    assert!(skip_reason(activity.take()).is_none());
+    assert!(why().contains("direct dispatch"));
+}

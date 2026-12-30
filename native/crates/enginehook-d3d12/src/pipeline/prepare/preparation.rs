@@ -12,9 +12,9 @@
 //! left out. Another generation of the driver's cache takes the marks away
 //! first ([`super::super::prepare_driver_cache`]).
 //!
-//! A first run may have no pipeline recipes. Its explicit empty mark counts
-//! only while the imported recipe log is intact and still has no pipelines.
-//! Otherwise the prepared log must name a record of this build. A missing
+//! A first run may have no pipeline recipes. Its explicit empty mark
+//! remains valid when play later records recipes in intact logs. A walk
+//! over a nonempty list must still link a record to this build. A missing
 //! link asks for one more walk ([`Unprepared::Unlinked`]). It rebuilds every
 //! record for its driver key and asks the driver only for what the log does not
 //! say it made, so it is short. Records listed in play after a walk ask for no
@@ -71,7 +71,7 @@ impl Unprepared {
         match self {
             Unprepared::OtherDriver => "the last preparation was under another driver",
             Unprepared::NotWalked => "none has ended yet for this build, driver and card",
-            Unprepared::OtherInputs => "the screen effects or the derived pipelines changed",
+            Unprepared::OtherInputs => "the pipeline derivation or preparation format changed",
             Unprepared::NoShaders => "the shaders are not translated",
             Unprepared::StagesMissing => "listed pipelines lacked a shader",
             Unprepared::DriverEmptied => "the driver's shader cache was emptied since the last one",
@@ -90,6 +90,8 @@ fn io<E>(_: E) -> Error {
 pub enum Inspection {
     Missing(Unprepared),
     Empty,
+    /// Play will compile new pipelines on demand. A manual walk may help.
+    Optional,
     Ready,
 }
 
@@ -97,7 +99,7 @@ impl Inspection {
     fn missing(self) -> Option<Unprepared> {
         match self {
             Self::Missing(why) => Some(why),
-            Self::Empty | Self::Ready => None,
+            Self::Empty | Self::Optional | Self::Ready => None,
         }
     }
 }
@@ -232,19 +234,27 @@ pub(in crate::pipeline) fn mark(dir: &Path, adapter: &AdapterId, left_out: Effec
 }
 
 /// Both the read-only setup check and game startup use the same evidence.
-/// Play may already have linked a newly learned recipe. Without a link,
-/// require positive evidence of an empty walk AND an intact empty list.
+/// VINT, 2026-12-30. Play can append recipes before it has linked any
+/// driver keys. Only an explicitly empty walk can lack those links.
 fn covered(stages: &Path, driver: &pipeline_logs::Driver, state: State) -> Inspection {
-    let Ok(log) = pipeline_logs::Prepared::read(stages, driver) else { return Inspection::Missing(Unprepared::Unlinked) };
-    if log.walked(super::disk::walk_tag()) {
-        return Inspection::Ready;
+    use super::precreate::stored::IMPORTED;
+    let missing = Inspection::Missing(Unprepared::Unlinked);
+    if state == State::FinishedEmpty {
+        let Ok(Some(log)) = pipeline_logs::Prepared::read_intact(stages, driver) else { return missing };
+        let Ok(recipes) = pipeline_logs::Recipes::read(stages) else { return missing };
+        if recipes.empty_after_import(IMPORTED) {
+            return Inspection::Empty;
+        }
+        if !recipes.intact_after_import(IMPORTED) {
+            return missing;
+        }
+        return if log.walked(super::disk::walk_tag()) { Inspection::Ready } else { Inspection::Optional };
     }
-    if state == State::FinishedEmpty
-        && pipeline_logs::Recipes::read(stages).is_ok_and(|recipes| recipes.empty_after_import(super::precreate::stored::IMPORTED))
-    {
-        return Inspection::Empty;
+    if pipeline_logs::Prepared::read(stages, driver).is_ok_and(|log| log.walked(super::disk::walk_tag())) {
+        Inspection::Ready
+    } else {
+        missing
     }
-    Inspection::Missing(Unprepared::Unlinked)
 }
 
 /// Startup needs only the missing reason. Setup also distinguishes a completed
@@ -261,6 +271,15 @@ fn verify_walk(state: State, lacking: Option<bool>, due: impl FnOnce() -> bool, 
         State::None => Missing(Unprepared::NotWalked),
         State::OtherDriver => Missing(Unprepared::OtherDriver),
         State::OtherInputs => Missing(Unprepared::OtherInputs),
+        State::OtherEffects { empty } => {
+            // The ordinary shader stage handles changed effects before play.
+            // Retain every other check, including empty vs nonempty history.
+            let exact = if empty { State::FinishedEmpty } else { State::Finished };
+            match verify_walk(exact, lacking, due, linked) {
+                Inspection::Ready => Inspection::Optional,
+                other => other,
+            }
+        }
         State::Finished | State::FinishedEmpty => match lacking {
             None => Missing(Unprepared::NoShaders),
             Some(true) => Missing(Unprepared::StagesMissing),

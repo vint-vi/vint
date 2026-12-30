@@ -481,9 +481,7 @@ pub const ROCKSTAR_PERCENT: u8 = 67;
 
 /// The FSR 4 render scale of a render-scale percent: the reciprocal of
 /// AMD's per-axis upscale ratio (Ultra quality 1.3x, Quality 1.5x, Balanced
-/// 1.7x, Performance 2x; 100 % is native AA), so Quality of 3840x2160 is
-/// exactly 2560x1440. The title's render-size hook multiplies the display
-/// size by this `f32` ([`fsr4_render`]).
+/// 1.7x, Performance 2x). Apply the tile grid after choosing the ratio.
 pub fn fsr4_scale(percent: u8) -> f32 {
     match percent {
         77 => 1.0 / 1.3,
@@ -494,11 +492,21 @@ pub fn fsr4_scale(percent: u8) -> f32 {
     }
 }
 
-/// The render size the title computes from `display` under FSR 4: each side
-/// times [`fsr4_scale`] in `f32`, truncated (`vmulss` + `vcvttss2si` in the
-/// title's render-size hook).
+/// As in vint-gpu's preset_size, the scene and its downsampled targets must
+/// agree on the tile count. A partial tile can leave an unfilled edge.
 pub fn fsr4_render(display: (u32, u32), percent: u8) -> (u32, u32) {
-    let scale = fsr4_scale(percent);
+    let scale = f64::from(fsr4_scale(percent));
+    let side = |size: u32| {
+        const TILE: u32 = 16;
+        let tiles = (f64::from(size) * scale / f64::from(TILE)).round() as u32;
+        tiles.max(1).min(size / TILE) * TILE
+    };
+    (side(display.0), side(display.1))
+}
+
+/// The title's own TAA still uses its fixed scalar and truncation.
+pub(crate) fn rockstar_render(display: (u32, u32)) -> (u32, u32) {
+    let scale = fsr4_scale(ROCKSTAR_PERCENT);
     ((scale * display.0 as f32) as u32, (scale * display.1 as f32) as u32)
 }
 
@@ -1080,20 +1088,18 @@ impl Settings {
         }
     }
 
-    /// The size the title renders at: the output under native, the output
-    /// times the scale, truncated, under a scaling upscaler (FSR 4's
-    /// render-size hook and the title's own technique's render size,
-    /// `min(1, scale) x display` then `vcvttss2si`, compute it the same way).
+    /// Scene size used for allocation, F10 and preflight.
     pub fn render_size(&self) -> (u32, u32) {
         match self.upscaler {
-            Upscaler::Temporal | Upscaler::Rockstar => fsr4_render(self.output_size(), self.render_percent()),
+            Upscaler::Temporal => fsr4_render(self.output_size(), self.render_percent()),
+            Upscaler::Rockstar => rockstar_render(self.output_size()),
             Upscaler::Native => self.output_size(),
         }
     }
 
     /// One line saying from what to what the image is scaled, e.g.
     /// `Render 2560x1440 -> Output 2560x1440 (native)` or
-    /// `Render 1708x960 -> Output 2560x1440 (FSR 4, 67 %)`.
+    /// `Render 1712x960 -> Output 2560x1440 (FSR 4, 67 %)`.
     pub fn scaling_summary(&self) -> String {
         let (rw, rh) = self.render_size();
         let (ow, oh) = self.output_size();

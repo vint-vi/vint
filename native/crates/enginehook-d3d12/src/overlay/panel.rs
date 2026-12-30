@@ -84,10 +84,11 @@ pub(super) fn present(
             .spawn(move || Worker::open(source, &device, format).map_or_else(|why| tracing::warn!(why, "performance panel not shown"), Worker::run));
         spawned.inspect_err(|error| tracing::warn!(%error, "performance panel: thread not started")).ok().map(|t| t.thread().clone())
     });
-    if ASLEEP.load(Ordering::Relaxed)
-        && let Some(worker) = worker
-    {
-        worker.unpark();
+    if ASLEEP.load(Ordering::Acquire) {
+        if let Some(worker) = worker {
+            worker.unpark();
+        }
+        return None;
     }
     FRONT.take(image).filter(|&slot| FRONT.tag(slot) == (source.stamp)())
 }
@@ -162,12 +163,13 @@ impl Worker {
         loop {
             let started = Instant::now();
             if !(self.source.shown)() {
-                FRONT.hide();
-                ASLEEP.store(true, Ordering::Relaxed);
+                // Keep the latest picture available only for the closing animation.
+                ASLEEP.store(true, Ordering::Release);
                 while !(self.source.shown)() {
                     std::thread::park();
                 }
-                ASLEEP.store(false, Ordering::Relaxed);
+                FRONT.hide();
+                ASLEEP.store(false, Ordering::Release);
                 // Nothing was noted while hidden.
                 self.generated = Generated::default();
                 self.minute.restart(&TIMES);

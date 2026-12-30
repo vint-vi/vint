@@ -35,7 +35,7 @@ namespace Vint.Launcher.Tests
                 item.IsChecked = !item.IsChecked;
                 item.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             }
-            void Setup() => shell.Navigate(Section.Experiments, true);
+            void Setup() => shell.Navigate(Section.FullRenderer);
             const string custom = "FullRendererCustomMods";
             Setup();
             Assert(Status().StartsWith("Off.") && Status().Contains("bundle is missing"),
@@ -84,6 +84,7 @@ namespace Vint.Launcher.Tests
 
         static async Task VerifyFullRendererPage(Shell shell, Store store)
         {
+            await VerifyFullRendererSync();
             await VerifyCustomVise();
             var old = Preferences.Load("Resolution=1440p");
             Assert(old["FullRenderer"] == "Off", "Old preferences retain the normal renderer.");
@@ -118,8 +119,9 @@ namespace Vint.Launcher.Tests
             await Shot(shell, "full-renderer", 1110, 768, 1);
             await Shot(shell, "full-renderer-small", 700, 520, 1.5);
             shell.PadAction(Pad.Cancel);
-            Assert(shell.Current == Section.Experiments && Find<ToggleButton>(shell, "FullRenderer").IsChecked == true,
-                "Controller Back returns to the opt-in switch.");
+            Assert(shell.Current == Section.Overview && shell.Settings["FullRenderer"] == "On",
+                "Controller Back leaves the renderer enabled.");
+            shell.Navigate(Section.Experiments);
             await VerifyApplicability(shell);
             shell.Navigate(Section.Overview);
             var scheduler = Find<ComboBox>(shell, "FgScheduler");
@@ -133,15 +135,14 @@ namespace Vint.Launcher.Tests
             await Shot(shell, "overview-generation", 1110, 1320, 1);
             scheduler.SelectedIndex = oldPacing;
             generator.SelectedIndex = oldGeneration;
-            shell.Navigate(Section.Experiments);
-            Click(Find<Button>(shell, "FullRendererManage"));
+            shell.Navigate(Section.FullRenderer);
 
             void SetStatus(bool ready, long available)
             {
                 var state = new FullRendererStatus { Type = "status", Ready = ready, RemainingBytes = 20L << 30, Message = "Synthetic status" };
                 state.CheckSpace(available, 100L << 30);
                 shell.FullState = state;
-                shell.Navigate(Section.Experiments, true);
+                shell.Navigate(Section.FullRenderer);
             }
             SetStatus(false, 1);
             Assert(Find<TextBlock>(shell, "FullRendererStatus").Text == "More space needed", "Too little space blocks preparation.");
@@ -212,8 +213,10 @@ namespace Vint.Launcher.Tests
             shell.PadAction(Pad.Cancel);
             await Dispatcher.Yield(DispatcherPriority.Background);
             foreach (var item in overrides) shell.Settings[item.Key] = item.Value;
-            Click(Find<Button>(shell, "FullRendererNormal"));
-            Assert(!shell.Running && shell.Current == Section.Overview && await shell.Flush() &&
+            var useFull = Find<ToggleButton>(shell, "FullRenderer");
+            useFull.IsChecked = false;
+            Click(useFull);
+            Assert(!shell.Running && shell.Current == Section.FullRenderer && await shell.Flush() &&
                 store.Load()["FullRenderer"] == "Off", "Returning to the ordinary renderer never starts a game.");
             shell.HideNotice();
             shell.Navigate(Section.Experiments);

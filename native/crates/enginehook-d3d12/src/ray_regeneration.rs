@@ -14,7 +14,7 @@ type Recording = (usize, u64);
 use ffx::{Header, Resource};
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
@@ -109,8 +109,77 @@ pub fn upscale(render: [u32; 2], output: [u32; 2], reset: bool) {
     if !enabled() {
         return;
     }
-    let mut frame = FRAME.lock().unwrap_or_else(|e| e.into_inner());
-    *frame = frame.next(render, output, reset);
+    let frame = {
+        let mut frame = FRAME.lock().unwrap_or_else(|e| e.into_inner());
+        *frame = frame.next(render, output, reset);
+        *frame
+    };
+    if report_due(frame) {
+        let eligible_size = compatible(render.map(|v| v / 2), render, frame.sizes);
+        for channel in [Surface::Opaque, Surface::Water, Surface::Glass] {
+            if !channel.active() {
+                continue;
+            }
+            let observed = ACTIVITY[channel.index()].take();
+            if let Some(why) = skip_reason(observed) {
+                tracing::info!(
+                    ?channel,
+                    frame = frame.id,
+                    ?render,
+                    ?output,
+                    eligible_size,
+                    why,
+                    "Ray Regeneration: no lighting replacement observed in sample"
+                );
+            }
+        }
+    }
+}
+
+// Registration persists across samples. The remaining bits describe activity
+// since the last report, not a single frame: recording and submission overlap.
+// No per-list locks or logging on unrecognised shaders.
+const REGISTERED: u8 = 1;
+const PRODUCER: u8 = 2;
+const HEAP_MISSING: u8 = 4;
+const RECORDED: u8 = 8;
+const BOUND: u8 = 16;
+
+#[derive(Default)]
+struct Activity(AtomicU8);
+
+static ACTIVITY: [Activity; 3] = [const { Activity(AtomicU8::new(0)) }; 3];
+
+impl Activity {
+    fn mark(&self, stage: u8) {
+        if self.0.load(Ordering::Relaxed) & stage == 0 {
+            self.0.fetch_or(stage, Ordering::Relaxed);
+        }
+    }
+
+    fn take(&self) -> u8 {
+        self.0.fetch_and(REGISTERED, Ordering::Relaxed)
+    }
+}
+
+fn report_due(frame: Frame) -> bool {
+    frame.sizes != [0; 4] && (frame.id == 120 || frame.id.is_multiple_of(1800))
+}
+
+fn skip_reason(observed: u8) -> Option<&'static str> {
+    if observed & BOUND != 0 {
+        None
+    } else if observed & RECORDED != 0 {
+        Some("denoiser recorded without a matching lighting draw")
+    } else if observed & HEAP_MISSING != 0 {
+        Some("producer lacked a private descriptor heap or slots")
+    } else if observed & PRODUCER != 0 {
+        Some("producer seen without a successful denoiser dispatch")
+    } else if observed & REGISTERED != 0 {
+        Some("known producer pipeline without an eligible direct dispatch")
+    } else {
+        Some("no recognised producer pipeline")
+    }
 }
 
 const EFFECT: u64 = 0x0005_0000;

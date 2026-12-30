@@ -244,8 +244,17 @@ namespace Vint.Launcher.Tests
             Assert(shell.Wordmark.Data.Bounds.Size == new Size(148.5, 49),
                 "VINT keeps its full width and 70 percent cap height.");
             Assert(shell.Wordmark.Fill == null && shell.Wordmark.StrokeThickness == 2
-                && shell.Wordmark.Stroke is SolidColorBrush stroke && stroke.Color == Color.FromRgb(0xfe,0xb5,0xed)
-                && AutomationProperties.GetName(shell.Wordmark) == "VINT", "Hollow pink VINT outline.");
+                && shell.Wordmark.Stroke is LinearGradientBrush stroke && stroke.GradientStops.Count == 3
+                && stroke.StartPoint == new Point(0,0) && stroke.EndPoint == new Point(1,0)
+                && stroke.GradientStops[0].Color == Color.FromRgb(0xfe,0xb5,0xed)
+                && stroke.GradientStops[1].Offset == .5 && stroke.GradientStops[1].Color == Color.FromRgb(0x89,0xb4,0xfa)
+                && stroke.GradientStops[2].Color == stroke.GradientStops[1].Color
+                && AutomationProperties.GetName(shell.Wordmark) == "VINT", "Hollow VINT reaches blue at the midpoint.");
+            Assert(shell.FindResource("FocusBand") is LinearGradientBrush band &&
+                band.GradientStops.First().Color == Colors.White &&
+                band.GradientStops.Last().Color == Color.FromRgb(0x42,0x42,0x42) &&
+                shell.FindResource("FocusEdge") is SolidColorBrush edge && edge.Color == Color.FromRgb(0xe5,0xe5,0xe5),
+                "Focus selections use white to dark grey with a light border.");
             shell.Navigate(Section.Picture);
             await Shot(shell, "picture",1110,768,1);
             var rr = Find<ToggleButton>(shell, "RayRegeneration");
@@ -293,7 +302,7 @@ namespace Vint.Launcher.Tests
             await Shot(shell, "small",700,520,1.5);
             shell.Navigate(Section.System);
             await Shot(shell, "system-small",700,520,1.5);
-            shell.Navigate(Section.Experiments);
+            shell.Navigate(Section.FullRenderer);
             await VerifyFullRendererPage(shell, store);
             await Shot(shell, "experiments",1110,768,1);
             T ReachExperiment<T>(string key) where T : FrameworkElement
@@ -332,7 +341,7 @@ namespace Vint.Launcher.Tests
                     "Only Hustler-AMD toggles change.");
             }
             Assert(!Option.All.Any(o => o.Key.StartsWith("Native") || o.Group == "Hybrid native renderer")
-                && Option.ByKey["FullRenderer"].Page == Section.Experiments, "Full renderer replaces the hybrid group.");
+                && Option.ByKey["FullRenderer"].Page == Section.FullRenderer, "Full renderer has its own sidebar page.");
             var experiments = new[] { "V8Structures", "V3Compute", "RuntimeV1", "FgReserve", "TreeEdges", "TreeHold", "HustlerProfiles", "HustlerProbe", "HustlerConstants", "HustlerCounters", "HustlerGI", "HustlerReflections" };
             foreach (var key in experiments)
             {
@@ -628,6 +637,26 @@ namespace Vint.Launcher.Tests
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
             using var stream = File.Create(Path.Combine(output,name + ".png"));
             encoder.Save(stream);
+            if (name is "overview" or "overview-generation" or "compact" or "small")
+            {
+                // Compare the visible strokes, including the side bearing of
+                // the L and the angled stroke of the V at this display scale.
+                int FirstInk(FrameworkElement part)
+                {
+                    int top = (int)Math.Floor(part.TranslatePoint(new Point(), root).Y * scale);
+                    var crop = new Int32Rect(0, top, (int)(90 * scale), (int)(part.ActualHeight * scale));
+                    int stride = crop.Width * 4;
+                    var pixels = new byte[stride * crop.Height];
+                    bitmap.CopyPixels(crop, pixels, stride, 0);
+                    for (int x = 0; x < crop.Width; x++)
+                        for (int y = 0; y < crop.Height; y++)
+                            if (pixels[y * stride + x * 4 + 2] > 113) return x;
+                    throw new Exception("Missing sidebar ink in " + name);
+                }
+                int mark = FirstInk(shell.BrandScale), caption = FirstInk(shell.BrandSubtitle);
+                Console.WriteLine($"Branding {name} at {scale}x starts at pixels {mark} and {caption}");
+                Assert(mark == caption, $"Aligned sidebar ink in {name}. Wordmark {mark}, Launcher {caption}.");
+            }
             Assert(shell.BrandScale.ActualWidth > 0 && shell.Brand.ActualWidth <= shell.Rail.ActualWidth
                 && shell.BrandSubtitle.Text == "Launcher" && shell.BrandSubtitle.ActualHeight > 0,
                 "Sidebar branding fits in " + name);

@@ -83,6 +83,14 @@ foreach ($item in 'plugins\Kerosene.asi','plugins\Kerosene\vehicles.txt','licens
 }
 Assert-Vise ([IO.File]::ReadAllText("$Bin\plugins\Kerosene\settings.ini").Contains('update_check=0')) 'Kerosene update check off'
 
+$regularIni = "$Bin\plugins\Kerosene\settings.ini"
+$initial = [IO.File]::ReadAllText($regularIni)
+Assert-Vise ($initial.Contains('menu_pad=LB+Down') -and $initial.Contains('menu_key=auto')) 'Kerosene and VISE have separate pad chords'
+$manual = $initial.Replace('menu_pad=LB+Down', 'menu_pad=LB+Up')
+[IO.File]::WriteAllText($regularIni, $manual)
+[void]$mods.GetType().GetMethod('AddKerosene', $any, $null, @([IO.Stream]), $null).Invoke($mods, [object[]]@([IO.MemoryStream]::new($kerosene)))
+Assert-Vise ([IO.File]::ReadAllText($regularIni) -ceq $manual) 'regular Kerosene keeps an existing pad chord'
+
 # The native runner loads a dedicated tree. Exercise selection and refusal
 # without invoking the game, the runner or any plugin code.
 $homeDir = Join-Path $Root 'native-data'
@@ -146,7 +154,8 @@ $personal = "$both\plugins\Kerosene\settings.ini"
 $menuSettings = "$both\plugins\vise-menu-settings.json"
 Assert-Vise ([IO.File]::ReadAllText($personal).Contains('menu_key=F7')) 'native Kerosene owns F7'
 Assert-Vise ([IO.File]::ReadAllText($personal).Contains('update_check=0')) 'native Kerosene skips update check'
-[IO.File]::WriteAllText($personal, 'native user')
+Assert-Vise ([IO.File]::ReadAllText($personal).Contains('menu_pad=LB+Down')) 'native Kerosene and VISE have separate pad chords'
+[IO.File]::WriteAllText($personal, 'menu_pad=RB+Up')
 [IO.File]::WriteAllText($menuSettings, '{}')
 [IO.File]::WriteAllText("$both\vise.log", 'log')
 [IO.File]::Delete("$both\ViceHook.dll")
@@ -168,7 +177,7 @@ try { Assert-NativeViseRefusal 'link' } finally { [IO.Directory]::Delete($link) 
 $null = New-Item -ItemType HardLink -Path "$link.ini" -Target "$Bin\plugins\Kerosene\settings.ini"
 try { Assert-NativeViseRefusal 'hard links' } finally { [IO.File]::Delete("$link.ini") }
 Assert-NativeViseFiles 'both' ($menuFiles + $keroseneFiles)
-Assert-Vise ([IO.File]::ReadAllText($personal) -ceq 'native user' -and [IO.File]::ReadAllText($menuSettings) -ceq '{}') 'native user settings survive repair'
+Assert-Vise ([IO.File]::ReadAllText($personal) -ceq 'menu_pad=RB+Up' -and [IO.File]::ReadAllText($menuSettings) -ceq '{}') 'native user settings survive repair'
 Assert-Vise ([IO.File]::ReadAllText("$Bin\plugins\Kerosene\settings.ini").Contains('update_check=0')) 'regular settings isolated'
 Assert-Vise ([IO.File]::ReadAllText("$stage\kerosene\plugins\Kerosene\settings.ini").Contains('update_check=0')) 'other modes isolated'
 
@@ -180,24 +189,50 @@ function Get-CustomSelection {
 }
 [IO.File]::WriteAllText("$Bin\plugins\sample.asi", "test data")
 [IO.File]::WriteAllText("$Bin\plugins\.disabled\hidden.asi", "disabled")
-[IO.File]::WriteAllText("$Bin\scripts\sample.luau", "return 1")
+[IO.File]::WriteAllText("$Bin\scripts\user.luau", 'vise.log("VINT second script")')
+$sampleSource = 'assert(require("sample") == 2) vise.log("VINT loaded module")'
+[IO.File]::WriteAllText("$Bin\scripts\sample.luau", $sampleSource)
 [IO.File]::WriteAllText("$Bin\scripts\lib\sample.luau", "return 2")
 $custom = Get-CustomSelection
 Assert-Vise ($custom -cmatch '^custom-[0-9a-f]{64}$') 'native custom launch key'
+Assert-Vise ([IO.File]::ReadAllText("$stage\$custom\plugins\Kerosene\settings.ini").Contains('menu_pad=LB+Down')) 'custom selection uses separate pad chords'
 Assert-Vise ($custom.Substring(7) -eq (Get-FileHash -LiteralPath "$stage\$custom\selection.sha256").Hash) 'manifest is bound to launch key'
 foreach ($name in 'plugins\sample.asi','plugins\vise-luau.asi','plugins\vise-menu.asi','plugins\Kerosene.asi','scripts\sample.luau','scripts\lib\sample.luau') {
-    Assert-Vise ((Get-FileHash -LiteralPath "$stage\$custom\$name").Hash -eq (Get-FileHash -LiteralPath "$Bin\$name").Hash) "native custom staged $name"
+    $relative = if ($name.StartsWith('scripts')) { 'selected\' + $name } else { $name }
+    Assert-Vise ((Get-FileHash -LiteralPath "$stage\$custom\$relative").Hash -eq (Get-FileHash -LiteralPath "$Bin\$name").Hash) "native custom staged $name"
 }
+$watched = "$stage\$custom\selected"
+$luauIni = "[vise]`ntick_hz = 60`ngame_tick = frame`nenable_plugin_watch = false`nenable_luau_watch = true`nscripts_dir = selected/scripts`nupdate_reminder = false`n"
+Assert-Vise ([IO.File]::ReadAllText("$stage\$custom\vise.ini") -ceq $luauIni) 'Luau discovery limited to selected scripts'
+foreach ($unexpected in 'packages','scripts\extra.luau','scripts\lib\extra.luau','scripts\lib\extra') {
+    $rejected = $false
+    try {
+        if ($unexpected.EndsWith('.luau')) { [IO.File]::WriteAllText("$watched\$unexpected", 'return 3') }
+        else { $null = [IO.Directory]::CreateDirectory("$watched\$unexpected") }
+    } catch { $rejected = $_.Exception.GetBaseException() -is [UnauthorizedAccessException] }
+    Assert-Vise $rejected "Luau snapshot refuses $unexpected"
+}
+[IO.File]::WriteAllText("$watched\scripts\.data\sample.json", '{}')
 Assert-Vise (-not (Test-Path -LiteralPath "$stage\$custom\plugins\hidden.asi")) 'disabled plugin excluded'
 Assert-Vise ((Get-ViseMode) -ceq 'both' -and (Get-CustomSelection) -ceq $custom) 'bundled and custom selections stay separate'
-[IO.File]::AppendAllText("$stage\$custom\scripts\sample.luau", "changed")
+[IO.File]::AppendAllText("$stage\$custom\selected\scripts\sample.luau", "changed")
 $rejected = $false
 try { [void](Get-CustomSelection) } catch { $rejected = $_.Exception.GetBaseException().Message -like '*changed file*' }
 Assert-Vise $rejected 'native custom staged script tampering refused'
-[IO.File]::WriteAllText("$stage\$custom\scripts\sample.luau", "return 1")
+[IO.File]::WriteAllText("$stage\$custom\selected\scripts\sample.luau", $sampleSource)
 [IO.File]::Move("$Bin\plugins\sample.asi", "$Bin\plugins\.disabled\sample.asi")
 $next = Get-CustomSelection
 Assert-Vise ($custom -cne $next -and -not (Test-Path -LiteralPath "$stage\$next\plugins\sample.asi")) 'plugin disabled on next Play'
+
+Assert-Vise ([IO.File]::ReadAllText("$watched\scripts\.data\sample.json") -ceq '{}') 'script storage survives repeated setup'
+foreach ($name in 'sample.luau','user.luau') {
+    if (Test-Path -LiteralPath "$Bin\scripts\$name") { [IO.File]::Move("$Bin\scripts\$name", "$Bin\scripts\$name.off") }
+}
+[IO.File]::Move("$Bin\plugins\.disabled\sample.asi", "$Bin\plugins\sample.asi")
+$pluginsOnly = Get-CustomSelection
+Assert-Vise (([IO.File]::ReadAllText("$stage\$pluginsOnly\vise.ini")).Contains("enable_luau_watch = false")) 'no watcher without active scripts'
+Assert-Vise (-not (Test-Path -LiteralPath "$stage\$pluginsOnly\selected")) 'no script tree in plugin-only selection'
+[IO.File]::Move("$Bin\plugins\sample.asi", "$Bin\plugins\.disabled\sample.asi")
 
 Assert-Vise (Set-Vise $true) 'setup with Kerosene'
 Assert-Vise (Set-Vise $false) 'disable again'

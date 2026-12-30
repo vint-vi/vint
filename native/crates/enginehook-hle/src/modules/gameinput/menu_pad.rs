@@ -1,8 +1,10 @@
+// VINT, 2026-12-30. Use the standard HUD and settings shortcuts on native pads.
 //! The pads while the F10 menu is open: they steer the menu, and the title
 //! sees them at rest. What is held as the menu closes stays hidden until it
 //! is let go, so the press that closes it does nothing in the title.
 
-use enginehook_settings::{hub, input::Pad};
+use enginehook_settings::hub;
+use enginehook_settings::input::{Pad, PadShortcuts};
 
 use super::*;
 
@@ -11,7 +13,48 @@ const PUSHED: f32 = 0.5;
 
 /// Per pad, what must be let go before the title sees it again.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct MenuPads([Held; PADS]);
+pub(super) struct MenuPads {
+    held: [Held; PADS],
+    shortcuts: [Shortcut; PADS],
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Shortcut {
+    down: u32,
+    muted: u32,
+}
+
+impl Shortcut {
+    fn sample(&mut self, buttons: &mut u32, pressed: &mut PadShortcuts) {
+        const COUNTER: u32 = VIEW | Y;
+        const SETTINGS: u32 = VIEW | MENU;
+        const BUMPERS: u32 = VIEW | LEFT_SHOULDER | RIGHT_SHOULDER;
+        let down = *buttons & (COUNTER | SETTINGS | BUMPERS);
+        let new = down & !self.down;
+        self.down = down;
+        self.muted &= down;
+        // Menu has priority over Y. Releasing Menu while still holding View
+        // and Y must not turn the same gesture into a second action.
+        let chord = if down & SETTINGS == SETTINGS {
+            SETTINGS
+        } else if down & COUNTER == COUNTER {
+            COUNTER
+        } else if down & BUMPERS == BUMPERS {
+            BUMPERS
+        } else {
+            0
+        };
+        if new & chord != 0 {
+            self.muted |= chord;
+            if chord == COUNTER {
+                pressed.counter = true;
+            } else {
+                pressed.menu = true;
+            }
+        }
+        *buttons &= !self.muted;
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Held {
@@ -21,24 +64,38 @@ struct Held {
 }
 
 impl MenuPads {
-    /// Hands the pads to the open menu, and leaves in `pads` what the title
-    /// may see. Closed and with nothing held over: one load and one test.
-    pub(super) fn step(&mut self, pads: &mut [Option<PadState>; PADS]) {
-        if hub::pad(|| read(pads), now() / 1000) {
+    fn shortcuts(&mut self, pads: &mut [Option<PadState>; PADS]) -> PadShortcuts {
+        let mut pressed = PadShortcuts::default();
+        for (shortcut, pad) in self.shortcuts.iter_mut().zip(pads) {
+            match pad {
+                Some(pad) => shortcut.sample(&mut pad.buttons, &mut pressed),
+                None => *shortcut = Shortcut::default(),
+            }
+        }
+        pressed
+    }
+
+    /// A toggle owns the closing poll too. Give the ordinary pad reader
+    /// every poll so it can mute held navigation when the menu next opens.
+    pub(super) fn step(&mut self, pads: &mut [Option<PadState>; PADS]) -> bool {
+        let pressed = self.shortcuts(pads);
+        hub::pad_shortcuts(pressed);
+        let taken = hub::pad(|| read(pads), now() / 1000) || pressed.menu;
+        if taken {
             self.hide(pads);
             #[cfg(windows)]
-            if !hub::menu_open() {
-                // The window's thread takes the mouse back.
+            if pressed.menu || !hub::menu_open() {
                 notify_window_cursor(GAME_HWND.load(Ordering::Relaxed) as _);
             }
-        } else if *self != MenuPads::default() {
+        } else if self.held != [Held::default(); PADS] {
             self.let_go(pads);
         }
+        taken
     }
 
     /// The menu is open.
     fn hide(&mut self, pads: &mut [Option<PadState>; PADS]) {
-        for (held, pad) in self.0.iter_mut().zip(pads) {
+        for (held, pad) in self.held.iter_mut().zip(pads) {
             let Some(pad) = pad else {
                 *held = Held::default();
                 continue;
@@ -54,7 +111,7 @@ impl MenuPads {
 
     /// The menu is closed again.
     fn let_go(&mut self, pads: &mut [Option<PadState>; PADS]) {
-        for (held, pad) in self.0.iter_mut().zip(pads) {
+        for (held, pad) in self.held.iter_mut().zip(pads) {
             let Some(pad) = pad else {
                 *held = Held::default();
                 continue;
@@ -99,6 +156,68 @@ mod tests {
 
     fn one(pad: PadState) -> [Option<PadState>; PADS] {
         std::array::from_fn(|slot| (slot == 0).then_some(pad))
+    }
+
+    #[test]
+    fn shortcuts_need_one_device_and_hide_each_button_until_release() {
+        let mut menu = MenuPads::default();
+        let pad = |buttons| Some(PadState { buttons, ..Default::default() });
+        let mut split = [pad(VIEW), pad(Y | MENU | LEFT_SHOULDER | RIGHT_SHOULDER), None, None];
+        let before = split;
+        assert_eq!(menu.shortcuts(&mut split), PadShortcuts::default());
+        assert_eq!(split, before, "do not merge controllers to complete a shortcut");
+
+        let mut poll = |buttons| {
+            let mut pads = [pad(buttons), pad(B), None, None];
+            let pressed = menu.shortcuts(&mut pads);
+            assert_eq!(pads[1], pad(B));
+            (pressed, pads[0].unwrap().buttons)
+        };
+        let counter = PadShortcuts { counter: true, menu: false };
+        let none = PadShortcuts::default();
+        assert_eq!(poll(VIEW | Y | A), (counter, A));
+        assert_eq!(poll(VIEW | Y | A), (none, A));
+        assert_eq!(poll(Y), (none, 0));
+        assert_eq!(poll(Y | VIEW), (counter, 0));
+        assert_eq!(poll(VIEW), (none, 0));
+        assert_eq!(poll(0), (none, 0));
+        for ordinary in [VIEW, MENU, Y, LEFT_SHOULDER | RIGHT, RIGHT_SHOULDER | LEFT, LEFT_SHOULDER | DOWN] {
+            assert_eq!(poll(ordinary), (none, ordinary));
+        }
+    }
+
+    #[test]
+    fn both_settings_chords_consume_their_buttons_and_disconnect_rearms() {
+        for chord in [VIEW | MENU, VIEW | LEFT_SHOULDER | RIGHT_SHOULDER] {
+            let mut menu = MenuPads::default();
+            let pressed = PadShortcuts { counter: false, menu: true };
+            for expected in [pressed, PadShortcuts::default()] {
+                let mut pads = one(PadState { buttons: chord, ..Default::default() });
+                assert_eq!(menu.shortcuts(&mut pads), expected);
+                assert_eq!(read(&pads), Pad::default(), "bumpers must not change tabs");
+                assert_eq!(pads, one(PadState::default()));
+                menu.hide(&mut pads);
+            }
+            let mut after = one(PadState { buttons: (chord & !VIEW) | A, ..Default::default() });
+            assert_eq!(menu.shortcuts(&mut after), PadShortcuts::default());
+            menu.let_go(&mut after);
+            assert_eq!(after[0].unwrap().buttons, A);
+            menu.shortcuts(&mut [None; PADS]);
+            let mut again = one(PadState { buttons: chord, ..Default::default() });
+            assert_eq!(menu.shortcuts(&mut again), pressed);
+        }
+    }
+
+    #[test]
+    fn menu_takes_priority_and_releases_cannot_trigger_the_counter() {
+        let mut menu = MenuPads::default();
+        let mut pads = one(PadState { buttons: VIEW | MENU | Y, ..Default::default() });
+        assert_eq!(menu.shortcuts(&mut pads), PadShortcuts { menu: true, counter: false });
+        menu.hide(&mut pads);
+        let mut after = one(PadState { buttons: VIEW | Y, ..Default::default() });
+        assert_eq!(menu.shortcuts(&mut after), PadShortcuts::default());
+        menu.let_go(&mut after);
+        assert_eq!(after, one(PadState::default()));
     }
 
     #[test]

@@ -27,14 +27,17 @@
       </Grid.RowDefinitions>
       <StackPanel Name="Brand" HorizontalAlignment="Left" Margin="0,26,0,25">
         <!-- Bebas Neue outlines at 70% cap height. Scale the geometry only to keep a uniform stroke. -->
-        <Viewbox Name="BrandScale" Width="155">
+        <Viewbox Name="BrandScale" Width="155" HorizontalAlignment="Left">
           <Canvas Width="155" Height="55">
             <Path Name="Wordmark" AutomationProperties.Name="VINT"
                   Stroke="{StaticResource WordmarkStroke}" StrokeThickness="2" StrokeMiterLimit="2"
                   Data="M3 3H14.1L21.3 41.01H21.5L28.7 3H38.8L28.2 52H13.6Z
                         M50 3H61V52H50Z
                         M72 3H85.8L96.5 32.33H96.7V3H106.5V52H95.2L82 16.23H81.8V52H72Z
-                        M117.5 3H151.5V10H140V52H129V10H117.5Z"/>
+                        M117.5 3H151.5V10H140V52H129V10H117.5Z">
+              <!-- Align the ink on the slanted V with the left bearing of Launcher. -->
+              <Path.RenderTransform><TranslateTransform X="-0.6"/></Path.RenderTransform>
+            </Path>
           </Canvas>
         </Viewbox>
         <TextBlock Name="BrandSubtitle" Text="Launcher" FontSize="17" FontWeight="Medium"

@@ -8,7 +8,7 @@ ByteAddressBuffer backdrop : register(t0);
 
 ByteAddressBuffer picture : register(t1);
 // `white_nits`: where the screen shows SDR white, read by `ps_hdr10` alone.
-cbuffer E : register(b0) { float2 inv; uint at; uint size; float white_nits; uint bg_pitch, bg_format, bg_size; };
+cbuffer E : register(b0) { float2 inv; uint at; uint size; float white_nits; uint bg_pitch, bg_format, bg_size; float fade, tilt; };
 
 struct V { float4 at : SV_Position; nointerpolation uint4 box : BOX; };
 
@@ -22,6 +22,13 @@ V vs_main(uint vertex : SV_VertexID) {
 
 float4 colour(V v) {
     uint2 p = min((uint2)v.at.xy - v.box.xy, v.box.zw - 1);
+    // Same inverse projection as regular VINT. Keep settled panels pixel exact.
+    [branch] if (fade < 1.0) {
+        float2 uv = (v.at.xy - float2(v.box.xy)) / float2(v.box.zw) - 0.5;
+        uv /= (0.96 + 0.04 * fade) + tilt * 0.045 * uv.y;
+        if (any(abs(uv) >= 0.5)) return 0;
+        p = min(uint2((uv + 0.5) * float2(v.box.zw)), v.box.zw - 1);
+    }
     uint c = picture.Load((p.y * v.box.z + p.x) * 4);
     return float4(c & 0xff, (c >> 8) & 0xff, (c >> 16) & 0xff, c >> 24) / 255.0;
 }
@@ -56,8 +63,8 @@ float3 blurred(V v, bool pq) {
 float4 ps_main(V v) : SV_Target {
     float4 c = colour(v);
     [branch] if (bg_pitch != 0 && c.a > 0 && c.a < 1)
-        return float4(c.rgb + blurred(v, false) * (1 - c.a), 1);
-    return c;
+        return float4(c.rgb + blurred(v, false) * (1 - c.a), 1) * fade;
+    return c * fade;
 }
 
 // The same colour (premultiplied sRGB) on an HDR10 back buffer.
@@ -66,6 +73,6 @@ float4 ps_hdr10(V v) : SV_Target {
     float a = saturate(c.a);
     float3 text = hdr10(c.rgb / max(a, 1e-4), white_nits);
     [branch] if (bg_pitch != 0 && a > 0 && a < 1)
-        return float4(linear_to_pq(lerp(blurred(v, true), pq_to_linear(text), a)), 1);
-    return float4(text * a, a);
+        return float4(linear_to_pq(lerp(blurred(v, true), pq_to_linear(text), a)), 1) * fade;
+    return float4(text * a, a) * fade;
 }

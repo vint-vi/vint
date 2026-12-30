@@ -255,7 +255,7 @@ namespace Vint.Launcher
         // Links to each section, for pages too long to scan.
         void Contents(IEnumerable<string> groups)
         {
-            var links = new WrapPanel { Margin = new Thickness(-7,-4,0,14) };
+            var links = new WrapPanel { Margin = new Thickness(-7, Current == Section.FullRenderer ? 12 : -4, 0, 14) };
             foreach (var group in groups)
             {
                 var link = ButtonFor(group, () =>
@@ -290,8 +290,6 @@ namespace Vint.Launcher
                     if (RuntimeCaptions.TryGetValue(option.Key, out var caption)) Caption(caption);
                     Setting(option, normalGroup);
                 }
-                if (group.Key == "Full renderer" && FullSelected)
-                    Row("Preparation and saves", "Manage converted files and recover earlier saves.", FullButton("Manage", "Open setup", OpenFullRenderer));
                 if (Current == Section.System && group.Key == "Shaders") ShaderRows();
                 if (Current == Section.System && group.Key == "Diagnostics") DiagnosticRows();
             }
@@ -299,7 +297,9 @@ namespace Vint.Launcher
 
         void SearchResults()
         {
-            var matches = Option.All.Where(o => o.Matches(Search.Text.Trim())).ToArray();
+            refreshQuality = null;
+            var options = FullSelected ? Option.All.Concat(NativeGraphics.Options).Concat(new[] { AllQuality }) : Option.All;
+            var matches = options.Where(o => o.Matches(Search.Text.Trim())).ToArray();
             if (matches.Length > 12)
             {
                 Heading(matches.Length + " matching settings", first: true);
@@ -346,10 +346,15 @@ namespace Vint.Launcher
                 text.Children.Add(muted);
             }
             control.VerticalAlignment = VerticalAlignment.Center;
+            // The selection border is painted behind the row, so focus cannot move its contents.
+            var focus = new Border { Background = BrushOf("FocusBand"), BorderBrush = BrushOf("FocusEdge"),
+                BorderThickness = new Thickness(1), Visibility = Visibility.Hidden, IsHitTestVisible = false };
+            Grid.SetColumnSpan(focus, 2);
+            panel.Children.Add(focus);
             panel.IsKeyboardFocusWithinChanged += (_, _) =>
             {
                 bool focused = panel.IsKeyboardFocusWithin;
-                panel.Background = focused ? BrushOf("FocusBand") : null;
+                focus.Visibility = focused ? Visibility.Visible : Visibility.Hidden;
                 foreach (var child in text.Children.OfType<TextBlock>())
                     child.Foreground = BrushOf(focused ? "Paper" : child == text.Children[0] ? "Ink" : warning ? "Error" : "Muted");
                 if (control is ToggleButton toggle)
@@ -379,7 +384,7 @@ namespace Vint.Launcher
             }
             else if (opt.IsToggle)
             {
-                var toggle = new ToggleButton { Style = StyleOf("Switch"), IsChecked = Settings[opt.Key] == "On" };
+                var toggle = new ToggleButton { Style = StyleOf("Switch"), IsChecked = Selected(opt) == "On" };
                 toggle.Click += (_, _) => Edit(opt, toggle.IsChecked == true ? "On" : "Off");
                 control = toggle;
             }
@@ -388,9 +393,9 @@ namespace Vint.Launcher
                 var grid = new Grid { Width = twoColumns ? 192 : 222 };
                 grid.ColumnDefinitions.Add(new ColumnDefinition());
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(63) });
-                var value = LabelText(opt.Caption(Settings[opt.Key]),14,"Ink",FontWeights.Medium);
+                var value = LabelText(opt.Caption(Selected(opt)),14,"Ink",FontWeights.Medium);
                 value.HorizontalAlignment = HorizontalAlignment.Right;
-                var slider = new Slider { Maximum = opt.Values.Length - 1, Value = Array.IndexOf(opt.Values, Settings[opt.Key]),
+                var slider = new Slider { Maximum = opt.Values.Length - 1, Value = Array.IndexOf(opt.Values, Selected(opt)),
                     SmallChange = 1, LargeChange = 1, IsSnapToTickEnabled = true, TickFrequency = 1 };
                 AutomationProperties.SetName(slider, opt.Label);
                 AutomationProperties.SetAutomationId(slider, opt.Key);
@@ -406,7 +411,7 @@ namespace Vint.Launcher
             }
             else
             {
-                control = Choice(opt);
+                control = opt == AllQuality ? QualityControl() : Choice(opt);
                 control.Width = twoColumns ? 192 : 222;
             }
             if (!opt.IsSlider)
@@ -429,15 +434,16 @@ namespace Vint.Launcher
             if (FullSelected)
             {
                 help = opt.Key switch {
+                    "Console" => "Choose a starting profile or reapply it to replace all title graphics choices. Normal VINT keeps its own settings.",
                     "Resolution" => "Output size for 16:9. The minimum is 1080p. An active ultrawide size takes priority.",
                     "Window" => "Choose Borderless or Windowed. Fullscreen and No Signal fix use Borderless.",
                     "Ultrawide" => "Uses built-in wide output. Auto matches a listed monitor size. A width of 5120 requires upscaling.",
                     "FsrVersion" => "The full renderer uses FSR 4 even when FSR 3.1 is selected.",
                     "UpscaleQuality" => "Auto picks Balanced on PS5 Pro. Ultra Performance uses Performance. At 5120 wide, Native AA uses 77% render scale.",
-                    "FrameRate" => "Includes generated frames. Choose 20–1000 FPS, 0 for uncapped or Auto for 60.",
+                    "FrameRate" => "Includes generated frames. Choose 20–1000 FPS, 0 for uncapped or Auto for 60. F10 Auto follows the display.",
                     "RayRaw" => "Requires FSR Ray Regeneration on opaque surfaces. Water and glass alone cannot use Beer.",
                     "Overlay" => "On shows the compact panel. Expanded opens the full panel. Cycle with F9.",
-                    "D_texture_detail" => "Use F10 to adjust the distance at which textures become more detailed.",
+                    "D_texture_detail" => "Texture detail scale on the Full renderer page controls distance, not the texture resolution limit.",
                     "Ultimate" => "The full renderer does not provide add-on licenses.",
                     "Theme" => "The full renderer uses the standard VINT colours.",
                     _ => help
@@ -474,7 +480,7 @@ namespace Vint.Launcher
 
         TextBlock TimingLabel()
         {
-            var timing = LabelText(TimingText(Settings), 13.5, "Muted", null, true);
+            var timing = LabelText(TimingText(DisplaySettings), 13.5, "Muted", null, true);
             timing.Margin = new Thickness(0,4,0,0);
             AutomationProperties.SetAutomationId(timing, "FrameTiming");
             if (Current == Section.Display) displayTiming = timing;
@@ -499,14 +505,15 @@ namespace Vint.Launcher
             void ShowRate(string value, bool updateInput)
             {
                 syncing = true;
-                int fps = value == "Profile" ? 60 : value == "Uncapped" ? 0 : int.Parse(value);
+                double fps = value is "Profile" or "F10 Auto" ? 60 : value == "Uncapped" ? 0 :
+                    double.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
                 slider.Maximum = Math.Max(slider.Maximum, fps);
                 slider.Value = fps;
                 if (updateInput) input.Text = value == "Profile" ? "Auto" : value;
                 input.ClearValue(Control.BorderBrushProperty);
                 syncing = false;
             }
-            ShowRate(Settings[opt.Key], true);
+            ShowRate(Selected(opt), true);
             slider.PreviewMouseWheel += ForwardWheel;
             void Commit()
             {
@@ -514,8 +521,8 @@ namespace Vint.Launcher
                 commitRate = null;
                 var value = opt.Read(input.Text);
                 if (value != null) Edit(opt, value);
-                ShowRate(Settings[opt.Key], true);
-                if (CurrentTiming != null) CurrentTiming.Text = TimingText(Settings);
+                ShowRate(Selected(opt), true);
+                if (CurrentTiming != null) CurrentTiming.Text = TimingText(DisplaySettings);
             }
             slider.ValueChanged += (_, e) =>
             {
@@ -539,14 +546,14 @@ namespace Vint.Launcher
                     return;
                 }
                 ShowRate(value, false);
-                var preview = new Values(Settings) { [opt.Key] = value };
+                var preview = new Values(DisplaySettings) { [opt.Key] = value };
                 CurrentTiming.Text = TimingText(preview);
             };
             input.LostFocus += (_, _) => Commit();
             input.KeyDown += (_, e) =>
             {
                 if (e.Key != Key.Enter && e.Key != Key.Escape) return;
-                if (e.Key == Key.Escape) input.Text = Settings[opt.Key];
+                if (e.Key == Key.Escape) input.Text = Selected(opt);
                 Commit();
                 input.SelectAll();
                 e.Handled = true;
@@ -559,18 +566,46 @@ namespace Vint.Launcher
         ComboBox Choice(Option opt)
         {
             var options = opt.Values.ToList();
-            string value = Settings[opt.Key];
-            if (!options.Contains(value)) options.Insert(1, value);
+            string value = Selected(opt);
+            string field = FullSelected ? FullRenderer.TitleField(opt.Key) : null;
+            if (FullSelected && opt.Key == "Console") options.Insert(1, "PS5");
+            if (field != null)
+            {
+                options.Insert(1, "title");
+                if (!NativeGraphics.Advanced(field))
+                    options.AddRange(NativeGraphics.Choices(field).Except(options).ToArray());
+            }
+            bool extra = !options.Contains(value);
+            if (extra) options.Insert(1, value);
             var combo = new ComboBox();
             AutomationProperties.SetName(combo, opt.Label);
             AutomationProperties.SetAutomationId(combo, opt.Key);
             // Overview, search, and the full page share one selection and label set.
-            combo.ItemsSource = options.Select(opt.Caption).ToArray();
+            string Caption(string choice)
+            {
+                if (field != null && choice == "title") return "Game default";
+                if (choice == "Profile" && field != null)
+                {
+                    string level = NativeGraphics.ProfileValue(field, FullRenderer.Profile(nativeValues));
+                    if (level != "title") return "Auto (" + opt.Caption(level) + ")";
+                }
+                return opt.Caption(choice);
+            }
+            combo.ItemsSource = options.Select(Caption).ToArray();
             combo.SelectedIndex = options.IndexOf(value);
             combo.ToolTip = opt.Help;
             combo.SelectionChanged += (_, _) =>
             {
-                if (combo.SelectedIndex >= 0) Edit(opt, options[combo.SelectedIndex]);
+                if (combo.SelectedIndex < 0) return;
+                string next = options[combo.SelectedIndex];
+                if (extra && next == value && opt.Read(next) == null) return;
+                Edit(opt, next);
+                if (extra && next != value && opt.Read(value) == null && opt.Key != "Console")
+                {
+                    // Drop the display-only F10 item once the user replaces it.
+                    if (pages.ContainsKey(Current)) pages[Current] = (ContentStack, null);
+                    Draw(true);
+                }
             };
             combo.PreviewMouseWheel += ForwardWheel;
             return combo;
@@ -585,22 +620,42 @@ namespace Vint.Launcher
 
         void Edit(Option option, string next)
         {
-            if (Settings[option.Key] == next) return;
-            Settings[option.Key] = next;
+            if (Selected(option) == next) return;
+            if (FullSelected && option.Key == "Console")
+            {
+                ApplyConsole(next);
+                return;
+            }
+            if (FullRenderer.NativeOnly(option.Key))
+            {
+                SetNativeSetting(option.Key, next);
+                if (next == "Profile") Draw(true);
+                else refreshQuality?.Invoke();
+                return;
+            }
+            bool local = FullSelected && FullRenderer.TitleField(option.Key) != null;
+            if (!local) Settings[option.Key] = next;
+            if (FullSelected)
+            {
+                FullRenderer.RecordEdit(Settings, option.Key, local ? next : null);
+                ProjectNative();
+                if (local && (Current == Section.FullRenderer || Current == Section.Search)) refreshQuality?.Invoke();
+            }
+            else FullRenderer.ClearExtraLevel(Settings, option.Key);
             if (option.Key == "FullRenderer")
             {
                 ClearFullState();
                 Changed();
-                if (FullSelected) OpenFullRenderer();
+                if (FullSelected) { ReloadNative(); OpenFullRenderer(); }
                 else Draw(true);
                 return;
             }
             if (option.Key == "FrameRate" || option.Key == "FrameGen")
             {
-                if (CurrentTiming != null) CurrentTiming.Text = TimingText(Settings);
+                if (CurrentTiming != null) CurrentTiming.Text = TimingText(DisplaySettings);
             }
             if (Current == Section.Overview) UpdateSummary();
-            if (Current == option.Page && Current != Section.Mods)
+            if (Current == option.Page && Current != Section.Mods && Current != Section.FullRenderer)
             {
                 if (Current == Section.Experiments)
                 {
@@ -617,11 +672,11 @@ namespace Vint.Launcher
         {
             if (FullSelected)
             {
-                string scaling = FullRenderer.Generate(Settings) ? "FSR 4" : Settings["Upscaler"] switch
+                string scaling = FullRenderer.Generate(DisplaySettings) ? "FSR 4" : DisplaySettings["Upscaler"] switch
                 {
                     "Off" => "Upscaling off", "Game" => "Game renderer", _ => "FSR 4"
                 };
-                launchSummary.Text = "Full renderer  ·  " + scaling + "  ·  " + Settings["FgScheduler"] + " pacing";
+                launchSummary.Text = "Full renderer  ·  " + scaling + "  ·  " + DisplaySettings["FgScheduler"] + " pacing";
                 return;
             }
             var plan = new LaunchPlan(Files, Settings, Machine);

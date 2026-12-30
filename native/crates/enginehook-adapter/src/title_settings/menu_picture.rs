@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 
 use enginehook_d3d12::overlay::panel::canvas::{Area, Canvas, Face, Ink, Paint};
-use enginehook_d3d12::overlay::panel::draw::{ACCENT, BAD, BODY, DIM, GROUND, NOW, RULE, SMALL, TEXT, TITLE, VALUE, WARN};
+use enginehook_d3d12::overlay::panel::draw::{ACCENT, BAD, BODY, DIM, FOCUS_EDGE, GROUND, NOW, RULE, SMALL, TEXT, TITLE, VALUE, WARN, focus_band};
 use enginehook_settings::hub;
 use enginehook_settings::menu_view::{Align, Font, Scene, Shape, Tone};
 
@@ -19,8 +19,12 @@ fn paint(tone: Tone, focused: bool) -> Paint {
             Tone::Now => Paint(0x14_65_4B, 1.0),
             Tone::Pause => Paint(0x83_4A_23, 1.0),
             Tone::Chosen => ACCENT,
+            Tone::SwitchOn => GROUND,
+            Tone::OnPaper | Tone::Knob => TEXT,
+            Tone::SwitchOff => Paint(0x75_70_88, 1.0),
+            Tone::Field => Paint(0xE9_E9_E9, 1.0),
             Tone::Over => share(GROUND, 0.16),
-            Tone::Raised => share(GROUND, 0.07),
+            Tone::Raised => Paint(0xCF_CF_CF, 1.0),
             Tone::WarnGround => share(BAD, 0.23),
             _ => GROUND,
         };
@@ -31,7 +35,12 @@ fn paint(tone: Tone, focused: bool) -> Paint {
         Tone::OnPaper => GROUND,
         Tone::Ground | Tone::Plate => share(GROUND, hub::overlay_opacity()),
         Tone::Rule => RULE,
-        Tone::Raised => share(TEXT, 0.06),
+        Tone::Raised => share(TEXT, 0.09),
+        Tone::Field => share(GROUND, 0.84),
+        Tone::Rail => share(GROUND, 0.68),
+        Tone::SwitchOn => ACCENT,
+        Tone::SwitchOff => Paint(0x68_66_7C, 1.0),
+        Tone::Knob => TEXT,
         Tone::Over => share(TEXT, 0.15),
         Tone::Thumb => share(TEXT, 0.25),
         Tone::Text => TEXT,
@@ -125,14 +134,14 @@ pub(super) fn draw_shapes(canvas: &mut Canvas, ink: &mut Ink, shapes: &[Shape], 
                 let (w, h) = ((far(area.x, area.w) - x).max(1.0), (far(area.y, area.h) - y).max(1.0));
                 if *tone == Tone::Focus {
                     focus = Some(*area);
-                    // The leading white band fades into VINT's pink trailing edge.
+                    let edge = k.ceil().min(w / 2.).min(h / 2.);
+                    canvas.fill(Area { x, y, w, h }, 0., FOCUS_EDGE);
                     let start = (w * 0.78).floor();
-                    canvas.fill(Area { x, y, w: start, h }, 0.0, TEXT);
-                    for column in start as usize..w as usize {
-                        let alpha = (column as f32 - start) / (w - start).max(1.0);
-                        let gb = [255 - (alpha * 67.0) as u8, 255 - (alpha * 25.0) as u8];
-                        let colour = u32::from_be_bytes([0, 255 - (alpha * 27.0) as u8, gb[0], gb[1]]);
-                        canvas.fill(Area { x: x + column as f32, y, w: 1.0, h }, 0.0, Paint(colour, 1.0));
+                    let (y, h) = (y + edge, h - edge * 2.);
+                    canvas.fill(Area { x: x + edge, y, w: start - edge, h }, 0., TEXT);
+                    for column in start as usize..(w - edge) as usize {
+                        let area = Area { x: x + column as f32, y, w: 1., h };
+                        canvas.fill(area, 0., focus_band(column as f32 / w));
                     }
                 } else if matches!(tone, Tone::Tab | Tone::ActiveTab) {
                     // Lean only the shape. Keep the label and mouse hit area upright.

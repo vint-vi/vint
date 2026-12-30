@@ -53,6 +53,12 @@ fn every_setting_of_the_table_is_reached_by_key_and_shows() {
                 assert_eq!(Tab::of(Field::Title(index)), tab);
             }
             let scene = scene_of(&menu, &settings, None);
+            for shape in &scene.shapes {
+                if let Shape::Fill { area, radius, .. } = shape {
+                    let dot = area.w == area.h && area.w <= 7.;
+                    assert!(dot || *radius == 0., "square F10 controls and description footer: {shape:?}");
+                }
+            }
             let place = scene.places.iter().find(|(_, hit)| *hit == Hit::Row(menu.row)).expect("the focused row shows").0;
             let whole = menu_view::top_of(&menu.rows, menu.row + 1) - menu_view::top_of(&menu.rows, menu.row);
             assert_eq!(place.h as i32, whole, "whole, not cut by the list's edge: {row:?}");
@@ -328,4 +334,27 @@ fn the_games_own_graphics_tab_and_this_menu_show_one_value() {
     hub::key(vk::RIGHT, false, false);
     assert_eq!(hub::title_menu::value(trees), Some(2), "what the game's tab reads next");
     hub::key(vk::F10, false, false);
+}
+
+#[test]
+fn full_renderer_switches_keep_mouse_pad_and_key_semantics() {
+    use crate::effects::Effect::AimVignette;
+    use menu_view::Tone;
+    let (mut menu, mut settings) = opened();
+    let field = Field::Effect(AimVignette);
+    menu.show_field(field);
+    let switch = |s: &Scene| s.shapes.iter().find_map(|shape| match shape {
+        Shape::Fill { area, tone: Tone::SwitchOn | Tone::SwitchOff, .. } if area.w == 44. => Some(*area),
+        _ => None,
+    });
+    let scene = scene_of(&menu, &settings, None);
+    assert!(switch(&scene).is_some());
+    let at = scene.places.iter().find(|(_, hit)| *hit == Hit::More(menu.row)).unwrap().0;
+    assert!(!scene.places.iter().any(|(_, hit)| *hit == Hit::Less(menu.row)));
+    let hit = scene.at((at.x + at.w - 10., at.y + 14.)).unwrap();
+    assert_eq!(menu.press(hit, &mut settings), Effect::Changed(field));
+    assert!(!settings.effects.on(AimVignette));
+    assert_eq!(menu.key(Key::Enter, &mut settings), Effect::Changed(field));
+    assert!(settings.effects.on(AimVignette));
+    assert_eq!(Placed::new((1920, 1080), 1., 1.).size, (1000, 760));
 }

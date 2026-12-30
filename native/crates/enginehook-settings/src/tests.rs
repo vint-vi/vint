@@ -492,13 +492,12 @@ fn native_draws_at_the_output_size_with_no_upscaling() {
 fn the_summary_says_from_what_to_what_the_image_is_scaled() {
     let mut settings = Settings::default();
     settings.internal = InternalResolution::P2160;
-    // FSR 4: the scene at the AMD ratio of the output, truncated as the
-    // title's render-size hook truncates it.
+    // FSR 4 reports the same whole tiles as the adapted size query.
     settings.upscaler = Upscaler::Temporal;
     settings.render_scale = 67;
     assert_eq!(settings.scaling_summary(), "Render 2560x1440 -> Output 3840x2160 (FSR 4, 67 %)");
     settings.render_scale = 50;
-    assert_eq!(settings.scaling_summary(), "Render 1920x1080 -> Output 3840x2160 (FSR 4, 50 %)");
+    assert_eq!(settings.scaling_summary(), "Render 1920x1088 -> Output 3840x2160 (FSR 4, 50 %)");
     settings.render_scale = 100;
     assert_eq!(settings.scaling_summary(), "Render 3840x2160 -> Output 3840x2160 (FSR 4, 100 %)");
     // Native ignores the saved render scale.
@@ -557,16 +556,27 @@ fn the_rockstar_upscaler_is_offered_off_by_default_at_the_titles_fixed_scale() {
 }
 
 #[test]
-fn fsr4_scales_are_amd_ratios_and_truncate_like_the_title() {
+fn fsr4_scales_use_the_same_complete_tiles_as_standard_vint() {
     use crate::model::{fsr4_render, fsr4_scale};
     assert_eq!(fsr4_scale(100), 1.0);
     assert_eq!(fsr4_scale(67).to_bits(), 0x3F2A_AAAB, "Quality = 1/1.5, the title's own 2/3 constant");
     assert_eq!(fsr4_scale(50), 0.5);
     assert_eq!(fsr4_render((3840, 2160), 67), (2560, 1440));
-    assert_eq!(fsr4_render((2560, 1440), 67), (1706, 960));
-    assert_eq!(fsr4_render((2560, 1440), 59), (1505, 847));
-    assert_eq!(fsr4_render((2560, 1440), 77), (1969, 1107));
+    assert_eq!(fsr4_render((2560, 1440), 67), (1712, 960));
+    assert_eq!(fsr4_render((2560, 1440), 59), (1504, 848));
+    assert_eq!(fsr4_render((2560, 1440), 77), (1968, 1104));
     assert_eq!(fsr4_render((2560, 1440), 100), (2560, 1440));
+    assert_eq!(fsr4_render((1920, 1080), 100), (1920, 1072));
+    assert_eq!(fsr4_render((3840, 2160), 50), (1920, 1088));
+    for output in [(1920, 1080), (2560, 1440), (3440, 1440), (3840, 2160), (5120, 1440), (5120, 2880)] {
+        for percent in crate::model::RENDER_SCALES {
+            let (w, h) = fsr4_render(output, percent);
+            for (scene, limit) in [(w, output.0), (h, output.1)] {
+                assert!(scene > 0 && scene <= limit);
+                assert_eq!(scene / 16, scene.div_ceil(16));
+            }
+        }
+    }
 }
 
 #[test]

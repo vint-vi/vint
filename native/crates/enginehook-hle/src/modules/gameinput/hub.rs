@@ -430,7 +430,7 @@ impl Hub {
         crate::mousehook::look();
         let mut keys = lock(&self.keys);
         keys.clear();
-        let (pads, mouse, overlay, scripted) = {
+        let (pads, mouse, overlay, scripted, menu_taken) = {
             let mut source = lock(&self.source);
             let mut pads: [_; PADS] = std::array::from_fn(|slot| source.pad(slot));
             self.send_rumble(&mut **source, pads.map(|pad| pad.is_some()));
@@ -438,21 +438,23 @@ impl Hub {
             self.note_batteries(&mut **source, pads.map(|pad| pad.is_some()));
             padtape::apply(&mut pads);
             let scripted = false;
+            let menu_taken = lock(&self.menu_pads).step(&mut pads);
+            // Only publish buttons available to the game. A settings-menu
+            // poll, including the closing press, leaves the bridge neutral.
             let held =
                 menu_share::exchange(pads.iter().flatten().fold(0, |all, p| all | p.buttons));
             for pad in pads.iter_mut().flatten() {
                 pad.buttons &= !held;
             }
-            lock(&self.menu_pads).step(&mut pads);
             source.keys(&mut keys);
             let mouse = source.mouse();
             let overlay = source.overlay(&pads, &keys);
-            (pads, mouse, overlay, scripted)
+            (pads, mouse, overlay, scripted, menu_taken)
         };
         let routing = InputRouting {
             one_pad: self.one_pad,
             pads_only: pads_only(),
-            menu_open: enginehook_settings::hub::menu_open(),
+            menu_open: menu_taken || enginehook_settings::hub::menu_open(),
             scripted,
         };
         enginehook_telemetry::count!(super::INPUT_POLL);
@@ -518,6 +520,11 @@ impl State {
         // keys and the synthetic overlay through the merged controller.
         let (keys, visible_mouse, overlay) = if routing.pads_only {
             (&[][..], None, PadOverlay::default())
+        } else if routing.menu_open {
+            // Preserve mouse connection and coordinates, but do not let a
+            // keyboard fallback or a synthetic pad bypass the menu mask.
+            let neutral = mouse.map(|m| MouseState { buttons: 0, ..m });
+            (&[][..], neutral, PadOverlay::default())
         } else {
             (keys, mouse, overlay)
         };

@@ -1,11 +1,11 @@
 //! Site rows and installation of the FSR 4 seam: every row is verified
-//! against the loaded image first, then the pick is detoured, the
-//! render scale is loaded from the taken choice, the frame's jitter is asked of
+//! against the loaded image first, then the pick and size query
+//! are detoured, the frame's jitter is asked of
 //! the SDK and the four import thunks jump to the hooks.
 //!
 //! - `technique-pick`: 11 bytes (`sub rsp,28h; cmp byte [rip],0`); `answer`
 //!   must be 7 (the FidelityFX technique).
-//! - `render-scale`: the 22-byte scale choice ([`super::decode::is_scale_choice`]).
+//! - render-size: the same five-byte function entry as regular VINT.
 //! - `jitter-sequence`: the 16-byte choice between the title's own jitter
 //!   sequence and the SDK's ([`super::decode::is_sequence_choice`]).
 //! - `import-thunk`: a 6-byte `jmp [rip]` whose target is `slot_rva`;
@@ -18,9 +18,9 @@ use enginehook_seam::{detour, jump_stub, patch};
 
 use crate::cpu_heaps::far_jump;
 
-use super::decode::{PICK_RIP, is_scale_choice, is_sequence_choice, scale_code, sdk_sequence, thunk_slot};
-use super::hooks::ORIGINAL_PICK;
-use super::{SCALE, SEAM, create_context, destroy_context, dispatch, pick, query};
+use super::decode::{PICK_RIP, is_sequence_choice, sdk_sequence, thunk_slot};
+use super::hooks::{ORIGINAL_PICK, ORIGINAL_SIZE, render_size};
+use super::{SEAM, create_context, destroy_context, dispatch, pick, query};
 
 const ROWS: &str = include_str!("../../sites/fsr4.toml");
 
@@ -38,7 +38,7 @@ pub const IMPORTS: [&str; 4] = ["ffxCreateContext", "ffxDestroyContext", "ffxDis
 
 pub enum Row<'a> {
     Pick { rva: usize, bytes: &'a [u8] },
-    Scale { rva: usize, bytes: &'a [u8] },
+    Size { rva: usize, bytes: &'a [u8] },
     Jitter { rva: usize, bytes: &'a [u8] },
     Thunk { rva: usize, bytes: &'a [u8], entry: usize },
 }
@@ -46,7 +46,7 @@ pub enum Row<'a> {
 impl Row<'_> {
     pub fn span(&self) -> (usize, &[u8]) {
         match self {
-            Row::Pick { rva, bytes } | Row::Scale { rva, bytes } | Row::Jitter { rva, bytes } | Row::Thunk { rva, bytes, .. } => (*rva, bytes),
+            Row::Pick { rva, bytes } | Row::Size { rva, bytes } | Row::Jitter { rva, bytes } | Row::Thunk { rva, bytes, .. } => (*rva, bytes),
         }
     }
 }
@@ -66,7 +66,7 @@ pub fn decode(entry: &SiteEntry) -> Result<Row<'_>, Refusal> {
             }
             Ok(Row::Pick { rva, bytes })
         }
-        Some("render-scale") if is_scale_choice(bytes) => Ok(Row::Scale { rva, bytes }),
+        Some("render-size") if rva == 0x28e_f680 && bytes == [0x41, 0x56, 0x56, 0x57, 0x53] => Ok(Row::Size { rva, bytes }),
         Some("jitter-sequence") if is_sequence_choice(bytes) => Ok(Row::Jitter { rva, bytes }),
         Some("import-thunk") => {
             let slot = usize::try_from(int(entry, "slot_rva")?).map_err(|_| BAD_ROW)?;
@@ -81,10 +81,10 @@ pub fn decode(entry: &SiteEntry) -> Result<Row<'_>, Refusal> {
     }
 }
 
-/// One pick, one scale, one jitter choice and each of the four imports exactly once.
+/// One pick, one size query, one jitter choice and each of the four imports exactly once.
 fn shape(rows: &[Row<'_>]) -> Result<(), Refusal> {
     let picks = rows.iter().filter(|r| matches!(r, Row::Pick { .. })).count();
-    let scales = rows.iter().filter(|r| matches!(r, Row::Scale { .. })).count();
+    let scales = rows.iter().filter(|r| matches!(r, Row::Size { .. })).count();
     let jitters = rows.iter().filter(|r| matches!(r, Row::Jitter { .. })).count();
     let mut imports = [0usize; 4];
     for row in rows {
@@ -123,7 +123,7 @@ pub fn install_table(table: &SiteTable, image_base: usize, observed: &ImageIdent
         unsafe {
             match row {
                 Row::Pick { rva, bytes } => detour(image_base + rva, bytes, &[PICK_RIP], pick as *const () as usize, &ORIGINAL_PICK).map_err(|_| ()),
-                Row::Scale { rva, bytes } => patch(image_base + rva, bytes, &scale_code(SCALE.as_ptr() as usize, bytes.len())).map_err(|_| ()),
+                Row::Size { rva, bytes } => detour(image_base + rva, bytes, &[], render_size as *const () as usize, &ORIGINAL_SIZE).map_err(|_| ()),
                 Row::Jitter { rva, bytes } => patch(image_base + rva, bytes, &sdk_sequence(bytes)).map_err(|_| ()),
                 Row::Thunk { rva, bytes, entry } => {
                     jump_stub(image_base + rva, bytes, &far_jump(hook(*entry))).map(|_| ()).map_err(|_| ())

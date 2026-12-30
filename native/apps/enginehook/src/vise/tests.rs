@@ -1,6 +1,7 @@
 // VINT, 2026-12-30. No game, input hooks or GPU needed.
 use super::*;
 use clap::Parser;
+mod watcher;
 
 #[test]
 fn pinned_sites_are_still_the_reviewed_layout() {
@@ -47,21 +48,31 @@ fn bundled_selections_exclude_arbitrary_files() {
 fn both_plugins_must_match_the_active_image() {
     let mut state = Status {
         state: 1,
+        size: size_of::<Status>() as u32,
         ..Default::default()
     };
-    assert!(!state.accepted(1, 2).unwrap());
+    assert!(!state.accepted(1, 2, 0).unwrap());
     state.state = 2;
     state.base = 1;
     state.loaded = 1;
-    assert!(state.accepted(1, 1).unwrap());
-    assert!(state.accepted(1, 2).is_err());
+    assert!(state.accepted(1, 1, 0).unwrap());
+    assert!(state.accepted(1, 2, 0).is_err());
     state.loaded = 2;
-    assert!(state.accepted(1, 2).unwrap());
-    assert!(state.accepted(2, 2).is_err());
+    assert!(state.accepted(1, 2, 0).unwrap());
+    assert!(state.accepted(2, 2, 0).is_err());
+    // A plugin count alone never proves that VISE started discovery.
+    assert!(state.accepted(1, 2, 1).is_err());
+    state.luau_watch_active = 1;
+    assert!(state.accepted(1, 2, 1).unwrap());
+    assert!(state.accepted(1, 2, 0).is_err());
+    state.size = 24;
+    assert!(state.accepted(1, 2, 1).is_err());
+    state.size = size_of::<Status>() as u32;
+    state.luau_watch_active = 0;
     state.failed = 1;
-    assert!(state.accepted(1, 2).is_err());
+    assert!(state.accepted(1, 2, 0).is_err());
     state.state = 3;
-    assert!(state.accepted(1, 1).is_err());
+    assert!(state.accepted(1, 1, 0).is_err());
 }
 
 #[test]
@@ -106,17 +117,26 @@ fn staged_core_matches_the_launcher_and_exports_the_host_abi() {
         validate(&dir, mode).unwrap();
     }
     let mut snapshots = 0;
+    let mut with_scripts = 0;
     for entry in fs::read_dir(dir.join("vise")).unwrap() {
         let key = entry.unwrap().file_name().into_string().unwrap();
         if key.starts_with("custom-") {
             let mode = key.parse::<Mode>().unwrap();
             let chosen = validate(&dir, mode).unwrap();
             assert!(chosen.plugins > 0);
+            if chosen.scripts > 0 {
+                if with_scripts == 0 {
+                    watcher::exercise(&chosen);
+                }
+                with_scripts += 1;
+                let path = chosen.root.join("selected/scripts/sample.luau");
+                assert!(File::options().write(true).open(path).is_err());
+            }
             snapshots += 1;
         }
     }
     assert!(
-        snapshots > 0,
+        with_scripts > 0 && with_scripts < snapshots,
         "stage the custom fixture with tools/test-vise.ps1"
     );
     let bundle = validate(&dir, Mode::Both).unwrap();
@@ -127,6 +147,7 @@ fn staged_core_matches_the_launcher_and_exports_the_host_abi() {
     };
     // SAFETY: query just the public status prefix of the pinned, idle DLL.
     assert_eq!(unsafe { (core.status)(&mut status) }, 1);
+    assert_eq!((status.size, status.luau_watch_active), (40, 0));
     assert_eq!(
         (status.state, status.loaded, status.failed, status.base),
         (0, 0, 0, 0)

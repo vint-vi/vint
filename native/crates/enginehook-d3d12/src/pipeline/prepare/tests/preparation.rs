@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Keep learned pipeline warmup optional on a compatible installation.
 //! The decision as a table over real files, without a device.
 
 use enginehook_cache::write_sealed;
@@ -53,7 +54,7 @@ fn each_missing_thing_is_named() {
     let mut files = Files::prepared();
     assert_eq!(files.look(TAG + 1, KEY, Effects::NONE), Some(Unprepared::OtherDriver));
     assert_eq!(files.look(TAG, "bbbbbbbbbbbbbbbb", Effects::NONE), Some(Unprepared::NotWalked), "another shader set");
-    assert_eq!(files.look(TAG, KEY, DOF), Some(Unprepared::OtherInputs), "an effect switched off");
+    assert_eq!(files.look(TAG, KEY, DOF), None, "an effect change can be handled during Play");
     assert_eq!(look(&files.mark(TAG, KEY, Effects::NONE), None, |_| Inspection::Ready).unwrap(), Some(Unprepared::NoShaders));
     files.lacking = true;
     assert_eq!(files.now(), Some(Unprepared::StagesMissing));
@@ -137,16 +138,23 @@ fn an_empty_first_walk_can_repair_an_unlinked_mark_once() {
     check(Inspection::Empty);
     check(Inspection::Empty);
 
-    // A root by itself is not a pipeline. As soon as a recipe arrives,
-    // require the matching link again, even when an empty mark remains.
+    // Play can add a root, a recipe and a title mapping without producing
+    // any driver link for this build. Warmup is optional on the next Play.
     let (writer, _) = pipeline_logs::Writer::open(stages, Some(&driver())).unwrap();
     writer.root(1, vec![1]);
     drop(writer);
     check(Inspection::Empty);
     let (writer, _) = pipeline_logs::Writer::open(stages, Some(&driver())).unwrap();
     writer.recipe(2, vec![2]);
+    writer.listed(11, 2);
+    drop(writer);
+    check(Inspection::Optional);
+    let (writer, _) = pipeline_logs::Writer::open(stages, Some(&driver())).unwrap();
     writer.linked(2, 3, super::super::disk::walk_tag() ^ 1);
     drop(writer);
+    check(Inspection::Optional);
+    // A full, non-empty walk must still vouch for at least one build link.
+    mark.finish().unwrap();
     check(Inspection::Missing(Unprepared::Unlinked));
     let (writer, _) = pipeline_logs::Writer::open(stages, Some(&driver())).unwrap();
     writer.linked(2, 3, super::super::disk::walk_tag());
@@ -168,7 +176,7 @@ fn an_empty_mark_requires_an_intact_import_and_does_not_replace_other_checks() {
     assert_eq!(look(&mark, None, linked).unwrap(), Some(Unprepared::NoShaders));
     assert_eq!(look(&mark, Some(true), linked).unwrap(), Some(Unprepared::StagesMissing));
     assert_eq!(files.look(TAG + 1, KEY, Effects::NONE), Some(Unprepared::OtherDriver));
-    assert_eq!(files.look(TAG, KEY, DOF), Some(Unprepared::OtherInputs));
+    assert_eq!(look(&files.mark(TAG, KEY, DOF), Some(false), linked).unwrap(), None);
     let recipes = stages.join(pipeline_logs::RECIPES_FILE);
     let mut bytes = std::fs::read(&recipes).unwrap();
     bytes.push(7);
@@ -179,4 +187,71 @@ fn an_empty_mark_requires_an_intact_import_and_does_not_replace_other_checks() {
     assert_eq!(look(&mark, Some(false), linked).unwrap(), Some(Unprepared::Unmade));
     mark.begin().unwrap();
     assert_eq!(files.now(), Some(Unprepared::NotWalked));
+}
+
+#[test]
+fn a_screen_effect_change_keeps_play_available_without_claiming_prepared_variants() {
+    let files = Files::prepared();
+    let stages = files.dir.path();
+    import(stages);
+    let (writer, _) = pipeline_logs::Writer::open(stages, Some(&driver())).unwrap();
+    writer.recipe(2, vec![2]);
+    writer.linked(2, 3, super::super::disk::walk_tag());
+    writer.recipe(4, vec![4]);
+    drop(writer);
+    let linked = |state| covered(stages, &driver(), state);
+    let inspect = |m: &Mark| verify_walk(m.state_with(enginehook_cache::inspect_sealed).unwrap(), Some(false), || false, linked);
+    assert_eq!(inspect(&files.mark(TAG, KEY, Effects::NONE)), Inspection::Ready);
+    for bits in 1..=Effects::ALL.bits() {
+        let m = files.mark(TAG, KEY, Effects::from_bits(bits));
+        assert!(!m.finished(), "a walk of other effects cannot certify variants");
+        assert_eq!(inspect(&m), Inspection::Optional);
+        assert_eq!(look(&m, Some(false), linked).unwrap(), None);
+        assert_eq!(look(&m, None, linked).unwrap(), Some(Unprepared::NoShaders));
+        assert_eq!(look(&m, Some(true), linked).unwrap(), Some(Unprepared::StagesMissing));
+        assert_eq!(verify_walk(m.state().unwrap(), Some(false), || true, linked), Inspection::Missing(Unprepared::Unmade));
+    }
+    assert_eq!(inspect(&files.mark(TAG + 1, KEY, DOF)), Inspection::Missing(Unprepared::OtherDriver));
+    let m = files.mark(TAG, KEY, DOF);
+    std::fs::remove_file(driver().path(stages)).unwrap();
+    assert_eq!(inspect(&m), Inspection::Missing(Unprepared::Unlinked));
+}
+
+#[test]
+fn another_derivation_unknown_mask_or_malformed_mark_requires_preparation() {
+    let files = Files::prepared();
+    let m = files.mark(TAG, KEY, DOF);
+    let canonical = inputs(Effects::NONE);
+    let other = Mark::of(files.dir.path(), "card", TAG, KEY, "derive = changed\nleft_out = 0\n");
+    assert_eq!(other.state().unwrap(), State::OtherInputs);
+    for bad in ["16", "255", "00", "-1", "1\nunknown = 1"] {
+        let text = canonical.replace("left_out = 0", &format!("left_out = {bad}"));
+        Mark::of(files.dir.path(), "card", TAG, KEY, &text).finish().unwrap();
+        assert_eq!(m.state().unwrap(), State::OtherInputs);
+        assert_eq!(files.look(TAG, KEY, DOF), Some(Unprepared::OtherInputs));
+    }
+}
+
+#[test]
+fn optional_history_after_an_empty_walk_requires_complete_logs() {
+    let files = Files::prepared();
+    let root = files.dir.path();
+    files.mark(TAG, KEY, Effects::NONE).finish_empty().unwrap();
+    import(root);
+    let (writer, _) = pipeline_logs::Writer::open(root, Some(&driver())).unwrap();
+    writer.recipe(4, vec![1, 2, 3]);
+    writer.prepared(6, Answer::MadeInPlay);
+    drop(writer);
+    let m = files.mark(TAG, KEY, DOF);
+    let inspect = || verify_walk(m.state_with(enginehook_cache::inspect_sealed).unwrap(), Some(false), || false, |s| covered(root, &driver(), s));
+    assert_eq!(inspect(), Inspection::Optional);
+    for path in [driver().path(root), root.join(pipeline_logs::RECIPES_FILE)] {
+        let data = std::fs::read(&path).unwrap();
+        std::fs::write(&path, &data[..data.len() - 1]).unwrap();
+        assert_eq!(inspect(), Inspection::Missing(Unprepared::Unlinked));
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(inspect(), Inspection::Missing(Unprepared::Unlinked));
+        std::fs::write(&path, data).unwrap();
+        assert_eq!(inspect(), Inspection::Optional);
+    }
 }

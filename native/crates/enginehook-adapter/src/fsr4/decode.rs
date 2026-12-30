@@ -25,26 +25,6 @@ pub const BACKEND_UNKNOWN: Refusal = Refusal::new("fsr4-backend-unknown");
 /// Where the pick's `cmp byte [rip+d32], imm8` holds its displacement.
 pub const PICK_RIP: usize = 6;
 
-/// `mov rax, <address of the scale>; vmovss xmm0, [rax]` and `nop` padding:
-/// the taken render scale in `xmm0` as the two `vmovss` it replaces left it.
-pub fn scale_code(at: usize, len: usize) -> Vec<u8> {
-    let mut code = vec![0x90; len];
-    code[..2].copy_from_slice(&[0x48, 0xB8]);
-    code[2..10].copy_from_slice(&(at as u64).to_le_bytes());
-    code[10..14].copy_from_slice(&[0xC5, 0xFA, 0x10, 0x00]);
-    code
-}
-
-/// The shape the render-scale row must have: `test al,al; jnz +0A;
-/// vmovss xmm0,[rip]; jmp +08; vmovss xmm0,[rip]`.
-pub fn is_scale_choice(bytes: &[u8]) -> bool {
-    bytes.len() == 22
-        && bytes[..4] == [0x84, 0xC0, 0x75, 0x0A]
-        && bytes[4..8] == [0xC5, 0xFA, 0x10, 0x05]
-        && bytes[12..14] == [0xEB, 0x08]
-        && bytes[14..18] == [0xC5, 0xFA, 0x10, 0x05]
-}
-
 /// `jnz` of the jitter row, and the `jmp` of the same length it becomes.
 const JNZ: u8 = 0x75;
 const JMP: u8 = 0xEB;

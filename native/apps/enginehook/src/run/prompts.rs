@@ -98,6 +98,15 @@ pub(super) fn live_prompts(image: &enginehook_loader::LoadedImage, build: Option
         let controls = std::env::var("ENGINEHOOK_CONTROLS").ok();
         pictures(prompts.as_deref(), controls.as_deref(), gameinput::key_prompts())
     });
+    use enginehook_settings::menu_view::{self, Hints};
+    menu_view::set_hints(|by_pad| {
+        let Some(choice) = CHOICE.get() else { return Hints::Keyboard };
+        match choice.style(!by_pad, gameinput::playstation_pad_active()) {
+            Some(Style::PlayStation) => Hints::PlayStation,
+            Some(Style::KeyCaps) => Hints::Keyboard,
+            None => Hints::Xbox,
+        }
+    });
     if choice == (PromptChoice { keys: KeyPictures::Never, pad: PadPictures::Xbox }) {
         println!("prompts        gamepad pictures: the title's own");
         return;

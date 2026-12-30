@@ -2,6 +2,7 @@
 //! This path never searches for add-ons. It admits only the bundled VISE
 //! core and the exact menu or custom selection staged by the desktop launcher.
 mod custom;
+mod luau;
 use anyhow::{Context, Result, bail, ensure};
 use std::fs::{self, File};
 use std::io::Read;
@@ -17,7 +18,7 @@ use windows_sys::Win32::System::LibraryLoader::{
 
 include!(concat!(env!("OUT_DIR"), "/vise_sites.rs"));
 
-const REVIEWED: &str = "4dc5fe1f8247b07389f8f3c0263c59f1e4435238f0e99031a9dd10068e8c487d";
+const REVIEWED: &str = "d22a6887258e238743aa30fed1453e8aeda63efddf8790282e13bdfdc0c23c3b";
 const BUILD: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
 const IMAGE: usize = 184995840;
 const SCRIPT: usize = 0x03de2550;
@@ -103,7 +104,8 @@ pub(crate) struct Bundle {
     root: PathBuf,
     plugins: u32,
     kerosene: bool,
-    // Hold executable files open without write/delete sharing during startup.
+    scripts: usize,
+    // Keep verified code and script folders open through VISE shutdown.
     _files: Vec<File>,
 }
 
@@ -170,9 +172,13 @@ pub(crate) fn validate(data: &Path, mode: Mode) -> Result<Bundle> {
     let mut held = Vec::new();
     let mut expected = mode.files();
     let mut selection = None;
+    let mut scripts = 0;
     let mut plugins = (expected.len() - CORE.len()) as u32;
     let mut kerosene = expected.contains(&KEROSENE);
     if let Some(hash) = mode.key().strip_prefix("custom-") {
+        for dir in [data, &parent, &root] {
+            held.push(luau::directory(dir, false)?);
+        }
         let custom = custom::Selection::read(&root, hash, &mut held)?;
         if custom.menu {
             expected.push(MENU);
@@ -182,19 +188,23 @@ pub(crate) fn validate(data: &Path, mode: Mode) -> Result<Bundle> {
         }
         kerosene = custom.kerosene;
         plugins = custom.plugins;
+        scripts = custom.scripts;
         selection = Some(custom);
     }
     for item in walkdir::WalkDir::new(&root).follow_links(false) {
         let item = item?;
         plain(item.path())?;
-        if item.file_type().is_dir() {
-            continue;
-        }
         let name = item
             .path()
             .strip_prefix(&root)?
             .to_string_lossy()
             .replace('\\', "/");
+        if item.file_type().is_dir() {
+            if scripts > 0 {
+                luau::guard(&name.to_ascii_lowercase(), item.path(), &mut held)?;
+            }
+            continue;
+        }
         if let Some(ref mut chosen) = selection
             && chosen.check(&name, item.path(), &mut held)?
         {
@@ -216,7 +226,8 @@ pub(crate) fn validate(data: &Path, mode: Mode) -> Result<Bundle> {
             pinned(&root.join(name), hash).with_context(|| format!("verify bundled {name}"))?,
         );
     }
-    for (name, bytes) in [("vise.ini", INI), ("ViceHook.ini", VICE_INI)] {
+    let ini = if scripts > 0 { luau::INI } else { INI };
+    for (name, bytes) in [("vise.ini", ini), ("ViceHook.ini", VICE_INI)] {
         held.push(
             pinned(&root.join(name), blake3::hash(bytes).to_hex().as_str())
                 .with_context(|| format!("verify launcher-managed {name}"))?,
@@ -226,6 +237,7 @@ pub(crate) fn validate(data: &Path, mode: Mode) -> Result<Bundle> {
         root,
         plugins,
         kerosene,
+        scripts,
         _files: held,
     })
 }
@@ -234,7 +246,7 @@ fn wide(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain([0]).collect()
 }
 
-// VISE core_runtime.h, stable v1 prefix. No plugin function is called directly.
+// VISE 1.2.2 core_runtime.h, including script discovery status. No plugin function is called directly.
 #[repr(C)]
 #[derive(Default)]
 struct Status {
@@ -243,8 +255,11 @@ struct Status {
     loaded: u32,
     failed: u32,
     base: u64,
+    ticks: u64,
+    luau_watch_active: u32,
+    reserved: u32,
 }
-const _: () = assert!(size_of::<Status>() == 24);
+const _: () = assert!(size_of::<Status>() == 40);
 
 struct Core {
     set_image: unsafe extern "system" fn(*const std::ffi::c_void, u64),
@@ -308,19 +323,19 @@ impl Core {
         })
     }
 
-    fn wait(&self, base: usize, expected: u32) -> Result<()> {
+    fn wait(&self, base: usize, expected: u32, scripts: usize) -> Result<()> {
         let begin = Instant::now();
         loop {
             let mut status = Status {
                 size: size_of::<Status>() as u32,
                 ..Default::default()
             };
-            // SAFETY: status is a writable legacy v1 prefix.
+            // SAFETY: status is a writable full 1.2.2 status structure.
             ensure!(
                 unsafe { (self.status)(&mut status) } == 1,
                 "VISE status unavailable"
             );
-            if status.accepted(base, expected)? {
+            if status.accepted(base, expected, scripts)? {
                 return Ok(());
             }
             ensure!(
@@ -333,7 +348,7 @@ impl Core {
 }
 
 impl Status {
-    fn accepted(&self, base: usize, expected: u32) -> Result<bool> {
+    fn accepted(&self, base: usize, expected: u32, scripts: usize) -> Result<bool> {
         if self.state == 1 {
             return Ok(false);
         }
@@ -346,6 +361,12 @@ impl Status {
             "VISE plugin mismatch (loaded {}, failed {}, expected {expected})",
             self.loaded,
             self.failed
+        );
+        ensure!(
+            self.size as usize == size_of::<Status>()
+                && self.luau_watch_active == u32::from(scripts > 0),
+            "VISE Luau script discovery mismatch ({} active, {scripts} selected)",
+            self.luau_watch_active
         );
         Ok(true)
     }
@@ -410,11 +431,14 @@ fn check_sites() -> Result<()> {
 }
 
 // Keep the game mapping alive until the VISE worker has released it.
-pub(crate) struct Active(Core);
+pub(crate) struct Active {
+    core: Core,
+    _bundle: Bundle,
+}
 impl Drop for Active {
     fn drop(&mut self) {
         // SAFETY: the core DLL remains loaded and bootstrap succeeded.
-        unsafe { (self.0.shutdown)() };
+        unsafe { (self.core.shutdown)() };
     }
 }
 
@@ -443,13 +467,15 @@ pub(crate) fn start(
             "VISE bootstrap refused"
         );
     }
-    let ready = core.wait(base, bundle.plugins).and_then(|_| {
-        ensure!(
-            fingerprint(base)? == before,
-            "a VISE plugin changed an EngineHook site"
-        );
-        Ok(())
-    });
+    let ready = core
+        .wait(base, bundle.plugins, bundle.scripts)
+        .and_then(|_| {
+            ensure!(
+                fingerprint(base)? == before,
+                "a VISE plugin changed an EngineHook site"
+            );
+            Ok(())
+        });
     if let Err(error) = ready {
         // The game has never started. Stop the worker before returning so
         // that nothing can poll a title mapping during its destruction.
@@ -461,12 +487,16 @@ pub(crate) fn start(
     }
     tracing::info!(
         plugins = mode.key(),
+        selected_scripts = bundle.scripts,
         "VISE 1.2.2 active, native sites unchanged"
     );
     if bundle.kerosene {
         enginehook_hle::modules::lifecycle::reserve_kerosene_key();
     }
-    Ok(Active(core))
+    Ok(Active {
+        core,
+        _bundle: bundle,
+    })
 }
 
 #[cfg(test)]

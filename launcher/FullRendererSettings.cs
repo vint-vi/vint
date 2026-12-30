@@ -9,7 +9,7 @@ namespace Vint.Launcher
 {
     internal sealed partial class FullRenderer
     {
-        static readonly Dictionary<string, string> Graphics = new Dictionary<string, string>
+        internal static readonly Dictionary<string, string> Graphics = new Dictionary<string, string>
         {
             ["D_motion_blur"] = "motion_blur", ["D_particle_quality"] = "particles",
             ["D_reflection_quality"] = "reflections", ["D_rt_directional_shadows"] = "rt_sun",
@@ -148,6 +148,10 @@ namespace Vint.Launcher
             };
         }
 
+        static string ProfileId(string name) => name switch {
+            "PS5 Pro" => "ps5-pro", "PS5" => "ps5", "Series S" => "series-s", _ => "series-x"
+        };
+
         internal static Values NativeOptions(Values s, Hardware hw)
         {
             string On(string key) => s[key] == "On" ? "on" : "off";
@@ -158,7 +162,7 @@ namespace Vint.Launcher
             var values = new Values {
                 ["defaults"] = "2",
                 ["profile_revision"] = "1", // Launcher snapshot only.
-                ["vint_profile"] = s["Console"] switch { "PS5 Pro" => "ps5-pro", "Series S" => "series-s", _ => "series-x" },
+                ["vint_profile"] = ProfileId(s["Console"]),
                 ["internal_resolution"] = output.size,
                 ["fps_cap"] = int.TryParse(s["FrameRate"], out int fps) ? Math.Max(20, Math.Min(fps, 1000)).ToString() :
                     s["FrameRate"] == "Uncapped" ? "uncapped" : "60",
@@ -197,6 +201,7 @@ namespace Vint.Launcher
             foreach (var pair in Graphics)
                 if (s[pair.Key] != "Profile" && s[pair.Key].Length != 0)
                     values["title." + pair.Value] = s[pair.Key].ToLowerInvariant();
+            IncludeNativeEdits(values, s);
             return values;
         }
 
@@ -207,16 +212,22 @@ namespace Vint.Launcher
         {
             var last = new JavaScriptSerializer().Deserialize<Dictionary<string,string>>(
                 string.IsNullOrWhiteSpace(previous) ? "{}" : previous);
-            bool Changed(string key) => !last.TryGetValue(key, out var old) || !wanted.TryGetValue(key, out var next) || old != next;
-            var saved = Values.Parse(current);
+            if (last == null) throw new InvalidDataException("Unreadable full renderer settings snapshot.");
+            bool Edited(string key) => wanted.TryGetValue(EditPrefix + key, out string token) &&
+                (!last.TryGetValue(EditPrefix + key, out string old) || old != token);
+            bool Changed(string key) => Edited(key) || (last.TryGetValue(key, out var old)
+                ? old != wanted[key] : last.Count != 0);
+            var saved = ReadNative(current);
             bool known = last.TryGetValue("vint_profile", out string prior);
-            bool reset = current.Length == 0 || (known && prior != wanted["vint_profile"]);
+            bool reset = current.Length == 0 || Edited("vint_profile") || (known && prior != wanted["vint_profile"]);
+            string profile = reset || Profile(saved).Length == 0 ? wanted["vint_profile"] : Profile(saved);
             bool migrate = !reset && prior == "ps5-pro" && saved["console_profile"] == prior &&
                 !last.ContainsKey("profile_revision");
-            bool inherit = !reset && wanted["vint_profile"] == "ps5-pro" &&
-                (migrate || saved["vint_inherit"] == "ps5-pro");
-            bool removed = last.Keys.Any(k => k.StartsWith("title.") && !wanted.ContainsKey(k));
-            bool apply = reset || inherit || removed || saved.ContainsKey("vint_profile") || !saved.ContainsKey("console_profile");
+            bool inherit = !reset && profile == "ps5-pro" && (migrate || saved["vint_inherit"] == "ps5-pro");
+            bool Removed(string key) => key.StartsWith("title.", StringComparison.Ordinal) &&
+                !wanted.ContainsKey(key) && (last.ContainsKey(key) || Edited(key));
+            bool apply = reset || inherit || (profile != "none" && saved.Keys.Any(Removed)) ||
+                saved.ContainsKey("vint_profile") || !saved.ContainsKey("console_profile");
             bool large = wanted["wide_output"].StartsWith("5120x", StringComparison.Ordinal);
             var keep = new StringBuilder();
             var edits = new Values(wanted);
@@ -228,17 +239,14 @@ namespace Vint.Launcher
                 string key = eq < 0 ? "" : line.Substring(0, eq).Trim();
                 if (key is "defaults" or "vint_profile" or "vint_inherit" or "profile_revision") continue;
                 if (apply && key == "console_profile") continue;
-                if (key.StartsWith("title."))
-                {
-                    if (reset || last.ContainsKey(key) && !wanted.ContainsKey(key)) continue;
-                }
+                if (key.StartsWith(EditPrefix, StringComparison.Ordinal)) continue;
+                if (key.StartsWith("title.", StringComparison.Ordinal) && (reset || Removed(key))) continue;
                 if (wanted.ContainsKey(key))
                 {
                     // Generation requires the selected FSR path even after a live F10 upscaler change.
                     if (Changed(key) || large && (key == "render_scale" && saved[key] == "100" ||
                             key == "upscaler" && saved[key] == "native") ||
-                        key is "texture_readers" or "compact_cache" or "texture_filter" or "texture_bias" or "dynamic_weather" or "weather_variance" or
-                        "fix_dry_rain" or "overlay_blur" or "fix_weather" or "hdr" or "wide_output" or "frame_pacing" or "frame_generation" ||
+                        key is "texture_readers" or "compact_cache" or "fix_weather" or "wide_output" ||
                         (key == "upscaler" && wanted[key] == "fsr" && (wanted["frame_generation"] == "fsr-2x" ||
                             wanted["ray_regeneration"] == "on" || wanted["fsr_masks"] != "off"))) continue;
                     // Preserve unchanged F10 values in the same slot. Expanding
@@ -252,9 +260,10 @@ namespace Vint.Launcher
             edits.Remove("profile_revision");
             edits.Remove("vint_profile");
             var text = new StringBuilder("defaults = 2\r\n");
-            if (apply) text.AppendLine("vint_profile = " + wanted["vint_profile"]);
+            if (apply) text.AppendLine("vint_profile = " + profile);
             foreach (var item in edits)
-                if (item.Key != "defaults") text.AppendLine(item.Key + " = " + item.Value);
+                if (item.Key != "defaults" && !item.Key.StartsWith(EditPrefix, StringComparison.Ordinal))
+                    text.AppendLine(item.Key + " = " + item.Value);
             if (inherit) text.AppendLine("vint_inherit = ps5-pro");
             return text.Append(keep).ToString();
         }

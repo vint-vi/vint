@@ -24,17 +24,17 @@ answer = 7
 
 [[site]]
 seam = "upscale/fsr4"
-name = "render_scale"
-rva = 0x28ef6a4
-bytes = "84c0750ac5fa100528786d03eb08c5fa1005a2e28603"
-blake3 = "1f604c524ca2cc832614d23242012824f7c766f8cf810e7a1e81fb8c4322462d"
+name = "render_size"
+rva = 0x28ef680
+bytes = "4156565753"
+blake3 = "5fd475451c47f0c5acf3fc5659256478e10ff502a00080a91812511445c5038a"
 kind = "patch"
 point = "patch"
 injection = "bytes"
 flags = ["whole-instructions", "writes-code", "reviewed"]
 
 [site.fields]
-form = "render-scale"
+form = "render-size"
 
 [[site]]
 seam = "upscale/fsr4"

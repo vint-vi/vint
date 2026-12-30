@@ -1,5 +1,5 @@
 use super::{Found, NO_FSR4, OWN_REFUSED, Undecided};
-use crate::model::{Field, FpsCap, Fsr4Model, InternalResolution, Settings, Upscaler, fsr4_render};
+use crate::model::{Field, FpsCap, Fsr4Model, InternalResolution, Settings, Upscaler, rockstar_render};
 use crate::{file, hub};
 
 use InternalResolution::{P1080, P1440, P2160, P2880};
@@ -11,14 +11,14 @@ type Row = (Option<(u32, u32)>, InternalResolution, (u32, u32), InternalResoluti
 const TABLE: [Row; 9] = [
     (Some((1920, 1080)), P1080, (1280, 720), P1080),
     (Some((1920, 1200)), P1080, (1280, 720), P1080),
-    (Some((2560, 1440)), P1440, (1706, 960), P1440),
-    (Some((3440, 1440)), P1440, (1706, 960), P1440),
+    (Some((2560, 1440)), P1440, (1712, 960), P1440),
+    (Some((3440, 1440)), P1440, (1712, 960), P1440),
     (Some((3840, 2160)), P2160, (2560, 1440), P1440),
     (Some((5120, 2880)), P2880, (2560, 1440), P1440),
     (Some((7680, 4320)), P2880, (2560, 1440), P1440),
     // Not known, and smaller than every choice.
-    (None, P1440, (1706, 960), P1440),
-    (Some((1366, 768)), P1440, (1706, 960), P1440),
+    (None, P1440, (1712, 960), P1440),
+    (Some((1366, 768)), P1440, (1712, 960), P1440),
 ];
 
 #[test]
@@ -33,7 +33,7 @@ fn a_first_start_follows_the_monitor_and_the_card() {
 
         let own = Settings::first_start(monitor, Found::Nothing);
         assert_eq!((own.internal, own.upscaler), (without, Upscaler::Rockstar), "{monitor:?}");
-        assert_eq!(own.render_size(), fsr4_render(without.size(), 67), "{monitor:?}");
+        assert_eq!(own.render_size(), rockstar_render(without.size()), "{monitor:?}");
 
         for first in [lite, own] {
             assert_eq!(file::parse(&file::render(&first)), Ok(first.clone()), "file round trip");

@@ -28,7 +28,7 @@ use windows::Win32::Graphics::Direct3D12::ID3D12Device;
 
 use super::decode::{DispatchFacts, RESOURCES, create_plan, dispatch_facts, dispatch_known, query_known};
 use super::install::FIDELITYFX_TECHNIQUE;
-use super::{CHOSEN, Choice, SEAM, choice};
+use super::{Choice, PERCENT, SEAM, choice};
 
 /// The hook ran before the device seam published the device.
 const NO_DEVICE: Refusal = Refusal::new("fsr4-device-unpublished");
@@ -157,13 +157,46 @@ pub fn check(
     tried
 }
 
+// VINT uses the same size query and calling convention in both renderers.
+// The original runs first to retain its bookkeeping. Adjust the title's own
+// outputs so all downstream buffers, including motion and depth, agree.
+pub(super) static ORIGINAL_SIZE: AtomicUsize = AtomicUsize::new(0);
+
+pub(super) unsafe extern "system" fn render_size(
+    technique: usize,
+    width: *mut i32,
+    height: *mut i32,
+    out_width: i32,
+    out_height: i32,
+) -> i32 {
+    let entry = ORIGINAL_SIZE.load(Ordering::Acquire);
+    if entry == 0 {
+        stop(SEAM, NOT_CHOSEN);
+    }
+    type Original = extern "system" fn(usize, *mut i32, *mut i32, i32, i32) -> i32;
+    // SAFETY: verified render_size entry for the supported image.
+    let original: Original = unsafe { std::mem::transmute(entry) };
+    let answer = original(technique, width, height, out_width, out_height);
+    let percent = PERCENT.load(Ordering::Acquire);
+    if percent == 0 || out_width < 16 || out_height < 16 {
+        return answer;
+    }
+    let (w, h) = enginehook_settings::model::fsr4_render((out_width as u32, out_height as u32), percent);
+    // SAFETY: these are the title's writable results just filled by original.
+    unsafe {
+        width.write(w as i32);
+        height.write(h as i32);
+    }
+    h as i32
+}
+
 /// The engine's own pick (the displaced entry), set by the detour.
 pub static ORIGINAL_PICK: AtomicUsize = AtomicUsize::new(0);
 
 /// The technique the title makes and sizes: FidelityFX (7) under FSR 4, else
 /// the title's own pick. No argument, the type in `eax`.
 pub extern "system" fn pick() -> u32 {
-    if CHOSEN.load(Ordering::Acquire) {
+    if PERCENT.load(Ordering::Acquire) != 0 {
         return FIDELITYFX_TECHNIQUE;
     }
     let original = ORIGINAL_PICK.load(Ordering::Acquire);

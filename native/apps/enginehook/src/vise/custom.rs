@@ -1,6 +1,6 @@
 // VINT, 2026-12-30. A custom selection is a snapshot, never a search
 // through the user's installation. Keep all selected code locked until
-// bootstrap has checked the plugin count and native site fingerprints.
+// shutdown, including Luau entry points and imported modules.
 use super::*;
 use std::collections::BTreeMap;
 use windows_sys::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
@@ -35,10 +35,7 @@ fn sha256(bytes: &[u8]) -> Result<String> {
 
 fn checked_bytes(path: &Path, limit: u64, digest: &str, held: &mut Vec<File>) -> Result<Vec<u8>> {
     plain(path)?;
-    let mut file = File::options()
-        .read(true)
-        .share_mode(FILE_SHARE_READ)
-        .open(path)?;
+    let mut file = luau::pinned_file(path)?;
     let len = file.metadata()?.len();
     ensure!(len <= limit, "oversized VISE selection");
     let mut bytes = Vec::with_capacity(len as usize);
@@ -59,6 +56,7 @@ pub(super) struct Selection {
     pub(super) plugins: u32,
     pub(super) kerosene: bool,
     pub(super) menu: bool,
+    pub(super) scripts: usize,
     remaining: u64,
 }
 
@@ -70,7 +68,6 @@ impl Selection {
             ..Self::default()
         };
         let mut interpreter = false;
-        let mut scripts = false;
         for line in std::str::from_utf8(&bytes)?.lines() {
             let (hash, name) = line
                 .split_once("  ")
@@ -100,13 +97,15 @@ impl Selection {
                     _ => {}
                 }
             } else {
-                ensure!(
-                    key.ends_with(".luau")
-                        && (key.starts_with("scripts/lib/")
-                            || key.starts_with("scripts/") && key.matches('/').count() == 1),
-                    "unexpected VISE script path"
-                );
-                scripts = true;
+                let relative = key
+                    .strip_prefix(luau::SCRIPTS)
+                    .context("unexpected VISE script path")?;
+                ensure!(relative.ends_with(".luau"), "unexpected VISE script file");
+                if !relative.contains('/') {
+                    selection.scripts += 1;
+                } else {
+                    ensure!(relative.starts_with("lib/"), "unexpected VISE module path");
+                }
             }
             ensure!(
                 selection.pending.len() < 1027
@@ -115,7 +114,14 @@ impl Selection {
             );
         }
         ensure!(
-            selection.plugins > 0 && scripts == interpreter,
+            selection.plugins > 0
+                && selection.scripts <= 64
+                && (selection.scripts > 0) == interpreter
+                && (interpreter
+                    || !selection
+                        .pending
+                        .keys()
+                        .any(|s| s.starts_with(luau::SCRIPTS))),
             "incomplete VISE selection"
         );
         Ok(selection)
@@ -128,13 +134,19 @@ impl Selection {
         let key = name.to_ascii_lowercase();
         if let Some(hash) = self.pending.remove(&key) {
             let bytes = checked_bytes(path, self.remaining.min(128 << 20), &hash, held)?;
+            if let Some(relative) = key.strip_prefix(luau::SCRIPTS)
+                && !relative.contains('/')
+            {
+                ensure!(bytes.len() <= 256 << 10, "oversized VISE Luau script");
+            }
             self.remaining -= bytes.len() as u64;
             return Ok(true);
         }
-        Ok(key.starts_with("plugins/")
-            && [".json", ".ini", ".log", ".txt"]
-                .iter()
-                .any(|suffix| key.ends_with(suffix)))
+        Ok(self.scripts > 0 && luau::storage(name)
+            || key.starts_with("plugins/")
+                && [".json", ".ini", ".log", ".txt"]
+                    .iter()
+                    .any(|suffix| key.ends_with(suffix)))
     }
 
     pub(super) fn complete(&self) -> Result<()> {
@@ -172,7 +184,7 @@ mod tests {
             held.clear();
         }
         let text = format!(
-            "{hash}  plugins/hello.asi\n{LUAU}  plugins/vise-luau.asi\n{hash}  scripts/demo.luau\n"
+            "{hash}  plugins/hello.asi\n{LUAU}  plugins/vise-luau.asi\n{hash}  selected/scripts/demo.luau\n"
         );
         fs::write(&file, &text).unwrap();
         assert!(Selection::read(root.path(), &hash, &mut held).is_err());

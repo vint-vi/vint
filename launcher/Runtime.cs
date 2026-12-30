@@ -60,9 +60,18 @@ namespace Vint.Launcher
         {
             Paths.CheckOutput(store.Root);
             if (!File.Exists(store.Engine)) throw new FileNotFoundException(@"Missing bin\vint.exe. Open the launcher in the extracted VINT package.");
-            var existing = Process.GetProcessesByName("vint");
-            foreach (var process in existing) process.Dispose();
-            if (existing.Length != 0) throw new InvalidOperationException("VINT is already running. Close the game or finish compilation first.");
+            CheckIdle();
+        }
+
+        internal static void CheckIdle()
+        {
+            foreach (string name in new[] { "vint", "vint-native", "enginehook" })
+            {
+                var existing = Process.GetProcessesByName(name);
+                foreach (var process in existing) process.Dispose();
+                if (existing.Length != 0) throw new InvalidOperationException(
+                    "A renderer is running. Close the game or finish preparation first.");
+            }
         }
 
         internal string SetupIssue()

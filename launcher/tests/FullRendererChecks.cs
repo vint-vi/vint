@@ -1,0 +1,207 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Web.Script.Serialization;
+
+namespace Vint.Launcher.Tests
+{
+    static class FullRendererChecks
+    {
+        static void Check(bool condition, string name)
+        {
+            if (!condition) throw new InvalidOperationException("Full renderer: " + name);
+        }
+
+        static void Refuses(Action operation)
+        {
+            try { operation(); }
+            catch (IOException) { return; }
+            throw new InvalidOperationException("Expected renderer refusal.");
+        }
+
+        // A real redirected child exercises .NET pipe handling and the boundary
+        // between the temporary profile and the destination. No native SDK needed.
+        const string Profile = @"7952987A\saves\0009000000000001\00000000-0000-0000-0000-00007952987a";
+        const string Story = "SARC0001~1234567890abcdef";
+
+        internal static int ImportFixture(string[] args)
+        {
+            string home = Environment.GetEnvironmentVariable("ENGINEHOOK_HOME");
+            if (args.Length != 4 || args[3] != "SARC0001" || home == null ||
+                Path.GetFileName(Path.GetDirectoryName(home)) != "native-data" ||
+                Path.Combine(home, "input") != args[2]) return 1;
+            string source = Path.Combine(args[2], Story, "v3", "0");
+            if (!File.Exists(source) || File.ReadAllText(source) != "story") return 2;
+            var slot = Directory.CreateDirectory(Path.Combine(home, "saves", Profile, Story, "v1"));
+            File.Copy(source, Path.Combine(slot.FullName, "0"));
+            Console.Error.WriteLine("Fixture import complete.");
+            return 0;
+        }
+
+        internal static int StatusFixture(string[] args)
+        {
+            string home = Environment.GetEnvironmentVariable("ENGINEHOOK_HOME");
+            if (home == null || Path.GetFileName(home) != "native-data" || !File.Exists(args[1])) return 2;
+            string partial = Path.Combine(home, "partial"), complete = Path.Combine(home, "complete");
+            if (args[0] == "status")
+            {
+                Console.WriteLine(File.Exists(complete)
+                    ? "{\"type\":\"status\",\"ready\":true}"
+                    : "{\"type\":\"status\",\"ready\":false,\"remaining_bytes\":1}");
+                return 0;
+            }
+            if (args[0] != "prewarm") return 3;
+            if (File.Exists(partial))
+            {
+                File.WriteAllText(complete, "");
+                Console.WriteLine("{\"type\":\"ready\",\"ready\":true}");
+                return 0;
+            }
+            Console.WriteLine("{\"type\":\"progress\",\"done\":1,\"total\":3}");
+            var input = Console.In.ReadLineAsync();
+            if (!input.Wait(5000) || input.Result != "stop") return 4;
+            File.WriteAllText(partial, "");
+            Console.WriteLine("{\"type\":\"stopped\"}");
+            return 0;
+        }
+
+        sealed class StopOnProgress : IProgress<FullRendererStatus>
+        {
+            readonly FullRenderer renderer;
+            internal StopOnProgress(FullRenderer renderer) => this.renderer = renderer;
+            public void Report(FullRendererStatus state)
+            {
+                if (state.Type == "progress" && state.Done == 1 && state.Total == 3 && state.UsedBytes > 0)
+                    renderer.Stop();
+            }
+        }
+
+        static void VerifyTransfer(Values s, Store store, FullRenderer native, Hardware hw)
+        {
+            try { FullRenderer.CheckProcessor(); } catch (IOException) { return; }
+            string programs = Directory.CreateDirectory(Path.Combine(store.Bin, "native")).FullName;
+            File.Copy(typeof(Program).Assembly.Location, Path.Combine(programs, "vint-native.exe"));
+            string folder = Path.Combine(store.Root, "resumable");
+            var resume = new FullRenderer(store, folder);
+            var pieces = Directory.CreateDirectory(Path.Combine(folder, "enginehook", "pieces")).FullName;
+            File.WriteAllText(Path.Combine(pieces, "cache.toml"),
+                "image_hash = \"\"\nproducer = \"enginehook-rpf9-pieces\"\nproducer_version = \"rpf9-pieces-2\"\n");
+            File.WriteAllText(Path.Combine(pieces, "store.tmp"), "partial");
+            var stopped = resume.Prepare(s, hw, new StopOnProgress(resume)).GetAwaiter().GetResult();
+            Check(stopped.Type == "stopped" && !stopped.Ready, "request stop via standard input");
+            var ready = resume.Prepare(s, hw, null).GetAwaiter().GetResult();
+            Check(ready.Type == "status" && ready.Ready, "verify stores again after resuming");
+            string input = Directory.CreateDirectory(Path.Combine(store.Data, Profile, Story, "v3")).FullName;
+            string dest = Directory.CreateDirectory(Path.Combine(store.Root, "native-data", "saves", Profile, Story, "v7")).FullName;
+            File.WriteAllText(Path.Combine(input, "0"), "invalid");
+            File.WriteAllText(Path.Combine(dest, "0"), "previous");
+            string version = Path.Combine(Path.GetDirectoryName(dest), "v8", "0");
+            Refuses(() => native.CopySaves(s, false).GetAwaiter().GetResult());
+            Check(!File.Exists(version), "invalid slot refused before destination changes");
+            File.WriteAllText(Path.Combine(input, "0"), "story");
+            native.CopySaves(s, false).GetAwaiter().GetResult();
+            Check(File.ReadAllText(version) == "story" && File.ReadAllText(Path.Combine(dest, "0")) == "previous" &&
+                File.ReadAllText(Path.Combine(input, "0")) == "story", "transfer adds a version and leaves originals intact");
+            var saves = Path.Combine(store.Root, "native-data", "saves", "7952987A");
+            Check(Directory.GetFiles(Path.Combine(saves, "auto-backups"), "*.zip").Length == 1, "backup before copy");
+        }
+
+        internal static void Run(string scratch)
+        {
+            var root = Path.Combine(scratch, "n");
+            var store = new Store(Path.Combine(root, "p"));
+            var game = Path.Combine(root, "game");
+            Directory.CreateDirectory(game);
+            File.WriteAllText(Path.Combine(game, "MicrosoftGame.Config"),
+                "<Game><Executable Name='game.exe'/><TitleId>7952987A</TitleId></Game>");
+            File.WriteAllText(Path.Combine(game, "game.exe"), "fixture only");
+            var s = Preferences.Defaults();
+            s["GameDir"] = game;
+            var hw = new Hardware { Gpu = "AMD", Height = 1440, Ram = 32, Vram = 16 };
+            var title = Title.Read(game);
+            Check(s["FullRenderer"] == "Off" && Preferences.Load("Console=Series X")["FullRenderer"] == "Off", "default off");
+            var normal = new Runtime(store, s, hw, false);
+            var command = normal.Command(false);
+            var block = ChildProcess.EnvironmentBlock(normal.EnvironmentForRun(false));
+            s["FullRenderer"] = "On";
+            var options = FullRenderer.NativeOptions(s, hw);
+            Check(options["vint_profile"] == "ps5-pro" && options["render_scale"] == "59" &&
+                options["fix_weather"] == "off" && options["hdr"] == "off", "initial full renderer profile");
+            s["UpscaleQuality"] = "Quality";
+            s["Overlay"] = "Expanded";
+            var wanted = FullRenderer.NativeOptions(s, hw);
+            var alternate = new Values(s) { ["Theme"] = "Slate", ["Language"] = "French", ["UiScale"] = "150%" };
+            Check(FullRenderer.Unsupported(alternate, hw).Length == FullRenderer.Unsupported(s, hw).Length + 3,
+                "explain native language, scaling and palette choices");
+            Check(wanted["render_scale"] == "67" && wanted["perf_overlay"] == "full", "quality and HUD mapping");
+            var old = "defaults = 2\nconsole_profile = ps5-pro\ntitle.hair = low\nfps_cap = 45\nrender_scale = 59\nspecial = future\n";
+            string merged = FullRenderer.MergeSettings(old, new JavaScriptSerializer().Serialize(options), wanted);
+            Check(merged.Contains("render_scale = 67") && merged.Contains("title.hair = low") && merged.Contains("fps_cap = 45")
+                && merged.Contains("special = future") && !merged.Contains("vint_profile"), "retain F10 settings");
+            s["FullRenderer"] = "Off";
+            s["UpscaleQuality"] = Preferences.Defaults()["UpscaleQuality"];
+            s["Overlay"] = "Off";
+            var returned = new Runtime(store, s, hw, false);
+            Check(command == returned.Command(false) && block == ChildProcess.EnvironmentBlock(returned.EnvironmentForRun(false)),
+                "normal arguments and environment unchanged");
+            var info = FullRenderer.Child("vint-native.exe", "status", "private", "renderer.toml");
+            Check(!info.EnvironmentVariables.Keys.Cast<string>().Any(k => k.StartsWith("VINT_",StringComparison.OrdinalIgnoreCase))
+                && info.EnvironmentVariables["ENGINEHOOK_HOME"] == "private" && info.RedirectStandardInput && info.CreateNoWindow,
+                "independent child");
+            var status = FullRendererStatus.Read("{\"type\":\"status\",\"ready\":false,\"remaining_bytes\":1024}");
+            status.CheckSpace((190L << 30) - 1, 0);
+            Check(!status.CanPrepare, "first conversion space");
+            status = FullRendererStatus.Read("{\"type\":\"status\",\"ready\":false,\"remaining_bytes\":1024}");
+            status.CheckSpace(1024, 1234);
+            Check(status.CanPrepare, "resume space");
+            var stop = FullRendererStatus.Read("{\"type\":\"stopped\"}");
+            FullRenderer.CheckCompletion("prewarm", 0, stop);
+            Check(!stop.Ready, "stopped is resumable");
+            Refuses(() => FullRenderer.CheckCompletion("prewarm", 0, status));
+            Refuses(() => FullRenderer.CheckCompletion("status", 1, FullRendererStatus.Read("{\"type\":\"error\",\"message\":\"unknown title\"}")));
+            Refuses(() => FullRenderer.CheckCompletion("play", 0, null));
+            Refuses(() => new FullRenderer(store, Path.Combine(game, "data")).ValidateFolders(s, title));
+            Refuses(() => new FullRenderer(store, store.Data).ValidateFolders(s, title));
+            var folder = FullRenderer.DefaultFolder(store);
+            var native = new FullRenderer(store, folder);
+            native.ValidateFolders(s, title);
+            var assets = Path.Combine(folder, "enginehook", "assets");
+            var pieces = Path.Combine(folder, "enginehook", "pieces");
+            Directory.CreateDirectory(assets);
+            string marker = Path.Combine(assets, "cache.toml");
+            string keep = Path.Combine(assets, "unrelated.txt");
+            string payload = Path.Combine(assets, "store.data");
+            File.WriteAllText(keep, "keep");
+            File.WriteAllText(payload, "test");
+            Check(native.Stores().Count == 0, "ignore unmarked store");
+            Refuses(() => native.Stores(preparing: true));
+            Check(File.Exists(keep) && File.Exists(payload), "leave unmarked files alone before preparation");
+            File.WriteAllText(marker, "producer = \"other\"");
+            Refuses(() => native.Stores());
+            File.WriteAllText(marker, "image_hash = \"content-keyed\"\nproducer = \"enginehook-texture-stream\"\nproducer_version = \"texture-units-2\"\n");
+            Refuses(() => native.Stores(preparing: true));
+            var side = Directory.CreateDirectory(assets + "-1234567890abcdef").FullName;
+            File.Copy(marker, Path.Combine(side, "cache.toml"));
+            string compacted = Path.Combine(side, "store-2.data"), checkpoint = Path.Combine(side, "store.checkpoint");
+            File.WriteAllText(compacted, "data");
+            File.WriteAllText(checkpoint, "checkpoint");
+            var outside = Path.Combine(root, "outside");
+            Directory.CreateDirectory(outside);
+            File.WriteAllText(Path.Combine(outside, "store.data"), "outside");
+            using (var link = Process.Start(new ProcessStartInfo("cmd.exe", @"/d /c mklink /J p\native-cache\enginehook\pieces outside")
+                { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root }))
+            {
+                link.WaitForExit();
+                Check(link.ExitCode == 0, "create fixture junction");
+            }
+            Refuses(() => native.Remove(s).GetAwaiter().GetResult());
+            Check(File.Exists(payload) && File.Exists(Path.Combine(outside, "store.data")), "preflight before removing anything");
+            Directory.Delete(pieces);
+            Check(native.Remove(s).GetAwaiter().GetResult() > 0 && File.Exists(keep) && !File.Exists(payload)
+                && !File.Exists(marker) && !File.Exists(compacted) && !File.Exists(checkpoint) && File.Exists(Path.Combine(outside, "store.data")), "only marked converted files removed");
+            VerifyTransfer(s, store, native, hw);
+            Console.WriteLine("Full renderer checks passed.");
+        }
+    }
+}

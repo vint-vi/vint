@@ -1,0 +1,247 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+
+namespace Vint.Launcher
+{
+    internal sealed class FullRendererStatus
+    {
+        internal string Type, Stage, Message, Log;
+        internal long Done, Total, RemainingBytes, AvailableBytes, UsedBytes;
+        internal bool Ready, CanPrepare;
+
+        internal static FullRendererStatus Read(string line)
+        {
+            var obj = new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(line);
+            string Text(string key) => obj.TryGetValue(key, out var v) ? v as string ?? "" : "";
+            long Count(string key, long fallback = 0) => obj.TryGetValue(key, out var v) &&
+                (v is long || v is int) && Convert.ToInt64(v) >= 0 ? Convert.ToInt64(v) : fallback;
+            return new FullRendererStatus {
+                Type = Text("type"), Stage = Text("stage"), Message = Text("message"), Log = Text("log"),
+                Ready = obj.TryGetValue("ready", out var ready) && ready is true,
+                Done = Count("done"), Total = Count("total"), RemainingBytes = Count("remaining_bytes", -1),
+                UsedBytes = Count("stored_bytes")
+            };
+        }
+
+        internal void CheckSpace(long available, long used)
+        {
+            AvailableBytes = available;
+            UsedBytes = used;
+            if (Ready) RemainingBytes = 0;
+            else if (used == 0 || RemainingBytes < 0) RemainingBytes = 190L << 30;
+            CanPrepare = !Ready && Type == "status" && available >= RemainingBytes;
+            if (!Ready && !CanPrepare && Type == "status")
+                Message = "There isn't enough free space on this drive. Choose another folder.";
+        }
+    }
+
+    // All communication stays in this process and the supervised native child.
+    // Never run the normal GameSettings, mod installation or cache steps here.
+    internal sealed partial class FullRenderer
+    {
+        readonly Store store;
+        readonly string folder, home, exe;
+        readonly object gate = new object();
+        Process preparing;
+        bool stopping, active;
+        internal string LogPath { get; private set; }
+
+        internal static string DefaultFolder(Store s) => Path.Combine(s.Root, "native-cache");
+        static string Binary(Store s) => Path.Combine(s.Bin, "native", "vint-native.exe");
+        internal static bool Enabled(Store s) => File.Exists(Binary(s));
+
+        internal FullRenderer(Store store, string folder)
+        {
+            this.store = store;
+            this.folder = Path.GetFullPath(string.IsNullOrWhiteSpace(folder) ? DefaultFolder(store) : folder);
+            home = Path.Combine(store.Root, "native-data");
+            exe = Binary(store);
+        }
+
+        [DllImport("kernel32.dll")]
+        static extern bool IsProcessorFeaturePresent(uint feature);
+
+        internal static void CheckProcessor()
+        {
+            const uint Avx2 = 40;
+            if (!IsProcessorFeaturePresent(Avx2)) throw new IOException("Full renderer requires an AVX2 processor.");
+        }
+
+        internal Task<FullRendererStatus> Status(Values settings, Hardware hw) =>
+            Start("status", settings, hw, null);
+        internal Task<FullRendererStatus> Prepare(Values settings, Hardware hw, IProgress<FullRendererStatus> progress) =>
+            Start("prewarm", settings, hw, progress);
+        internal async Task<int> Play(Values settings, Hardware hw, IProgress<FullRendererStatus> progress = null)
+        {
+            var final = await Start("play", settings, hw, progress);
+            return final.Type == "stopped" ? -1 : 0;
+        }
+
+        internal void Stop()
+        {
+            lock (gate)
+            {
+                stopping = true;
+                if (preparing != null) RequestStop(preparing);
+            }
+        }
+
+        static void RequestStop(Process process)
+        {
+            try { process.StandardInput.WriteLine("stop"); process.StandardInput.Flush(); }
+            catch (IOException) { } // The child finished before reading the request.
+            catch (InvalidOperationException) { }
+        }
+
+        Task<FullRendererStatus> Start(string action, Values settings, Hardware hw, IProgress<FullRendererStatus> progress)
+        {
+            var copy = new Values(settings);
+            lock (gate)
+            {
+                if (active) throw new InvalidOperationException("A Full renderer operation is already running.");
+                active = true;
+                stopping = false;
+            }
+            return Task.Run(() =>
+            {
+                try
+                {
+                    Runtime.CheckIdle();
+                    CheckProcessor();
+                    if (!hw.Amd) throw new IOException("Full renderer requires a supported AMD graphics card.");
+                    if (!Enabled(store)) throw new FileNotFoundException(@"Full renderer needs bin\native\vint-native.exe.");
+                    var title = Title.Read(copy["GameDir"]);
+                    ValidateFolders(copy, title);
+                    Stores(preparing: action != "status");
+                    WriteSettings(title, copy, hw);
+                    Directory.CreateDirectory(store.Logs);
+                    LogPath = Path.Combine(store.Logs, "native-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") + ".log");
+                    FullRendererStatus Check()
+                    {
+                        var status = Supervise("status", title, copy, null);
+                        status.CheckSpace(new DriveInfo(Path.GetPathRoot(folder)).AvailableFreeSpace, Stores().Sum(f => f.Length));
+                        return status;
+                    }
+                    var check = Check();
+                    if (action == "status" || action == "prewarm" && check.Ready) return check;
+                    if (action == "play" && !check.Ready)
+                        throw new IOException("Prepare the Full renderer files before playing.");
+                    if (action == "prewarm" && !check.CanPrepare) throw new IOException(check.Message);
+                    lock (gate)
+                        if (stopping) return new FullRendererStatus { Type = "stopped", Message = "Preparation stopped." };
+                    var result = Supervise(action, title, copy, progress);
+                    if (action != "prewarm" || result.Type == "stopped") return result;
+                    var after = Check();
+                    if (!after.Ready) throw new IOException("Preparation is incomplete. " + after.Message);
+                    return after;
+                }
+                finally { lock (gate) { active = false; preparing = null; } }
+            });
+        }
+
+        internal static ProcessStartInfo Child(string binary, string args, string data, string config)
+        {
+            var info = new ProcessStartInfo(binary, args)
+            {
+                WorkingDirectory = data, UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardError = true, RedirectStandardOutput = true, RedirectStandardInput = true,
+                StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
+            };
+            var env = info.EnvironmentVariables;
+            foreach (string key in env.Keys.Cast<string>().ToArray())
+                if (key.StartsWith("VINT_", StringComparison.OrdinalIgnoreCase) ||
+                    key.StartsWith("ENGINEHOOK_", StringComparison.OrdinalIgnoreCase)) env.Remove(key);
+            env["ENGINEHOOK_HOME"] = data;
+            if (config != null) env["ENGINEHOOK_CONFIG"] = config;
+            return info;
+        }
+
+        internal static void CheckCompletion(string operation, int exit, FullRendererStatus final)
+        {
+            if (exit == 0 && final != null && (operation switch {
+                "status" => final.Type == "status",
+                "prewarm" => final.Type == "stopped" || final.Type == "ready" && final.Ready,
+                "play" => final.Type == "started" || final.Type == "stopped",
+                _ => false
+            })) return;
+            throw new IOException(final?.Type == "error" && !string.IsNullOrWhiteSpace(final.Message)
+                ? final.Message : "Full renderer stopped (" + operation + ", code " + exit + "). Check the log.");
+        }
+
+        FullRendererStatus Supervise(string operation, Title title, Values settings, IProgress<FullRendererStatus> progress)
+        {
+            string args = operation + " \"" + title.Executable + "\" --progress-json";
+            if (operation == "play")
+            {
+                args += " --no-mods";
+                if (settings["Intro"] == "Skip") args += " -- -skipToIIS";
+            }
+            var start = Child(exe, args, home, Path.Combine(home, "enginehook.toml"));
+            if (settings["Window"] != "Windowed") start.EnvironmentVariables["ENGINEHOOK_FULLSCREEN"] = "1";
+            using var log = new StreamWriter(LogPath, true, new UTF8Encoding(false)) { AutoFlush = true };
+            using var process = new Process { StartInfo = start };
+            FullRendererStatus final = null;
+            // Keep draining both pipes even when the log volume fills.
+            void Record(string line)
+            {
+                if (line == null) return;
+                try { lock (log) log.WriteLine(line); }
+                catch (IOException) { }
+            }
+            process.ErrorDataReceived += (_, e) => Record(e.Data);
+            var sample = Stopwatch.StartNew();
+            long used = -1;
+            process.Start();
+            process.BeginErrorReadLine();
+            if (operation != "status") lock (gate)
+            {
+                preparing = process;
+                if (stopping) RequestStop(process);
+            }
+            try
+            {
+                string line;
+                while ((line = process.StandardOutput.ReadLine()) != null)
+                {
+                    Record(line);
+                    if (!line.StartsWith("{", StringComparison.Ordinal)) continue;
+                    FullRendererStatus update;
+                    try { update = FullRendererStatus.Read(line); }
+                    catch (ArgumentException) { continue; }
+                    if (update.Type == "started") lock (gate) preparing = null;
+                    if (update.Type == "status" || update.Type == "ready" || update.Type == "stopped" ||
+                        update.Type == "started" || update.Type == "error") final = update;
+                    if (operation == "prewarm" && update.Type == "progress")
+                    {
+                        if (used < 0 || sample.ElapsedMilliseconds >= 1000)
+                        {
+                            try { used = Stores().Sum(f => f.Length); }
+                            catch (IOException) { } // A checkpoint may have just been replaced.
+                            catch (UnauthorizedAccessException) { }
+                            sample.Restart();
+                        }
+                        if (used >= 0) update.UsedBytes = used;
+                    }
+                    progress?.Report(update);
+                }
+                process.WaitForExit();
+                if (final?.Type == "error" && System.Text.RegularExpressions.Regex.IsMatch(final.Log, @"\A[\w.-]+\.log\z"))
+                {
+                    string childLog = Path.Combine(home, "logs", final.Log);
+                    Plain(childLog);
+                    if (File.Exists(childLog)) LogPath = childLog;
+                }
+                CheckCompletion(operation, process.ExitCode, final);
+                return final;
+            }
+            finally { lock (gate) preparing = null; }
+        }
+    }
+}

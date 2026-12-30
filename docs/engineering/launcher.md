@@ -2,7 +2,7 @@
 id: "launcher"
 title: "VINT desktop launcher"
 kind: "source"
-revision: "2d50bdc6095c95ce0a6d1ef6bb7b790fdb78f1ad1eaad42497e0ef20f4d32bbb"
+revision: "94336e0b53c008c557e5193433bdac0c33db6b3fc22f3d89d4f02a4bb534252e"
 tags: ["launcher","Windows","WPF","Kumbh Sans","profiles","F10","graphics","save isolation","VISE","No Filter","ASI","Luau","window frame","controller","motion","full renderer"]
 symbols: ["Vint.Launcher.Shell","LaunchPlan","GameSettings","Runtime","ChildProcess","RateEditor","FrameRate","Benchmark.Prepare","VINT_RAY_REGENERATION","VINT_RAY_SCOPE","Vise.Configure","ModMenu","IndoorQuality","TryLightingTrial","TrySeparateMemory","VINT_ALIAS_SHARE","FullRenderer","FullRendererPage","MotionEffects","PadPrompts","WheelGoal"]
 ---
@@ -162,7 +162,7 @@ Ray Regeneration starts off. On sets `VINT_RAY_REGENERATION=1`. Auto leaves `VIN
 
 [Play and Precompile](../../launcher/Actions.cs#L96) run locally with a per-child environment. [Direct log handles](../../launcher/ChildProcess.cs#L90) let the child continue if the launcher closes. The [runtime](../../launcher/Runtime.cs#L26) uses `VINT_DATA_DIR`, `VINT_CACHE_DIR` and `VINT_FSR_PATH` with the existing folder layout. Prefer the configured cache, then a warm shared cache or an existing local cache. The launcher never moves those trees. Before Play it [reads the pipeline folder](../../launcher/Runtime.cs). With a pipeline list and no compiled files it recommends compiling first, then starts the game when that succeeds. Without a list the offline compiler has no jobs, so the first start only advises waiting for the shader count. A cache from an earlier driver still counts as compiled. [Output checks](../../launcher/Platform.cs#L23) reject source-tree destinations. [Play backups](../../launcher/Runtime.cs#L178) retain three timestamped ZIP files under the title’s auto-backups folder.
 
-The desktop launcher downloads [verified runner updates](releases.md) from GTA HUB. It never uploads gameplay data or reports. Play checks components locally and reports a missing ultrawide file. [OptiScaler](../../launcher/OptiScaler.cs) uses the local bundle for managed selections and checks ownership before replacing or removing files. The [isolated benchmark](../../launcher/Benchmark.cs) requires a prepared `bench\save` copy and a [watcher](../../release/bench-watch.ps1). It uses a separate data tree. For routine performance experiments follow the [indoor test budget](walking.md) with independent save copies.
+The desktop launcher downloads [verified runner updates](releases.md) from GitHub. It never uploads gameplay data or reports. Play checks components locally and reports a missing ultrawide file. [OptiScaler](../../launcher/OptiScaler.cs) uses the local bundle for managed selections and checks ownership before replacing or removing files. The [isolated benchmark](../../launcher/Benchmark.cs) requires a prepared `bench\save` copy and a [watcher](../../release/bench-watch.ps1). It uses a separate data tree. For routine performance experiments follow the [indoor test budget](walking.md) with independent save copies.
 
 For F10 Restart, [desktop Play](../../launcher/ChildProcess.cs) sets `VINT_DESKTOP_RESTART` to its process ID. The [runner](../../crates/vint-hle/src/modules/lifecycle.rs) checks the parent is alive, suspends normally and returns `0x56494E54`. The [launcher](../../launcher/Actions.cs) imports F10 through Play after child exit. Precompile, training and benchmark sessions omit the handshake.
 

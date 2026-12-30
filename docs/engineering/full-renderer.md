@@ -2,7 +2,7 @@
 id: "full-renderer"
 title: "Full renderer in the VINT launcher"
 kind: "source"
-revision: "2d50bdc6095c95ce0a6d1ef6bb7b790fdb78f1ad1eaad42497e0ef20f4d32bbb"
+revision: "94336e0b53c008c557e5193433bdac0c33db6b3fc22f3d89d4f02a4bb534252e"
 tags: ["EngineHook","Windows","WPF","Full renderer","PS5 Pro","AVX2","preparation","saves","F9","F10","FSR 4","temporal masks","sharpening","frame generation","HDR10","tone mapping","pacing","Ray Regeneration","Beer","VISE","Kerosene"]
 symbols: ["FullRenderer","FullRendererStatus","FullRendererFolder","FullRendererPage","RunFullRenderer","CopySaves","inspect_preparation","ENGINEHOOK_HOME","ENGINEHOOK_CONFIG","fsr_masks","fsr_sharpness","frame_inputs_supported","Snapshots"]
 ---
@@ -13,7 +13,7 @@ symbols: ["FullRenderer","FullRendererStatus","FullRendererFolder","FullRenderer
 
 ## Local build and layout
 
-Use [matching standard and optional native ZIPs](runtime.md#package-the-full-renderer-separately) for installation. Extract both at the launcher root. For a development build, build the [regular runner and launcher](runtime.md) and the [separate native workspace](runtime.md#separate-enginehook-build). For a local preview outside the source tree keep the regular package layout and place the following files from the native release directory under `bin/native/`.
+Use the [full ZIP](releases.md) for one extraction or [matching standard and optional native ZIPs](runtime.md#package-the-full-renderer-separately) for installation. Extract the selected files at the launcher root. For a development build, build the [regular runner and launcher](runtime.md) and the [separate native workspace](runtime.md#separate-enginehook-build). For a local preview outside the source tree keep the regular package layout and place the following files from the native release directory under `bin/native/`.
 
 - `vint-native.exe`, `dstorage.dll` and `dstoragecore.dll`
 - `amd_fidelityfx_loader_dx12.dll` and `amd_fidelityfx_upscaler_dx12.dll`

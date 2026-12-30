@@ -58,12 +58,12 @@ namespace Vint.Launcher
 
     internal sealed class ReleaseFeed : IDisposable
     {
-        const string Host = "https://git.gtahub.st/";
-        const string Api = Host + "api/v1/repos/vint/vint/releases/";
+        const string Repository = "vint-vi/vint";
+        const string Api = "https://api.github.com/repos/" + Repository + "/releases/";
         const int MaxJson = 1024 * 1024;
 
         internal static string Download(string version, string name) =>
-            Host + "vint/vint/releases/download/v" + version + "/" + name;
+            "https://github.com/" + Repository + "/releases/download/v" + version + "/" + name;
 
         readonly HttpClient client;
 
@@ -90,13 +90,15 @@ namespace Vint.Launcher
         sealed class Asset
         {
             public string name { get; set; }
+            public string state { get; set; }
+            public string digest { get; set; }
             public string browser_download_url { get; set; }
             public long size { get; set; }
         }
 
-        // The server lists sizes but no hashes. The release notes carry the digest,
-        // so the hosts that deliver the files are not trusted with it.
-        internal static RunnerAsset Parse(byte[] json)
+        // Only the GitHub API supplies release metadata. The CDN is trusted
+        // solely to deliver bytes matching the selected runner.
+        internal static RunnerAsset Parse(byte[] json, bool historical = false)
         {
             if (json.Length > MaxJson) throw new InvalidDataException("Release metadata is too large.");
             var serializer = new JavaScriptSerializer { MaxJsonLength = MaxJson, RecursionLimit = 24 };
@@ -110,9 +112,15 @@ namespace Vint.Launcher
             var matches = release.assets.Where(a => a?.name == name).ToArray();
             var lines = (release.body ?? "").Split('\n').Select(line => line.TrimEnd('\r'))
                 .Where(line => line.EndsWith("  " + name, StringComparison.Ordinal)).ToArray();
-            if (matches.Length != 1 || lines.Length != 1 || lines[0].Length != 64 + 2 + name.Length)
+            if (matches.Length != 1 || matches[0].state != "uploaded" ||
+                matches[0].digest?.StartsWith("sha256:", StringComparison.Ordinal) != true)
                 throw new InvalidDataException("No verified Windows x64 runner is available for this release.");
-            var asset = new RunnerAsset(version, lines[0].Substring(0, 64), matches[0].size);
+            var asset = new RunnerAsset(version, matches[0].digest.Substring(7), matches[0].size);
+            // Older GitHub releases used the API digest alone. Accept that only
+            // when checking the runner already on disk, never for a new download.
+            if ((!historical || lines.Length != 0) &&
+                (lines.Length != 1 || lines[0] != asset.Digest + "  " + name))
+                throw new InvalidDataException("The release checksums do not match the GitHub runner.");
             if (matches[0].browser_download_url != asset.Url)
                 throw new InvalidDataException("Unexpected runner download location.");
             return asset;
@@ -124,7 +132,7 @@ namespace Vint.Launcher
             using var timer = CancellationTokenSource.CreateLinkedTokenSource(token);
             timer.CancelAfter(TimeSpan.FromSeconds(10));
             var url = Api + (version == null ? "latest" : "tags/v" + version);
-            var release = Parse(await ReadAsync(url, null, timer.Token).ConfigureAwait(false));
+            var release = Parse(await ReadAsync(url, null, timer.Token).ConfigureAwait(false), historical: version != null);
             if (version != null && release.Version != version)
                 throw new InvalidDataException("Installed release metadata did not match.");
             return release;
@@ -140,17 +148,19 @@ namespace Vint.Launcher
             return data;
         }
 
-        // The server hands release files to one download host.
+        // GitHub may hand a release asset to a signed CDN URL. Never follow
+        // redirects for API requests, repository moves or a second CDN hop.
         static bool AllowedRedirect(Uri uri) => uri != null && uri.IsAbsoluteUri &&
             uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo == "" && uri.Fragment == "" &&
-            uri.Host == "lucia.st" && uri.AbsolutePath.StartsWith("/git/vint/vint/", StringComparison.Ordinal);
+            (uri.Host == "release-assets.githubusercontent.com" || uri.Host == "objects.githubusercontent.com") &&
+            uri.AbsolutePath.StartsWith("/github-production-release-asset/", StringComparison.Ordinal);
 
         async Task<byte[]> ReadAsync(string url, int? expected, CancellationToken token)
         {
             for (int hop = 0; ; hop++)
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
-                request.Headers.Accept.ParseAdd(expected.HasValue ? "application/octet-stream" : "application/json");
+                request.Headers.Accept.ParseAdd(expected.HasValue ? "application/octet-stream" : "application/vnd.github+json");
                 using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
                     .ConfigureAwait(false);
                 if (response.StatusCode == HttpStatusCode.Found || response.StatusCode == HttpStatusCode.TemporaryRedirect)

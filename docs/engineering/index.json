@@ -794,7 +794,7 @@
       "id": "full-renderer",
       "title": "Full renderer in the VINT launcher",
       "kind": "source",
-      "revision": "2d50bdc6095c95ce0a6d1ef6bb7b790fdb78f1ad1eaad42497e0ef20f4d32bbb",
+      "revision": "94336e0b53c008c557e5193433bdac0c33db6b3fc22f3d89d4f02a4bb534252e",
       "tags": [
         "EngineHook",
         "Windows",
@@ -843,6 +843,7 @@
       "switches": [],
       "related": [
         "hybrid",
+        "releases",
         "runtime",
         "full-renderer",
         "osd-design-system"
@@ -1910,7 +1911,7 @@
       "id": "launcher",
       "title": "VINT desktop launcher",
       "kind": "source",
-      "revision": "2d50bdc6095c95ce0a6d1ef6bb7b790fdb78f1ad1eaad42497e0ef20f4d32bbb",
+      "revision": "94336e0b53c008c557e5193433bdac0c33db6b3fc22f3d89d4f02a4bb534252e",
       "tags": [
         "launcher",
         "Windows",
@@ -3357,7 +3358,7 @@
       "id": "releases",
       "title": "Windows releases",
       "kind": "runbook",
-      "revision": "93fa6b6ea3c3fbb7c706c16df662df5eabbca7f241b73c4cffb01794ea5110e1",
+      "revision": "94336e0b53c008c557e5193433bdac0c33db6b3fc22f3d89d4f02a4bb534252e",
       "tags": [
         "Windows",
         "releases",
@@ -3384,13 +3385,13 @@
       "sections": [
         "Reproduce a package",
         "Check and publish",
+        "Local release checks",
         "Runner updates"
       ],
       "switches": [
         "VINT_BUILD_VERSION",
         "VINT_D3D12_DEBUG",
-        "VINT_RELEASE",
-        "VINT_RELEASE_TOKEN_FILE"
+        "VINT_RELEASE"
       ],
       "related": [
         "runtime",
@@ -3405,7 +3406,10 @@
         "assets/icon.png": "",
         "crates/vint-hle/src/modules/lifecycle.rs": "",
         "launcher/VintLauncher.csproj": "",
+        "tools/package_full.py": "",
+        ".github/workflows/windows.yml": "",
         "tools/release.py": "",
+        "tools/mirror_release.py": "",
         "tools/kb.py": "",
         "tools/build_vint.py": "",
         "launcher/Shell.xaml.cs": "",
@@ -3417,8 +3421,7 @@
         "launcher/tests/Updates.cs": ""
       },
       "references": [
-        "https://git.gtahub.st/user/settings/applications",
-        "https://git.gtahub.st/vint/vint/releases"
+        "https://github.com/vint-vi/vint/releases/latest"
       ]
     },
     {
@@ -3517,7 +3520,7 @@
       "id": "runtime",
       "title": "From title startup to a presented frame",
       "kind": "source",
-      "revision": "2d50bdc6095c95ce0a6d1ef6bb7b790fdb78f1ad1eaad42497e0ef20f4d32bbb",
+      "revision": "94336e0b53c008c557e5193433bdac0c33db6b3fc22f3d89d4f02a4bb534252e",
       "tags": [
         "architecture",
         "build",

@@ -15,7 +15,7 @@ namespace Vint.Launcher.Tests
     internal static partial class Program
     {
         const string First = "2026.12.15.9", Second = "2026.12.15.10", Third = "2026.12.16.1";
-        const string Api = "https://git.gtahub.st/api/v1/repos/vint/vint/releases/";
+        const string Api = "https://api.github.com/repos/vint-vi/vint/releases/";
 
         static byte[] Payload(string value) => Encoding.UTF8.GetBytes(value);
         static string Digest(string value) => RunnerAsset.Hash(new MemoryStream(Payload(value)));
@@ -24,26 +24,34 @@ namespace Vint.Launcher.Tests
         {
             data ??= version;
             string name = "vint-v" + version + "-windows-x64.exe";
-            var runner = new { name, size = Payload(data).Length, type = "attachment", browser_download_url = Runner(version) };
+            var runner = new { name, size = Payload(data).Length, state = "uploaded",
+                digest = "sha256:" + Digest(data), browser_download_url = Runner(version) };
+            var standard = new { name = "vint-v" + version + ".zip" };
+            var native = new { name = "vint-v" + version + "-native.zip" };
+            var full = new { name = "vint-v" + version + "-full.zip" };
             return new JavaScriptSerializer().Serialize(new
             {
                 tag_name = "v" + version, draft = false, prerelease = false,
                 body = notes ?? "Release notes.\r\n\r\n" + Sums(version, data),
-                assets = duplicate ? new[] { runner, runner } : new[] { runner }
+                assets = duplicate ? new object[] { runner, runner } : new object[] { standard, full, native, runner }
             });
         }
 
-        static string Runner(string version) => "https://git.gtahub.st/vint/vint/releases/download/v" + version +
+        static string Runner(string version) => "https://github.com/vint-vi/vint/releases/download/v" + version +
             "/vint-v" + version + "-windows-x64.exe";
-        static string Mirror(string version) => "https://lucia.st/git/vint/vint/v" + version + "/7/vint-v" + version + "-windows-x64.exe";
+        const string Cdn = "https://release-assets.githubusercontent.com/github-production-release-asset/";
+        static string Mirror(string version) => Cdn + "12345/asset?sig=fixture&version=" + version;
         static string Sums(string version = Second, string data = null) =>
-            "    " + new string('0', 60) + "  vint-v" + version + ".zip\r\n" +
+            Digest("standard") + "  vint-v" + version + ".zip\r\n" +
+            Digest("full") + "  vint-v" + version + "-full.zip\r\n" +
+            Digest("native") + "  vint-v" + version + "-native.zip\r\n" +
             Digest(data ?? version) + "  vint-v" + version + "-windows-x64.exe\r\n";
 
         sealed class FakeServer : HttpMessageHandler
         {
             internal readonly List<string> Calls = new List<string>();
-            internal string Latest = Second, Data, Redirect, Download, Json;
+            internal string Latest = Second, Data, Redirect, Download, Json, Installed;
+            internal bool RedirectApi, RedirectTwice;
             internal TaskCompletionSource<bool> Pause;
             internal readonly TaskCompletionSource<bool> Started = new TaskCompletionSource<bool>(
                 TaskCreationOptions.RunContinuationsAsynchronously);
@@ -55,10 +63,14 @@ namespace Vint.Launcher.Tests
                 if (request.Method != HttpMethod.Get || request.Headers.Authorization != null ||
                     request.Headers.Contains("Cookie") || request.Headers.UserAgent.ToString() != "VINT-Launcher/1.0")
                     throw new InvalidOperationException("Release requests must be anonymous GETs.");
+                string accept = url.StartsWith(Api, StringComparison.Ordinal) ?
+                    "application/vnd.github+json" : "application/octet-stream";
+                if (request.Headers.Accept.ToString() != accept)
+                    throw new InvalidOperationException("Unexpected release content request.");
                 string content;
-                if (url == Api + "latest") content = Json ?? Metadata(Latest, Data);
-                else if (url == Api + "tags/v" + Second) content = Metadata();
-                else if (url == Runner(Latest) && Redirect != null)
+                if (url == Api + "latest" && !RedirectApi) content = Json ?? Metadata(Latest, Data);
+                else if (url == Api + "tags/v" + Second) content = Installed ?? Metadata();
+                else if (Redirect != null && (url == Runner(Latest) || RedirectApi || RedirectTwice))
                 {
                     var response = new HttpResponseMessage(HttpStatusCode.Found);
                     response.Headers.Location = new Uri(Redirect, UriKind.RelativeOrAbsolute);
@@ -90,7 +102,8 @@ namespace Vint.Launcher.Tests
             File.WriteAllText(store.Engine, First);
             foreach (string relative in new[] { "data/0000/saves/slot", "cache/pipelines/state", "bin/scripts/nofilter.luau",
                 "bin/plugins/extension.asi", "bin/fsr/provider.dll", "logs/profiles/sample.jsonl", "vint-launcher.exe",
-                "vint.ini", "profiles.json", "bin/shader-replace/example.dxil" })
+                "vint.ini", "profiles.json", "bin/shader-replace/example.dxil", "bin/native/vint-native.exe",
+                "bin/native/version.txt", "bin/native/SHA256SUMS.txt", "bin/native/D3D12/D3D12Core.dll" })
             {
                 var full = Path.Combine(root, relative);
                 Directory.CreateDirectory(Path.GetDirectoryName(full));
@@ -122,7 +135,7 @@ namespace Vint.Launcher.Tests
             Assert(File.ReadAllText(store.Engine) == before && snapshot.SequenceEqual(OtherFiles(store)), message);
         }
 
-        static async Task VerifyUpdater()
+        static async Task VerifyRunnerFiles()
         {
             foreach (string value in new[] { "2026.02.29.1", "2026.02.28.01", "2026.02.28.65536",
                 "2026.12.15.0", "2026.12.15.1-rc", "2026.12.15.1\n", "../2026.12.15.1", "2108.01.01.1" })
@@ -133,7 +146,12 @@ namespace Vint.Launcher.Tests
             string valid = Metadata();
             foreach (string bad in new[] { valid.Replace("\"draft\":false", "\"draft\":true"),
                 valid.Replace("\"prerelease\":false", "\"prerelease\":true"),
-                valid.Replace("git.gtahub.st/", "git.gtahub.st.example/"),
+                valid.Replace("github.com/", "github.com.example/"),
+                valid.Replace("github.com/vint-vi/", "github.com/other/"),
+                valid.Replace("uploaded", "starter"), valid.Replace("sha256:", "sha512:"),
+                valid.Replace("\"digest\"", "\"other\""), valid.Replace("\"state\"", "\"other\""),
+                valid.Replace("sha256:" + Digest(Second), "sha256:" + Digest(First)),
+                valid.Replace("sha256:" + Digest(Second), "sha256:"),
                 valid.Replace("-windows-x64", "-arm64"), valid.Replace("\"size\":" + Second.Length, "\"size\":200000000"),
                 valid.Replace("\"size\":" + Second.Length, "\"size\":0"), Metadata(Second, null, true), "{}" })
                 Fails<InvalidDataException>(() => ReleaseFeed.Parse(Payload(bad)), "unsafe release");
@@ -160,11 +178,14 @@ namespace Vint.Launcher.Tests
                 Assert(await Prepare(store, stable) == null && stable.Calls.SequenceEqual(new[] { Api + "latest" }),
                     "No runner download on same or older tag.");
             }
-            foreach (string redirect in new[] { "http://git.gtahub.st/x", "https://git.gtahub.st/x",
-                "https://lucia.st.evil.invalid/git/vint/vint/x",
-                "https://lucia.st:444/git/vint/vint/x", "https://user@lucia.st/git/vint/vint/x", "https://lucia.st/git/other/vint/x",
-                "https://lucia.st/git/vint/vint/../../x", "/relative", "file:///C:/test" })
+            foreach (string redirect in new[] { Cdn.Replace("https:", "http:") + "a", Cdn + "../a",
+                Cdn.Replace(".com/", ".com.evil.invalid/") + "a", Cdn.Replace(".com/", ".com:444/") + "a",
+                Cdn.Replace("https://", "https://user@") + "a", Cdn + "a#fragment",
+                "https://github.com/vint-vi/vint/", "https://objects.githubusercontent.com/other",
+                "https://lucia.st/git/vint/vint/x", "/relative", "file:///C:/test" })
                 await Reject(store, new FakeServer { Redirect = redirect }, "Disallowed asset redirect.");
+            await Reject(store, new FakeServer { Redirect = Mirror(Second), RedirectApi = true }, "Redirected release API.");
+            await Reject(store, new FakeServer { Redirect = Mirror(Second), RedirectTwice = true }, "Second CDN hop.");
             await Reject(store, new FakeServer { Download = First }, "Short runner.");
             await Reject(store, new FakeServer { Download = Third + "00" }, "Long runner.");
             await Reject(store, new FakeServer { Download = "2026.12.15.11" }, "Wrong SHA-256.");
@@ -188,7 +209,10 @@ namespace Vint.Launcher.Tests
             update.Install();
             Assert(File.ReadAllText(store.Engine) == Second && OtherFiles(store).SequenceEqual(snapshot),
                 "Only bin/vint.exe changes. No staging files remain.");
-            var repeat = new FakeServer { Latest = Third };
+            await Reject(store, new FakeServer { Latest = Third, Installed = Metadata(First) }, "Wrong installed tag.");
+            await Reject(store, new FakeServer { Latest = Third, Installed = Metadata(notes: Sums(Second, First)) },
+                "Mismatched historical digest.");
+            var repeat = new FakeServer { Latest = Third, Installed = Metadata(notes: "") };
             (await Prepare(store, repeat)).Install();
             Assert(File.ReadAllText(store.Engine) == Third && repeat.Calls[1] == Api + "tags/v" + Second &&
                 OtherFiles(store).SequenceEqual(snapshot), "Second upgrade verifies the installed release without rewriting the manifest.");
@@ -198,7 +222,11 @@ namespace Vint.Launcher.Tests
             var offline = new FakeServer();
             try { await Prepare(guarded, offline); throw new Exception("Source checkout permitted."); }
             catch (IOException) { Assert(offline.Calls.Count == 0, "No source tree updates."); }
+        }
 
+        static async Task VerifyUpdater()
+        {
+            await VerifyRunnerFiles();
             var ui = new Shell();
             var player = InstallFixture();
             var options = player.Load();

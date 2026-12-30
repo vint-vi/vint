@@ -1,0 +1,176 @@
+name: Windows release
+run-name: VINT v${{ inputs.version }} (publish ${{ inputs.publish }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Calendar version (YYYY.MM.DD.N)
+        type: string
+        required: true
+      publish:
+        description: Publish a new stable GitHub release after verification
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  BUILD_VERSION: ${{ inputs.version }}
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+  CARGO_PROFILE_RELEASE_DEBUG: '0'
+  CARGO_TERM_COLOR: never
+
+jobs:
+  windows:
+    if: github.repository == 'vint-vi/vint' && github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [regular, native]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out the exact public SHA-256 revision
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{64}$') { throw 'Expected a SHA-256 commit' }
+          git init --object-format=sha256 --initial-branch=ci .
+          git config core.autocrlf false
+          git config core.longpaths true
+          git fetch --no-tags --depth=1 https://github.com/vint-vi/vint.git $env:GITHUB_SHA
+          git checkout --detach FETCH_HEAD
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Unexpected checkout' }
+          python -B -c "import sys; sys.path.insert(0, 'tools'); import package_vint; package_vint.release_date(sys.argv[1])" $env:BUILD_VERSION
+      - name: Select locked MSVC toolchain and Windows SDK
+        env:
+          BUILD: ${{ matrix.build }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $manifest = if ($env:BUILD -eq 'regular') { 'rust-toolchain.toml' } else { 'native/rust-toolchain.toml' }
+          $channel = (Select-String -Path $manifest -Pattern '^channel = "([0-9.]+)"$').Matches.Groups[1].Value
+          rustup toolchain install "$channel-x86_64-pc-windows-msvc" --profile minimal --component rustfmt,clippy,llvm-tools-preview
+          "RUSTUP_TOOLCHAIN=$channel" >> $env:GITHUB_ENV
+          $sdk = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\dxc.exe' |
+            Where-Object { Test-Path (Join-Path $_.DirectoryName 'rc.exe') } |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$sdk) { throw 'Missing DXC or resource compiler' }
+          "DXC=$($sdk.FullName)" >> $env:GITHUB_ENV
+      - name: Test and build VINT with the generated offline CPU profile
+        if: matrix.build == 'regular'
+        run: |
+          python -B tools/release.py build --version $env:BUILD_VERSION --generated-profile --output "$env:RUNNER_TEMP\regular"
+      - name: Fetch pinned native dependencies and run offline application tests
+        if: matrix.build == 'native'
+        working-directory: native
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo fetch --locked
+          cargo check --locked -p enginehook-d3d12
+          $env:CARGO_NET_OFFLINE = 'true'
+          cargo test --locked --offline -p enginehook -- --test-threads=4
+      - name: Package and verify the isolated native runtime
+        if: matrix.build == 'native'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -B tools/build_native.py --for-package
+          $params = @('--version', $env:BUILD_VERSION, '--output', "$env:RUNNER_TEMP\native", '--native-runtime', 'native/target/release')
+          python -B tools/package_vint.py @params
+          python -B tools/package_vint.py @params --verify-native
+      - name: Transfer checked packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.build }}
+          path: ${{ runner.temp }}/${{ matrix.build }}/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+      - name: Transfer only the packaging scripts and release notes
+        if: matrix.build == 'regular'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packaging
+          path: |
+            tools/package_full.py
+            tools/package_vint.py
+            release/notes/*.md
+          retention-days: 3
+          if-no-files-found: error
+
+  assemble:
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Assemble and recheck the complete ZIP and release checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((Get-Content regular/source.txt -Raw).Trim() -cne $env:GITHUB_SHA) { throw 'Wrong source commit' }
+          $params = @('--input', 'regular', '--native', 'native', '--version', $env:BUILD_VERSION, '--output', 'dist')
+          python -B packaging/tools/package_full.py @params
+          python -B packaging/tools/package_full.py @params --verify
+          $notes = "packaging/release/notes/$env:BUILD_VERSION.md"
+          if (Test-Path -LiteralPath $notes) { Copy-Item -LiteralPath $notes -Destination dist/notes.md }
+          Get-Content dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x64
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: inputs.publish && github.repository == 'vint-vi/vint' && github.ref == 'refs/heads/main'
+    needs: assemble
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency: publish-windows
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-x64
+      - name: Verify the exact assets and publish a checked draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v$BUILD_VERSION"
+          [[ "$tag" =~ ^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[1-9][0-9]{0,4}$ ]]
+          api="repos/$GH_REPO"
+          [[ "$(gh api "$api/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
+          latest=$(gh api "$api/releases/latest" --jq .tag_name)
+          [[ "$latest" != "$tag" && "$(printf '%s\n' "$latest" "$tag" | sort -V | tail -1)" == "$tag" ]]
+          files=("vint-$tag.zip" "vint-$tag-windows-x64.exe" "vint-$tag-cpu-training.zip" "vint-$tag-native.zip" "vint-$tag-full.zip")
+          sha256sum "${files[@]}" | diff -u SHA256SUMS.txt -
+          test -s notes.md
+          printf '\n## SHA-256\n\n\x60\x60\x60text\n' >> notes.md
+          cat SHA256SUMS.txt >> notes.md
+          printf '\x60\x60\x60\n' >> notes.md
+          gh api "$api/git/refs" --method POST -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" --silent
+          [[ "$(gh api "$api/commits/$tag" --jq .sha)" == "$GITHUB_SHA" ]]
+          gh release create "$tag" --verify-tag --draft --title "VINT $tag" --notes-file notes.md "${files[@]}" SHA256SUMS.txt
+          id=$(gh release view "$tag" --json databaseId --jq .databaseId)
+          gh api "$api/releases/$id" --jq '.assets[] | select(.state == "uploaded") | "\(.digest)  \(.name)"' | sort > uploaded.txt
+          sha256sum "${files[@]}" SHA256SUMS.txt | sed 's/^/sha256:/' | sort | diff -u uploaded.txt -
+          gh release edit "$tag" --draft=false --latest

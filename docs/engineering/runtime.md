@@ -2,7 +2,7 @@
 id: "runtime"
 title: "From title startup to a presented frame"
 kind: "source"
-revision: "2d50bdc6095c95ce0a6d1ef6bb7b790fdb78f1ad1eaad42497e0ef20f4d32bbb"
+revision: "94336e0b53c008c557e5193433bdac0c33db6b3fc22f3d89d4f02a4bb534252e"
 tags: ["architecture","build","windows","rust","d3d12x","loader","hle","shader","recording","audio","opus","xma"]
 symbols: ["run","identify","HleResolver","with_state","State::bind","submit_cut","Host::submit","relay_land","XApuEnqueueCommand","Xma::round","pacer"]
 ---
@@ -157,7 +157,7 @@ python -B tools/package_vint.py --native-runtime $NativeBin --output $LocalStage
 
 The [packager](../../tools/package_vint.py) verifies the native SDK hashes, EngineHook notices and local build paths. It includes the signed FidelityFX providers, DirectStorage, Agility Core, provenance, RenoDX and font notices. It omits the D3D12 debug layer, DXC, AGS and user files. `--verify-native` compares the native ZIP entries with the selected build and checks the adjacent `.zip.sha256` file. The [packaging tests](../../tools/test_package_vint.py) compare SDK pins with the native build manifest and check tampered archives.
 
-Extract `vint-v<version>.zip` first and the matching `vint-v<version>-native.zip` into the same root beside `vint-launcher.exe`. All native entries, including `version.txt` and `SHA256SUMS.txt`, live under `bin/native/`. The [portable runner updater](../../launcher/RunnerUpdate.cs) replaces only `bin/vint.exe`. The native ZIP is a separate manual install and has no automatic publication step. Supply complete matching source with any binary release and retain [EngineHook's notices](../../native/UPSTREAM.md). The native build includes GPL version 3-only files.
+Use the [combined full ZIP](releases.md) for one extraction. For a split install extract `vint-v<version>.zip` first and the matching `vint-v<version>-native.zip` into the same root beside `vint-launcher.exe`. All native entries, including `version.txt` and `SHA256SUMS.txt`, live under `bin/native/`. The [portable runner updater](../../launcher/RunnerUpdate.cs) replaces only `bin/vint.exe`. The native ZIP is a separate manual install and has no automatic publication step. Supply complete matching source with any binary release and retain [EngineHook's notices](../../native/UPSTREAM.md). The native build includes GPL version 3-only files.
 
 ### Review experimental menu compatibility
 

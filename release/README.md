@@ -1,6 +1,6 @@
 <h1><img src="vint-wordmark.svg" width="300" alt="VINT for Windows"></h1>
 
-1. Extract the standard `vint-v<version>.zip` into a new writable folder outside the source checkout. For the optional full renderer, extract `vint-v<version>-native.zip` of the **same version** into **that same folder**. Select the folder containing `vint-launcher.exe` as the destination. The archive creates `bin/native/` itself.
+1. For both renderers and CPU training in one download, extract `vint-v<version>-full.zip` into a new writable folder. For a smaller install, extract the standard `vint-v<version>.zip` into a new writable folder outside the source checkout. For the optional full renderer, extract `vint-v<version>-native.zip` of the **same version** into **that same folder**. Select the folder containing `vint-launcher.exe` as the destination. The archive creates `bin/native/` itself.
 2. Start **vint-launcher.exe**. The **Vint Launcher.cmd** shortcut opens the same launcher.
 3. Choose the game folder containing `MicrosoftGame.Config` and the executable. Select **Play game**. Allow pipeline preparation to finish on first launch.
 
@@ -46,13 +46,13 @@ The runner defaults to bounded graphics uploads, local upload staging on support
 
 ## Updates
 
-The desktop launcher checks [public GTA HUB releases](https://git.gtahub.st/vint/vint/releases/latest) in the background on startup. No sign-in is needed. **Tools → Runner updates** shows the result, turns automatic updates off and offers **Check and update**. To opt out before first launch, set `AutoUpdate=Off` in `vint.ini`. Play works offline. Starting a session during a download cancels the update.
+The desktop launcher checks [public GitHub releases](https://github.com/vint-vi/vint/releases/latest) in the background on startup. No sign-in is needed. **Tools → Runner updates** shows the result, turns automatic updates off and offers **Check and update**. To opt out before first launch, set `AutoUpdate=Off` in `vint.ini`. Play works offline. Starting a session during a download cancels the update.
 
 Only `bin\vint.exe` is replaced after verification. Your saves, settings, add-ons and pipeline cache stay in place. The launcher shows the current runner version. The original `version.txt` and `SHA256SUMS.txt` still describe the extracted package. For launcher, shader or runtime changes, extract a fresh standard ZIP. To update the full renderer, add the matching native ZIP to the same folder. Runner updates leave `bin/native/` unchanged. Keep your existing cache folder selected.
 
 ## Train VINT for your gameplay
 
-In the desktop launcher open **Tools → Train VINT**. This is optional. Download the `cpu-training` ZIP for your version from [VINT releases](https://git.gtahub.st/vint/vint/releases) and extract it into the VINT folder first. Use Python 3.11 or newer on PATH, Rust via rustup with the pinned LLVM tools, Visual Studio C++ Build Tools and the Windows SDK. Allow several GB of disk space and time for two builds. The first build may download dependencies.
+In the desktop launcher open **Tools → Train VINT**. The full ZIP includes the training files. For a smaller install, download the `cpu-training` ZIP for your version from [VINT releases](https://github.com/vint-vi/vint/releases) and extract it into the VINT folder first. Use Python 3.11 or newer on PATH, Rust via rustup with the pinned LLVM tools, Visual Studio C++ Build Tools and the Windows SDK. Allow several GB of disk space and time for two builds. The first build may download dependencies.
 
 1. Choose **Build and play**. The trainer uses a separate copy of your saves with mods off. Changes in that session do not carry over.
 2. Reach the area you want to optimize. Press **Shift+F9**, play a typical route for a few minutes, press **Shift+F9** again and wait for the save message. Exit normally. Only the first recording is used.

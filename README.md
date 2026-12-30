@@ -99,7 +99,9 @@ not know the cause. Starting the game again worked.
 
 ## Playing a packaged build
 
-Extract the standard `vint-v<version>.zip` from [VINT releases](https://git.gtahub.st/vint/vint/releases/latest)
+For both renderers and CPU training in one download, extract [the full ZIP](https://github.com/vint-vi/vint/releases/latest) ending in `-full.zip` into a new writable folder.
+
+For a smaller install, extract the standard `vint-v<version>.zip` from [VINT releases](https://github.com/vint-vi/vint/releases/latest)
 into a new writable folder outside the source tree. For the full renderer, extract
 the matching `vint-v<version>-native.zip` into **that same folder**, beside the launcher.
 The add-on puts `vint-native.exe` and its DLLs in `bin/native/`. Leave those files together.
@@ -109,7 +111,7 @@ Run `vint-launcher.exe` or `Vint Launcher.cmd` and select the game folder contai
 `data` folder. Back up existing saves before migrating any data.
 
 **Tools → Runner updates** controls the automatic startup check. It uses public
-GTA HUB releases without a sign-in and replaces only `bin\vint.exe`. You can play
+GitHub releases without a sign-in and replaces only `bin\vint.exe`. You can play
 offline. For launcher, shader or DLL changes use a fresh standard ZIP. To update
 EngineHook, install the matching native ZIP alongside it. The runner updater leaves
 `bin/native/` untouched. See [how updates are verified](docs/engineering/releases.md).

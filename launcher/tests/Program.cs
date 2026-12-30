@@ -70,6 +70,12 @@ namespace Vint.Launcher.Tests
             Directory.CreateDirectory(scratch);
             // Optional second argument: one part, so the parts can run side by side.
             string part = args.Length > 1 ? args[1] : null;
+            if (part == "updater-files")
+            {
+                VerifyRunnerFiles().GetAwaiter().GetResult();
+                Console.WriteLine("PASS, " + checks + " offline updater checks.");
+                return 0;
+            }
             bool Part(string name) => part == null || part == name;
             var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());

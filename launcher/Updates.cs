@@ -39,13 +39,13 @@ namespace Vint.Launcher
                 if (!AutomaticUpdates) CancelRunnerCheck();
                 Changed();
             };
-            Row("Update on startup", "Get stable releases from GTA HUB. Only the runner changes. Saves, mods and caches stay in place.", toggle);
+            Row("Update on startup", "Get the standard runner from GitHub. Update the launcher and full renderer manually from matching ZIPs.", toggle);
             checkButton = ButtonFor("Check and update", () => _ = CheckRunnerAsync(false));
             AutomationProperties.SetAutomationId(checkButton, "CheckRunner");
             checkButton.IsEnabled = !Running && runnerCheck == null && EnginePresent;
             runnerNote = Row("Windows x64", runnerStatus ?? (Running ? "Finish the session before updating."
                 : !EnginePresent ? @"Missing bin\vint.exe." : string.IsNullOrEmpty(Files.Version) ?
-                "Local build" : "Installed version " + Files.Version), checkButton);
+                "Local build" : "Standard runner " + Files.Version), checkButton);
         }
 
         void RunnerStatus(string message)
@@ -81,7 +81,7 @@ namespace Vint.Launcher
                     answer != null || (startup && !AutomaticUpdates)) return;
                 if (update == null)
                 {
-                    result = "VINT " + store.Version + " is up to date.";
+                    result = "Standard runner " + store.Version + " is up to date.";
                     return;
                 }
 

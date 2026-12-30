@@ -5,7 +5,7 @@ param([string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
 $repo = (Get-Item -LiteralPath $PSScriptRoot).Parent.FullName
 if (!$OutputDirectory) {
-    $OutputDirectory = Join-Path ([IO.Path]::GetTempPath()) ('VintLauncherTests-' + [guid]::NewGuid().ToString('N'))
+    $OutputDirectory = Join-Path ([IO.Path]::GetTempPath()) ('vlt-' + [IO.Path]::GetRandomFileName())
 }
 $out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 & (Join-Path $PSScriptRoot 'build-launcher.ps1') -Tests

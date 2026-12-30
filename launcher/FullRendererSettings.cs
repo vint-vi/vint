@@ -42,7 +42,6 @@ namespace Vint.Launcher
             If(s["RayRegeneration"] == "On" && !UsesFsr(s), "Ray Regeneration requires FSR 4 upscaling");
             If(s["RayRaw"] == "On" && (s["RayRegeneration"] != "On" || s["RayScope"] is "Glass" or "Water"),
                 "Beer requires Ray Regeneration on opaque surfaces");
-            If(s["ModMenu"] == "On", "VISE is off");
             If(UsesFsr(s) && s["FsrVersion"].StartsWith("3.1"), "FSR 4 replaces FSR 3.1");
             If(s["UpscaleQuality"] == "Ultra Performance", "FSR Performance replaces Ultra Performance");
             If(s["FsrMasks"] != "Off" && !UsesFsr(s), "Temporal masks require FSR 4");

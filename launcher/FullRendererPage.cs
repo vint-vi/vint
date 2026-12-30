@@ -79,8 +79,7 @@ namespace Vint.Launcher
                 var mods = ModFiles;
                 if (Settings["ModMenu"] == "On")
                 {
-                    if (mods.State(Mods.Kerosene) == true) names.Add("Kerosene");
-                    if (mods.List(true).Concat(mods.List(false)).Any(m => m.Enabled)) names.Add("VISE plugins and scripts");
+                    if (mods.List(true).Concat(mods.List(false)).Any(m => m.Enabled)) names.Add("Custom VISE plugins and scripts");
                 }
                 var folder = Path.Combine(Files.Bin, "mods");
                 if (Settings["Mods"] == "On" && Directory.Exists(folder) &&
@@ -184,8 +183,10 @@ namespace Vint.Launcher
 
             Heading("Compatibility");
             Line();
-            Row("Experimental features", "FSR 2× uses FSR 4 upscaling. Frame generation and Ray Regeneration are experimental. HDR follows the primary Windows display. VISE and Kerosene still require the normal renderer.",
+            Row("Experimental features", "FSR 2× uses FSR 4 upscaling. Frame generation and Ray Regeneration are experimental. HDR follows the primary Windows display.",
                 FullButton("Display", "Display settings", () => Navigate(Section.Display), "TextButton"));
+            Row("VISE and Kerosene", "Enable the bundled menus in Mods. Insert opens VISE and F7 opens Kerosene. With either menu active, use F10 for graphics. Custom plugins and scripts stay on the normal renderer.",
+                FullButton("Mods", "Manage mods", () => Navigate(Section.Mods), "TextButton"));
             string unavailable = string.Join("  ·  ", FullLimitations());
             if (unavailable.Length > 0)
                 Row("Your unavailable choices", unavailable, FullButton("Picture", "Picture settings", () => Navigate(Section.Picture), "TextButton"), true);

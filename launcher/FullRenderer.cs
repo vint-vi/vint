@@ -43,7 +43,7 @@ namespace Vint.Launcher
     }
 
     // All communication stays in this process and the supervised native child.
-    // Never run the normal GameSettings, mod installation or cache steps here.
+    // The optional runner owns its own settings, menu directory and cache.
     internal sealed partial class FullRenderer
     {
         readonly Store store;
@@ -175,12 +175,20 @@ namespace Vint.Launcher
                 ? final.Message : "Full renderer stopped (" + operation + ", code " + exit + "). Check the log.");
         }
 
+        internal static string MenuArguments(string mode) => mode switch {
+            "off" => " --no-mods",
+            "menu" or "kerosene" or "both" => " --vint-vise " + mode,
+            _ => throw new IOException("Unknown VISE menu selection.")
+        };
+
         FullRendererStatus Supervise(string operation, Title title, Values settings, IProgress<FullRendererStatus> progress)
         {
             string args = operation + " \"" + title.Executable + "\" --progress-json";
             if (operation == "play")
             {
-                args += " --no-mods";
+                // Stage only for Play, after the readiness and idle checks.
+                string mode = settings["ModMenu"] == "On" ? Vise.PrepareNative(store.Root, home) : "off";
+                args += MenuArguments(mode);
                 if (settings["Intro"] == "Skip") args += " -- -skipToIIS";
             }
             var start = Child(exe, args, home, Path.Combine(home, "enginehook.toml"));

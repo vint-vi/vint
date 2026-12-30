@@ -40,7 +40,7 @@ namespace Vint.Launcher
         // Replaced by the offline tests, which must not depend on what the PC is running.
         internal static Func<bool> GameRunning = () =>
         {
-            var found = Process.GetProcessesByName("vint");
+            var found = Process.GetProcessesByName("vint").Concat(Process.GetProcessesByName("vint-native")).ToArray();
             foreach (var process in found) process.Dispose();
             return found.Length != 0;
         };
@@ -188,11 +188,14 @@ namespace Vint.Launcher
             // Its automatic shortcuts overlap VINT's F6, F9 and F10. Only a first install sets this.
             string settings = Vise.Target(bin, "plugins/Kerosene/settings.ini");
             if (!File.Exists(settings) && !files.Any(f => Same(f.Path, settings)))
-                files.Insert(0, (settings, Encoding.UTF8.GetBytes("; First install by VINT. Shortcuts are off so they do not clash with VINT's keys.\r\n" +
-                    "menu_key=auto\r\nupdate_check=0\r\n" + string.Concat(("clean ghost noclip first_person waypoint undo_teleport " +
-                    "auto_drive vehicle_jump restore_character spooner").Split(' ').Select(k => k + "_key=none\r\n")))));
+                files.Insert(0, (settings, KeroseneDefaults()));
             Write(files);
         }
+
+        internal static byte[] KeroseneDefaults(string menuKey = "auto") =>
+            Encoding.UTF8.GetBytes("; First install by VINT. Shortcuts are off so they do not clash with VINT's keys.\r\n" +
+                "menu_key=" + menuKey + "\r\nupdate_check=0\r\n" + string.Concat(("clean ghost noclip first_person waypoint undo_teleport " +
+                "auto_drive vehicle_jump restore_character spooner").Split(' ').Select(k => k + "_key=none\r\n")));
 
         // All or nothing: a failure puts every earlier file back. The last file activates the mod.
         void Write(List<(string Path, byte[] Data)> files)

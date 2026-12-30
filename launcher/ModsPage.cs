@@ -81,7 +81,9 @@ namespace Vint.Launcher
         {
             Heading("Loader and menus", first: true);
             Line();
-            string LoaderHelp() => Settings["ModMenu"] == "On" ? "Loads the plugins and scripts below the next time you play."
+            string LoaderHelp() => Settings["ModMenu"] == "On" ? Settings["FullRenderer"] == "On"
+                ? "The full renderer uses the bundled menus with separate settings. Custom plugins, scripts and loose files need the normal renderer."
+                : "Loads the plugins and scripts below the next time you play."
                 : "Off. No menus, plugins or scripts load until you turn this on.";
             TextBlock help = null;
             help = OptionSwitch("ModMenu", "VISE loader", LoaderHelp(), () => help.Text = LoaderHelp());
@@ -95,7 +97,9 @@ namespace Vint.Launcher
             var controls = new StackPanel { Orientation = Orientation.Horizontal };
             var add = ButtonFor("Add ZIP", AddKerosene, "TextButton");
             AutomationProperties.SetAutomationId(add, "KeroseneAdd");
-            add.ToolTip = "Install another Kerosene version from its release ZIP.";
+            add.IsEnabled = Settings["FullRenderer"] != "On";
+            add.ToolTip = add.IsEnabled ? "Install another Kerosene version from its release ZIP."
+                : "The full renderer supports the bundled Kerosene version only.";
             add.Margin = new Thickness(0,0,14,0);
             controls.Children.Add(add);
             controls.Children.Add(ModSwitch("Kerosene", "Kerosene menu", kerosene == true, on =>

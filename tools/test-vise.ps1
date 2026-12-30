@@ -82,6 +82,96 @@ foreach ($item in 'plugins\Kerosene.asi','plugins\Kerosene\vehicles.txt','licens
     Assert-Vise (Test-Path -LiteralPath (Join-Path $Bin $item) -PathType Leaf) $item
 }
 Assert-Vise ([IO.File]::ReadAllText("$Bin\plugins\Kerosene\settings.ini").Contains('update_check=0')) 'Kerosene update check off'
+
+# The native runner loads a dedicated tree. Exercise selection and refusal
+# without invoking the game, the runner or any plugin code.
+$homeDir = Join-Path $Root 'native-data'
+$stage = Join-Path $homeDir 'vise'
+$nativeMethod = [Vint.Launcher.Vise].GetMethod('PrepareNative', $any)
+function Get-ViseMode {
+    $nativeMethod.Invoke($null, [object[]]@([string]$Root, [string]$homeDir))
+}
+function Assert-NativeViseRefusal([string]$message) {
+    try { [void](Get-ViseMode) }
+    catch {
+        if ($_.Exception.GetBaseException().Message -like "*$message*") { return }
+        throw
+    }
+    throw "Expected native VISE refusal for $message"
+}
+function Assert-NativeViseFiles([string]$mode, [string[]]$plugins) {
+    $dir = Join-Path $stage $mode
+    Assert-Vise ((Get-ViseMode) -ceq $mode) "native $mode selected"
+    $expected = 'ViceHook.dll','vise_core.dll','vise-bundle.json','profiles\1.0.2.1.json','profiles\natives.1.0.2.1.json','licenses\VISE.txt','licenses\Kerosene.txt'
+    foreach ($item in ($expected + $plugins)) {
+        Assert-Vise ((Get-FileHash -LiteralPath "$dir\$item").Hash -eq (Get-FileHash -LiteralPath "$Bin\$item").Hash) "$mode verified $item"
+    }
+    $managed = "[vise]`ntick_hz = 60`ngame_tick = frame`nenable_plugin_watch = false`nenable_luau_watch = false`nupdate_reminder = false`n"
+    Assert-Vise ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$dir\vise.ini")) -ceq $managed) "$mode managed settings"
+    Assert-Vise ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$dir\ViceHook.ini")) -ceq "[keys]`nreload_key=145`n") "$mode managed keys"
+    $code = Get-ChildItem -LiteralPath $dir -File -Recurse | Where-Object Extension -In '.dll','.asi','.exe','.luau','.lua'
+    Assert-Vise (@($code).Count -eq $(if ($mode -eq 'both') { 4 } else { 3 })) "$mode contains only expected code"
+    Assert-Vise ((Test-Path -LiteralPath "$dir\plugins\locales") -eq ($mode -ne 'kerosene')) "$mode menu locales"
+    Assert-Vise ((Test-Path -LiteralPath "$dir\plugins\Kerosene") -eq ($mode -ne 'menu')) "$mode Kerosene data"
+    foreach ($item in 'xinput1_4.dll','mods','scripts','plugins\user.asi','plugins\vise-vfs.asi','plugins\vise-textures.asi','plugins\vise-luau.asi') {
+        Assert-Vise (-not (Test-Path -LiteralPath "$dir\$item")) "$mode omitted $item"
+    }
+}
+
+$regularKero = "$Bin\plugins\Kerosene.asi"
+$disabledKero = "$Bin\plugins\.disabled\Kerosene.asi"
+$disabledMenu = "$Bin\plugins\.disabled\vise-menu.asi"
+$menuFiles = 'plugins\vise-menu.asi','plugins\locales\de.json'
+$keroseneFiles = 'plugins\Kerosene.asi','plugins\Kerosene\vehicles.txt','plugins\Kerosene\locales\en-US.ini'
+[IO.File]::Move($regularKero, $disabledKero)
+[IO.File]::Move($menu, $disabledMenu)
+Assert-Vise ((Get-ViseMode) -eq 'off' -and -not (Test-Path -LiteralPath $stage)) 'native off makes no install'
+[IO.File]::Move($disabledMenu, "$Root\menu.saved")
+Assert-Vise ((Get-ViseMode) -ceq 'menu') 'new installation defaults to the bundled menu'
+[IO.File]::Move("$Root\menu.saved", $menu)
+Assert-NativeViseFiles 'menu' $menuFiles
+[IO.File]::Move($menu, $disabledMenu)
+[IO.File]::Move($disabledKero, $regularKero)
+$original = [IO.File]::ReadAllBytes($regularKero)
+[IO.File]::AppendAllText($regularKero, 'custom')
+Assert-NativeViseRefusal 'bundled with VINT'
+Assert-Vise (-not (Test-Path -LiteralPath "$stage\kerosene")) 'custom plugin stages nothing'
+[IO.File]::WriteAllBytes($regularKero, $original)
+Assert-NativeViseFiles 'kerosene' $keroseneFiles
+[IO.File]::Move($disabledMenu, $menu)
+Assert-NativeViseFiles 'both' ($menuFiles + $keroseneFiles)
+
+$both = "$stage\both"
+$personal = "$both\plugins\Kerosene\settings.ini"
+$menuSettings = "$both\plugins\vise-menu-settings.json"
+Assert-Vise ([IO.File]::ReadAllText($personal).Contains('menu_key=F7')) 'native Kerosene owns F7'
+Assert-Vise ([IO.File]::ReadAllText($personal).Contains('update_check=0')) 'native Kerosene skips update check'
+[IO.File]::WriteAllText($personal, 'native user')
+[IO.File]::WriteAllText($menuSettings, '{}')
+[IO.File]::WriteAllText("$both\vise.log", 'log')
+[IO.File]::Delete("$both\ViceHook.dll")
+foreach ($item in 'plugins\Kerosene\other.asi','plugins\extra.Luau','xinput1_4.dll','plugins\user.asi','profiles\other.json') {
+    [IO.File]::WriteAllText("$both\$item", 'unexpected')
+    Assert-NativeViseRefusal 'unexpected or changed'
+    Assert-Vise (-not (Test-Path -LiteralPath "$both\ViceHook.dll")) 'refuse unknown files before repairing'
+    [IO.File]::Delete("$both\$item")
+}
+foreach ($item in 'vise_core.dll','plugins\Kerosene.asi','plugins\vise-menu.asi','vise.ini','ViceHook.ini','vise-bundle.json','profiles\1.0.2.1.json') {
+    $before = [IO.File]::ReadAllBytes("$both\$item")
+    [IO.File]::AppendAllText("$both\$item", 'changed')
+    Assert-NativeViseRefusal 'unexpected or changed'
+    [IO.File]::WriteAllBytes("$both\$item", $before)
+}
+$link = "$both\plugins\Kerosene\linked"
+$null = New-Item -ItemType Junction -Path $link -Target "$Bin\plugins\Kerosene"
+try { Assert-NativeViseRefusal 'link' } finally { [IO.Directory]::Delete($link) }
+$null = New-Item -ItemType HardLink -Path "$link.ini" -Target "$Bin\plugins\Kerosene\settings.ini"
+try { Assert-NativeViseRefusal 'hard links' } finally { [IO.File]::Delete("$link.ini") }
+Assert-NativeViseFiles 'both' ($menuFiles + $keroseneFiles)
+Assert-Vise ([IO.File]::ReadAllText($personal) -ceq 'native user' -and [IO.File]::ReadAllText($menuSettings) -ceq '{}') 'native user settings survive repair'
+Assert-Vise ([IO.File]::ReadAllText("$Bin\plugins\Kerosene\settings.ini").Contains('update_check=0')) 'regular settings isolated'
+Assert-Vise ([IO.File]::ReadAllText("$stage\kerosene\plugins\Kerosene\settings.ini").Contains('update_check=0')) 'other modes isolated'
+
 Assert-Vise (Set-Vise $true) 'setup with Kerosene'
 Assert-Vise (Set-Vise $false) 'disable again'
 [IO.File]::WriteAllText("$Bin\xinput1_4.dll",'unrelated')
@@ -94,6 +184,7 @@ Assert-ViseRefusal 'SHA-256 mismatch'
 Copy-Item -LiteralPath (Join-Path $release 'vise-scripts\nofilter.luau') -Destination $seed -Force
 [IO.File]::AppendAllText($zip,'changed')
 Assert-ViseRefusal 'SHA-256 mismatch'
+Assert-NativeViseRefusal 'SHA-256 mismatch'
 Assert-Vise (-not (Test-Path -LiteralPath "$Bin\xinput1_4.dll")) 'no partial activation'
 
 # Upgrade a package set up by an earlier VINT, which carried VISE 0.5.0. The old archive stays in Git history.
@@ -150,4 +241,4 @@ foreach ($item in 'scripts\nofilter.luau','scripts\lib\ui_kit.luau') { Assert-Vi
 Assert-Vise ([IO.File]::ReadAllText("$Bin\vise.ini") -ceq "[vise]`r`nupdate_reminder = false`r`nenable_overlay = true`r`ntick_hz = 30`r`n") 'kept VISE settings'
 $before = Get-Tree
 Assert-Vise ((Set-Vise $true) -and (Get-Tree) -ceq $before) 'a second launch changes nothing'
-Write-Output 'PASS. VISE desktop setup, package digests, 0.5.0 upgrade, disable, user file preservation and collision checks.'
+Write-Output 'PASS. VISE desktop and isolated full renderer setup, package digests, 0.5.0 upgrade, disable, user file preservation and collision checks.'

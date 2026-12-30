@@ -10,7 +10,7 @@ namespace Vint.Launcher
 {
     // Offline installer for the desktop launcher. Never merge a Vint update
     // cache with a runner bundle or use it as a source of executable files.
-    public static class Vise
+    public static partial class Vise
     {
         const string Bundle = @"addons\VISE-1.2.2.zip";
         const string Prefix = "VISE-Runner-Bundle-1.2.2-windows-x64/";

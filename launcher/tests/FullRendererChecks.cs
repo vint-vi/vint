@@ -125,6 +125,12 @@ namespace Vint.Launcher.Tests
             var command = normal.Command(false);
             var block = ChildProcess.EnvironmentBlock(normal.EnvironmentForRun(false));
             s["FullRenderer"] = "On";
+            Check(FullRenderer.MenuArguments("off") == " --no-mods", "ordinary native play has all mods off");
+            foreach (var menu in new[] { "menu", "kerosene", "both" })
+                Check(FullRenderer.MenuArguments(menu) == " --vint-vise " + menu, "request only reviewed native menus");
+            Refuses(() => FullRenderer.MenuArguments("menu --anything"));
+            var menus = new Values(s) { ["ModMenu"] = "On" };
+            Check(!FullRenderer.Unsupported(menus, hw).Any(x => x.Contains("VISE")), "the VISE menu works on both paths");
             var options = FullRenderer.NativeOptions(s, hw);
             Check(options["vint_profile"] == "ps5-pro" && options["render_scale"] == "59" &&
                 options["fix_weather"] == "off" && options["hdr"] == "off", "initial full renderer profile");

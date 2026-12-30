@@ -184,7 +184,7 @@ namespace Vint.Launcher
 
             Heading("Compatibility");
             Line();
-            Row("Experimental features", "FSR 2× uses FSR 4 upscaling. Frame generation and Ray Regeneration are experimental. HDR, VISE and Kerosene still require the normal renderer.",
+            Row("Experimental features", "FSR 2× uses FSR 4 upscaling. Frame generation and Ray Regeneration are experimental. HDR follows the primary Windows display. VISE and Kerosene still require the normal renderer.",
                 FullButton("Display", "Display settings", () => Navigate(Section.Display), "TextButton"));
             string unavailable = string.Join("  ·  ", FullLimitations());
             if (unavailable.Length > 0)

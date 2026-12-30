@@ -58,7 +58,7 @@ fn every_console_sets_every_row_it_can_and_nothing_else() {
         let left = settings.set_profile(profile);
         assert_eq!(settings.profile(), Some(profile));
         for (i, knob) in KNOBS.iter().enumerate() {
-            let named = value(profile, i);
+            let named = profile.preset(i);
             let set = settings.title[i].and_then(|c| knob.kind.bits(c));
             if knob.state.adjustable() && !left.contains(&i) {
                 assert_eq!(set, named, "{profile:?} {}", knob.key);
@@ -159,4 +159,85 @@ fn vint_profile_applies_rows_once_and_leaves_later_overrides_alone() {
     assert!(!saved.contains("vint_profile"));
     assert_eq!(file::parse(&saved), Ok(custom));
     assert!(matches!(file::parse("vint_profile = bad"), Err(FileError::BadValue { line: 1, .. })));
+}
+
+// VINT, 2026-12-30. Align shared choices, retain native-only rows and
+// upgrade an expanded PS5 Pro file without overwriting custom F10 choices.
+#[test]
+fn ps5_pro_uses_shared_choices_and_preserves_the_shipped_table() {
+    let settings = file::parse("vint_profile = ps5-pro").unwrap();
+    assert_eq!(settings.profile(), Some(Profile::Ps5Pro));
+    let mut shared = [false; KNOB_COUNT];
+    for &(vint, native, wanted) in ps5_pro::PROFILE {
+        if native.is_empty() {
+            continue;
+        }
+        let i = index(native);
+        assert!(!std::mem::replace(&mut shared[i], true), "{vint} maps to {native} twice");
+        let choice = settings.title[i].unwrap_or_else(|| panic!("{vint} did not set {native}"));
+        let expected = match native {
+            "decoration_size" => "full",
+            "screen_space_sun" => "1",
+            _ => wanted,
+        };
+        assert_eq!(KNOBS[i].kind.file_value(choice).as_deref(), Some(expected), "{vint} -> {native}");
+    }
+    assert_eq!(shared.iter().filter(|&&mapped| mapped).count(), 42);
+    for (i, knob) in KNOBS.iter().enumerate() {
+        if knob.state.adjustable() && !shared[i] {
+            assert_eq!(settings.title[i], legacy_ps5_pro_choice(i), "native-only {}", knob.key);
+        }
+    }
+    for key in ["rt_sun", "rt_local", "sun_cascades", "particles", "reflections", "texture_streaming"] {
+        assert_eq!(settings.title[index(key)], Some(2), "{key} should use High");
+    }
+    assert_eq!(legacy_ps5_pro_choice(index("sun_cascades")), Some(0));
+    assert_eq!(shipped(index("rt_sun")), None);
+}
+
+#[test]
+fn inheriting_all_old_ps5_pro_defaults_matches_a_fresh_selection() {
+    let mut old = Settings { console_profile: Some(Profile::Ps5Pro), ..Settings::default() };
+    for (i, knob) in KNOBS.iter().enumerate().filter(|(_, k)| k.state.adjustable()) {
+        old.title[i] = value(Profile::Ps5Pro, i).and_then(|bits| knob.kind.choice_of_bits(bits));
+    }
+    let saved = file::render(&old);
+    assert_eq!(file::parse(&saved), Ok(old), "ordinary F10 files stay unchanged");
+    let rows = saved.lines().filter(|line| line.starts_with("title.")).collect::<Vec<_>>().join("\n");
+    let migrated = file::parse(&format!("vint_profile = ps5-pro\nvint_inherit = ps5-pro\n{rows}")).unwrap();
+    assert_eq!(migrated, file::parse("vint_profile = ps5-pro").unwrap());
+    let saved = file::render(&migrated);
+    assert!(!saved.contains("vint_inherit"));
+    assert_eq!(file::parse(&saved), Ok(migrated));
+}
+
+#[test]
+fn migration_distinguishes_pinned_launcher_values_and_custom_f10_edits() {
+    let settings = file::parse(
+        "vint_profile = ps5-pro\n\
+         title.sun_cascades = low\n\
+         vint_inherit = ps5-pro\n\
+         title.lighting = medium\n\
+         title.reflections = medium\n\
+         title.particles = title\n\
+         title.texture_upgrades = title\n\
+         title.decals = low",
+    ).unwrap();
+    let row = |key: &str| settings.title[index(key)];
+    assert_eq!(row("sun_cascades"), Some(0), "launcher pin equal to the old default");
+    assert_eq!(row("lighting"), Some(2), "old Medium default upgrades to High");
+    assert_eq!(row("reflections"), Some(1), "a custom level");
+    assert_eq!(row("particles"), None, "title was explicitly chosen over Medium");
+    assert_eq!(row("texture_upgrades"), KNOBS[index("texture_upgrades")].kind.parse("20"));
+    assert_eq!(row("decals"), Some(0), "a choice on a previously unspecified row");
+    assert_eq!(settings.profile(), None);
+    assert_eq!(file::parse(&file::render(&settings)), Ok(settings));
+    for bad in [
+        "vint_inherit = ps5-pro",
+        "console_profile = ps5-pro\nvint_inherit = ps5-pro",
+        "vint_profile = series-x\nvint_inherit = ps5-pro",
+        "vint_profile = ps5-pro\nvint_inherit = ps5",
+    ] {
+        assert!(matches!(file::parse(bad), Err(FileError::BadValue { .. })), "{bad}");
+    }
 }

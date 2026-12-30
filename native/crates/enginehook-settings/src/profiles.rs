@@ -1,13 +1,16 @@
-//! The consoles' own settings as one quick choice.
-//!
-//! The values are the title's own for each console, a fixed table
-//! (`profiles_table.rs`).
+//! VINT, 2026-12-30. Start with the title's console table. For PS5 Pro
+//! use the same choices as regular VINT for members the two paths share.
+
+use std::sync::LazyLock;
 
 use crate::knobs::{KNOB_COUNT, KNOBS};
 use crate::model::Settings;
 
 #[path = "profiles_table.rs"]
 mod table;
+
+#[path = "../../../../crates/vint-game/src/ps5_pro.rs"]
+mod ps5_pro;
 
 /// A console the title has a preset for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,12 +46,21 @@ impl Profile {
         }
     }
 
+    /// The effective profile, distinct from the unmodified console table
+    /// used to identify the title's defaults and migrate old F10 files.
+    fn preset(self, index: usize) -> Option<u32> {
+        match self {
+            Profile::Ps5Pro => PS5_PRO[index],
+            _ => value(self, index),
+        }
+    }
+
     /// The choice of each row that can be set, by [`KNOBS`] index; `None`: the
     /// console's preset does not name it, so it stays the title's own. A row
     /// whose value is not one of its choices is left out.
     pub fn choices(self) -> Vec<(usize, Option<u8>)> {
         let rows = KNOBS.iter().enumerate().filter(|(_, knob)| knob.state.adjustable());
-        rows.filter_map(|(index, knob)| match value(self, index) {
+        rows.filter_map(|(index, knob)| match self.preset(index) {
             None => Some((index, None)),
             Some(bits) => knob.kind.choice_of_bits(bits).map(|choice| (index, Some(choice))),
         })
@@ -61,7 +73,7 @@ impl Profile {
     pub fn left_out(self) -> Vec<usize> {
         let rows = KNOBS.iter().enumerate().filter(|(_, knob)| !matches!(knob.state, crate::group::State::Elsewhere(..)));
         rows.filter(|(index, knob)| {
-            value(self, *index).is_some_and(|bits| !knob.state.adjustable() || knob.kind.choice_of_bits(bits).is_none())
+            self.preset(*index).is_some_and(|bits| !knob.state.adjustable() || knob.kind.choice_of_bits(bits).is_none())
         })
         .map(|(index, _)| index)
         .collect()
@@ -107,6 +119,37 @@ fn value(profile: Profile, index: usize) -> Option<u32> {
     BY_KNOB.get(index)?[profile as usize]
 }
 
+/// Build the shared profile once. Keep native-only controls, and skip
+/// standard-only entries such as the launcher-managed FSR preset.
+static PS5_PRO: LazyLock<[Option<u32>; KNOB_COUNT]> = LazyLock::new(|| {
+    let mut rows = std::array::from_fn(|index| value(Profile::Ps5Pro, index));
+    for &(_, key, text) in ps5_pro::PROFILE {
+        if key.is_empty() {
+            continue;
+        }
+        let index = crate::knobs::by_key(key).unwrap_or_else(|| panic!("unknown PS5 Pro setting {key}"));
+        let knob = &KNOBS[index];
+        assert!(knob.state.adjustable(), "unavailable PS5 Pro setting {key}");
+        let label = match (key, text) {
+            // Native names the unshifted texture resolution by its size.
+            ("decoration_size", "0") => "full",
+            // The game's apply function clamps +0xBC to [0, 1].
+            ("screen_space_sun", "2") => "1",
+            _ => text,
+        };
+        let bits = knob.kind.parse(label).and_then(|choice| knob.kind.bits(choice))
+            .unwrap_or_else(|| panic!("invalid PS5 Pro setting {key} = {text}"));
+        rows[index] = Some(bits);
+    }
+    rows
+});
+
+/// Before the shared profile, F10 expanded exactly the raw console choices.
+/// An unspecified row was saved as "title", distinct from any explicit value.
+pub(crate) fn legacy_ps5_pro_choice(index: usize) -> Option<u8> {
+    value(Profile::Ps5Pro, index).and_then(|bits| KNOBS[index].kind.choice_of_bits(bits))
+}
+
 /// The value the title's preset for this console gives row `index`; `None` when
 /// it names none.
 pub fn shipped(index: usize) -> Option<u32> {
@@ -122,7 +165,7 @@ pub(crate) fn in_force(index: usize, choice: Option<u8>) -> Option<u32> {
 }
 
 impl Settings {
-    /// Sets every row that can be set to what `profile`'s console runs, and a
+    /// Sets every adjustable row to the selected profile's value and a
     /// row its preset does not name to the title's own. Resolution, frame cap
     /// and every other setting of the port stay. Answers the rows the preset
     /// names that could not be set ([`Profile::left_out`]).

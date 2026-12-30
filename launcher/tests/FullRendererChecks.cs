@@ -183,10 +183,38 @@ namespace Vint.Launcher.Tests
             Check(FullRenderer.Unsupported(alternate, hw).Length == FullRenderer.Unsupported(s, hw).Length + 3,
                 "explain native language, scaling and palette choices");
             Check(wanted["render_scale"] == "67" && wanted["perf_overlay"] == "full", "quality and HUD mapping");
+            var hdrMonitor = new Hardware { Gpu = "AMD", Height = 1440, Hdr = true };
+            foreach (string mapper in Option.ByKey["HdrMapper"].Values)
+            {
+                var selected = new Values(s) { ["Hdr"] = "Auto", ["HdrMapper"] = mapper, ["HdrPeak"] = "1000",
+                    ["HdrUi"] = "120", ["HdrGame"] = "240", ["FrameGen"] = "FSR 2x" };
+                var hdr = FullRenderer.NativeOptions(selected, hdrMonitor);
+                Check(hdr["hdr"] == "on" && hdr["hdr_peak"] == "1000" && hdr["hdr_game_white"] == "240" &&
+                    hdr["hdr_ui_white"] == "120" && hdr["hdr_tonemap"] == GameLink.ToGame("HdrMapper", mapper) &&
+                    hdr["frame_generation"] == "fsr-2x", "HDR and 2x keep every VINT mapper and independent whites");
+                Check(FullRenderer.NativeOptions(selected, hw)["hdr"] == "off", "automatic SDR fallback");
+                selected["Hdr"] = "Off";
+                Check(FullRenderer.NativeOptions(selected, hdrMonitor)["hdr"] == "off", "explicit SDR on HDR monitor");
+            }
+            Check(wanted["fsr_sharpness"] == "40", "PS5 Pro uses VINT default sharpening");
             var old = "defaults = 2\nconsole_profile = ps5-pro\ntitle.hair = low\nfps_cap = 45\nrender_scale = 59\nspecial = future\n";
             string merged = FullRenderer.MergeSettings(old, new JavaScriptSerializer().Serialize(options), wanted);
             Check(merged.Contains("render_scale = 67") && merged.Contains("title.hair = low") && merged.Contains("fps_cap = 45")
                 && merged.Contains("special = future") && !merged.Contains("vint_profile"), "retain F10 settings");
+            var prior = new Values(wanted) { ["title.reflections"] = "low" };
+            prior.Remove("profile_revision");
+            var pinned = new Values(wanted) { ["title.reflections"] = "low" };
+            string before = "console_profile = ps5-pro\ntitle.reflections = low\ntitle.particles = medium\ntitle.hair = low\n";
+            string Encode(Values v) => new JavaScriptSerializer().Serialize(v);
+            string migrated = FullRenderer.MergeSettings(before, Encode(prior), pinned);
+            Check(!migrated.Contains("profile_revision") && migrated.Contains("vint_profile = ps5-pro") &&
+                migrated.IndexOf("title.reflections = low") < migrated.IndexOf("vint_inherit = ps5-pro") &&
+                migrated.IndexOf("vint_inherit = ps5-pro") < migrated.IndexOf("title.hair = low"), "migrate old defaults after pinned choices");
+            string again = FullRenderer.MergeSettings(migrated, Encode(pinned), pinned);
+            Check(again == migrated, "stable repeated merge before F10 saves");
+            string removed = FullRenderer.MergeSettings(before, Encode(pinned), wanted);
+            Check(!removed.Contains("title.reflections") && removed.Contains("title.hair = low") && removed.Contains("vint_profile"),
+                "removing one override preserves unrelated F10 choices");
             s["FullRenderer"] = "Off";
             s["UpscaleQuality"] = Preferences.Defaults()["UpscaleQuality"];
             s["Overlay"] = "Off";

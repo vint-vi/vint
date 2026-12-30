@@ -58,11 +58,16 @@ fn pad_and_hud_changes_follow_the_loaded_settings_file() {
     assert_eq!(pro[0x4b4], 1); // lighting override
     assert_eq!(pro[0x4bc], 2); // mirrors high
     assert_eq!(pro[0x4f8], 3); // BVH ultra
+    assert_eq!(pro[0x588], 2); // shared high RT sun shadows
+    assert_eq!(pro[0x58c], 2); // shared high RT local shadows
+    assert_eq!(f32::from_le_bytes(pro[0x570..0x574].try_into().unwrap()), 16.0);
+    assert_eq!(f32::from_le_bytes(pro[0x574..0x578].try_into().unwrap()), 1.5);
     let stock = block(false);
     assert_eq!(vint_gpu::hdr::paper_white(), 180.);
     assert_eq!(stock[0x4b4], 1);
     assert_eq!(stock[0x4bc], 0);
     assert_eq!(stock[0x4f8], 0);
+    assert_eq!(&stock[0x588..0x590], &[0; 8]);
     assert_eq!(fs::read_to_string(&first).unwrap(), ini);
     assert_eq!(vint_gpu::upscale::asked_upscaler_now(), None);
 

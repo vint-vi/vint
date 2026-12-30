@@ -23,7 +23,7 @@ use crate::knobs::{self, KNOBS};
 use crate::profiles::Profile;
 use crate::model::{
     FRAME_LOG_KEYS, Field, FirstPersonFov, FpsCap, InternalResolution, MAX_CONVERSION_THREADS, OVERLAY_SCALES, PerfOverlay, PresentMode, RENDER_SCALES, Settings, TextureDetail,
-    Upscaler, CopyRoute, Fsr4Model, Language, FramePacing, FsrMasks, RayScope,
+    Upscaler, CopyRoute, Fsr4Model, Language, FramePacing, FsrMasks, RayScope, HdrMapper,
 };
 
 /// The file's name in the data folder.
@@ -119,6 +119,8 @@ pub fn parse_all(text: &str) -> Result<(Settings, Vec<Unknown>), FileError> {
     let mut unknown = Vec::new();
     let mut seen: Vec<&str> = Vec::new();
     let mut marked = false;
+    let mut launcher_profile = None;
+    let mut inherit_ps5_pro = false;
     for (index, raw) in text.lines().enumerate() {
         let line = index + 1;
         let body = strip_comment(raw).trim();
@@ -185,6 +187,13 @@ pub fn parse_all(text: &str) -> Result<(Settings, Vec<Unknown>), FileError> {
                     "off" => false,
                     _ => return Err(bad()),
                 }
+            }
+            "hdr_tonemap" => settings.hdr_mapper = choice(&HdrMapper::ALL, HdrMapper::key, value).ok_or_else(bad)?,
+            "hdr_peak" if value == "auto" => settings.hdr_peak = None,
+            "hdr_peak" => settings.hdr_peak = Some(value.parse().ok().filter(|n| (200..=10000).contains(n)).ok_or_else(bad)?),
+            "hdr_game_white" | "hdr_ui_white" => {
+                let nits = value.parse().ok().filter(|n| (80..=500).contains(n)).ok_or_else(bad)?;
+                if key == "hdr_game_white" { settings.hdr_game_white = nits } else { settings.hdr_ui_white = nits }
             }
             "hdr" => {
                 settings.hdr = match value {
@@ -278,6 +287,16 @@ pub fn parse_all(text: &str) -> Result<(Settings, Vec<Unknown>), FileError> {
             "vint_profile" => {
                 let profile = choice(&Profile::ALL, Profile::key, value).ok_or_else(bad)?;
                 drop(settings.set_profile(profile));
+                launcher_profile = Some(profile);
+            }
+            // VINT, 2026-12-30. A one-time migration of the previous F10
+            // expansion. Launcher overrides precede this marker. The
+            // inherited rows that follow contribute only custom choices.
+            "vint_inherit" => {
+                if launcher_profile != Some(Profile::Ps5Pro) || value != Profile::Ps5Pro.key() {
+                    return Err(bad());
+                }
+                inherit_ps5_pro = true;
             }
             "console_profile" if value == NONE => settings.console_profile = None,
             "console_profile" => {
@@ -308,8 +327,11 @@ pub fn parse_all(text: &str) -> Result<(Settings, Vec<Unknown>), FileError> {
                 if !KNOBS[index].state.adjustable() {
                     continue;
                 }
-                settings.title[index] =
+                let selected =
                     if value == TITLE_OWN { None } else { Some(KNOBS[index].kind.parse(value).ok_or_else(bad)?) };
+                if !inherit_ps5_pro || selected != crate::profiles::legacy_ps5_pro_choice(index) {
+                    settings.title[index] = selected;
+                }
             }
         }
     }
@@ -378,6 +400,9 @@ pub fn render(settings: &Settings) -> String {
     out.push_str(&format!("texture_detail = {}\n", settings.texture_detail.key()));
     out.push_str("# HDR: on/off (next launch). On: the game's own HDR10 picture, only while the main screen has HDR on in Windows\n");
     out.push_str(&format!("hdr = {}\n", if settings.hdr { "on" } else { "off" }));
+    out.push_str(&format!("hdr_tonemap = {}\n", settings.hdr_mapper.key()));
+    let peak = settings.hdr_peak.map_or_else(|| String::from("auto"), |n| n.to_string());
+    out.push_str(&format!("hdr_peak = {peak}\nhdr_game_white = {}\nhdr_ui_white = {}\n", settings.hdr_game_white, settings.hdr_ui_white));
     // For a comparison under vkd3d-proton: own/direct; absent is auto.
     if settings.copy_queue != CopyRoute::Auto {
         out.push_str(&format!("copy_queue = {}\n", settings.copy_queue.key()));

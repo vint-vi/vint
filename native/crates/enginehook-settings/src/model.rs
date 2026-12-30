@@ -11,6 +11,7 @@ use enginehook_text::t;
 pub use crate::cap::FpsCap;
 use crate::effects::Effect;
 pub use crate::first_person::FirstPersonFov;
+pub use crate::renderer::{FramePacing, FsrMasks, HdrMapper, RayScope};
 pub use crate::texture_detail::TextureDetail;
 use crate::knobs::{KNOB_COUNT, KNOBS};
 use crate::profiles::Profile;
@@ -556,80 +557,6 @@ pub const MAX_CONVERSION_THREADS: u16 = 256;
 /// takes for nothing else (F7 to F11 are its own). The sixth is the default.
 pub const FRAME_LOG_KEYS: [u8; 7] = [1, 2, 3, 4, 5, 6, 12];
 
-/// Presentation scheduler selected by the launcher at startup. A legacy
-/// EngineHook settings file keeps its original deadline policy.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(u8)]
-pub enum FramePacing {
-    #[default]
-    EngineHook,
-    Immediate,
-    Smooth,
-    SmoothPlus,
-}
-
-impl FramePacing {
-    pub const ALL: [Self; 4] = [Self::EngineHook, Self::Immediate, Self::Smooth, Self::SmoothPlus];
-
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::EngineHook => "enginehook",
-            Self::Immediate => "immediate",
-            Self::Smooth => "smooth",
-            Self::SmoothPlus => "smooth+",
-        }
-    }
-}
-
-/// Optional synthesized inputs for FSR 4. Preserve any masks the title supplied.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum FsrMasks {
-    #[default]
-    Off,
-    Reactive,
-    Composition,
-    Both,
-}
-
-impl FsrMasks {
-    pub const ALL: [Self; 4] = [Self::Off, Self::Reactive, Self::Composition, Self::Both];
-
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Off => "off",
-            Self::Reactive => "reactive",
-            Self::Composition => "composition",
-            Self::Both => "both",
-        }
-    }
-}
-
-/// The launcher requests a denoiser only on specific lighting passes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(u32)]
-pub enum RayScope {
-    #[default]
-    Auto = 0,
-    Opaque = 1,
-    Water = 2,
-    Glass = 4,
-    All = 7,
-}
-
-impl RayScope {
-    pub const ALL: [Self; 5] = [Self::Auto, Self::Opaque, Self::Water, Self::Glass, Self::All];
-
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::Opaque => "opaque",
-            Self::Water => "water",
-            Self::Glass => "glass",
-            Self::All => "all",
-        }
-    }
-}
-
 /// Every setting.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
@@ -732,6 +659,11 @@ pub struct Settings {
     /// the main screen has HDR on in Windows.
     /// Not in the F10 menu.
     pub hdr: bool,
+    pub hdr_mapper: HdrMapper,
+    /// None uses the active HDR screen's peak.
+    pub hdr_peak: Option<u32>,
+    pub hdr_game_white: u32,
+    pub hdr_ui_white: u32,
 }
 
 /// What a key missing from the file means, and what Del puts back: values that
@@ -781,6 +713,10 @@ impl Default for Settings {
             fixes: crate::fixes::Fixes::default(),
             effects: crate::effects::Effects::default(),
             hdr: false,
+            hdr_mapper: HdrMapper::Game,
+            hdr_peak: None,
+            hdr_game_white: 203,
+            hdr_ui_white: 203,
         }
     }
 }

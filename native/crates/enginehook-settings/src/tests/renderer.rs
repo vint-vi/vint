@@ -41,3 +41,20 @@ fn generated_frames_and_reflections_are_independent_opt_ins() {
         assert!(file::parse(bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn hdr_controls_round_trip_with_foreign_profiles_and_independent_frame_generation() {
+    use crate::model::HdrMapper;
+    for mapper in HdrMapper::ALL {
+        for peak in ["auto", "200", "1000", "10000"] {
+            let text = format!("hdr = on\nhdr_tonemap = {}\nhdr_peak = {peak}\nhdr_game_white = 240\nhdr_ui_white = 120\nframe_generation = fsr-2x", mapper.key());
+            let s = file::parse(&text).unwrap();
+            assert!(s.hdr && s.frame_generation);
+            assert_eq!((s.hdr_mapper, s.hdr_peak, s.hdr_game_white, s.hdr_ui_white), (mapper, peak.parse().ok(), 240, 120));
+            assert_eq!(file::parse(&file::render(&s)).unwrap(), s);
+        }
+    }
+    for bad in ["hdr_peak = 0", "hdr_peak = 10001", "hdr_game_white = 75", "hdr_ui_white = 501", "hdr_tonemap = none"] {
+        assert!(file::parse(bad).is_err(), "{bad}");
+    }
+}

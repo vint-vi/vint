@@ -38,7 +38,7 @@ namespace Vint.Launcher
             void If(bool show, string note) { if (show) changes.Add(note); }
             If(s["FrameGen"] != "Off" && !Generate(s), s["FrameGen"] + " is off. Select FSR 2x or FSR 4 2x.");
             If(Generate(s) && s["Upscaler"] is "Off" or "Game", "Frame generation requires FSR 4 upscaling");
-            If(s["Hdr"] == "On" || s["Hdr"] == "Auto" && hw.Hdr, "SDR replaces HDR");
+            If(s["Hdr"] == "On" && !hw.Hdr, "Enable HDR on the main display in Windows. Otherwise the game uses SDR.");
             If(s["RayRegeneration"] == "On" && !UsesFsr(s), "Ray Regeneration requires FSR 4 upscaling");
             If(s["RayRaw"] == "On" && (s["RayRegeneration"] != "On" || s["RayScope"] is "Glass" or "Water"),
                 "Beer requires Ray Regeneration on opaque surfaces");
@@ -78,13 +78,15 @@ namespace Vint.Launcher
                 size == "2160p" ? "Performance" : size == "1440p" ? "Quality" : "Native";
             var values = new Values {
                 ["defaults"] = "2",
+                ["profile_revision"] = "1", // Launcher snapshot only.
                 ["vint_profile"] = s["Console"] switch { "PS5 Pro" => "ps5-pro", "Series S" => "series-s", _ => "series-x" },
                 ["internal_resolution"] = size,
                 ["fps_cap"] = int.TryParse(s["FrameRate"], out int fps) ? Math.Max(20, Math.Min(fps, 1000)).ToString() :
                     s["FrameRate"] == "Uncapped" ? "uncapped" : "60",
                 ["upscaler"] = UsesFsr(s) ? "fsr" : s["Upscaler"] == "Game" ? "rockstar" : "native",
                 ["frame_generation"] = generate ? "fsr-2x" : "off",
-                ["fsr_sharpness"] = Sharpness(s["D_upscaler_sharpening"]),
+                ["fsr_sharpness"] = s["Console"] == "PS5 Pro" && s["D_upscaler_sharpening"] == "Profile"
+                    ? "40" : Sharpness(s["D_upscaler_sharpening"]),
                 ["ray_regeneration"] = ray ? "on" : "off",
                 ["ray_scope"] = s["RayScope"].ToLowerInvariant(),
                 ["ray_raw"] = beer ? "on" : "off",
@@ -99,7 +101,11 @@ namespace Vint.Launcher
                 ["overlay_opacity"] = s["OverlayOpacity"].TrimEnd('%'),
                 ["effect_depth_of_field"] = On("DepthOfField"), ["effect_vignette"] = On("Vignette"),
                 ["effect_heat_haze"] = "off", ["effect_dark_edges"] = "off",
-                ["fix_weather"] = "off", ["wide_output"] = "off", ["hdr"] = "off"
+                ["fix_weather"] = "off", ["wide_output"] = "off",
+                ["hdr"] = s["Hdr"] == "On" || s["Hdr"] == "Auto" && hw.Hdr ? "on" : "off",
+                ["hdr_tonemap"] = GameLink.ToGame("HdrMapper", s["HdrMapper"], "game"),
+                ["hdr_peak"] = s["HdrPeak"].ToLowerInvariant(),
+                ["hdr_game_white"] = s["HdrGame"], ["hdr_ui_white"] = s["HdrUi"]
             };
             foreach (var pair in Graphics)
                 if (s[pair.Key] != "Profile" && s[pair.Key].Length != 0)
@@ -107,15 +113,23 @@ namespace Vint.Launcher
             return values;
         }
 
-        // Apply a console table only on a profile change. The native F10 editor
-        // expands the table into individual title.* values when saving.
+        // Native F10 saves the resolved title rows. An older expanded PS5 Pro
+        // file inherits the new defaults only where its saved value matched
+        // the old preset. Keep explicit launcher rows ahead of that boundary.
         internal static string MergeSettings(string current, string previous, Values wanted)
         {
             var last = new JavaScriptSerializer().Deserialize<Dictionary<string,string>>(
                 string.IsNullOrWhiteSpace(previous) ? "{}" : previous);
             bool Changed(string key) => !last.TryGetValue(key, out var old) || !wanted.TryGetValue(key, out var next) || old != next;
-            bool profile = current.Length == 0 || Changed("vint_profile") ||
-                last.Keys.Any(k => k.StartsWith("title.") && !wanted.ContainsKey(k));
+            var saved = Values.Parse(current);
+            bool known = last.TryGetValue("vint_profile", out string prior);
+            bool reset = current.Length == 0 || (known && prior != wanted["vint_profile"]);
+            bool migrate = !reset && prior == "ps5-pro" && saved["console_profile"] == prior &&
+                !last.ContainsKey("profile_revision");
+            bool inherit = !reset && wanted["vint_profile"] == "ps5-pro" &&
+                (migrate || saved["vint_inherit"] == "ps5-pro");
+            bool removed = last.Keys.Any(k => k.StartsWith("title.") && !wanted.ContainsKey(k));
+            bool apply = reset || inherit || removed || saved.ContainsKey("vint_profile") || !saved.ContainsKey("console_profile");
             var keep = new StringBuilder();
             var edits = new Values(wanted);
             using var reader = new StringReader(current);
@@ -124,22 +138,33 @@ namespace Vint.Launcher
             {
                 int eq = line.IndexOf('=');
                 string key = eq < 0 ? "" : line.Substring(0, eq).Trim();
-                if (key == "defaults") continue;
-                if (profile && (key == "console_profile" || key.StartsWith("title."))) continue;
+                if (key is "defaults" or "vint_profile" or "vint_inherit" or "profile_revision") continue;
+                if (apply && key == "console_profile") continue;
+                if (key.StartsWith("title."))
+                {
+                    if (reset || last.ContainsKey(key) && !wanted.ContainsKey(key)) continue;
+                }
                 if (wanted.ContainsKey(key))
                 {
                     // Generation requires the selected FSR path even after a live F10 upscaler change.
                     if (Changed(key) || key is "fix_weather" or "hdr" or "wide_output" or "frame_pacing" or "frame_generation" ||
                         (key == "upscaler" && wanted[key] == "fsr" && (wanted["frame_generation"] == "fsr-2x" ||
                             wanted["ray_regeneration"] == "on" || wanted["fsr_masks"] != "off"))) continue;
-                    edits.Remove(key);
+                    // Preserve unchanged F10 values in the same slot. Expanding
+                    // them after vint_inherit could drop an explicitly pinned
+                    // value that happened to equal the old profile default.
+                    edits[key] = line.Substring(eq + 1).Trim();
+                    continue;
                 }
                 keep.AppendLine(line);
             }
-            if (!profile) edits.Remove("vint_profile");
+            edits.Remove("profile_revision");
+            edits.Remove("vint_profile");
             var text = new StringBuilder("defaults = 2\r\n");
+            if (apply) text.AppendLine("vint_profile = " + wanted["vint_profile"]);
             foreach (var item in edits)
                 if (item.Key != "defaults") text.AppendLine(item.Key + " = " + item.Value);
+            if (inherit) text.AppendLine("vint_inherit = ps5-pro");
             return text.Append(keep).ToString();
         }
 

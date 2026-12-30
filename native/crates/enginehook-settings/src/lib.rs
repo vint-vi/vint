@@ -11,6 +11,7 @@
 //! and the title client's message handler hands keys to [`hub::key`].
 
 pub mod cap;
+mod renderer;
 pub mod effects;
 pub mod file;
 pub mod first_person;

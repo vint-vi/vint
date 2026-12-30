@@ -9,18 +9,19 @@
 //! under the car coarse until the car slows.
 //!
 //! `VINT_STREAM_SPEED`:
-//! - unset or `0`: the title's function, untouched;
+//! - `0`: the title's function, untouched;
 //! - `count`: the title's rule, counted;
-//! - `1`: large surfaces keep the band their distance asks for while the
+//! - unset or `1`: large surfaces keep the band their distance asks for while the
 //!   camera looks along the travel; the rest is the title's rule;
 //! - `2`: as `1`, and so do requests that come without a size;
 //! - `3`: everything keeps its band while the camera looks along the travel.
 //!
 //! The title's distance bands, view caps, memory budget and job limits all
-//! still apply to what is asked.
+//! still apply to what is asked. The counts are logged when the variable
+//! is set.
 
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,10 +35,10 @@ enum Mode {
 fn mode_of(value: Option<&str>) -> Option<Mode> {
     match value.map(str::trim) {
         Some("count") => Some(Mode::Count),
-        Some("1") => Some(Mode::Large),
         Some("2") => Some(Mode::LargeAndUnsized),
         Some("3") => Some(Mode::Ahead),
-        _ => None,
+        Some("0") => None,
+        _ => Some(Mode::Large),
     }
 }
 
@@ -94,6 +95,8 @@ static MOTION: AtomicUsize = AtomicUsize::new(0);
 /// (unsized, small, large) and with the camera turned; those the title's
 /// rule lowers; those kept from it.
 static COUNTS: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+/// Whether the counts are logged: the variable is set.
+static SAYS: AtomicBool = AtomicBool::new(false);
 /// When the counts were last said, in ms from the first request.
 static SAID: AtomicU64 = AtomicU64::new(0);
 const SAY_EVERY_MS: u64 = 5000;
@@ -134,7 +137,9 @@ extern "system" fn motion_band(new: u8, current: u8, record: *const u8) -> u32 {
             motion.add(0x30).cast::<f32>().read_volatile(),
         )
     };
-    say(speed);
+    if SAYS.load(Relaxed) {
+        say(speed);
+    }
     // As the title compares: an unordered speed is below.
     if !driving || !(speed >= threshold) {
         return u32::from(new);
@@ -163,8 +168,8 @@ extern "system" fn motion_band(new: u8, current: u8, record: *const u8) -> u32 {
     u32::from(result)
 }
 
-/// Replaces the title's rule in the image at `base` when
-/// `VINT_STREAM_SPEED` asks for it. Call before the title runs.
+/// Replaces the title's rule in the image at `base` unless
+/// `VINT_STREAM_SPEED` is `0`. Call before the title runs.
 pub fn install(blake3_hex: &str, base: usize) {
     let value = std::env::var("VINT_STREAM_SPEED").ok();
     let Some(mode) = mode_of(value.as_deref()) else {
@@ -174,6 +179,7 @@ pub fn install(blake3_hex: &str, base: usize) {
         tracing::warn!("stream speed: no hook for this build; the title's rule stays");
         return;
     };
+    SAYS.store(value.is_some(), Relaxed);
     MODE.store(mode as usize + 1, Relaxed);
     MOTION.store(base + m.motion, Relaxed);
     let f = m.demote;
@@ -194,10 +200,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_known_values_place_the_hook() {
-        for off in [None, Some(""), Some("0"), Some("on"), Some("4")] {
-            assert_eq!(mode_of(off), None);
+    fn large_things_ahead_are_kept_unless_told_otherwise() {
+        for default in [None, Some(""), Some("on"), Some("4")] {
+            assert_eq!(mode_of(default), Some(Mode::Large));
         }
+        assert_eq!(mode_of(Some("0")), None);
+        assert_eq!(mode_of(Some(" 0 ")), None);
         assert_eq!(mode_of(Some("count")), Some(Mode::Count));
         assert_eq!(mode_of(Some("1")), Some(Mode::Large));
         assert_eq!(mode_of(Some(" 2 ")), Some(Mode::LargeAndUnsized));

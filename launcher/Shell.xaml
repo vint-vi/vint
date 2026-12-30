@@ -120,6 +120,7 @@
           <ContentControl Name="PadContent" Focusable="False" Margin="0,0,0,10"/>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
             <Button Name="Cancel" Content="Cancel" Margin="0,0,12,0"/>
+            <Button Name="Skip" Visibility="Collapsed" Margin="0,0,12,0"/>
             <Button Name="Accept" Style="{StaticResource Primary}" MinHeight="38" Padding="16,8" FontSize="14"/>
           </StackPanel>
         </StackPanel>

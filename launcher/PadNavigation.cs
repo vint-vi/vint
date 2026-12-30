@@ -77,7 +77,8 @@ namespace Vint.Launcher
             if (answer != null)
             {
                 ButtonBase[] choices = Guide.Visibility == Visibility.Visible ?
-                    new ButtonBase[] { HideGuide, Cancel, Accept } : new ButtonBase[] { Cancel, Accept };
+                    new ButtonBase[] { HideGuide, Cancel, Accept } : Skip.Visibility == Visibility.Visible ?
+                    new ButtonBase[] { Cancel, Skip, Accept } : new ButtonBase[] { Cancel, Accept };
                 var current = Keyboard.FocusedElement as ButtonBase;
                 int index = Array.IndexOf(choices,current);
                 if (index < 0) index = Math.Max(0,Array.IndexOf(choices,dialogFocus));
@@ -90,6 +91,7 @@ namespace Vint.Launcher
                 else if (action.HasFlag(Pad.Select))
                 {
                     if (choices[index] == HideGuide) HideGuide.IsChecked = HideGuide.IsChecked != true;
+                    else if (choices[index] == Skip) EndSkipped();
                     else EndDialog(choices[index] == Accept);
                 }
                 return;

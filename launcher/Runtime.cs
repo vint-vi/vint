@@ -11,6 +11,10 @@ namespace Vint.Launcher
 {
     internal enum ActionKind { Play, Precompile, Benchmark }
 
+    // Empty has no list of the game's pipelines, so Compile has nothing to
+    // work from yet. Listed has the list and none of the compiled files.
+    internal enum CacheState { Empty, Listed, Compiled }
+
     internal sealed class Runtime
     {
         internal readonly Store Store;
@@ -39,6 +43,17 @@ namespace Vint.Launcher
             game = new GameSettings(Data, Title);
             if (sync && game.Sync(copy, Plan.Game, edited))
                 Plan = new LaunchPlan(store, copy, hw, Plan.FirstDred);
+        }
+
+        internal CacheState CacheState => StateOf(Cache);
+
+        internal static CacheState StateOf(string cache)
+        {
+            var list = new FileInfo(Path.Combine(cache, @"pipelines\created-pipelines.bin"));
+            if (!list.Exists || list.Length == 0) return CacheState.Empty;
+            var compiled = new DirectoryInfo(Path.Combine(cache, @"pipelines\blobs"));
+            return compiled.Exists && compiled.EnumerateFiles("*", SearchOption.AllDirectories).Any()
+                ? CacheState.Compiled : CacheState.Listed;
         }
 
         internal static void CheckReady(Store store)

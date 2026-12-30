@@ -73,6 +73,7 @@ namespace Vint.Launcher
             };
             Accept.Click += (_, _) => EndDialog(true);
             Cancel.Click += (_, _) => EndDialog(false);
+            Skip.Click += (_, _) => EndSkipped();
             Search.TextChanged += (_, _) => SearchChanged();
             ClearSearch.Click += (_, _) => EndSearch();
             Search.GotKeyboardFocus += (_, _) => Shortcut.Visibility = Visibility.Collapsed;
@@ -461,7 +462,9 @@ namespace Vint.Launcher
             });
         }
 
-        Task<bool> Ask(string title, string detail, string accept, bool guide = false)
+        // A skip label adds a third button. It accepts with skipped set.
+        bool skipped;
+        Task<bool> Ask(string title, string detail, string accept, bool guide = false, string skip = null)
         {
             if (answer != null) return Task.FromResult(false);
             answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -469,13 +472,23 @@ namespace Vint.Launcher
             Question.Text = title;
             Description.Text = detail;
             Accept.Content = accept;
+            skipped = false;
+            Skip.Content = skip;
+            Skip.Visibility = Shown(skip != null);
             Guide.Visibility = Shown(guide);
             Shade.Visibility = Visibility.Visible;
             AnimatePanel(Dialog);
             Rail.IsEnabled = Main.IsEnabled = false;
-            dialogFocus = guide ? Accept : Cancel;
+            dialogFocus = guide || skip != null ? Accept : Cancel;
             dialogFocus.Focus();
             return answer.Task;
+        }
+
+        void EndSkipped()
+        {
+            if (answer == null || dialogClosing) return;
+            skipped = true;
+            EndDialog(true);
         }
 
         bool dialogClosing;

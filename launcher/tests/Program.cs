@@ -155,6 +155,26 @@ namespace Vint.Launcher.Tests
             shell.PadAction(Pad.Select);
             Assert(await gate && await shell.Flush() && store.Load()["MenuGuide"] == "Off" &&
                 await shell.ConfirmPlay(), "Acknowledged skip persists.");
+            Assert(await shell.OfferCompile(CacheState.Compiled) == ActionKind.Play, "A compiled cache plays without a question.");
+            var offer = shell.OfferCompile(CacheState.Listed);
+            Assert(!offer.IsCompleted && shell.Skip.Visibility == Visibility.Visible && await shell.OfferCompile(CacheState.Listed) == null,
+                "A clear cache recommends compiling once.");
+            await Shot(shell, "compile-first", 1110,768,1);
+            shell.PadAction(Pad.Select);
+            Assert(await offer == ActionKind.Precompile, "Compile is the default choice.");
+            offer = shell.OfferCompile(CacheState.Listed);
+            shell.PadAction(Pad.Left);
+            shell.PadAction(Pad.Select);
+            Assert(await offer == ActionKind.Play, "Compiling can be skipped.");
+            offer = shell.OfferCompile(CacheState.Listed);
+            shell.PadAction(Pad.Cancel);
+            Assert(await offer == null, "Circle neither compiles nor plays.");
+            offer = shell.OfferCompile(CacheState.Empty);
+            Assert(shell.Skip.Visibility != Visibility.Visible, "The first start has nothing to compile yet.");
+            await Shot(shell, "first-start", 1110,768,1);
+            shell.PadAction(Pad.Right);
+            shell.PadAction(Pad.Select);
+            Assert(await offer == ActionKind.Play, "The first start can go on.");
             shell.PadAction(Pad.Next);
             Assert(shell.Current == Section.Display, "R1 advances pages.");
             shell.PadAction(Pad.Search);

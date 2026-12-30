@@ -171,6 +171,16 @@ namespace Vint.Launcher.Tests
             Assert(env["VINT_COMPUTE_ALL"] == "" && runtime.EnvironmentForRun(false, true)["VINT_COMPUTE_ALL"] == "1"
                 && new Runtime(store, kept, hw, false).EnvironmentForRun(false, true)["VINT_COMPUTE_ALL"] == "0",
                 "Only Compile prepares every listed compute pipeline, and Extra can turn that off.");
+            var pipelines = Path.Combine(scratch, @"cache-state\pipelines");
+            var stateRoot = Path.GetDirectoryName(pipelines);
+            Assert(Runtime.StateOf(stateRoot) == CacheState.Empty, "No cache folder.");
+            Directory.CreateDirectory(Path.Combine(pipelines, @"blobs\00"));
+            File.WriteAllText(Path.Combine(pipelines, "created-pipelines.bin"), "");
+            Assert(Runtime.StateOf(stateRoot) == CacheState.Empty, "An empty list has nothing to compile.");
+            File.WriteAllText(Path.Combine(pipelines, "created-pipelines.bin"), "list");
+            Assert(Runtime.StateOf(stateRoot) == CacheState.Listed, "Empty blob folders are a clear cache.");
+            File.WriteAllText(Path.Combine(pipelines, @"blobs\00\one"), "blob");
+            Assert(Runtime.StateOf(stateRoot) == CacheState.Compiled, "Any compiled file counts.");
             var tuned = new LaunchPlan(store, defaults, hw).Env;
             var output = new Values(defaults) { ["Extra"] = "VINT_SWAPCHAIN_OUTPUT=0;VINT_REFRESH_STATS=1;VINT_FSR_SWAPCHAIN=0" };
             var displayTrial = new LaunchPlan(store, output, hw).Env;

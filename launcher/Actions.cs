@@ -92,13 +92,51 @@ namespace Vint.Launcher
             return true;
         }
 
-        async void Run(ActionKind kind)
+        // Play goes on, Compile prepares the shaders and then plays, null stops.
+        internal async Task<ActionKind?> OfferCompile(CacheState state)
+        {
+            if (state == CacheState.Compiled) return ActionKind.Play;
+            if (answer != null) return null;
+            if (state == CacheState.Empty)
+                return await Ask("First start",
+                    "The shader cache is empty. VINT learns the game's shaders at this first start and prepares them as it loads. "
+                    + "For the best experience, let the shader count finish before you load a save. "
+                    + "Afterwards, Tools → Precompile shaders can prepare everything else.", "Play game")
+                    ? ActionKind.Play : (ActionKind?)null;
+            var choice = Ask("Compile shaders first?",
+                "The shader cache is clear. We recommend compiling everything before the game starts for the best experience. "
+                + "Playing without it can cause long freezes. Compiling can take a while, and the game starts when it finishes.",
+                "Compile and play", skip: "Play without compiling");
+            if (!await choice) return null;
+            return skipped ? ActionKind.Play : ActionKind.Precompile;
+        }
+
+        // Problems with the folder or settings are reported by the launch itself.
+        async Task<CacheState> ReadCacheState()
+        {
+            var copy = new Values(Settings);
+            try { return await Task.Run(() => new Runtime(Files, copy, Machine, false).CacheState); }
+            catch (Exception) { return CacheState.Compiled; }
+        }
+
+        async void Run(ActionKind kind, bool playAfter = false)
         {
             if (Busy || Running) { Notify("Wait for the current session to finish."); return; }
             if (Game == null) { Notify("Choose the game folder first.", true); return; }
             bool benchmark = kind == ActionKind.Benchmark;
             if (benchmark && !await Ask("Run an isolated benchmark?",
                 @"Run one 1440p lap at 60 FPS using a fresh copy of bench\save. The watcher closes the game after the lap or after 25 minutes. Your saves and settings stay separate.", "Run benchmark")) return;
+            if (kind == ActionKind.Play)
+            {
+                SetBusy(true);
+                CacheState state;
+                try { state = await ReadCacheState(); }
+                finally { SetBusy(false); }
+                var next = await OfferCompile(state);
+                if (next == null) return;
+                kind = next.Value;
+                playAfter = kind == ActionKind.Precompile;
+            }
             if (kind != ActionKind.Precompile && !await ConfirmPlay()) return;
             CancelRunnerCheck();
             SetBusy(true);
@@ -130,7 +168,8 @@ namespace Vint.Launcher
                 SetBusy(false);
                 Draw(true);
                 Status.Text = compile ? "Compiling shaders…" : "Game running";
-                if (compile) Notify("Compiling shaders. You can continue using the launcher.");
+                if (compile) Notify(playAfter ? "Compiling shaders. The game starts when this finishes."
+                    : "Compiling shaders. You can continue using the launcher.");
                 var previousState = WindowState;
                 if (!compile) WindowState = WindowState.Minimized;
                 int exit = await completion;
@@ -143,6 +182,8 @@ namespace Vint.Launcher
                     _ = Dispatcher.BeginInvoke(new Action(Play));
                 }
                 else if (benchmark) Notify("Benchmark stopped. Check Logs for the result or any errors.");
+                else if (compile && playAfter && exit == 0)
+                    _ = Dispatcher.BeginInvoke(new Action(Play));
                 else if (exit == 0)
                 {
                     Notify(compile ? "Shader compilation complete." : "Game closed.");

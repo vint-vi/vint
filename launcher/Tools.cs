@@ -191,11 +191,6 @@ namespace Vint.Launcher
             if (File.Exists(PersonalBuild.Backup(Files)))
                 Row("Previous runner", "Swap the current and previous local builds.", ButtonFor("Restore", RestoreRunner));
             RunnerControls();
-            Heading("VISE");
-            Line();
-            Row("ASI plugins", @"Place trusted .asi files in bin\plugins. Enable VISE in System.", ButtonFor("Open folder", () => Open("plugins"), icon:"Open", trail:true));
-            Row("Luau scripts", @"Edit No Filter or add scripts in bin\scripts.", ButtonFor("Open folder", () => Open("scripts"), icon:"Open", trail:true));
-            Row("File overrides", @"Place VISE file overrides in bin\mods, including the stream folder.", ButtonFor("Open folder", () => Open("mods"), icon:"Open", trail:true));
             Heading("Advanced switches");
             if (Machine.Vram == 16)
                 Row("Render memory sharing", "On by default. Disable if water edges or grass show a tint at night.",

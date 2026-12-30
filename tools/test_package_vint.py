@@ -21,20 +21,22 @@ def write(path, data):
 
 
 class Release(unittest.TestCase):
-    def test_vise_is_the_unmodified_offline_bundle_and_no_filter_is_separate(self):
+    def test_vise_files_match_the_official_checksums_and_no_filter_is_separate(self):
         release = pack.ROOT / 'release'
-        with ZipFile(release / 'addons/VISE-0.5.0.zip') as archive:
-            prefix = 'VISE-Runner-Bundle-0.5.0-windows-x64/'
+        with ZipFile(release / 'addons/VISE-1.2.2.zip') as archive:
+            prefix = 'VISE-Runner-Bundle-1.2.2-windows-x64/'
             rows = archive.read(prefix + 'SHA256SUMS.txt').decode('utf-8-sig').splitlines()
             files = {row[66:]: row[:64] for row in rows}
-            self.assertEqual(len(files), 133)
-            self.assertEqual({prefix + p for p in files} | {prefix + 'SHA256SUMS.txt'}, set(archive.namelist()))
+            names = {name.removeprefix(prefix) for name in archive.namelist() if not name.endswith('/')}
+            self.assertEqual(set(files) | {'SHA256SUMS.txt'}, names)
             for name, digest in files.items():
                 self.assertEqual(hashlib.sha256(archive.read(prefix + name)).hexdigest(), digest, name)
-            self.assertIn('plugins/.disabled/hello.asi', files)
-            self.assertNotIn('plugins/hello.asi', files)
-            self.assertIn('ViceHook.dll', files)
-            self.assertNotIn('scripts/nofilter.luau', files)
+            self.assertIn('ViceHook.dll', names)
+            self.assertIn(b'MIT License', archive.read(prefix + 'licenses/Kerosene.txt'))
+            with ZipFile(io.BytesIO(archive.read(prefix + 'optional/kerosene.zip'))) as kerosene:
+                self.assertEqual([n for n in kerosene.namelist() if n.lower().endswith(('.asi', '.dll', '.exe', '.bat'))],
+                                 ['mods/Kerosene.asi'])
+            self.assertNotIn('scripts/nofilter.luau', names)
         self.assertEqual(pack.VENDORED['vise-scripts/nofilter.luau'],
                          '47f89606b9300943b028f3b5bf1adf1f21942a0dc77ea65db5d40464314df885')
         self.assertIn('GNU GENERAL PUBLIC LICENSE', (release / 'bin/licenses/NoFilter-GPL-3.0.txt').read_text('utf-8'))
@@ -115,7 +117,7 @@ class Release(unittest.TestCase):
                              (self.src / 'assets/fonts/vint-figures/OFL.txt').read_bytes())
             self.assertEqual(z.read('bin/licenses/Kumbh-Sans-OFL.txt'), (self.src / OFL).read_bytes())
             self.assertIn('bin/licenses/VINT-OSD.txt', names)
-            self.assertIn('addons/VISE-0.5.0.zip', names)
+            self.assertIn('addons/VISE-1.2.2.zip', names)
             self.assertIn('vise-scripts/nofilter.luau', names)
             self.assertIn('bin/licenses/NoFilter-GPL-3.0.txt', names)
             self.assertFalse(any(n.startswith(('bin/plugins/', 'bin/scripts/', 'vise/')) for n in names))
@@ -178,11 +180,6 @@ class Release(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.build()
         self.assertEqual(list(self.out.glob('*.zip')), [])
-
-    def test_oversized_package_is_never_written(self):
-        with patch.object(pack, 'MAX_UPLOAD', 1000), self.assertRaisesRegex(ValueError, 'release server takes'):
-            self.build()
-        self.assertEqual(list(self.out.glob('*')), [])
 
     def test_missing_compiled_replacement_is_fatal(self):
         (self.src / 'target/shader-replace/vignette/0000000000000002.pixel.dxil').unlink()

@@ -298,7 +298,7 @@ namespace Vint.Launcher
                 pair.Value.Tag = pair.Key == Current ? "Active" : null;
             UpdatePlay();
             ContentStack.Visibility = Visibility.Collapsed;
-            if (Current >= Section.Display && Current <= Section.Experiments)
+            if (Current >= Section.Display && Current <= Section.Experiments && Current != Section.Mods)
             {
                 // Keep visited setting pages connected but collapsed. Reusing a
                 // warm WPF template tree avoids layout and font work on every

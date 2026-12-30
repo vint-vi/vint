@@ -19,8 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # The fourth AMD DLL ships in the release tree with the matching notices.
 DENOISER = 'fsr/amd_fidelityfx_denoiser_dx12.dll'
 VENDORED = {
-    # Upstream runner bundle stays sealed. User plugins never enter this manifest.
-    'addons/VISE-0.5.0.zip': '48b2d7d421a384ff0b4aad9e3b41f70176417d8dec862c07f164d64db8441a6e',
+    # The official runner bundle, unmodified. It carries Kerosene and its licence. User plugins never enter this manifest.
+    'addons/VISE-1.2.2.zip': '06f92c6684e45f3eb51930889db33a2e8033fbecb0dd18bd5c2ab4086c249cdd',
     'vise-scripts/nofilter.luau': '47f89606b9300943b028f3b5bf1adf1f21942a0dc77ea65db5d40464314df885',
     # XeSS 3x and 4x frame generation on AMD cards. See optiscaler/version.txt.
     'optiscaler/OptiScaler.dll': '30cff75ae4a2c0631592b740af31f3e1a86ec4a5ec1d32cd70094bb1b3335748',
@@ -45,7 +45,7 @@ RUNTIME = {
 }
 # Only VINT_D3D12_DEBUG loads the debug layer. Developers get it from fetch_runtime.py.
 NOT_PACKAGED = {'D3D12/d3d12SDKLayers.dll'}
-# The release server's proxy refuses larger uploads.
+# The release server's proxy refuses larger uploads. release.py checks this before it publishes.
 MAX_UPLOAD = 100_000_000
 TRAINING = 'tools/pgo-source.zip'
 LAUNCHER = (
@@ -212,9 +212,6 @@ def write_release(files, training, output, version):
     sources = io.BytesIO()
     with ZipFile(sources, 'w') as archive:
         archive.writestr(ZipInfo(TRAINING, date.timetuple()[:6]), training)
-    for path, payload in ((dest, data), (extra, sources.getvalue())):
-        if len(payload) > MAX_UPLOAD:
-            raise ValueError(f'{path.name} has {len(payload):,} bytes. The release server takes {MAX_UPLOAD:,}')
     output.mkdir(parents=True, exist_ok=True)
     for path, payload in ((dest, data), (extra, sources.getvalue())):
         with path.open('xb') as stream:

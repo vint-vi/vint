@@ -593,7 +593,7 @@ namespace Vint.Launcher
                 if (CurrentTiming != null) CurrentTiming.Text = new LaunchPlan(Files, Settings, Machine).Timing();
             }
             if (Current == Section.Overview) UpdateSummary();
-            if (Current == option.Page)
+            if (Current == option.Page && Current != Section.Mods)
             {
                 if (Current == Section.Experiments)
                 {

@@ -199,6 +199,12 @@ namespace Vint.Launcher
             Add("MenuGuide", "Show menu shortcuts before play", "Wait for confirmation before launching the game.");
             Add("Intro", "Intro videos", "Choose whether to show the opening videos.", "Skip|Play");
 
+            // The Mods page draws these two itself. They are listed here for Search.
+            page = Section.Mods;
+            group = "Mods";
+            Add("ModMenu", "VISE loader", "Load ASI plugins, Luau scripts, the VISE menu and No Filter offline on Play.");
+            Add("Mods", "Mods folder loader", "VINT's own loader for .dll and .asi files in the mods folder.");
+
             page = Section.System;
             group = "Hardware";
             Add("StreamBudget", "Streaming memory", "Auto adapts to available graphics memory on smaller GPUs.",
@@ -208,10 +214,8 @@ namespace Vint.Launcher
             Add("Compile", "Pipeline compilation", "Both modes learn pipelines for startup. Smooth can defer some draws. Complete waits for missing pipelines and can hitch.", "Complete|Smooth");
             Add("CompileThreads", "Compilation threads", "Control how many workers build shaders at startup.", "Auto|Max|Fewer|Few");
             Add("WaveWidth", "Shader wave width", "Auto lets VINT select the host wave size.", "Auto|32|64");
-            group = "Content and add-ons";
-            Add("Mods", "Mods folder", "Load mods from the local mods directory.");
+            group = "Content";
             Add("Ultimate", "Ultimate edition", "Use the configured edition settings.");
-            Add("ModMenu", "VISE menu", "F4 or Insert opens VISE. Loads ASI plugins, Luau scripts and No Filter offline on Play.");
             group = "Diagnostics";
             Add("CrashData", "GPU crash details", "Collect D3D12 device removal data locally.");
             Add("DebugMode", "Debug logging", "Collect extra timing and stack data. This can slow down play.");

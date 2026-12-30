@@ -74,8 +74,9 @@ namespace Vint.Launcher.Tests
 
             shell.Navigate(Section.Mods);
             await Shot(shell, "mods-empty", 1110, 768, 1);
-            Assert(Tree(shell.ContentStack).OfType<ToggleButton>().Select(x => AutomationProperties.GetAutomationId(x)).SequenceEqual(new[] { "ModMenu", "Mods" })
-                && Find<Button>(shell, "KeroseneAdd") != null, "Menus that are not installed have no switch.");
+            Assert(Tree(shell.ContentStack).OfType<ToggleButton>().Select(x => AutomationProperties.GetAutomationId(x)).SequenceEqual(new[] { "ModMenu", "Kerosene", "Mods" })
+                && Find<ToggleButton>(shell, "Kerosene").IsChecked == false
+                && Find<Button>(shell, "KeroseneAdd") != null, "Kerosene starts off, and an absent VISE menu has no switch.");
 
             foreach (string name in new[] { "vise-luau.asi", "vise-menu.asi", "vise-vfs.asi", "B Handling.asi" })
                 File.WriteAllBytes(Path.Combine(plugins, name), InertPlugin(1));
@@ -129,6 +130,13 @@ namespace Vint.Launcher.Tests
                 && File.ReadAllBytes(saved)[2047] == 1, "An update keeps the switch and saves the old version.");
             await shell.AddMods(new[] { Script("Freecam.luau", "-- camera") });
             Assert(mods.List(false).Any(m => m.File == "Freecam.luau" && m.Enabled), "Scripts need no native warning.");
+
+            // tools/test-vise.ps1 installs the real bundled copy.
+            shell.Navigate(Section.Mods);
+            Assert(!Flip("Kerosene"), "Kerosene is on only once it is installed.");
+            for (int i = 0; shell.Busy && i < 100; i++) await Task.Delay(20);
+            Assert(!shell.Busy && mods.State(Mods.Kerosene) == null && !Directory.Exists(Path.Combine(plugins, "Kerosene")), "A missing bundle installs nothing.");
+            shell.HideNotice();
 
             Fails<InvalidDataException>(() => mods.AddKerosene(KeroseneZip("escape.zip", 1, "mods/Kerosene/../../../evil.txt")), "ZIP path escape");
             Assert(mods.State(Mods.Kerosene) == null && !Directory.Exists(Path.Combine(plugins, "Kerosene")), "A bad ZIP writes nothing.");

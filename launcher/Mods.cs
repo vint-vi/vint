@@ -25,7 +25,7 @@ namespace Vint.Launcher
         internal const string Kerosene = "Kerosene.asi", ViseMenu = "vise-menu.asi";
         const string Disabled = ".disabled";
         const long MaxFile = 128L << 20, MaxArchive = 256L << 20;
-        static readonly string[] BuiltIn = { "vise-luau.asi", ViseMenu, "vise-vfs.asi" };
+        static readonly string[] BuiltIn = { "vise-luau.asi", ViseMenu, "vise-mnk.asi", "vise-textures.asi", "vise-vfs.asi" };
         // A Kerosene ZIP can bring its own loader. VINT already has one.
         static readonly string[] Code = { ".asi", ".dll", ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".lnk", ".com", ".scr", ".msi" };
 
@@ -149,9 +149,15 @@ namespace Vint.Launcher
 
         internal void AddKerosene(string archive)
         {
+            using var file = File.OpenRead(archive);
+            AddKerosene(file);
+        }
+
+        internal void AddKerosene(Stream archive)
+        {
             Guard(Kerosene);
             var files = new List<(string Path, byte[] Data)>();
-            using (var zip = ZipFile.OpenRead(archive))
+            using (var zip = new ZipArchive(archive, ZipArchiveMode.Read))
             {
                 var plugins = zip.Entries.Where(e => Same(e.Name, Kerosene)).ToArray();
                 if (plugins.Length != 1) throw new InvalidDataException("This ZIP has no Kerosene.asi. Choose a Kerosene release ZIP.");

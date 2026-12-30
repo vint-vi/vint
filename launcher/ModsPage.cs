@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -12,7 +11,6 @@ namespace Vint.Launcher
 {
     internal partial class Shell
     {
-        const string KeroseneReleases = "https://github.com/ACDevkit/Kerosene/releases";
         Mods ModFiles => new Mods(Files.Root);
         string modStamp;
 
@@ -89,26 +87,24 @@ namespace Vint.Launcher
             help = OptionSwitch("ModMenu", "VISE loader", LoaderHelp(), () => help.Text = LoaderHelp());
 
             bool? menu = mods.State(Mods.ViseMenu);
-            if (menu == null) Row("VISE menu", "F4 or Insert opens it in game. You can turn it off here once VISE has loaded for the first time.", LabelText("On with VISE", 14, "Muted"));
-            else Row("VISE menu", "F4 or Insert opens it in game. Your plugins and scripts still load with it off.",
+            if (menu == null) Row("VISE menu", "Insert opens it in game. You can turn it off here once VISE has loaded for the first time.", LabelText("On with VISE", 14, "Muted"));
+            else Row("VISE menu", "Insert opens it in game. Your plugins and scripts still load with it off.",
                 ModSwitch("ViseMenu", "VISE menu", menu == true, on => SwitchMod(Mods.ViseMenu, on)));
 
             var kerosene = mods.State(Mods.Kerosene);
             var controls = new StackPanel { Orientation = Orientation.Horizontal };
-            var add = ButtonFor(kerosene == null ? "Add ZIP" : "Update", AddKerosene);
+            var add = ButtonFor("Add ZIP", AddKerosene, "TextButton");
             AutomationProperties.SetAutomationId(add, "KeroseneAdd");
-            add.Margin = new Thickness(10,0,0,0);
-            if (kerosene == null)
-            {
-                controls.Children.Add(ButtonFor("Get Kerosene", () => OpenLink(KeroseneReleases), "TextButton", "Open", true));
-                controls.Children.Add(add);
-                Row("Kerosene menu", "Not included with VINT. Download its release ZIP, then add it here.", controls);
-                return;
-            }
+            add.ToolTip = "Install another Kerosene version from its release ZIP.";
             add.Margin = new Thickness(0,0,14,0);
             controls.Children.Add(add);
-            controls.Children.Add(ModSwitch("Kerosene", "Kerosene menu", kerosene == true, on => SwitchMod(Mods.Kerosene, on)));
-            Row("Kerosene menu", "F4 opens it in game. The VISE menu uses F4 too, so turn that off if both open.", controls);
+            controls.Children.Add(ModSwitch("Kerosene", "Kerosene menu", kerosene == true, on =>
+            {
+                if (ModFiles.State(Mods.Kerosene) != null) return SwitchMod(Mods.Kerosene, on);
+                AddBundledKerosene();
+                return false; // The page is drawn again once it is installed.
+            }));
+            Row("Kerosene menu", "F7 opens it in game. It needs the VISE loader. Close one menu before you open the other.", controls);
         }
 
         void ModList(Mods mods, bool native)
@@ -201,17 +197,26 @@ namespace Vint.Launcher
         {
             if (!await TrustNative(Path.GetFileName(path))) return;
             var mods = ModFiles;
-            SetBusy(true);
-            try { await System.Threading.Tasks.Task.Run(() => mods.AddKerosene(path)); }
-            finally { SetBusy(false); }
-            Draw(true);
-            Notify("Added Kerosene." + (Settings["ModMenu"] == "On" ? "" : " Turn on the VISE loader to use it."));
+            await InstallKerosene(() => System.Threading.Tasks.Task.Run(() => mods.AddKerosene(path)));
         }
 
-        void OpenLink(string url)
+        async void AddBundledKerosene()
         {
-            try { using var opened = Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true }); }
+            if (Busy) return;
+            var mods = ModFiles;
+            string root = Files.Root;
+            try { await InstallKerosene(() => System.Threading.Tasks.Task.Run(() => mods.AddKerosene(new MemoryStream(Vise.Kerosene(root), false)))); }
             catch (Exception e) { Notify(e.Message, true); }
+        }
+
+        async System.Threading.Tasks.Task InstallKerosene(Func<System.Threading.Tasks.Task> install)
+        {
+            SetBusy(true);
+            Status.Text = "Adding Kerosene";
+            try { await install(); }
+            finally { SetBusy(false); Status.Text = "Settings loaded"; }
+            Draw(true);
+            Notify("Added Kerosene." + (Settings["ModMenu"] == "On" ? "" : " Turn on the VISE loader to use it."));
         }
     }
 }

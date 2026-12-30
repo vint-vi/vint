@@ -326,7 +326,7 @@ namespace Vint.Launcher.Tests
             var failover = new Values(s) { ["ModMenu"]="On" };
             Assert(new Runtime(store, failover, hw, false).SetupIssue().Contains("VISE"), "Existing menu setting preserved.");
             Directory.CreateDirectory(Path.Combine(store.Root, "addons"));
-            var bundle = Path.Combine(store.Root, @"addons\VISE-0.5.0.zip");
+            var bundle = Path.Combine(store.Root, @"addons\VISE-1.2.2.zip");
             File.WriteAllText(bundle, "bad zip");
             Assert(new Runtime(store, failover, hw, false).SetupIssue() == null, "Bundled VISE uses desktop setup.");
             Fails<InvalidDataException>(() => Vise.Configure(store.Root, true), "invalid VISE digest");

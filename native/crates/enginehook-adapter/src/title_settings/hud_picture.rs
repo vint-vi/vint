@@ -1,4 +1,5 @@
-//! The frame counter and the notices drawn: the shapes of
+// VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
+//! The notices drawn: the shapes of
 //! `enginehook_settings::hud` in the F10 menu's colours and letters. Runs on
 //! the backend's counter worker ([`enginehook_d3d12::overlay::hud`]), a few
 //! times a second while something shows; a picture that would be the same as
@@ -10,7 +11,7 @@ use enginehook_d3d12::overlay::hud::{Drawn, Look};
 use enginehook_d3d12::overlay::panel::canvas::{Canvas, Ink};
 use enginehook_d3d12::overlay::panel::draw as panel;
 use enginehook_settings::hub;
-use enginehook_settings::hud::{self, Hud, Kept, Laid, Notice, Rates, Size};
+use enginehook_settings::hud::{self, Hud, Kept, Laid, Notice, Size};
 use enginehook_settings::menu_view::Shape;
 use enginehook_settings::model::PerfOverlay;
 
@@ -35,13 +36,14 @@ thread_local! {
 
 /// The detailed panel's size in pixels on this output: its own rule
 /// ([`panel::scale`]) for what the player's size asks.
-pub(super) fn panel_size(output: (u32, u32), windows: f32, size: Size) -> (u32, u32) {
-    let (wide, high) = panel::extent(panel::scale(output, hud::panel_scale(output, windows, size)));
+pub(super) fn panel_size(output: (u32, u32), windows: f32, size: Size, compact: bool) -> (u32, u32) {
+    let scale = panel::scale(output, hud::panel_scale(output, windows, size));
+    let (wide, high) = if compact { panel::compact_extent(scale) } else { panel::extent(scale) };
     (wide as u32, high as u32)
 }
 
-/// One look of the worker: the counter and the notices as they are now.
-pub(super) fn draw(canvas: &mut Canvas, ink: &mut Ink, look: &Look<'_>) -> Drawn {
+/// The notices for this frame and the space occupied by the performance panel.
+pub(super) fn draw(canvas: &mut Canvas, ink: &mut Ink, look: &Look) -> Drawn {
     STATE.with_borrow_mut(|state| {
         let (level, corner, size, _) = hub::counter();
         let mut notices = std::mem::take(&mut state.notices);
@@ -49,9 +51,8 @@ pub(super) fn draw(canvas: &mut Canvas, ink: &mut Ink, look: &Look<'_>) -> Drawn
         let hud = Hud {
             corner,
             size,
-            counter: level.counter().map(|level| (level, Rates { ms: look.frames.mean, low: look.frames.low_1 })),
             notices: &notices,
-            panel: (level == PerfOverlay::Full).then(|| panel_size(look.output, look.windows, size)),
+            panel: level.backed().then(|| panel_size(look.output, look.windows, size, level == PerfOverlay::Compact)),
         };
         let drawn = picture(state, canvas, ink, &hud, (look.output, look.windows), look.again);
         state.notices = notices;

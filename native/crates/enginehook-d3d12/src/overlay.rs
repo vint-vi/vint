@@ -1,4 +1,5 @@
-//! The port's own overlay (the frame counter and its notices, the F9
+// VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
+//! The port's own overlay (status notices, the F9
 //! performance panel, the F10 settings menu) drawn over the presented image:
 //! finished pictures, each one quad that reads its pixels from a buffer.
 //!
@@ -7,7 +8,7 @@
 //! indirect call, one atomic load and one store per present and records
 //! nothing. Every picture is drawn apart from the present, on a worker of
 //! lower priority ([`hud`], [`panel`], [`menu`]); a present draws the last
-//! finished ones in the same pass: the panel, the counter and notices, then
+//! finished ones in the same pass: the panel, the notices, then
 //! the menu over them.
 //!
 //! Resources (made the first time something shows, on the present thread,
@@ -219,7 +220,7 @@ impl Renderer {
         // The silence of a loading frame counts as something to show.
         let stalled_ms = STALLED_MS.get();
         let hud = if stalled_ms != 0 || (source.hud.shown)() {
-            hud::present(&source.hud, (&self.device, self.format), image, extent, frame_ms, stalled_ms)
+            hud::present(&source.hud, (&self.device, self.format), image, extent, stalled_ms)
         } else {
             None
         };

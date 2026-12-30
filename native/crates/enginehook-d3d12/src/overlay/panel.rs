@@ -1,4 +1,5 @@
-//! The detailed performance panel (F9, "Full").
+// VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
+//! The backed VINT performance panels (F9, compact and expanded).
 //!
 //! Hidden, it costs nothing of its own: the present's one load of the
 //! overlay's visible flag answers for it. Shown, a present writes the
@@ -45,6 +46,8 @@ const SYSTEM_EVERY: u32 = 4;
 pub struct Source {
     /// Whether the panel shows (one atomic load).
     pub shown: fn() -> bool,
+    /// Mode, corner, size and opacity, read without the menu lock.
+    pub stamp: fn() -> u32,
     /// The settings' figures for an output of this size on a monitor at this
     /// Windows scaling (1.0 = 100 %); called on the worker once a second.
     pub about: fn((u32, u32), f32) -> About,
@@ -86,7 +89,7 @@ pub(super) fn present(
     {
         worker.unpark();
     }
-    FRONT.take(image)
+    FRONT.take(image).filter(|&slot| FRONT.tag(slot) == (source.stamp)())
 }
 
 /// Draws the picture [`present`] answered into the bound render target.
@@ -108,6 +111,7 @@ struct Worker {
     figures: Figures,
     scale: f32,
     pictures: u32,
+    stamp: u32,
 }
 
 impl Worker {
@@ -129,6 +133,7 @@ impl Worker {
             system,
             scale: 0.0,
             pictures: 0,
+            stamp: 0,
         })
     }
 
@@ -160,10 +165,15 @@ impl Worker {
     fn picture(&mut self) -> crate::error::Result<()> {
         let f = &mut self.figures;
         self.minute.take(&TIMES);
-        if self.pictures % SYSTEM_EVERY == 0 {
+        let stamp = (self.source.stamp)();
+        let refresh = self.pictures % SYSTEM_EVERY == 0;
+        if refresh || stamp != self.stamp {
+            self.stamp = stamp;
             let windows = lane::window_dpi().map_or(1.0, |dpi| dpi as f32 / 96.0);
             let output = OUTPUT.load(Ordering::Relaxed);
             f.about = (self.source.about)((output as u32, (output >> 32) as u32), windows);
+        }
+        if refresh {
             f.load = self.system.load();
             f.memory = self.system.memory();
             f.holds = holds(f.about.vsync);
@@ -191,7 +201,7 @@ impl Worker {
         };
         let (margin, (right, bottom)) = (f.about.margin, f.about.far);
         let at = (along(output.0, self.canvas.width, right, margin), along(output.1, self.canvas.height, bottom, margin));
-        self.shelf.show(&self.canvas, at, 0).map(|_| ())
+        self.shelf.show(&self.canvas, at, stamp).map(|_| ())
     }
 }
 

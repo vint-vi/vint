@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
 //! Every text of the menu fits its place, and the menu drawn over a made-up
 //! scene at the usual output sizes, written as PNG files to be looked at.
 
@@ -222,4 +223,25 @@ fn the_pictures_are_drawn() {
         }
     }
     println!("pictures: {}", folder.display());
+}
+
+#[test]
+fn vint_focus_inverts_ink_without_changing_the_row_or_tab_hit_areas() {
+    use enginehook_settings::menu_view::Tone;
+    let mut settings = Settings::default();
+    let menu = opened(&mut settings, Tab::Display);
+    let scene = scene(&menu, &settings, None, None);
+    let focused = scene.shapes.iter().find_map(|shape| match shape {
+        Shape::Fill { area, tone: Tone::Focus, .. } => Some(*area),
+        _ => None,
+    }).unwrap();
+    assert_eq!(scene.at((focused.x + 5.0, focused.y + 4.0)), Some(Hit::Row(menu.row)));
+    let active = scene.shapes.iter().find_map(|shape| match shape {
+        Shape::Fill { area, tone: Tone::ActiveTab, .. } => Some(*area),
+        _ => None,
+    }).unwrap();
+    assert_eq!(scene.at((active.x + active.w / 2.0, active.y + active.h / 2.0)), Some(Hit::Tab(Tab::Display)));
+    assert_eq!(super::paint(Tone::Text, true), super::GROUND);
+    assert_eq!(super::paint(Tone::Focus, false), super::TEXT);
+    assert_ne!(super::paint(Tone::Warn, true), super::paint(Tone::Text, true));
 }

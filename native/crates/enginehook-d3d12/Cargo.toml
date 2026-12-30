@@ -46,6 +46,8 @@ shader-capture = ["windows/Win32_Graphics_Direct3D_Dxc", "windows/Win32_System_C
 # book's `Backend` for the host resources and reads the plan types from the
 # contract. It depends on no crate of the inherited layer.
 [dependencies]
+# VINT, 2026-12-30. The panel worker owns typography for F9, F10 and notices.
+vint-osd.workspace = true
 enginehook-contract.workspace = true
 enginehook-core.workspace = true
 enginehook-telemetry.workspace = true

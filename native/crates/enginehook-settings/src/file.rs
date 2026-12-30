@@ -213,6 +213,7 @@ pub fn parse_all(text: &str) -> Result<(Settings, Vec<Unknown>), FileError> {
             }
             // The removed FSR 1 sharpness: an older file's value is ignored.
             "sharpness" => {}
+            "perf_overlay" if value == "fps" => settings.perf_overlay = PerfOverlay::Compact,
             "perf_overlay" => {
                 settings.perf_overlay = choice(&PerfOverlay::ALL, PerfOverlay::key, value).ok_or_else(bad)?
             }
@@ -238,12 +239,21 @@ pub fn parse_all(text: &str) -> Result<(Settings, Vec<Unknown>), FileError> {
             "counter_size" => {
                 settings.counter_size = choice(&crate::hud::Size::ALL, crate::hud::Size::key, value).ok_or_else(bad)?
             }
+            "overlay_opacity" => {
+                settings.overlay_opacity = value.parse::<u8>().ok().filter(|p| *p <= 100).ok_or_else(bad)?;
+            }
             "overlay_scale" => {
                 let scale: u8 = value.parse().map_err(|_| bad())?;
                 if !OVERLAY_SCALES.contains(&scale) {
                     return Err(bad());
                 }
                 settings.overlay_scale = scale;
+            }
+            // VINT, 2026-12-30. Apply the launcher preset here, before per-row overrides.
+            // Saving writes the resolved rows and the original profile name as usual.
+            "vint_profile" => {
+                let profile = choice(&Profile::ALL, Profile::key, value).ok_or_else(bad)?;
+                drop(settings.set_profile(profile));
             }
             "console_profile" if value == NONE => settings.console_profile = None,
             "console_profile" => {
@@ -306,11 +316,12 @@ pub fn render(settings: &Settings) -> String {
     out.push_str(&format!("upscaler = {}\n", picture(Field::Upscaler, settings.upscaler.key().to_owned())));
     out.push_str(&format!("render_scale = {}\n", picture(Field::RenderScale, settings.render_scale.to_string())));
     out.push_str(&format!("fsr4_model = {}\n", picture(Field::Fsr4Model, settings.fsr4_model.key().to_owned())));
-    out.push_str("# The frame counter (F9): off/fps/compact/full, its corner: top_left/top_right/bottom_left/bottom_right,\n");
+    out.push_str("# The frame counter (F9): off/compact/full, its corner: top_left/top_right/bottom_left/bottom_right,\n");
     out.push_str("# and its size: small/medium/large (it follows the screen's height)\n");
     out.push_str(&format!("perf_overlay = {}\n", settings.perf_overlay.key()));
     out.push_str(&format!("overlay_corner = {}\n", settings.overlay_corner.key()));
     out.push_str(&format!("counter_size = {}\n", settings.counter_size.key()));
+    out.push_str(&format!("overlay_opacity = {}\n", settings.overlay_opacity));
     out.push_str("# The size of the F10 menu's text: 1/2/3\n");
     out.push_str(&format!("overlay_scale = {}\n", settings.overlay_scale));
     out.push_str("# Title language: auto (Windows) or en/fr/de/it/es/es-mx/pt/pt-br/pl/ru/ja/ko/zh-cn/zh-tw\n");

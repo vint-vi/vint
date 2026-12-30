@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
 //! What the panel asks the system, once a second and only on its worker:
 //! processor times, the GPU's load, and memory.
 
@@ -177,6 +178,7 @@ impl System {
             shared: video.shared.usage,
             ram: system.working_set,
             ram_free: system.ram_free,
+            ram_total: system.ram,
             commit: system.private,
             commit_left: system.commit_left,
         }

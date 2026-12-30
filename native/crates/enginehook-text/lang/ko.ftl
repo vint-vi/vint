@@ -183,12 +183,13 @@ f10-first-person-fov = 1인칭 시야각
 f10-first-person-fov-about = 걸을 때 좌우로 얼마나 보이는지. 조준경은 바뀌지 않습니다
 f10-fov-game = 게임 자체
 f10-fov-degrees = { $degrees }도
+# VINT, 2026-12-30. Three F9 states with shared panel rows.
 f10-perf-overlay = 성능 오버레이 (F9)
-f10-perf-overlay-about = 간략: 프레임 속도와 시간. 전체: 부하와 메모리도 표시. F9
+f10-perf-overlay-about = F9를 누르면 간략한 패널이 표시되고, 아래에 세부 정보가 추가된 뒤 패널이 숨겨집니다.
 f10-perf-compact = 간략
-f10-perf-full = 전체
+f10-perf-full = 확장
 f10-text-size = 글자 크기
-f10-text-size-about = 성능 오버레이와 F10 메뉴의 크기
+f10-text-size-about = F10 메뉴의 글자 크기
 f10-size-small = 작게
 f10-size-medium = 보통
 f10-size-large = 크게

@@ -1,9 +1,7 @@
+// VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
 //! The panel's picture on the CPU: premultiplied RGBA pixels, rounded
-//! shapes with soft edges, and text in the system's interface font (`Segoe
-//! UI`), whose glyphs GDI gives as grey coverage, one call per glyph and
-//! size, kept from then on. Nothing of a font file is shipped. A character
-//! that font does not have (Chinese, Japanese, Korean) is taken from the
-//! first of the fonts named with [`Ink::prefer`] that has it.
+//! shapes with soft edges, and the embedded VINT fonts. The language-specific
+//! GDI fallback remains available for missing characters via [`Ink::prefer`].
 
 use std::collections::HashMap;
 
@@ -111,6 +109,18 @@ impl Canvas {
         }
     }
 
+    /// Draw the shared VINT radial meter through the same premultiplied blend
+    /// as glyphs. The caller prints the unclamped value independently.
+    pub fn gauge(&mut self, at: (usize, usize), diameter: u32, fraction: f32, active: Paint, track: Paint) {
+        vint_osd::gauge(diameter, fraction, |x, y, lit, cover| {
+            let (x, y) = (at.0 + x as usize, at.1 + y as usize);
+            if x < self.width && y >= self.clip.0 && y < self.clip.1 {
+                let colour = if lit { active } else { track };
+                Self::blend(&mut self.pixels[y * self.width + x], colour, f32::from(cover) / 255.0);
+            }
+        });
+    }
+
     /// A curve over `area`: `heights` holds one share of the area's height
     /// per pixel column. The line is `thick` pixels, the ground under it
     /// fades to nothing at the bottom.
@@ -150,6 +160,23 @@ impl Canvas {
         let base = y.round() as i32;
         for c in text.chars() {
             let glyph = ink.glyph(face, c);
+            if let Some(g) = &glyph.vint {
+                let left = (place / SHARP as f32).round() as i32 + g.origin[0];
+                for (row, line) in g.mask.chunks_exact(g.width.max(1)).enumerate() {
+                    let py = base + g.origin[1] + row as i32;
+                    if py < self.clip.0 as i32 || py >= self.clip.1 as i32 {
+                        continue;
+                    }
+                    for (column, &cover) in line.iter().enumerate() {
+                        let px = left + column as i32;
+                        if cover != 0 && px >= 0 && (px as usize) < self.width {
+                            Self::blend(&mut self.pixels[py as usize * self.width + px as usize], paint, f32::from(cover) / 255.0);
+                        }
+                    }
+                }
+                place += glyph.advance;
+                continue;
+            }
             // The pen stands on quarters of a pixel, so letters keep the
             // font's own distances at any size.
             let first = place.round() as i32 + glyph.left;
@@ -184,6 +211,7 @@ impl Canvas {
 pub struct Face {
     pub px: u16,
     pub strong: bool,
+    pub display: bool,
 }
 
 /// Glyph columns to a pixel.
@@ -196,6 +224,7 @@ const EXACT: i32 = 2048;
 /// columns.
 #[derive(Default)]
 struct Glyph {
+    vint: Option<vint_osd::Raster>,
     left: i32,
     top: i32,
     width: usize,
@@ -313,6 +342,11 @@ impl Ink {
 
     fn glyph(&mut self, face: Face, c: char) -> &Glyph {
         if !self.glyphs.contains_key(&(face, c)) {
+            if let Some(g) = vint_osd::rasterize(c, face.px, face.strong, face.display) {
+                let glyph = Glyph { advance: g.advance * SHARP as f32, vint: Some(g), ..Glyph::default() };
+                self.glyphs.insert((face, c), glyph);
+                return &self.glyphs[&(face, c)];
+            }
             let home = self.home(c);
             let exact = self.exact_font(face.strong, home);
             let Ink { dc, fonts, glyphs, others, .. } = self;

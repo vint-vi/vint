@@ -183,12 +183,13 @@ f10-first-person-fov = Pole widzenia z pierwszej osoby
 f10-first-person-fov-about = Jak szeroko widzisz na boki pieszo; lunety się nie zmieniają
 f10-fov-game = Z gry
 f10-fov-degrees = { $degrees } stopni
+# VINT, 2026-12-30. Three F9 states with shared panel rows.
 f10-perf-overlay = Nakładka wydajności (F9)
-f10-perf-overlay-about = Kompaktowa: klatki na sekundę i czas. Pełna: także obciążenie i pamięć. F9
+f10-perf-overlay-about = F9 pokazuje panel kompaktowy, dodaje szczegóły poniżej, a potem ukrywa panel.
 f10-perf-compact = Kompaktowa
-f10-perf-full = Pełna
+f10-perf-full = Rozszerzona
 f10-text-size = Rozmiar tekstu
-f10-text-size-about = Rozmiar nakładki wydajności i menu F10
+f10-text-size-about = Rozmiar tekstu w menu F10
 f10-size-small = Mały
 f10-size-medium = Średni
 f10-size-large = Duży

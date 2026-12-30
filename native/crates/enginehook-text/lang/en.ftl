@@ -247,12 +247,12 @@ f10-first-person-fov = First person field of view
 f10-first-person-fov-about = How far to the sides you see on foot; scopes are unchanged
 f10-fov-game = The game's own
 f10-fov-degrees = { $degrees } degrees
+# VINT, 2026-12-30. Three F9 states with shared panel rows.
 f10-perf-overlay = Performance overlay (F9)
-f10-perf-overlay-about = Compact adds frame time and 1% low; Full, load and memory
+f10-perf-overlay-about = F9 cycles through compact, expanded and off.
 # room: 24
-f10-perf-fps = FPS only
 f10-perf-compact = Compact
-f10-perf-full = Full
+f10-perf-full = Expanded
 f10-text-size = Text size
 f10-text-size-about = Size of the text in the F10 menu
 f10-size-small = Small
@@ -260,7 +260,7 @@ f10-size-medium = Medium
 f10-size-large = Large
 # Where the frame counter stands on the screen.
 f10-counter-corner = Counter position
-f10-counter-corner-about = The screen corner for the counter and its notices
+f10-counter-corner-about = Choose the screen corner for the performance panel.
 # room: 24
 f10-corner-top-left = Top left
 # room: 24

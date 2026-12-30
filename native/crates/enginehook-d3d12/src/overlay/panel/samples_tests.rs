@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
 //! Tests only: made-up figures, and the panel drawn from them over a made-up
 //! scene at the usual output sizes, written as PNG files.
 
@@ -39,6 +40,8 @@ fn frames(ms: f32, hitch: f32, slices: usize) -> Frames {
 pub fn normal(slices: usize) -> Figures {
     Figures {
         about: About {
+            compact: false,
+            opacity: 0.8,
             render: (1707, 960),
             output: (2560, 1440),
             upscaler: "FSR 4 Quality".into(),
@@ -63,6 +66,7 @@ pub fn normal(slices: usize) -> Figures {
             shared: gb(2.2),
             ram: gb(9.3),
             ram_free: gb(12.8),
+            ram_total: gb(32.0),
             commit: gb(21.6),
             commit_left: gb(18.9),
         },
@@ -85,6 +89,12 @@ pub fn short_of_memory(slices: usize) -> Figures {
     f.memory.ram_free = gb(3.1);
     f.memory.commit_left = gb(7.4);
     f.pad = Some(Battery { percent: 100, charge: Charge::Charging });
+    f
+}
+
+fn compact(slices: usize) -> Figures {
+    let mut f = normal(slices);
+    f.about.compact = true;
     f
 }
 
@@ -131,7 +141,7 @@ fn screen(figures: fn(usize) -> Figures, output: (u32, u32), windows: f32) -> Ve
 
 /// Writes every state at every size into `folder`.
 pub fn write_all(folder: &Path) {
-    let states: [(&str, fn(usize) -> Figures); 3] = [("normal", normal), ("memory", short_of_memory), ("slow", slow)];
+    let states: [(&str, fn(usize) -> Figures); 4] = [("normal", normal), ("compact", compact), ("memory", short_of_memory), ("slow", slow)];
     let outputs = [("1080p", (1920, 1080), 1.0), ("1080p-150", (1920, 1080), 1.5), ("1440p", (2560, 1440), 1.0), ("4k-150", (3840, 2160), 1.5)];
     for (state, figures) in states {
         for (name, output, windows) in outputs {

@@ -1,15 +1,7 @@
-//! The frame counter and the notices: one small finished picture.
-//!
-//! As for the detailed panel ([`panel`](super::panel)): a present notes the
-//! frame's time in a ring (two plain stores) and draws the last finished
-//! picture as one quad; a worker thread of lower priority reads the figures
-//! and has the source draw the next picture, [`EVERY`] or as soon as the
-//! player changed the counter. The present thread makes nothing, formats
-//! nothing and waits for no lock. With neither a counter nor a notice the
-//! worker sleeps and the present does not come here.
-//!
-//! A part the host refuses (a drawing context, a buffer) is one named
-//! warning and no counter; the title's present is never refused for it.
+// VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
+//! Status and loading notices. A lower-priority worker redraws the overlay
+//! on demand. The present thread only supplies the output size and stall
+//! duration. The F9 panel alone samples game frame intervals.
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -19,21 +11,16 @@ use windows::Win32::Graphics::Direct3D12::ID3D12Device;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
 
 use super::panel::canvas::{Canvas, Ink};
-use super::panel::figures::Frames;
 use super::panel::show::{Front, Shelf};
-use super::panel::times::{Minute, Ring};
 use crate::present::lane;
 
 /// How often the picture is looked at again.
 const EVERY: Duration = Duration::from_millis(250);
-/// Looks between two readings of the slowest frames and of the monitor's
-/// scaling.
+/// Looks between readings of the monitor's scaling.
 const SLOW_EVERY: u32 = 4;
 
 /// What the worker gives the source for one picture.
-pub struct Look<'a> {
-    /// The frames' figures; no graph.
-    pub frames: &'a Frames,
+pub struct Look {
     pub output: (u32, u32),
     /// The monitor's Windows scaling (1.0 = 100 %).
     pub windows: f32,
@@ -55,21 +42,20 @@ pub enum Drawn {
     New((u32, u32)),
 }
 
-/// What draws the counter and the notices.
+/// What draws the notices.
 #[derive(Clone, Copy)]
 pub struct Source {
-    /// Whether a counter or a notice shows (a few atomic loads), apart from a
+    /// Whether a notice shows (a few atomic loads), apart from a
     /// loading frame's, which the overlay knows itself; asked by a present
     /// only while the overlay is visible.
     pub shown: fn() -> bool,
     /// Changes when the player changed the counter (one atomic load).
     pub stamp: fn() -> u32,
     /// Draws the picture. Called on the worker only.
-    pub draw: fn(&mut Canvas, &mut Ink, &Look<'_>) -> Drawn,
+    pub draw: fn(&mut Canvas, &mut Ink, &Look) -> Drawn,
 }
 
 static FRONT: Front = Front::new();
-static TIMES: Ring = Ring::new();
 /// The output's width and height, as the last present drew it.
 static OUTPUT: AtomicU64 = AtomicU64::new(0);
 /// The loading frame's silence, as the last present had it.
@@ -81,19 +67,14 @@ static ASLEEP: AtomicBool = AtomicBool::new(false);
 /// The worker, started the first time something shows (`None`: refused).
 static WORKER: OnceLock<Option<std::thread::Thread>> = OnceLock::new();
 
-/// One present while a counter or a notice shows: notes the frame's time and
-/// answers the picture for back buffer `image`, if one is ready.
+/// Returns the notice for this back buffer, if one is ready.
 pub(super) fn present(
     source: &Source,
     (device, format): (&ID3D12Device, DXGI_FORMAT),
     image: u32,
     output: (u32, u32),
-    frame_ms: Option<f32>,
     stalled_ms: u32,
 ) -> Option<usize> {
-    if let Some(ms) = frame_ms {
-        TIMES.push(ms);
-    }
     OUTPUT.store(u64::from(output.0) | u64::from(output.1) << 32, Ordering::Relaxed);
     STALLED_MS.store(stalled_ms, Ordering::Relaxed);
     let worker = WORKER.get_or_init(|| {
@@ -101,10 +82,10 @@ pub(super) fn present(
         let spawned = std::thread::Builder::new().name("enginehook-counter".into()).spawn(move || {
             if let Err(why) = work(source, &device, format) {
                 FRONT.hide();
-                tracing::warn!(why, "frame counter and notices not shown for this run");
+                tracing::warn!(why, "notices not shown for this run");
             }
         });
-        spawned.inspect_err(|error| tracing::warn!(%error, "frame counter: thread not started")).ok().map(|t| t.thread().clone())
+        spawned.inspect_err(|error| tracing::warn!(%error, "notice thread not started")).ok().map(|t| t.thread().clone())
     });
     // Asleep, or the player changed the counter since the last look: repeated
     // by every present until the worker looked, so no wake is lost.
@@ -128,9 +109,6 @@ fn work(source: Source, device: &ID3D12Device, format: DXGI_FORMAT) -> Result<()
     let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
     let mut shelf = Shelf::open(&FRONT, device, format).map_err(super::shape_of)?;
     let (mut canvas, mut ink) = (Canvas::default(), Ink::new()?);
-    let mut minute = Minute::default();
-    minute.restart(&TIMES);
-    let mut frames = Frames::default();
     let (mut looks, mut windows, mut again) = (0u32, 1.0f32, false);
     // The silence the last look saw: a loading frame is being shown only
     // while the lane goes on telling a longer one.
@@ -154,23 +132,16 @@ fn work(source: Source, device: &ID3D12Device, format: DXGI_FORMAT) -> Result<()
                 std::thread::park();
             }
             ASLEEP.store(false, Ordering::Relaxed);
-            // Nothing was noted meanwhile.
-            minute.restart(&TIMES);
-            frames = Frames::default();
             (looks, again) = (0, true);
         }
         // Read before the look: a change during it asks for another.
         LOOKED.store((source.stamp)(), Ordering::Relaxed);
-        minute.take(&TIMES);
-        minute.now(&mut frames, 0);
         if looks % SLOW_EVERY == 0 {
-            minute.lows(&mut frames);
             windows = lane::window_dpi().map_or(1.0, |dpi| dpi as f32 / 96.0);
         }
         looks = looks.wrapping_add(1);
         let output = OUTPUT.load(Ordering::Relaxed);
         let look = Look {
-            frames: &frames,
             output: (output as u32, (output >> 32) as u32),
             windows,
             stalled_ms,

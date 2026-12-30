@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
 //! The frames' times: the present thread writes each into a ring (two plain
 //! stores), the panel's worker takes them out four times a second and keeps
 //! the last minute.
@@ -83,6 +84,17 @@ impl Minute {
         }
         out.mean = (count > 0).then(|| sum / count as f32);
         out.graph.clear();
+        out.recent.clear();
+        out.variance = None;
+        if slices == 0 {
+            return;
+        }
+        out.recent.extend(self.times.iter().skip(self.times.len() - count).copied());
+        if count > 1 {
+            let mean = f64::from(sum) / count as f64;
+            let squares = out.recent.iter().map(|&ms| (f64::from(ms) - mean).powi(2));
+            out.variance = Some(squares.sum::<f64>() / count as f64);
+        }
         out.graph.resize(slices, f32::NAN);
         let mut age = 0.0;
         for &ms in self.times.iter().rev() {
@@ -115,17 +127,24 @@ impl Minute {
         out.covered = self.sum / 1000.0;
         self.scratch.clear();
         self.scratch.extend(self.times.iter().copied());
-        // The mean time of the slowest `1 / share` of the frames, as a rate.
+        out.longest = self.scratch.iter().copied().reduce(f32::max);
+        // VINT reports both lows and stutters from the first hundred frames.
+        let len = self.scratch.len();
+        if len < 100 {
+            (out.low_1, out.low_01, out.stutters) = (None, None, None);
+            return;
+        }
+        let median = *self.scratch.select_nth_unstable_by(len / 2, f32::total_cmp).1;
+        let threshold = (2.0 * median).max(median + 4.0);
+        let count = self.scratch.iter().filter(|&&ms| ms > threshold).count();
+        out.stutters = Some((count, count as f32 * 100.0 / len as f32));
+        // Round up to match the slowest fractions in the VINT HUD.
         let mut slowest = |share: usize| {
-            let n = self.scratch.len() / share;
-            if n == 0 {
-                return None;
-            }
+            let n = len.div_ceil(share);
             self.scratch.select_nth_unstable_by(n - 1, |a, b| b.total_cmp(a));
             let mean = self.scratch[..n].iter().sum::<f32>() / n as f32;
             (mean > 0.0).then(|| 1000.0 / mean)
         };
         (out.low_1, out.low_01) = (slowest(100), slowest(1000));
-        out.longest = self.scratch.iter().copied().reduce(f32::max);
     }
 }

@@ -1,10 +1,11 @@
+// VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
 //! The counter and the notices with the real font: every text fits in the six
 //! languages, a picture is drawn again only when it changed, and the pictures
 //! over a light and a dark scene, written as PNG files to be looked at.
 
 use enginehook_d3d12::overlay::hud::Drawn;
 use enginehook_d3d12::overlay::panel::canvas::{Canvas, Ink};
-use enginehook_settings::hud::{Corner, Hud, Level, Notice, Rates, Size};
+use enginehook_settings::hud::{Corner, Hud, Notice, Size};
 use enginehook_settings::menu_view::Shape;
 use enginehook_text::Lang;
 
@@ -25,10 +26,6 @@ fn every_notice() -> Vec<Notice> {
     ]
 }
 
-fn rates() -> Rates {
-    Rates { ms: Some(1000.0 / 142.0), low: Some(118.0) }
-}
-
 #[test]
 fn every_text_fits_in_the_six_languages() {
     let (mut canvas, mut ink) = (Canvas::default(), Ink::new().expect("a drawing context"));
@@ -38,7 +35,7 @@ fn every_text_fits_in_the_six_languages() {
         for (output, windows) in [((1280, 720), 1.0), ((1920, 1080), 1.0), ((1920, 1080), 1.5), ((3840, 2160), 1.0)] {
             for size in Size::ALL {
                 let mut state = State::default();
-                let hud = Hud { corner: Corner::TopRight, size, counter: Some((Level::Details, rates())), notices: &notices, panel: None };
+                let hud = Hud { corner: Corner::TopRight, size, notices: &notices, panel: None };
                 let drawn = enginehook_text::in_language(lang, || picture(&mut state, &mut canvas, &mut ink, &hud, (output, windows), false));
                 assert!(matches!(drawn, Drawn::New(_)));
                 let k = state.scale;
@@ -65,41 +62,27 @@ fn a_picture_is_drawn_again_only_when_it_changed() {
     let (mut canvas, mut ink) = (Canvas::default(), Ink::new().expect("a drawing context"));
     let mut state = State::default();
     let at = ((1920, 1080), 1.0);
-    let hud = |ms: f32| Hud { corner: Corner::TopLeft, size: Size::Medium, counter: Some((Level::Fps, Rates { ms: Some(ms), low: None })), notices: &[], panel: None };
-    assert_eq!(picture(&mut state, &mut canvas, &mut ink, &hud(7.0), at, false), Drawn::New((16, 16)));
-    assert_eq!((canvas.width, canvas.height), (state.laid.unwrap().size.0, 34));
-    // The same whole number of frames a second: nothing to do.
-    assert_eq!(picture(&mut state, &mut canvas, &mut ink, &hud(7.01), at, false), Drawn::Same);
-    assert_eq!(picture(&mut state, &mut canvas, &mut ink, &hud(7.01), at, true), Drawn::New((16, 16)), "it did not reach the screen");
-    assert_eq!(picture(&mut state, &mut canvas, &mut ink, &hud(8.0), at, false), Drawn::New((16, 16)));
-    // Another corner is another place for the same shapes.
-    let right = Hud { corner: Corner::BottomRight, ..hud(8.0) };
-    let Drawn::New((x, y)) = picture(&mut state, &mut canvas, &mut ink, &right, at, false) else { panic!("moved") };
-    assert_eq!((x as usize + canvas.width, y as usize + canvas.height), (1920 - 16, 1080 - 16));
-    // Nothing to show, and then the same again: drawn, since nothing is up.
-    let off = Hud { counter: None, ..hud(8.0) };
+    let notices = [Notice::Ready];
+    let hud = Hud { corner: Corner::TopLeft, size: Size::Medium, notices: &notices, panel: None };
+    let Drawn::New((x, y)) = picture(&mut state, &mut canvas, &mut ink, &hud, at, false) else { panic!("a notice") };
+    assert!((x * 2 + canvas.width as u32).abs_diff(1920) <= 1);
+    assert_eq!((y, canvas.height), (16, 34));
+    assert_eq!(picture(&mut state, &mut canvas, &mut ink, &hud, at, false), Drawn::Same);
+    assert_eq!(picture(&mut state, &mut canvas, &mut ink, &hud, at, true), Drawn::New((x, y)));
+    let off = Hud { notices: &[], ..hud };
     assert_eq!(picture(&mut state, &mut canvas, &mut ink, &off, at, false), Drawn::Nothing);
-    assert!(matches!(picture(&mut state, &mut canvas, &mut ink, &right, at, false), Drawn::New(_)));
+    assert!(matches!(picture(&mut state, &mut canvas, &mut ink, &hud, at, false), Drawn::New(_)));
 }
 
 #[test]
-fn the_plate_is_dark_under_light_letters() {
-    let (mut canvas, mut ink) = (Canvas::default(), Ink::new().expect("a drawing context"));
+fn the_notice_has_a_square_backing_and_a_leading_status_stripe() {
+    let (mut canvas, mut ink) = (Canvas::default(), Ink::new().unwrap());
     let mut state = State::default();
-    let hud = Hud { corner: Corner::TopLeft, size: Size::Large, counter: Some((Level::Details, rates())), notices: &[], panel: None };
+    let hud = Hud { corner: Corner::TopLeft, size: Size::Large, notices: &[Notice::NotSaved], panel: None };
     picture(&mut state, &mut canvas, &mut ink, &hud, ((1920, 1080), 1.0), false);
-    // Premultiplied: over white snow a pixel shows as its colour plus what it
-    // lets through.
-    let on_white = |pixel: u32| {
-        let keep = 255 - (pixel >> 24);
-        let part = |shift: u32| ((pixel >> shift & 0xFF) + keep).min(255) as f32 / 255.0;
-        0.2126 * part(0) + 0.7152 * part(8) + 0.0722 * part(16)
-    };
-    let middle = canvas.pixels[canvas.height / 2 * canvas.width + 3];
-    assert!(on_white(middle) < 0.30, "the plate's ground on white: {}", on_white(middle));
-    let brightest = canvas.pixels.iter().map(|p| on_white(*p)).fold(0.0, f32::max);
-    assert!(brightest > 0.85, "letters: {brightest}");
-    assert_eq!(canvas.pixels[0], 0, "nothing outside the rounded corner");
+    assert_eq!(canvas.pixels[0] >> 24, 255);
+    assert!((202..=205).contains(&(canvas.pixels[canvas.width - 1] >> 24)));
+    assert!(canvas.pixels.iter().any(|&p| p == 0xffffffff));
 }
 
 /// The counter and the notices over a scene of `output`: a bright sky and
@@ -139,17 +122,32 @@ fn the_pictures_are_drawn() {
     let outputs = [("1080p", (1920, 1080), 1.0), ("1080p-150", (1920, 1080), 1.5), ("1440p", (2560, 1440), 1.0), ("4k", (3840, 2160), 1.0), ("3440x1440", (3440, 1440), 1.0)];
     for (name, output, windows) in outputs {
         for (i, corner) in Corner::ALL.into_iter().enumerate() {
-            let (size, level) = (Size::ALL[i % 3], if i % 2 == 0 { Level::Details } else { Level::Fps });
+            let size = Size::ALL[i % 3];
             let light = i < 2;
-            let hud = Hud { corner, size, counter: Some((level, rates())), notices: &notices, panel: None };
+            let hud = Hud { corner, size, notices: &notices, panel: Some(panel_size(output, windows, size, i % 2 == 0)) };
             let picture = enginehook_contract::screen::png(&screen(&hud, output, windows, light), output.0, output.1);
             let file = format!("counter-{name}-{}-{}-{}.png", corner.key(), size.key(), if light { "light" } else { "dark" });
             std::fs::write(folder.join(file), picture).expect("the picture is written");
         }
     }
     // Beside the detailed panel, which is not drawn here: only its room is kept.
-    let hud = Hud { corner: Corner::TopLeft, size: Size::Medium, counter: None, notices: &notices, panel: Some(panel_size((1920, 1080), 1.0, Size::Medium)) };
+    let hud = Hud { corner: Corner::TopLeft, size: Size::Medium, notices: &notices, panel: Some(panel_size((1920, 1080), 1.0, Size::Medium, false)) };
     let picture = enginehook_contract::screen::png(&screen(&hud, (1920, 1080), 1.0, false), 1920, 1080);
     std::fs::write(folder.join("notices-after-the-panel-1080p.png"), picture).expect("the picture is written");
     println!("pictures: {}", folder.display());
+}
+
+#[test]
+fn both_modes_honour_all_three_sizes_even_with_large_desktop_text() {
+    for output in [(1280, 720), (1920, 1080), (3440, 1440), (3840, 2160)] {
+        for windows in [1.0, 1.5, 2.0] {
+            let sizes = Size::ALL.map(|size| panel_size(output, windows, size, false));
+            assert!(sizes[0].0 < sizes[1].0 && sizes[1].0 < sizes[2].0);
+            for (size, expanded) in Size::ALL.into_iter().zip(sizes) {
+                let compact = panel_size(output, windows, size, true);
+                assert_eq!(compact.0, expanded.0);
+                assert!(compact.1 < expanded.1 && expanded.1 < output.1);
+            }
+        }
+    }
 }

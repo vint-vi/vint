@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
 use crate::file::{self, FileError};
 use crate::hub;
 use crate::input::{Key, from_vk, vk};
@@ -437,9 +438,11 @@ fn the_hub_takes_f_keys_and_menu_keys_only() {
     assert!(hub::key(vk::F9, false, false));
     assert!(hub::visible(), "the counter");
     assert!(hub::key(vk::F9, false, true), "a repeat is taken but does not cycle");
-    assert_eq!(hub::settings().perf_overlay, PerfOverlay::Fps);
-    assert_eq!(hub::counter().0, PerfOverlay::Fps, "what the counter's worker reads");
+    assert_eq!(hub::settings().perf_overlay, PerfOverlay::Compact);
+    assert_eq!((hub::counter().0, hub::panel()), (PerfOverlay::Compact, true));
     assert!(hub::key(vk::F10, false, false));
+    assert!(!hub::panel(), "F10 hides the HUD without changing the setting");
+    assert_eq!(hub::counter().0, PerfOverlay::Off);
     assert!(hub::wants_title_levels());
     assert!(hub::hides_polled_key(0x41), "menu open: the title polls nothing");
     hub::show_for_test(Field::Preset);
@@ -456,13 +459,12 @@ fn the_hub_takes_f_keys_and_menu_keys_only() {
     assert!(hub::key(vk::ESCAPE, false, false));
     assert!(!hub::wants_title_levels());
     assert!(!hub::hides_polled_key(0x41) && hub::hides_polled_key(vk::F10));
+    assert_eq!((hub::counter().0, hub::panel()), (PerfOverlay::Compact, true));
     let seen = hub::counter().3;
     hub::key(vk::F9, false, false);
-    assert!((hub::counter().0, hub::panel()) == (PerfOverlay::Compact, false) && hub::counter().3 != seen);
+    assert!((hub::counter().0, hub::panel()) == (PerfOverlay::Full, true) && hub::counter().3 != seen);
     hub::key(vk::F9, false, false);
-    assert!(hub::panel(), "the detailed panel");
-    hub::key(vk::F9, false, false);
-    assert!(!hub::visible(), "off after full");
+    assert!(!hub::visible(), "off after expanded");
     // A level set and given back before the title's update took it: the
     // older request is dropped, never applied.
     assert!(hub::key(vk::F10, false, false));

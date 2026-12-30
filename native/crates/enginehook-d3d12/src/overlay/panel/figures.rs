@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
 //! What the panel shows, as plain figures, and the one sentence that says
 //! what holds the frame rate. No device and no system call here: the figures
 //! come from [`super::system`] and the worker, or from a test.
@@ -9,6 +10,8 @@ use crate::machine::memory::memory_watch::{COMMIT_LOW, RAM_LOW, SHARED_HIGH};
 /// What only the settings know, given by the overlay's source.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct About {
+    pub compact: bool,
+    pub opacity: f32,
     /// The size the title draws at and the size it is brought to.
     pub render: (u32, u32),
     pub output: (u32, u32),
@@ -29,6 +32,12 @@ pub struct About {
 pub struct Frames {
     /// The mean time of the last second's frames, milliseconds.
     pub mean: Option<f32>,
+    /// Population variance in ms squared for that same window.
+    pub variance: Option<f64>,
+    /// Individual frame intervals in the rate window, in display order.
+    pub recent: Vec<f32>,
+    /// Count and percentage of stutters in the minute, after 100 frames.
+    pub stutters: Option<(usize, f32)>,
     /// The longest frame of each slice of the last [`super::times::GRAPH_MS`],
     /// oldest first; not a number where none ended.
     pub graph: Vec<f32>,
@@ -75,6 +84,7 @@ pub struct Memory {
     pub shared: u64,
     pub ram: u64,
     pub ram_free: u64,
+    pub ram_total: u64,
     pub commit: u64,
     pub commit_left: u64,
 }
@@ -101,7 +111,7 @@ impl Memory {
     }
 
     pub fn ram_low(&self) -> bool {
-        self.ram != 0 && self.ram_free < RAM_LOW
+        self.ram_total != 0 && self.ram_free < RAM_LOW
     }
 }
 

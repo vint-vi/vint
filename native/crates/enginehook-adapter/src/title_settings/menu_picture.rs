@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
 //! The settings menu drawn: the shapes of `enginehook_settings::menu_view` in
 //! the performance panel's colours and letters. Runs on the backend's menu
 //! worker, once for each change.
@@ -5,20 +6,33 @@
 use std::cell::RefCell;
 
 use enginehook_d3d12::overlay::panel::canvas::{Area, Canvas, Face, Ink, Paint};
-use enginehook_d3d12::overlay::panel::draw::{ACCENT, BAD, BODY, DIM, EDGE, GROUND, RULE, SMALL, TEXT, TITLE, VALUE, WARN};
+use enginehook_d3d12::overlay::panel::draw::{ACCENT, BAD, BODY, DIM, GROUND, NOW, RULE, SMALL, TEXT, TITLE, VALUE, WARN};
 use enginehook_settings::hub;
 use enginehook_settings::menu_view::{Align, Font, Scene, Shape, Tone};
 
-fn paint(tone: Tone) -> Paint {
+fn paint(tone: Tone, focused: bool) -> Paint {
     let share = |paint: Paint, share| Paint(paint.0, share);
+    if focused {
+        return match tone {
+            Tone::Warn | Tone::Bad => Paint(0x89_29_37, 1.0),
+            Tone::Off | Tone::Dim => Paint(0x51_50_68, 1.0),
+            Tone::Now => Paint(0x14_65_4B, 1.0),
+            Tone::Pause => Paint(0x83_4A_23, 1.0),
+            Tone::Chosen => ACCENT,
+            Tone::Over => share(GROUND, 0.16),
+            Tone::Raised => share(GROUND, 0.07),
+            Tone::WarnGround => share(BAD, 0.23),
+            _ => GROUND,
+        };
+    }
     match tone {
-        Tone::Edge => EDGE,
-        // More of it than behind the panel: small letters all over.
-        Tone::Ground => share(GROUND, 0.92),
+        Tone::Tab => share(TEXT, 0.10),
+        Tone::ActiveTab | Tone::Focus => TEXT,
+        Tone::OnPaper => GROUND,
+        Tone::Ground | Tone::Plate => share(GROUND, hub::overlay_opacity()),
         Tone::Rule => RULE,
         Tone::Raised => share(TEXT, 0.06),
         Tone::Over => share(TEXT, 0.15),
-        Tone::Focus => share(TEXT, 0.08),
         Tone::Thumb => share(TEXT, 0.25),
         Tone::Text => TEXT,
         Tone::Dim => DIM,
@@ -27,10 +41,8 @@ fn paint(tone: Tone) -> Paint {
         Tone::Chosen => share(ACCENT, 0.20),
         Tone::Warn => WARN,
         Tone::WarnGround => share(WARN, 0.12),
-        Tone::Now => Paint(0x5B_C8_C0, 1.0),
-        Tone::Pause => ACCENT,
-        // Less of it than the panel: a few large letters, and the game behind.
-        Tone::Plate => share(GROUND, 0.80),
+        Tone::Now => NOW,
+        Tone::Pause => WARN,
         Tone::Bad => BAD,
     }
 }
@@ -40,9 +52,9 @@ pub(super) fn face(font: Font, k: f32) -> Face {
         Font::Small => SMALL,
         Font::Body => BODY,
         Font::Strong => VALUE,
-        Font::Title => TITLE,
+        Font::Title => (TITLE.0 * 1.2, false),
     };
-    Face { px: (size * k).round().max(1.0) as u16, strong }
+    Face { px: (size * k).round().max(1.0) as u16, strong, display: font == Font::Title }
 }
 
 /// The fonts that give the characters the interface font lacks, for the
@@ -102,6 +114,7 @@ pub(super) fn fitted(ink: &mut Ink, mut face: Face, text: &str, most: f32) -> (F
 /// Draws `shapes` over an empty `canvas` of `size` pixels, `k` pixels to a unit.
 pub(super) fn draw_shapes(canvas: &mut Canvas, ink: &mut Ink, shapes: &[Shape], size: (usize, usize), k: f32) {
     canvas.start(size.0, size.1);
+    let mut focus: Option<enginehook_settings::menu_view::Area> = None;
     for shape in shapes {
         match shape {
             Shape::Clip(rows) => canvas.clip(rows.map(|(from, to)| ((from * k).round() as usize, (to * k).round() as usize))),
@@ -110,9 +123,32 @@ pub(super) fn draw_shapes(canvas: &mut Canvas, ink: &mut Ink, shapes: &[Shape], 
                 let (x, y) = ((area.x * k).round(), (area.y * k).round());
                 let far = |from: f32, own: f32| ((from + own) * k).round();
                 let (w, h) = ((far(area.x, area.w) - x).max(1.0), (far(area.y, area.h) - y).max(1.0));
-                canvas.fill(Area { x, y, w, h }, radius * k, paint(*tone));
+                if *tone == Tone::Focus {
+                    focus = Some(*area);
+                    // The leading white band fades into VINT's pink trailing edge.
+                    let start = (w * 0.78).floor();
+                    canvas.fill(Area { x, y, w: start, h }, 0.0, TEXT);
+                    for column in start as usize..w as usize {
+                        let alpha = (column as f32 - start) / (w - start).max(1.0);
+                        let gb = [255 - (alpha * 67.0) as u8, 255 - (alpha * 25.0) as u8];
+                        let colour = u32::from_be_bytes([0, 255 - (alpha * 27.0) as u8, gb[0], gb[1]]);
+                        canvas.fill(Area { x: x + column as f32, y, w: 1.0, h }, 0.0, Paint(colour, 1.0));
+                    }
+                } else if matches!(tone, Tone::Tab | Tone::ActiveTab) {
+                    // Lean only the shape. Keep the label and mouse hit area upright.
+                    let lean = (h * 0.125).round();
+                    for row in 0..h as usize {
+                        let offset = lean * (1.0 - row as f32 / h);
+                        let band = Area { x: x + offset, y: y + row as f32, w: w - lean, h: 1.0 };
+                        canvas.fill(band, 0.0, paint(*tone, false));
+                    }
+                } else {
+                    let focused = focus.is_some_and(|r| r.holds((area.x + area.w * 0.5, area.y + area.h * 0.5)));
+                    canvas.fill(Area { x, y, w, h }, radius * k, paint(*tone, focused));
+                }
             }
             Shape::Text { x, y, align, most, font, tone, text } => {
+                let focused = focus.is_some_and(|r| r.holds((*x, *y)));
                 let (face, short) = fitted(ink, face(*font, k), text, most * k);
                 let text = short.as_deref().unwrap_or(text);
                 let x = match align {
@@ -120,7 +156,7 @@ pub(super) fn draw_shapes(canvas: &mut Canvas, ink: &mut Ink, shapes: &[Shape], 
                     Align::Centre => x * k - ink.width(face, text) / 2.0,
                     Align::Right => x * k - ink.width(face, text),
                 };
-                canvas.text(ink, face, x, y * k, text, paint(*tone));
+                canvas.text(ink, face, x, y * k, text, paint(*tone, focused));
             }
         }
     }

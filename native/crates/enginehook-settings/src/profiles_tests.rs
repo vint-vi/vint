@@ -140,3 +140,23 @@ fn the_file_keeps_the_name_and_refuses_another() {
     assert_eq!(file::parse("console_profile = none"), Ok(Settings::default()));
     assert!(matches!(file::parse("console_profile = ps4"), Err(FileError::BadValue { line: 1, .. })));
 }
+
+// VINT, 2026-12-30. Applying a launcher preset must survive F10 edits and saving.
+#[test]
+fn vint_profile_applies_rows_once_and_leaves_later_overrides_alone() {
+    for profile in Profile::ALL {
+        let mut expected = Settings::default();
+        expected.set_profile(profile);
+        let read = file::parse(&format!("vint_profile = {}", profile.key())).unwrap();
+        assert_eq!(read, expected);
+    }
+    let name_only = file::parse("console_profile = ps5-pro").unwrap();
+    assert_eq!(name_only.title, Settings::default().title);
+    let custom = file::parse("vint_profile = ps5-pro\ntitle.hair = title").unwrap();
+    assert_eq!(custom.title[index("hair")], None);
+    assert_eq!(custom.console_profile, Some(Profile::Ps5Pro));
+    let saved = file::render(&custom);
+    assert!(!saved.contains("vint_profile"));
+    assert_eq!(file::parse(&saved), Ok(custom));
+    assert!(matches!(file::parse("vint_profile = bad"), Err(FileError::BadValue { line: 1, .. })));
+}

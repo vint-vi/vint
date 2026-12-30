@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
 //! The one shared settings state, reached from four threads:
 //!
 //! - the title client's message thread: [`key`] for every key down;
@@ -42,8 +43,8 @@ static VISIBLE: AtomicBool = AtomicBool::new(false);
 /// The detailed performance panel is on: the backend draws it.
 static PANEL: AtomicBool = AtomicBool::new(false);
 /// What the counter is, for the worker that draws it: the level in the low
-/// byte ([`PerfOverlay::ALL`]), then the corner, then the size.
-static COUNTER: AtomicU32 = AtomicU32::new(0);
+/// byte ([`PerfOverlay::ALL`]), then the corner, size and backing opacity.
+static COUNTER: AtomicU32 = AtomicU32::new(80 << 24);
 /// The menu shows the title's settings: the update reads the live levels.
 static WANTS_LEVELS: AtomicBool = AtomicBool::new(false);
 /// The menu is open: every polled key belongs to the menu.
@@ -130,10 +131,13 @@ impl Hub {
         VISIBLE.store(visible, Ordering::Release);
         // One atomic store once the language was read; a change redraws the menu.
         enginehook_text::set_language(self.settings.interface_language);
-        let level = PerfOverlay::ALL.iter().position(|level| *level == self.settings.perf_overlay).unwrap_or(0) as u32;
+        // F10 owns the screen. Restore the selected HUD when the menu closes.
+        let shown = if self.menu.open { PerfOverlay::Off } else { self.settings.perf_overlay };
+        let level = PerfOverlay::ALL.iter().position(|level| *level == shown).unwrap_or(0) as u32;
         let (corner, size) = (self.settings.overlay_corner.index(), self.settings.counter_size.index());
-        COUNTER.store(level | u32::from(corner) << 8 | u32::from(size) << 16, Ordering::Release);
-        PANEL.store(self.settings.perf_overlay == PerfOverlay::Full, Ordering::Release);
+        let opacity = u32::from(self.settings.overlay_opacity) << 24;
+        COUNTER.store(level | u32::from(corner) << 8 | u32::from(size) << 16 | opacity, Ordering::Release);
+        PANEL.store(shown.backed(), Ordering::Release);
         pointer::publish(self.menu.open);
         PRESENT_VSYNC.store(self.settings.present == PresentMode::Vsync, Ordering::Release);
         FPS_CAP.store(self.settings.fps_cap.word(), Ordering::Release);
@@ -372,6 +376,11 @@ pub fn counter() -> (PerfOverlay, crate::hud::Corner, crate::hud::Size, u32) {
     let word = COUNTER.load(Ordering::Relaxed);
     let level = PerfOverlay::ALL[(word & 0xFF) as usize % PerfOverlay::ALL.len()];
     (level, crate::hud::Corner::from_index((word >> 8) as u8), crate::hud::Size::from_index((word >> 16) as u8), word)
+}
+
+/// Backing only. Accessed by the F10 and notice workers.
+pub fn overlay_opacity() -> f32 {
+    ((COUNTER.load(Ordering::Relaxed) >> 24) as f32 / 100.0).min(1.0)
 }
 
 /// The settings with the picture choice the title runs now, which the rows

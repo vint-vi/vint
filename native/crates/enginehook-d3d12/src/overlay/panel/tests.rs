@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
 //! The sentence, the frames' figures, the layout's bounds, the readers, and
 //! the picture on a software device.
 
@@ -90,9 +91,9 @@ fn the_minute_keeps_sixty_seconds_and_the_slowest_frames() {
     assert!((f.mean.unwrap() - 10.0).abs() < 0.01);
     assert_eq!(f.longest, Some(100.0));
     assert!((59.0..=60.1).contains(&f.covered), "{}", f.covered);
-    // 5991 frames: the slowest 59 hold the one of 100 ms, the slowest 5 too.
-    assert!((f.low_1.unwrap() - 1000.0 / ((100.0 + 58.0 * 10.0) / 59.0)).abs() < 0.5);
-    assert!((f.low_01.unwrap() - 1000.0 / ((100.0 + 4.0 * 10.0) / 5.0)).abs() < 0.5);
+    // 5991 frames: the slowest 60 and slowest 6 both include the one of 100 ms.
+    assert!((f.low_1.unwrap() - 1000.0 / ((100.0 + 59.0 * 10.0) / 60.0)).abs() < 0.5);
+    assert!((f.low_01.unwrap() - 1000.0 / ((100.0 + 5.0 * 10.0) / 6.0)).abs() < 0.5);
     // Six seconds ago, of ten shown: one slice holds the spike.
     assert_eq!(f.graph.iter().filter(|ms| **ms > 50.0).count(), 1);
     assert!(f.graph.iter().all(|ms| ms.is_finite()));
@@ -131,9 +132,9 @@ fn the_panel_never_covers_the_height_and_grows_with_the_output() {
         assert!(h as f32 + 16.0 * scale <= output.1 as f32 * 0.9, "{output:?}: {h}");
         assert!(w * 2 < output.0 as usize || output.0 < 1000, "{output:?}: {w}");
     }
-    assert_eq!(draw::scale((1920, 1080), wanted((1920, 1080), 1.0)), 1.0);
-    assert_eq!(draw::scale((3840, 2160), wanted((3840, 2160), 1.5)), 2.0);
-    assert!(draw::scale((1920, 1080), wanted((1920, 1080), 1.5)) > 1.2, "Windows' scaling makes it larger");
+    assert!(draw::scale((1920, 1080), wanted((1920, 1080), 1.0)) > 0.95);
+    assert_eq!(draw::scale((3840, 2160), 2.0), 2.0 * draw::scale((1920, 1080), 1.0));
+    assert!(draw::scale((1920, 1080), 1.5) > draw::scale((1920, 1080), 0.85));
 }
 
 /// What the settings ask of the panel at the medium size.
@@ -168,7 +169,7 @@ fn the_pads_battery_is_said_in_words_and_fits_beside_the_rate() {
     assert_eq!(line(100, Charge::Full), ("Pad full".to_owned(), false));
     // The longest line, right of a rate of four digits and its unit.
     let mut ink = canvas::Ink::new().expect("a drawing context");
-    let mut wide = |(px, strong): (f32, bool), text: &str| ink.width(canvas::Face { px: px as u16, strong }, text);
+    let mut wide = |(px, strong): (f32, bool), text: &str| ink.width(canvas::Face { px: px as u16, strong, display: false }, text);
     let rate = wide((50.0, true), "1000") + 8.0 + wide(draw::TITLE, "FPS");
     let pad = wide(draw::SMALL, &line(100, Charge::Charging).0);
     assert!(rate + 8.0 + pad <= draw::WIDTH - 2.0 * 16.0, "{rate} + {pad}");
@@ -177,7 +178,7 @@ fn the_pads_battery_is_said_in_words_and_fits_beside_the_rate() {
 #[test]
 fn letters_have_ink_and_their_own_widths() {
     let mut ink = canvas::Ink::new().expect("a drawing context");
-    let face = canvas::Face { px: 14, strong: false };
+    let face = canvas::Face { px: 14, strong: false, display: false };
     assert!(ink.width(face, "W") > ink.width(face, "i"));
     let digits: Vec<f32> = ('0'..='9').map(|c| ink.width(face, &c.to_string())).collect();
     assert!(digits.iter().all(|w| (w - digits[0]).abs() < 0.01), "values do not jump: {digits:?}");
@@ -222,7 +223,7 @@ fn the_disk_is_told_by_its_bus_and_its_head() {
 #[test]
 fn a_parts_name_fits_beside_its_label() {
     let mut ink = canvas::Ink::new().expect("a drawing context");
-    let mut wide = |text: &str| ink.width(canvas::Face { px: 12, strong: false }, text);
+    let mut wide = |text: &str| ink.width(canvas::Face { px: 12, strong: false, display: false }, text);
     let room = draw::WIDTH - 2.0 * 16.0 - 8.0 - wide("Game disk");
     for name in ["NVIDIA GeForce RTX 4070 Laptop GPU", "NVIDIA GeForce RTX 4070 Ti SUPER", "AMD Ryzen Threadripper PRO 7995WX"] {
         assert_eq!(draw::fitting(name, room, &mut wide), name);
@@ -396,5 +397,49 @@ fn draw_alone(device: &ID3D12Device, size: (u32, u32), front: &show::Front, slot
         let mut data: *mut core::ffi::c_void = std::ptr::null_mut();
         back.Map(0, None, Some(&mut data)).expect("mapped");
         std::slice::from_raw_parts(data.cast::<u32>(), bytes as usize / 4).to_vec()
+    }
+}
+
+#[test]
+fn vint_uses_the_rate_window_for_variance_and_the_minute_for_hitches() {
+    let mut minute = Minute::default();
+    let mut f = Frames::default();
+    minute.add(1_200.0);
+    minute.now(&mut f, 50);
+    assert_eq!(f.variance, None);
+    minute.add(10.0);
+    minute.add(14.0);
+    minute.now(&mut f, 50);
+    assert_eq!(f.recent, [10.0, 14.0]);
+    assert_eq!((f.mean, f.variance), (Some(12.0), Some(4.0)));
+    for _ in 0..96 {
+        minute.add(10.0);
+    }
+    minute.lows(&mut f);
+    assert_eq!((f.stutters, f.low_1, f.low_01), (None, None, None));
+    minute.add(20.0); // Twice the median exactly is not a hitch.
+    minute.lows(&mut f);
+    assert_eq!(f.stutters, Some((1, 1.0)));
+    assert_eq!((f.low_1, f.low_01), (Some(1000.0 / 1200.0), Some(1000.0 / 1200.0)));
+}
+
+#[test]
+fn expanded_keeps_every_compact_pixel_and_appends_details() {
+    let mut ink = canvas::Ink::new().unwrap();
+    for scale in [0.66, 1.0, 1.33, 2.0] {
+        let mut f = samples_tests::normal(draw::graph_slices(scale));
+        let (mut compact, mut expanded) = (canvas::Canvas::default(), canvas::Canvas::default());
+        f.about.compact = true;
+        draw::draw(&mut compact, &mut ink, &f, "test", scale);
+        f.about.compact = false;
+        draw::draw(&mut expanded, &mut ink, &f, "test", scale);
+        assert_eq!(expanded.width, compact.width);
+        assert!(expanded.height > compact.height);
+        assert!(expanded.pixels.starts_with(&compact.pixels), "shared prefix at {scale}");
+        assert!((202..=205).contains(&(compact.pixels[0] >> 24)));
+        f.about.opacity = 0.0;
+        draw::draw(&mut expanded, &mut ink, &f, "test", scale);
+        assert_eq!(expanded.pixels[0], 0);
+        assert!(expanded.pixels.iter().any(|&p| p == 0xffffffff));
     }
 }

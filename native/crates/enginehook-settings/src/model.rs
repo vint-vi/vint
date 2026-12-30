@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
 //! The settings the user chooses: the port's own (frame cap, present mode,
 //! internal resolution, performance overlay) and the title's quality levels.
 //!
@@ -504,23 +505,19 @@ pub fn fsr4_render(display: (u32, u32), percent: u8) -> (u32, u32) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PerfOverlay {
     Off,
-    /// Frames a second.
-    Fps,
-    /// Frames a second, the frame's time and the rate over the slowest
-    /// hundredth of the frames.
+    /// The compact VINT panel with a graph, pacing, load and memory.
     Compact,
     /// The detailed panel: also the graph, the loads and the memory.
     Full,
 }
 
 impl PerfOverlay {
-    pub const ALL: [PerfOverlay; 4] = [PerfOverlay::Off, PerfOverlay::Fps, PerfOverlay::Compact, PerfOverlay::Full];
+    pub const ALL: [PerfOverlay; 3] = [PerfOverlay::Off, PerfOverlay::Compact, PerfOverlay::Full];
 
-    /// The F9 cycle: off, frames a second, compact, full, off.
+    /// F9 follows the same order as the VINT HUD setting.
     pub const fn next(self) -> PerfOverlay {
         match self {
-            PerfOverlay::Off => PerfOverlay::Fps,
-            PerfOverlay::Fps => PerfOverlay::Compact,
+            PerfOverlay::Off => PerfOverlay::Compact,
             PerfOverlay::Compact => PerfOverlay::Full,
             PerfOverlay::Full => PerfOverlay::Off,
         }
@@ -529,7 +526,6 @@ impl PerfOverlay {
     pub const fn key(self) -> &'static str {
         match self {
             PerfOverlay::Off => "off",
-            PerfOverlay::Fps => "fps",
             PerfOverlay::Compact => "compact",
             PerfOverlay::Full => "full",
         }
@@ -538,19 +534,14 @@ impl PerfOverlay {
     pub fn label(self) -> &'static str {
         match self {
             PerfOverlay::Off => t::COMMON_OFF.get(),
-            PerfOverlay::Fps => t::F10_PERF_FPS.get(),
             PerfOverlay::Compact => t::F10_PERF_COMPACT.get(),
             PerfOverlay::Full => t::F10_PERF_FULL.get(),
         }
     }
 
-    /// What the small counter shows at this level; `None`: there is none.
-    pub const fn counter(self) -> Option<crate::hud::Level> {
-        match self {
-            PerfOverlay::Fps => Some(crate::hud::Level::Fps),
-            PerfOverlay::Compact => Some(crate::hud::Level::Details),
-            PerfOverlay::Off | PerfOverlay::Full => None,
-        }
+    /// Both backed modes use the worker that samples memory and CPU/GPU load.
+    pub const fn backed(self) -> bool {
+        matches!(self, Self::Compact | Self::Full)
     }
 }
 
@@ -590,6 +581,8 @@ pub struct Settings {
     pub counter_size: crate::hud::Size,
     /// The size of the F10 menu's text (one of [`OVERLAY_SCALES`]).
     pub overlay_scale: u8,
+    /// Backing opacity in whole percent. Text and indicators are independent.
+    pub overlay_opacity: u8,
     /// The title's levels, by [`crate::knobs::KNOBS`] index; `None` keeps the
     /// title's own.
     pub title: [Option<u8>; KNOB_COUNT],
@@ -671,10 +664,11 @@ impl Default for Settings {
             render_scale: 67,
             fsr4_model: Fsr4Model::Auto,
             undecided: crate::first_start::Undecided::NONE,
-            perf_overlay: PerfOverlay::Fps,
+            perf_overlay: PerfOverlay::Compact,
             overlay_corner: crate::hud::Corner::TopLeft,
             counter_size: crate::hud::Size::Medium,
             overlay_scale: 2,
+            overlay_opacity: 80,
             interface_language: enginehook_text::Lang::En,
             title: [None; KNOB_COUNT],
             console_profile: None,

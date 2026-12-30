@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
 //! The settings hub's overlay into the present: the source the backend's
 //! overlay draws ([`enginehook_d3d12::overlay`]), and the settings file's
 //! load at boot.
@@ -28,8 +29,8 @@ pub fn start(data_dir: &std::path::Path) -> Result<enginehook_settings::model::S
     }
     overlay::set_source(Source {
         visible,
-        hud: hud::Source { shown: counter_or_notice, stamp: || hub::counter().3, draw: super::hud_picture::draw },
-        panel: panel::Source { shown: hub::panel, about, folder: crate::dstorage::title_root },
+        hud: hud::Source { shown: notice_shown, stamp: || hub::counter().3, draw: super::hud_picture::draw },
+        panel: panel::Source { shown: hub::panel, stamp: || hub::counter().3, about, folder: crate::dstorage::title_root },
         menu: menu::Source { opening: hub::opening, revision: hub::revision, draw: super::menu_picture::draw },
     })
     .map_err(|_| SOURCE_TWICE)?;
@@ -140,6 +141,8 @@ fn about(output: (u32, u32), windows: f32) -> panel::figures::About {
     let settings = hub::running();
     let percent = settings.render_percent();
     panel::figures::About {
+        compact: settings.perf_overlay == enginehook_settings::model::PerfOverlay::Compact,
+        opacity: f32::from(settings.overlay_opacity) / 100.0,
         render: settings.render_size(),
         output: settings.output_size(),
         upscaler: match settings.upscaler {
@@ -163,10 +166,10 @@ fn visible() -> bool {
     hub::visible() || compiling_or_lingering() || overlay::stalled_ms().is_some() || frame_log::shows()
 }
 
-/// Whether the small counter is on or a notice is up (the loading frame's
+/// Whether a notice is up (the loading frame's
 /// apart: the backend knows it). Asked only while [`visible`].
-fn counter_or_notice() -> bool {
-    hub::counter().0.counter().is_some() || compiling_or_lingering() || frame_log::shows()
+fn notice_shown() -> bool {
+    compiling_or_lingering() || frame_log::shows()
 }
 
 /// How long the compile notice stays up after the last compile ended: in

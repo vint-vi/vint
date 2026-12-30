@@ -13,6 +13,8 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [workspace.dependencies]
+# VINT, 2026-12-30. Share the embedded fonts and palette with the VINT renderer.
+vint-osd = { path = "../crates/vint-osd" }
 enginehook-host = { path = "crates/enginehook-host" }
 enginehook-pads = { path = "crates/enginehook-pads" }
 enginehook-rt-gather = { path = "crates/enginehook-rt-gather" }

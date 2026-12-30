@@ -1,14 +1,18 @@
+// VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
 //! The panel's layout: [`Figures`] to a picture. Sizes are written for an
 //! output 1080 pixels high and scaled as one ([`scale`]).
 
 use std::fmt::Write as _;
 
+use vint_osd::mocha;
+
 use super::canvas::{Area, Canvas, Face, Ink, Paint};
 use super::figures::{Figures, PC_FULL, THREAD_FULL, gib, limit, pad_line};
 
 /// The panel at scale 1. The height never changes with the figures.
-pub const WIDTH: f32 = 316.0;
-pub const HEIGHT: f32 = 766.0;
+pub const WIDTH: f32 = 348.0;
+const COMPACT: (f32, f32) = (WIDTH, 327.0);
+pub const HEIGHT: f32 = 938.0;
 /// The most of the output's height the panel may take.
 const MOST: f32 = 0.86;
 
@@ -17,26 +21,31 @@ const RIGHT: f32 = WIDTH - PAD;
 const INNER: f32 = WIDTH - 2.0 * PAD;
 
 /// The panel's colours and letters, also the settings menu's.
-pub const GROUND: Paint = Paint(0x12_15_1A, 0.86);
-pub const EDGE: Paint = Paint(0xFF_FF_FF, 0.10);
-pub const RULE: Paint = Paint(0xFF_FF_FF, 0.10);
-pub const TRACK: Paint = Paint(0xFF_FF_FF, 0.13);
-pub const TEXT: Paint = Paint(0xF2_F4_F8, 1.0);
-pub const DIM: Paint = Paint(0xB4_BC_C9, 1.0);
-const BAR: Paint = Paint(0xD9_DE_E8, 1.0);
-pub const ACCENT: Paint = Paint(0xA3_AF_FF, 1.0);
-/// Something is wrong; and what makes it wrong right now.
-pub const WARN: Paint = Paint(0xFF_A9_4D, 1.0);
-pub const BAD: Paint = Paint(0xFF_7B_70, 1.0);
+pub const fn colour(rgb: [u8; 3]) -> Paint {
+    Paint(u32::from_be_bytes([0, rgb[0], rgb[1], rgb[2]]), 1.0)
+}
 
-/// The card's memory by owner: told apart by lightness as well as by hue,
-/// none near the warning colours.
+pub const GROUND: Paint = colour(mocha::INK);
+pub const EDGE: Paint = colour(mocha::RULE);
+pub const RULE: Paint = Paint(EDGE.0, 0.85);
+pub const TRACK: Paint = Paint(TEXT.0, 0.13);
+pub const TEXT: Paint = colour(mocha::PAPER);
+pub const DIM: Paint = colour(mocha::DIM);
+pub const ACCENT: Paint = colour(mocha::ACCENT);
+pub const NOW: Paint = colour(mocha::NOW);
+pub const WARN: Paint = colour(mocha::LATER);
+pub const BAD: Paint = colour(mocha::RED);
+const BAR: Paint = colour(mocha::SKY);
+const NAME: Paint = colour(mocha::SKY);
+const READING: Paint = colour(mocha::PEACH);
+const HITCH: Paint = colour(mocha::PINK);
+
 const OWNERS: [(&str, Paint); 5] = [
-    ("Textures", Paint(0xA3_AF_FF, 1.0)),
-    ("Geometry, buffers", Paint(0x5B_C8_C0, 1.0)),
-    ("Written by the GPU", Paint(0x4A_86_E8, 1.0)),
-    ("Ray tracing", Paint(0xC9_E6_E4, 1.0)),
-    ("Other", Paint(0x84_8D_9C, 1.0)),
+    ("Textures", colour(mocha::BLUE)),
+    ("Geometry, buffers", colour(mocha::GREEN)),
+    ("Written by the GPU", colour(mocha::SKY)),
+    ("Ray tracing", colour(mocha::MAUVE)),
+    ("Other", DIM),
 ];
 
 /// The scale for an output of this size: the `wanted` one (the output's
@@ -50,6 +59,10 @@ pub fn scale(output: (u32, u32), wanted: f32) -> f32 {
 /// The picture's size in pixels at `scale`, and its place in the output.
 pub fn extent(scale: f32) -> (usize, usize) {
     ((WIDTH * scale).round() as usize, (HEIGHT * scale).round() as usize)
+}
+
+pub fn compact_extent(scale: f32) -> (usize, usize) {
+    ((COMPACT.0 * scale).round() as usize, (COMPACT.1 * scale).round() as usize)
 }
 
 /// The graph's width in pixels: one slice of time for each.
@@ -80,16 +93,21 @@ pub const SMALL: (f32, bool) = (12.0, false);
 pub const BODY: (f32, bool) = (13.5, false);
 pub const VALUE: (f32, bool) = (13.5, true);
 pub const TITLE: (f32, bool) = (15.0, true);
-const HUGE: (f32, bool) = (50.0, true);
 
 impl Sheet<'_> {
     fn face(&self, (size, strong): (f32, bool)) -> Face {
-        Face { px: (size * self.k).round().max(1.0) as u16, strong }
+        Face { px: (size * self.k).round().max(1.0) as u16, strong, display: false }
     }
 
     fn width(&mut self, font: (f32, bool), text: &str) -> f32 {
         let face = self.face(font);
         self.ink.width(face, text) / self.k
+    }
+
+    /// Condensed VINT captions, separate from the tabular numerals.
+    fn caption(&mut self, x: f32, y: f32, size: f32, text: &str, paint: Paint) {
+        let face = Face { display: true, ..self.face((size, false)) };
+        self.canvas.text(self.ink, face, x * self.k, y * self.k, text, paint);
     }
 
     /// Text from `x`, its baseline at `y`; returns where it ends.
@@ -153,13 +171,16 @@ impl Sheet<'_> {
 
 /// Draws the panel into `canvas` at `scale`.
 pub fn draw(canvas: &mut Canvas, ink: &mut Ink, f: &Figures, version: &str, scale: f32) {
-    let (width, height) = extent(scale);
+    let (width, height) = if f.about.compact { compact_extent(scale) } else { extent(scale) };
     canvas.start(width, height);
     let mut s = Sheet { canvas, ink, k: scale, text: String::new() };
-    s.fill(0.0, 0.0, WIDTH, HEIGHT, 8.0, EDGE);
-    let hair = 1.0 / scale * scale.floor().max(1.0);
-    s.fill(hair, hair, WIDTH - 2.0 * hair, HEIGHT - 2.0 * hair, 8.0 - hair, GROUND);
-    head(&mut s, f, version);
+    s.canvas.fill(Area { x: 0.0, y: 0.0, w: width as f32, h: height as f32 }, 0.0, Paint(GROUND.0, f.about.opacity));
+    // The entire compact image is also the top of expanded, pixel for pixel.
+    compact(&mut s, f);
+    if f.about.compact {
+        return;
+    }
+    details(&mut s, f, version);
     frame_time(&mut s, f);
     limits(&mut s, f);
     loads(&mut s, f);
@@ -169,46 +190,115 @@ pub fn draw(canvas: &mut Canvas, ink: &mut Ink, f: &Figures, version: &str, scal
     parts(&mut s, f);
 }
 
-fn head(s: &mut Sheet<'_>, f: &Figures, version: &str) {
-    s.left(PAD, 27.0, VALUE, "EngineHook", ACCENT);
-    s.right(RIGHT, 27.0, SMALL, version, DIM);
-    let rate = f.frames.mean.filter(|ms| *ms > 0.0).map(|ms| 1000.0 / ms);
-    let mut text = String::new();
-    match rate {
-        Some(fps) => {
-            let _ = write!(text, "{fps:.0}");
+fn pacing(s: &mut Sheet<'_>, f: &Figures, right: f32, y: f32) {
+    s.caption(PAD, y, 16.0, "VARIANCE", NAME);
+    match f.frames.variance {
+        Some(v) => s.value(right, y, VALUE, format_args!("{v:.2} ms\u{b2}"), READING),
+        None => s.right(right, y, VALUE, "-", DIM),
+    };
+}
+
+fn stutters(s: &mut Sheet<'_>, f: &Figures, right: f32, y: f32) {
+    s.caption(PAD, y, 16.0, "STUTTER", NAME);
+    match f.frames.stutters {
+        Some((count, share)) => s.value(right, y, VALUE, format_args!("{share:.1}%  ({count})"), if share >= 1.0 { HITCH } else { READING }),
+        None => s.right(right, y, VALUE, "-", DIM),
+    };
+}
+
+fn compact(s: &mut Sheet<'_>, f: &Figures) {
+    let right = COMPACT.0 - PAD;
+    let inner = right - PAD;
+    let frames = &f.frames;
+    let rate = frames.mean.filter(|ms| *ms > 0.0).map(|ms| format!("{:.0}", 1000.0 / ms)).unwrap_or_else(|| "-".into());
+    let end = s.left(PAD, 40.0, (38.0, true), &rate, TEXT);
+    s.caption(end + 7.0, 40.0, 22.0, "FPS", ACCENT);
+    if let Some(ms) = frames.mean {
+        s.value(right, 40.0, TITLE, format_args!("{ms:.1} ms"), TEXT);
+    }
+    pacing(s, f, right, 69.0);
+    // One bar per game interval, with VINT's median threshold. Do not use
+    // the interpolated 10 s graph samples to count or highlight hitches.
+    let mut samples = frames.recent.clone();
+    let n = samples.len();
+    if n > 0 {
+        let median = *samples.select_nth_unstable_by(n / 2, f32::total_cmp).1;
+        let top = samples.iter().copied().fold(1000.0 / 30.0, f32::max);
+        let step = inner / n as f32;
+        for (i, &ms) in frames.recent.iter().enumerate() {
+            let h = 38.0 * (ms / top).clamp(0.0, 1.0);
+            let tone = if ms > 1.5 * median { HITCH } else { TEXT };
+            s.fill(PAD + step * i as f32, 120.0 - h, (step - 0.7).max(1.0 / s.k), h, 0.0, tone);
         }
-        None => text.push('-'),
     }
-    let end = s.left(PAD - 2.0, 75.0, HUGE, &text, TEXT);
-    s.left(end + 8.0, 75.0, TITLE, "FPS", DIM);
+    s.caption(PAD, 148.0, 16.0, "LOWS 1% / 0.1%", NAME);
+    match (frames.low_1, frames.low_01) {
+        (Some(one), Some(tenth)) => s.value(right, 148.0, VALUE, format_args!("{one:.0} / {tenth:.0} fps"), READING),
+        _ => s.right(right, 148.0, VALUE, "-", DIM),
+    };
+    stutters(s, f, right, 175.0);
+    s.rule(PAD, 188.0, inner, RULE);
+    let m = &f.memory;
+    let ratio = |used: u64, total: u64| (total > 0).then(|| 100.0 * used as f32 / total as f32);
+    let pc_ram = ratio(m.ram_total.saturating_sub(m.ram_free), m.ram_total);
+    let vram = ratio(m.vram, m.vram_budget);
+    let meters = [
+        ("GAME CPU", f.load.program, colour(mocha::SKY)),
+        ("GPU", f.load.gpu, colour(mocha::MAUVE)),
+        ("PC RAM", pc_ram, if m.ram_low() { BAD } else { NOW }),
+        ("VRAM", vram, if m.vram_over() { BAD } else { READING }),
+    ];
+    for (index, (label, reading, colour)) in meters.into_iter().enumerate() {
+        let x = PAD + inner * (index as f32 + 0.5) / 4.0;
+        meter(s, x, label, reading, colour);
+    }
+    s.caption(PAD, 313.0, 17.0, "VINT", ACCENT);
     if let Some((pad, low)) = f.pad.map(pad_line) {
-        s.right(RIGHT, 75.0, SMALL, &pad, if low { WARN } else { DIM });
+        s.right(right, 313.0, SMALL, &pad, if low { WARN } else { DIM });
     }
-    text.clear();
+}
+
+fn meter(s: &mut Sheet<'_>, x: f32, label: &str, reading: Option<f32>, colour: Paint) {
+    let reading = reading.filter(|v| v.is_finite() && *v >= 0.0);
+    let diameter = (62.0 * s.k).round() as u32;
+    let at = (((x - 31.0) * s.k).round() as usize, (203.0 * s.k).round() as usize);
+    let fraction = (reading.unwrap_or(0.0) / 100.0).min(1.0);
+    s.canvas.gauge(at, diameter, fraction, colour, TRACK);
+    let text = reading.map_or_else(|| "-".to_owned(), |value| format!("{value:.0}%"));
+    let font = if text.len() > 4 { SMALL } else { VALUE };
+    let left = x - s.width(font, &text) * 0.5;
+    s.left(left, 239.0, font, &text, if reading.is_some() { TEXT } else { DIM });
+    let face = Face { display: true, ..s.face((16.0, false)) };
+    let width = s.ink.width(face, label);
+    s.canvas.text(s.ink, face, x * s.k - width * 0.5, 286.0 * s.k, label, colour);
+}
+
+fn details(s: &mut Sheet<'_>, f: &Figures, version: &str) {
+    s.rule(PAD, 328.0, INNER, RULE);
+    s.caption(PAD, 351.0, 17.0, "RENDER", NAME);
+    s.value(RIGHT, 351.0, BODY, format_args!("Native {version}"), DIM);
+    let mut text = String::new();
     let a = &f.about;
     if a.render == a.output {
         let _ = write!(text, "{}×{}", a.output.0, a.output.1);
     } else {
         let _ = write!(text, "{}×{} to {}×{}", a.render.0, a.render.1, a.output.0, a.output.1);
     }
-    s.left(PAD, 98.0, BODY, &text, TEXT);
-    s.right(RIGHT, 98.0, BODY, &a.upscaler, TEXT);
+    s.left(PAD, 376.0, SMALL, &text, TEXT);
+    s.right(RIGHT, 376.0, SMALL, &a.upscaler, TEXT);
 }
 
 fn frame_time(s: &mut Sheet<'_>, f: &Figures) {
-    const TOP: f32 = 138.0;
-    const TALL: f32 = 60.0;
-    let after = s.left(PAD, 127.0, BODY, "Frame time", DIM);
-    s.left(after + 6.0, 127.0, SMALL, "last 10 s", Paint(DIM.0, 0.7));
+    const TOP: f32 = 414.0;
+    const TALL: f32 = 47.0;
+    s.caption(PAD, 402.0, 16.0, "FRAME TIME   10 S", NAME);
+    if let Some(longest) = f.frames.longest {
+        s.value(RIGHT, 402.0, SMALL, format_args!("Max / {:.0} s   {longest:.1} ms", f.frames.covered), TEXT);
+    }
     let x = PAD + GUTTER;
     let w = INNER - GUTTER;
-    s.fill(x, TOP, w, TALL, 0.0, Paint(0xFF_FF_FF, 0.04));
-    let Some(mean) = f.frames.mean else {
-        s.right(RIGHT, 127.0, VALUE, "- ms", TEXT);
-        return lows(s, f);
-    };
-    s.value(RIGHT, 127.0, VALUE, format_args!("{mean:.1} ms"), TEXT);
+    s.fill(x, TOP, w, TALL, 0.0, Paint(TEXT.0, 0.04));
+    let Some(mean) = f.frames.mean else { return };
     // The guide sits at two fifths of the height: twice its time still has
     // room, a longer frame touches the top.
     let guide = guide(mean);
@@ -221,7 +311,6 @@ fn frame_time(s: &mut Sheet<'_>, f: &Figures) {
     s.rule(x, y, w, Paint(0xFF_FF_FF, 0.45));
     s.value(x - 6.0, y + 4.0, SMALL, format_args!("{}", Guide(guide)), TEXT);
     s.right(x - 6.0, TOP + TALL, SMALL, "ms", DIM);
-    lows(s, f);
 }
 
 /// A guide's label: whole unless it is a short time.
@@ -233,60 +322,26 @@ impl std::fmt::Display for Guide {
     }
 }
 
-fn lows(s: &mut Sheet<'_>, f: &Figures) {
-    let columns = [PAD, PAD + 78.0, PAD + 166.0];
-    let mut text = String::new();
-    for (x, name, rate) in [(columns[0], "1% low", f.frames.low_1), (columns[1], "0.1% low", f.frames.low_01)] {
-        s.left(x, 217.0, SMALL, name, DIM);
-        text.clear();
-        match rate {
-            Some(fps) => {
-                let _ = write!(text, "{fps:.0}");
-            }
-            None => text.push('-'),
-        }
-        s.left(x, 235.0, TITLE, &text, TEXT);
-    }
-    text.clear();
-    if f.frames.covered >= 59.0 {
-        text.push_str("Longest, last min");
-    } else {
-        let _ = write!(text, "Longest, last {:.0} s", f.frames.covered);
-    }
-    s.left(columns[2], 217.0, SMALL, &text, DIM);
-    text.clear();
-    match f.frames.longest {
-        Some(ms) => {
-            let _ = write!(text, "{ms:.1} ms");
-        }
-        None => text.push('-'),
-    }
-    s.left(columns[2], 235.0, TITLE, &text, TEXT);
-}
-
 fn limits(s: &mut Sheet<'_>, f: &Figures) {
-    s.rule(PAD, 251.0, INNER, RULE);
     let limit = limit(f);
     let paint = if limit.problem { WARN } else { TEXT };
-    s.left(PAD + 12.0, 276.0, TITLE, limit.what, paint);
-    let rows = s.lines(PAD + 12.0, 293.0, INNER - 12.0, 16.0, &limit.why, DIM);
-    s.fill(PAD, 264.0, 3.0, 17.0 + 15.0 * rows as f32, 1.5, if limit.problem { WARN } else { ACCENT });
+    s.left(PAD + 12.0, 485.0, TITLE, limit.what, paint);
+    let rows = s.lines(PAD + 12.0, 505.0, INNER - 12.0, 17.0, &limit.why, DIM);
+    s.fill(PAD, 473.0, 3.0, 17.0 + 17.0 * rows as f32, 0.0, if limit.problem { WARN } else { ACCENT });
 }
 
 fn loads(s: &mut Sheet<'_>, f: &Figures) {
-    s.rule(PAD, 325.0, INNER, RULE);
+    s.rule(PAD, 533.0, INNER, RULE);
     let l = &f.load;
     let hot = |share: Option<f32>, from: f32| share.is_some_and(|v| v >= from);
     let rows = [
-        ("GPU", l.gpu, false),
-        ("CPU, this game", l.program, false),
         ("CPU, whole PC", l.pc, hot(l.pc, PC_FULL)),
         ("Busiest thread", l.thread, hot(l.thread, THREAD_FULL)),
     ];
     for (i, (name, share, hot)) in rows.into_iter().enumerate() {
-        let y = 347.0 + 21.0 * i as f32;
-        s.left(PAD, y, BODY, name, DIM);
-        bar(s, PAD + 112.0, y - 7.0, 124.0, share.unwrap_or(0.0) / 100.0, if hot { WARN } else { BAR });
+        let y = 555.0 + 23.0 * i as f32;
+        s.left(PAD, y, BODY, name, NAME);
+        bar(s, PAD + 112.0, y - 7.0, INNER - 166.0, share.unwrap_or(0.0) / 100.0, if hot { WARN } else { BAR });
         match share {
             Some(v) => s.value(RIGHT, y, VALUE, format_args!("{v:.0}%"), if hot { WARN } else { TEXT }),
             None => s.right(RIGHT, y, VALUE, "-", DIM),
@@ -304,7 +359,7 @@ fn bar(s: &mut Sheet<'_>, x: f32, y: f32, w: f32, share: f32, paint: Paint) {
 }
 
 fn video_memory(s: &mut Sheet<'_>, f: &Figures) {
-    s.rule(PAD, 426.0, INNER, RULE);
+    s.rule(PAD, 592.0, INNER, RULE);
     let m = &f.memory;
     let over = m.vram_over();
     let ink = if over { BAD } else { TEXT };
@@ -313,12 +368,12 @@ fn video_memory(s: &mut Sheet<'_>, f: &Figures) {
         0 => "Video memory".to_owned(),
         card => format!("Video memory ({:.0} GB card)", gib(card)),
     };
-    s.left(PAD, 448.0, VALUE, &title, TEXT);
-    let from = s.value(RIGHT, 448.0, BODY, format_args!(" of {:.1} GB", gib(m.vram_budget)), DIM);
-    s.value(from, 448.0, VALUE, format_args!("{:.1}", gib(m.vram)), ink);
+    s.left(PAD, 613.0, VALUE, &title, TEXT);
+    let from = s.value(RIGHT, 613.0, BODY, format_args!(" of {:.1} GB", gib(m.vram_budget)), DIM);
+    s.value(from, 613.0, VALUE, format_args!("{:.1}", gib(m.vram)), ink);
 
     // The segments fill the bar to the share of the budget in use.
-    let (y, tall) = (458.0, 8.0);
+    let (y, tall) = (625.0, 8.0);
     s.fill(PAD, y, INNER, tall, 2.0, TRACK);
     let whole = m.vram_budget.max(m.vram).max(1) as f32;
     let h = &m.held;
@@ -339,32 +394,32 @@ fn video_memory(s: &mut Sheet<'_>, f: &Figures) {
     }
 
     let free = m.vram_budget.saturating_sub(m.vram);
-    let wide = [150.0, INNER - 150.0 - 18.0];
+    let wide = [166.0, INNER - 166.0 - 18.0];
     let entries = OWNERS.into_iter().zip(parts).map(|((name, paint), bytes)| (name, Some(paint), bytes));
     for (i, (name, paint, bytes)) in entries.chain([("Free", None, free)]).enumerate() {
         // Down the left column, then the right one.
         let (column, row) = (i / 3, i % 3);
         let x = PAD + column as f32 * (wide[0] + 18.0);
-        let y = 485.0 + 19.0 * row as f32;
+        let y = 651.0 + 22.0 * row as f32;
         s.fill(x, y - 8.0, 8.0, 8.0, 2.0, paint.unwrap_or(TRACK));
         s.left(x + 14.0, y, SMALL, name, DIM);
         s.value(x + wide[column], y, (12.0, true), format_args!("{:.1}", gib(bytes)), TEXT);
     }
 
     let hot = m.shared_high();
-    s.left(PAD, 549.0, BODY, "Shared (RAM the GPU reads)", DIM);
-    s.value(RIGHT, 549.0, VALUE, format_args!("{:.1} GB", gib(m.shared)), if hot { WARN } else { TEXT });
+    s.left(PAD, 722.0, BODY, "Shared (RAM the GPU reads)", DIM);
+    s.value(RIGHT, 722.0, VALUE, format_args!("{:.1} GB", gib(m.shared)), if hot { WARN } else { TEXT });
 }
 
 fn system_memory(s: &mut Sheet<'_>, f: &Figures) {
-    s.rule(PAD, 564.0, INNER, RULE);
+    s.rule(PAD, 734.0, INNER, RULE);
     let m = &f.memory;
     let middle = RIGHT - 88.0;
-    s.right(middle, 584.0, SMALL, "Game", DIM);
-    s.right(RIGHT, 584.0, SMALL, "Left on PC", DIM);
+    s.right(middle, 754.0, SMALL, "Game", DIM);
+    s.right(RIGHT, 754.0, SMALL, "Left on PC", DIM);
     let rows = [
-        (605.0, "RAM", m.ram, m.ram_free, m.ram_low()),
-        (626.0, "RAM + page file", m.commit, m.commit_left, m.commit_low()),
+        (775.0, "RAM", m.ram, m.ram_free, m.ram_low()),
+        (797.0, "RAM + page file", m.commit, m.commit_left, m.commit_low()),
     ];
     for (y, name, game, left, low) in rows {
         s.left(PAD, y, BODY, name, DIM);
@@ -378,13 +433,13 @@ fn system_memory(s: &mut Sheet<'_>, f: &Figures) {
 }
 
 fn pipelines(s: &mut Sheet<'_>, f: &Figures) {
-    s.rule(PAD, 642.0, INNER, RULE);
+    s.rule(PAD, 809.0, INNER, RULE);
     let p = &f.pipelines;
-    s.left(PAD, 664.0, BODY, "Pipelines", DIM);
-    let from = s.right(RIGHT, 664.0, BODY, " ready", DIM);
-    s.value(from, 664.0, VALUE, format_args!("{}", Thousands(p.ready)), TEXT);
-    s.left(PAD, 685.0, BODY, "Compiling now", DIM);
-    s.value(RIGHT, 685.0, VALUE, format_args!("{}", p.compiling), if p.compiling > 0 { ACCENT } else { TEXT });
+    s.caption(PAD, 830.0, 16.0, "PIPELINES", NAME);
+    let from = s.right(RIGHT, 830.0, BODY, " ready", DIM);
+    s.value(from, 830.0, VALUE, format_args!("{}", Thousands(p.ready)), TEXT);
+    s.caption(PAD, 851.0, 16.0, "COMPILING NOW", NAME);
+    s.value(RIGHT, 851.0, VALUE, format_args!("{}", p.compiling), if p.compiling > 0 { ACCENT } else { TEXT });
 }
 
 /// As many whole words of `name` as `room` holds, one at least.
@@ -399,10 +454,10 @@ pub fn fitting(name: &str, room: f32, mut width: impl FnMut(&str) -> f32) -> &st
 }
 
 fn parts(s: &mut Sheet<'_>, f: &Figures) {
-    s.rule(PAD, 700.0, INNER, RULE);
+    s.rule(PAD, 861.0, INNER, RULE);
     let p = &f.parts;
     for (i, (name, part)) in [("GPU", p.gpu.as_str()), ("CPU", p.cpu.as_str()), ("Game disk", p.disk)].into_iter().enumerate() {
-        let y = 719.0 + 17.0 * i as f32;
+        let y = 880.0 + 21.0 * i as f32;
         let end = s.left(PAD, y, SMALL, name, DIM);
         let (part, paint) = if part.is_empty() { ("-", DIM) } else { (part, TEXT) };
         let part = fitting(part, RIGHT - end - 8.0, |text| s.width(SMALL, text));

@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
 //! What the F10 menu looks like, as shapes in units of its own (a pixel of an
 //! output 1080 pixels high), and where a click goes. Built only when
 //! something changed; the adapter draws the shapes with the performance
@@ -73,7 +74,9 @@ impl Area {
 /// A colour by what it is for; the drawing side has the values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
-    Edge,
+    Tab,
+    ActiveTab,
+    OnPaper,
     Ground,
     Rule,
     /// A control, and one under the mouse.
@@ -194,6 +197,13 @@ impl Scene {
     /// A control of its own that can be pressed.
     fn control(&mut self, view: &MenuView<'_>, area: Area, chosen: bool, hit: Hit, text: &'static str) {
         let over = view.menu.hover == Some(hit);
+        if matches!(hit, Hit::Tab(_)) {
+            self.fill(area, 0.0, if chosen { Tone::ActiveTab } else { Tone::Tab });
+            let tone = if chosen { Tone::OnPaper } else if over { Tone::Accent } else { Tone::Text };
+            self.label(area, (Font::Title, tone), text);
+            self.place(area, hit);
+            return;
+        }
         match (chosen, over) {
             (true, _) => self.fill(area, 6.0, Tone::Chosen),
             (false, true) => self.fill(area, 6.0, Tone::Over),
@@ -354,8 +364,7 @@ pub fn build(view: &MenuView<'_>, s: &mut Scene) {
     s.places.clear();
     s.clip = None;
     let whole = Area::new(0.0, 0.0, WIDTH, HEIGHT);
-    s.fill(whole, 10.0, Tone::Edge);
-    s.fill(Area::new(1.0, 1.0, WIDTH - 2.0, HEIGHT - 2.0), 9.0, Tone::Ground);
+    s.fill(whole, 0.0, Tone::Ground);
     s.place(whole, Hit::Ground);
     head(view, s);
     let left = if view.menu.tab.has_groups() {
@@ -370,7 +379,7 @@ pub fn build(view: &MenuView<'_>, s: &mut Scene) {
 }
 
 fn head(view: &MenuView<'_>, s: &mut Scene) {
-    s.text(PAD + 4.0, 32.0, 120.0, (Font::Title, Tone::Accent), "EngineHook");
+    s.text(PAD + 4.0, 32.0, 120.0, (Font::Title, Tone::Accent), "VINT");
     let mut x = PAD + SIDE_W + 14.0;
     for tab in Tab::ALL {
         let area = Area::new(x, 11.0, 100.0, 31.0);
@@ -411,8 +420,7 @@ fn rows(view: &MenuView<'_>, s: &mut Scene, left: f32) {
             s.place(area, Hit::Row(i));
         }
         if i == menu.row {
-            s.fill(Area { h: tall - 2.0, y: area.y + 1.0, ..area }, 6.0, Tone::Focus);
-            s.fill(Area::new(left, area.y + 8.0, 3.0, tall - 16.0), 1.5, Tone::Accent);
+            s.fill(Area { h: tall - 2.0, y: area.y + 1.0, ..area }, 0.0, Tone::Focus);
         }
         match row {
             Row::Warning => warning(s, area),

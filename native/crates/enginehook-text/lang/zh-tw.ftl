@@ -183,12 +183,13 @@ f10-first-person-fov = 第一人稱視野
 f10-first-person-fov-about = 步行時左右能看到多寬；瞄準鏡不變
 f10-fov-game = 遊戲內建
 f10-fov-degrees = { $degrees } 度
+# VINT, 2026-12-30. Three F9 states with shared panel rows.
 f10-perf-overlay = 效能疊加層 (F9)
-f10-perf-overlay-about = 精簡：幀率與幀時間。完整：還有負載與記憶體。F9
+f10-perf-overlay-about = 按 F9 顯示精簡面板，再按一次在下方展開詳細資訊，再次按下即可隱藏面板。
 f10-perf-compact = 精簡
-f10-perf-full = 完整
+f10-perf-full = 展開
 f10-text-size = 文字大小
-f10-text-size-about = 效能疊加層與 F10 選單的大小
+f10-text-size-about = F10 選單的文字大小
 f10-size-small = 小
 f10-size-medium = 中
 f10-size-large = 大

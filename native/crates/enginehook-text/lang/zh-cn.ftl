@@ -183,12 +183,13 @@ f10-first-person-fov = 第一人称视野
 f10-first-person-fov-about = 步行时左右能看到多宽；瞄准镜不变
 f10-fov-game = 游戏自带
 f10-fov-degrees = { $degrees } 度
+# VINT, 2026-12-30. Three F9 states with shared panel rows.
 f10-perf-overlay = 性能叠加层 (F9)
-f10-perf-overlay-about = 简洁：帧率和帧时间。完整：还有负载和内存。F9
+f10-perf-overlay-about = 按 F9 显示简洁面板，再按一次在下方展开详细信息，再次按下可隐藏面板。
 f10-perf-compact = 简洁
-f10-perf-full = 完整
+f10-perf-full = 展开
 f10-text-size = 文字大小
-f10-text-size-about = 性能叠加层和 F10 菜单的大小
+f10-text-size-about = F10 菜单的文字大小
 f10-size-small = 小
 f10-size-medium = 中
 f10-size-large = 大

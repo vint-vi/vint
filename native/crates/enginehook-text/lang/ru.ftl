@@ -183,12 +183,13 @@ f10-first-person-fov = Поле зрения от первого лица
 f10-first-person-fov-about = Насколько широко вы видите по сторонам пешком; прицелы не меняются
 f10-fov-game = Как в игре
 f10-fov-degrees = { $degrees }°
+# VINT, 2026-12-30. Three F9 states with shared panel rows.
 f10-perf-overlay = Оверлей производительности (F9)
-f10-perf-overlay-about = Компактный: частота и время кадра. Полный: ещё нагрузка и память. F9
+f10-perf-overlay-about = F9 открывает компактную панель, добавляет подробности снизу, затем скрывает панель.
 f10-perf-compact = Компактный
-f10-perf-full = Полный
+f10-perf-full = Расширенный
 f10-text-size = Размер текста
-f10-text-size-about = Размер оверлея производительности и меню F10
+f10-text-size-about = Размер текста в меню F10
 f10-size-small = Мелкий
 f10-size-medium = Средний
 f10-size-large = Крупный

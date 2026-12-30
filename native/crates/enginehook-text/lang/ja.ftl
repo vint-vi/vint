@@ -183,12 +183,13 @@ f10-first-person-fov = 一人称視点の視野角
 f10-first-person-fov-about = 徒歩時に左右がどこまで見えるか。スコープは変わりません
 f10-fov-game = ゲーム標準
 f10-fov-degrees = { $degrees } 度
+# VINT, 2026-12-30. Three F9 states with shared panel rows.
 f10-perf-overlay = パフォーマンスオーバーレイ (F9)
-f10-perf-overlay-about = コンパクト: フレームレートと時間。フル: 負荷とメモリも表示。F9
+f10-perf-overlay-about = F9 でコンパクト表示、下に詳細を追加した拡張表示、非表示の順に切り替えます。
 f10-perf-compact = コンパクト
-f10-perf-full = フル
+f10-perf-full = 拡張
 f10-text-size = 文字サイズ
-f10-text-size-about = パフォーマンスオーバーレイと F10 メニューのサイズ
+f10-text-size-about = F10 メニューの文字サイズ
 f10-size-small = 小
 f10-size-medium = 中
 f10-size-large = 大

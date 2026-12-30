@@ -4,7 +4,7 @@ title: "Texture streaming, residency and pipeline stalls"
 kind: "source"
 revision: "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a"
 tags: ["mips","texture","storage","residency","vram","pipeline","shaders","descriptors","stutter"]
-symbols: ["Host::texture_send","with_mips","take_into","Store::trim","Figures::target","pipeline_wait_budget","VINT_FLIGHT_STACKS","dump_stacks_with_cpu","VINT_DESCRIPTOR_REINDEX"]
+symbols: ["Host::texture_send","with_mips","take_into","Store::trim","Figures::target","pipeline_wait_budget","VINT_FLIGHT_STACKS","dump_stacks_with_cpu","VINT_DESCRIPTOR_REINDEX","VINT_STREAM_SPEED","motion_band"]
 ---
 
 # Texture streaming, residency and pipeline stalls
@@ -31,6 +31,16 @@ Two attribution traps matter for the [observed slowdown](observations.md).
 
 - `cpu profile` field `tex` covers [TextureSend through the next stage](../../crates/vint-gpu/src/host.rs#L12651), including open buffer use processing. A wider `tex` stage can originate outside texture uploads.
 - `cpu profile2` field `mips` includes taking operations plus an [estimated share of the common tail](../../crates/vint-gpu/src/host.rs#L9691). Mixed work splits the tail in half. Compare `cpu profile3` operations, find, recording, execution and post times with direct tracing before assigning a cost. CPU execution time around `ExecuteCommandLists` does not time GPU completion.
+
+## Detail asked for at driving speed
+
+Reviewed on 2765748, from the title's code. Not yet run in the game. The title chooses each texture's [level by distance](../../crates/vint-game/src/hooks.rs), then a second rule lowers every level that would rise while the player is in a land vehicle at 28 m/s (about 100 km/h) or more. Large surfaces ahead stop one level short of the finest. With the camera turned off the travel they stop two short. Anything small, or asked for without a size, gets the coarsest level only. Levels already loaded stay. This happens before any storage request, so faster reads cannot recover those levels.
+
+`VINT_STREAM_SPEED` places a [replacement of that rule](../../apps/vint/src/stream_speed.rs). Unset leaves the title's code alone. `count` keeps the rule and logs what it lowers every five seconds. `1` keeps the asked level for large surfaces while the camera looks along the travel. `2` also keeps requests without a size. View caps, the title's memory budget and its job limits still apply.
+
+The storage layer honours the title's [queue priority](../../crates/vint-hle/src/modules/dstorage.rs) in three classes. Reads inside one queue start in order, so an urgent read can wait behind earlier bulk ones there. It has no position or visibility to sort by.
+
+Hypothesis to test: the late road textures are this rule. Drive one route into the city above 28 m/s with `count`, `1` and `2`. Compare the counts, the time the road stays coarse in a recording, frame times and video memory. If `count` shows few lowered requests while the road is coarse, look at request-to-visible time instead.
 
 ## Indoor descriptor lookup experiment
 

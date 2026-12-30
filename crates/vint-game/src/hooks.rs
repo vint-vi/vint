@@ -3,6 +3,21 @@
 //! checks before it writes, and what it moves), and what the function
 //! means to us. Offsets are for one exact executable.
 
+/// `tex_stream_band_motion_demote_q(new, current, record) -> band` (cl, dl,
+/// r8; the band in eax) and the state it reads. A band at or below the
+/// current one is passed on, as is any while the player is not in a land
+/// vehicle (`motion` +0x1D is 1) at the threshold speed (+0x10 the speed,
+/// +0x30 the threshold, 28 at start, f32 m/s). Otherwise: no record, or a
+/// size (record +0xC8, f32) below 7, gives 0; with +0x20 set (the view's
+/// direction by the velocity's is 0.3 or less) 1; else the least of the
+/// band and 2. A leaf with nine callers, on the entity, drawable and
+/// resident request paths. Replaced whole (`apps/vint` `stream_speed.rs`).
+#[derive(Debug, Clone, Copy)]
+pub struct StreamMotion {
+    pub demote: Function,
+    pub motion: usize,
+}
+
 /// A title function to detour.
 #[derive(Debug, Clone, Copy)]
 pub struct Function {
@@ -1228,6 +1243,7 @@ pub struct Hooks {
     /// Replaced whole (`apps/vint` `hooks.rs`
     /// `stream_band`).
     pub stream_band: Option<Function>,
+    pub stream_motion: Option<StreamMotion>,
     pub settings: Option<SettingsManager>,
     pub copy_back: Option<CopyBack>,
     pub mip_counts: Option<MipCounts>,
@@ -1824,6 +1840,18 @@ const HOOKS: &[Hooks] = &[Hooks {
         rva: 0x4F5_0520,
         entry: &[0x45, 0x85, 0xC0, 0x74, 0x2C],
         rip_relative: &[],
+    }),
+    // cmp cl, dl; ja short; mov eax, ecx; ret; cmp byte [motion+0x1D], 1
+    // (compared only: the function is replaced, not run).
+    stream_motion: Some(StreamMotion {
+        demote: Function {
+            rva: 0x4FC_AB50,
+            entry: &[
+                0x38, 0xD1, 0x77, 0x03, 0x89, 0xC8, 0xC3, 0x80, 0x3D, 0xBF, 0xCC, 0x90, 0x04, 0x01,
+            ],
+            rip_relative: &[],
+        },
+        motion: 0x98D_7800,
     }),
     settings: Some(SettingsManager {
         apply: Function {

@@ -3385,7 +3385,7 @@
         "capture"
       ],
       "sources": {
-        "apps/vint/src/main.rs#L117": "Run(RunArgs),",
+        "apps/vint/src/main.rs#L117": "/// Prepare, map and bind a title executable; with --execute, run it.",
         "apps/vint/src/run.rs#L16": "vint_hle::modules::lifecycle::wait_for_previous();",
         "crates/vint-game/src/lib.rs#L36": "pub fn identify(blake3_hex: &str) -> Option<&'static KnownBuild> {",
         "apps/vint/src/run.rs#L136": "for (name, dll) in &dlls {",
@@ -3411,7 +3411,7 @@
         "crates/vint-hle/src/modules/dstorage.rs#L1658": "fn unpack(",
         "crates/vint-gpu/src/mips.rs#L1": "//! Streamed mip levels held on the card only, under handles.",
         "crates/vint-gpu/src/host.rs#L9105": "\"a host queue could not be told to wait for the copy queue ({e})\"",
-        "apps/vint/src/main.rs#L261": "fn open_shaders(cfg: &vint_core::Config) -> Result<()> {",
+        "apps/vint/src/main.rs#L261": "/// Play and Precompile must use the same cache and shader replacements.",
         "crates/vint-hle/src/settings.rs#L648": "/// Apply profile defaults after reading explicit choices, before setting up the renderer.",
         "crates/vint-hle/src/settings.rs#L359": "const SYSTEM_LANGUAGE: f64 = -1.0;",
         "crates/vint-hle/src/modules/xgamesave.rs#L355": "fn commit(",
@@ -3639,12 +3639,15 @@
         "pipeline_wait_budget",
         "VINT_FLIGHT_STACKS",
         "dump_stacks_with_cpu",
-        "VINT_DESCRIPTOR_REINDEX"
+        "VINT_DESCRIPTOR_REINDEX",
+        "VINT_STREAM_SPEED",
+        "motion_band"
       ],
       "path": "docs/engineering/streaming.md",
       "sections": [
         "Screening a play session for streaming pressure",
         "From asset request to visible texture",
+        "Detail asked for at driving speed",
         "Indoor descriptor lookup experiment",
         "Memory pressure",
         "Pipeline and rendering controls",
@@ -3662,6 +3665,7 @@
         "VINT_KEPT_MIPS_ADAPTIVE",
         "VINT_KEPT_MIPS_MB",
         "VINT_OVERBUDGET_RECLAIM",
+        "VINT_STREAM_SPEED",
         "VINT_VRAM_PACK"
       ],
       "related": [
@@ -3693,6 +3697,9 @@
         "crates/vint-gpu/src/host.rs#L9536": "&& !d.uploads.is_empty()",
         "crates/vint-gpu/src/host.rs#L12651": "// before the title's interface composite is the frame's (`crate::hudless`).",
         "crates/vint-gpu/src/host.rs#L9691": "}",
+        "crates/vint-game/src/hooks.rs": "",
+        "apps/vint/src/stream_speed.rs": "",
+        "crates/vint-hle/src/modules/dstorage.rs": "",
         "tools/route_report.py": "",
         "crates/vint-gpu/src/host.rs#L9755": "TEX_PARTS[0].fetch_add(mips_take_us, Ordering::Relaxed);",
         "tools/texture_profile.py": "",
@@ -4042,7 +4049,7 @@
         "tools/gpu_profile.py#L26": "def profile_window(folder):",
         "crates/vint-hle/src/benchfly.rs#L483": "pub(super) fn tick(&mut self, dir: &Path, after: &Path) -> Result<(), String> {",
         "crates/vint-core/src/policy.rs": "",
-        "apps/vint/src/main.rs#L244": "Command::Precompile => {",
+        "apps/vint/src/main.rs#L244": "Command::ZipLogs => ziplogs::run(),",
         "crates/vint-gpu/src/pgo/virage.rs": "",
         "apps/vint/src/mods.rs": "",
         "tools/build_vint.py": "",

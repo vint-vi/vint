@@ -16,6 +16,7 @@ mod pieces;
 mod release_version;
 mod run;
 mod shader;
+mod stream_speed;
 mod subrender;
 mod translate;
 mod rain;

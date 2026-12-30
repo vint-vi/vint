@@ -247,6 +247,7 @@ pub fn run(args: &RunArgs) -> Result<()> {
     upscaler(&hash, &image)?;
     crate::hooks::view_pool_free(&hash, image.base());
     crate::hooks::stream_band_choice(&hash, image.base());
+    crate::stream_speed::install(&hash, image.base());
     crate::hooks::settings(&hash, image.base());
     crate::hooks::first_person(&hash, image.base());
     crate::hooks::camera_turn_limit(&hash, image.base());

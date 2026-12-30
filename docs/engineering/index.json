@@ -3231,6 +3231,7 @@
         "assets/vint.ico": "",
         "assets/icon.png": "",
         "crates/vint-hle/src/modules/lifecycle.rs": "",
+        "launcher/VintLauncher.csproj": "",
         "tools/release.py": "",
         "tools/kb.py": "",
         "tools/build_vint.py": "",

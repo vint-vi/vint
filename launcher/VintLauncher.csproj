@@ -10,7 +10,7 @@
     <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <LangVersion>10.0</LangVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon>$(BaseIntermediateOutputPath)launcher.ico</ApplicationIcon>
+    <ApplicationIcon>..\assets\vint.ico</ApplicationIcon>
     <OutputPath>..\target\release\</OutputPath>
     <StartupObject>Vint.Launcher.App</StartupObject>
     <Deterministic>true</Deterministic>

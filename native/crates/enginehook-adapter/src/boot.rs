@@ -108,7 +108,22 @@ pub fn install(image_base: usize, observed: &ImageIdentity, cache: &std::path::P
     // HDR10 output: the user's setting
     // and the main screen's state in Windows now. The title asks once at
     // start-up and is answered from this; the present lane's chain follows it.
-    enginehook_contract::hdr::choose(hdr_output(settings.hdr))?;
+    let mut output = hdr_output(settings.hdr);
+    if let Some(screen) = &mut output {
+        let peak = settings.hdr_peak.unwrap_or_else(|| screen.max_nits.round() as u32);
+        screen.max_nits = peak as f32;
+        screen.max_full_nits = screen.max_full_nits.min(screen.max_nits);
+        screen.white_nits = (settings.hdr_ui_white as f32).min(screen.max_nits);
+        enginehook_d3d12::hdr::configure(enginehook_d3d12::hdr::Options {
+            mapper: settings.hdr_mapper as u32,
+            peak,
+            game_white: settings.hdr_game_white,
+            ui_white: settings.hdr_ui_white,
+        });
+        tracing::info!(mapper = settings.hdr_mapper.key(), peak, game_white = settings.hdr_game_white,
+            ui_white = settings.hdr_ui_white, "display: VINT HDR10 controls");
+    }
+    enginehook_contract::hdr::choose(output)?;
     // The upscaler: the output stays the client (present 1:1). Under FSR 4
     // the title's own FidelityFX technique renders the scene at the render
     // scale; under "Rockstar" the

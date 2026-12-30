@@ -102,7 +102,10 @@ const VIEW_START_MASK: u32 = START_MASK << VIEW_START_SHIFT;
 pub const VISIBLE_WORDS: u32 = VIEW_WORD_SLOTS;
 /// The cells of the visible buffer: the table over the visible slots, then the
 /// two words of [`PositionBuffer`].
-const VISIBLE_CELLS: u32 = DEFORMED_POINTS + 2;
+// VINT, 2026-12-30. A separate immutable calibration block follows the
+// two position slots. Neither view indices nor RTAS offsets change.
+const TONE_START: u32 = DEFORMED_POINTS + 2;
+const VISIBLE_CELLS: u32 = TONE_START + crate::hdr::SCENE_WORDS as u32;
 // The stages read a slot's address pair behind all words: the table layout of
 // [`WordTable`] over the visible slots.
 const _: () = assert!(DEFORMED_POINTS == 3 * VISIBLE_WORDS);
@@ -726,6 +729,13 @@ impl VisibleWords {
         // SAFETY: the mapping covers `3 * VISIBLE_WORDS` cells for the resource's
         // life, which `self` owns for the process.
         let table = unsafe { WordTable::from_raw(at.cast(), VISIBLE_WORDS) };
+        let calibration = crate::hdr::calibration();
+        // SAFETY: this final block has SCENE_WORDS cells, outside all
+        // descriptor and position cells. The table is not published yet.
+        unsafe {
+            at.cast::<u32>().add(TONE_START as usize)
+                .copy_from_nonoverlapping(calibration.as_ptr(), calibration.len());
+        }
         // SAFETY: a live buffer.
         let gpu_va = unsafe { resource.GetGPUVirtualAddress() };
         Ok(VisibleWords {
@@ -750,8 +760,7 @@ impl VisibleWords {
     /// Writes the identity-heap slot of one of the title's two shared
     /// position buffers ([`PositionBuffer`]) behind the table.
     pub fn set_position_slot(&self, buffer: PositionBuffer, slot: u32) {
-        // SAFETY: `create` made and mapped `VISIBLE_CELLS` cells, the last two
-        // of them these.
+        // SAFETY: `create` mapped the two position cells before TONE_START.
         unsafe { &*(self.table.at as *const AtomicU32).add(buffer.cell()) }.store(slot, Ordering::Relaxed);
     }
 }

@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Preserve HDR10 through generation and compose to the active display.
 //! Keeps the shared fact of the game's monitor right
 //! ([`enginehook_contract::monitor`]).
 //!
@@ -15,6 +16,15 @@
 //! fact as it was and is read at the next look.
 
 use std::time::Duration;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+// Encoded revision and Windows HDR status from a single monitor reading.
+// Zero means that no reading is available yet. Only HDR lanes consult it.
+static OUTPUT: AtomicU64 = AtomicU64::new(0);
+
+pub(super) fn output() -> u64 {
+    OUTPUT.load(Ordering::Acquire)
+}
 
 use enginehook_contract::monitor::publish;
 use windows::Win32::Foundation::HWND;
@@ -70,6 +80,7 @@ pub fn watch(window: HWND) {
 fn tell(reported: &screen::Reported) {
     let monitor = reported.monitor();
     let Some(version) = publish(monitor) else { return };
+    OUTPUT.store((version << 1) | u64::from(monitor.hdr.is_some()), Ordering::Release);
     tracing::info!(
         version,
         size = ?monitor.size,

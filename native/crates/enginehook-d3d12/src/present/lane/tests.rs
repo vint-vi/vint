@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Preserve HDR10 through generation and compose to the active display.
 //! Present lane: the source check and sync arguments device-free; the copy and
 //! present on the real default adapter with a hidden window of the test's own.
 
@@ -81,6 +82,20 @@ fn the_source_is_an_sdr_display_target_or_named() {
     let mut buffer = desc(DXGI_FORMAT_R8G8B8A8_UNORM, 64, 1);
     buffer.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
     assert_eq!(shape(check_source(&buffer).unwrap_err()), "present-plane-shape");
+}
+
+#[test]
+fn hdr_copy_bypass_needs_the_same_format_encoding_and_no_mapping() {
+    for input in [true, false] {
+        for output in [true, false] {
+            for mapping in [true, false] {
+                let copy = hdr_path(PresentPath::Copy, input, output, mapping);
+                assert_eq!(copy == PresentPath::Copy, input && output && !mapping);
+                assert_eq!(hdr_path(PresentPath::Scale, input, output, mapping), PresentPath::Scale);
+                assert_eq!(hdr_path(PresentPath::Compose, input, output, mapping), PresentPath::Compose);
+            }
+        }
+    }
 }
 
 #[test]

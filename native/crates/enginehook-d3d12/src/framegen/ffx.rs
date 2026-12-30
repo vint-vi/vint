@@ -31,6 +31,8 @@ const HEADERS_VERSION: u32 = (4 << 22) | 2;
 
 /// `FfxApiBackbufferTransferFunction`.
 const TRANSFER_SRGB: u32 = 0;
+const TRANSFER_PQ: u32 = 1;
+const HIGH_DYNAMIC_RANGE: u32 = 1 << 5;
 
 /// `ffxCreateContextDescFrameGeneration`.
 #[repr(C)]
@@ -135,9 +137,15 @@ const _: () = {
 
 /// The context's creation flags for these inputs and pictures; a context
 /// is made again when they change.
-pub(super) fn flags(depth_inverted: bool, vectors_jittered: bool, vectors_at_output: bool) -> u32 {
+pub(super) fn flags(
+    depth_inverted: bool,
+    vectors_jittered: bool,
+    vectors_at_output: bool,
+    hdr10: bool,
+) -> u32 {
     let mut flags = 0;
     for (on, flag) in [
+        (hdr10, HIGH_DYNAMIC_RANGE),
         (depth_inverted, DEPTH_INVERTED),
         (vectors_jittered, MOTION_VECTORS_JITTERED),
         (vectors_at_output, MOTION_VECTORS_AT_OUTPUT),
@@ -163,6 +171,7 @@ pub(super) struct Frame<'a> {
     pub output: &'a ID3D12Resource,
     pub size: [u32; 2],
     pub format: DXGI_FORMAT,
+    pub hdr10: bool,
     pub render: [u32; 2],
     /// As the title gives them to its upscaler: jitter in render pixels,
     /// the motion vectors' scale to pixels, the two plane distances in its
@@ -200,6 +209,14 @@ impl Drop for Context {
         if rc != OK {
             tracing::warn!(rc, "FSR generation context destruction failed");
         }
+    }
+}
+
+fn encoding(hdr10: bool) -> (u32, [f32; 2]) {
+    if hdr10 {
+        (TRANSFER_PQ, [0.0, 10_000.0])
+    } else {
+        (TRANSFER_SRGB, [0.0, 0.0])
     }
 }
 
@@ -321,8 +338,9 @@ impl Context {
         }
         let mut outputs = [Resource::NONE; 4];
         outputs[0] = sdk::resource(f.output, sdk::STATE_UNORDERED_ACCESS);
-        let transfer = TRANSFER_SRGB;
-        let luminance = [0.0, 0.0];
+        // PQ encodes absolute luminance from 0 to 10,000 nits. Monitor
+        // peak is a tone-mapping control and never changes this range.
+        let (transfer, luminance) = encoding(f.hdr10);
         let generate = Generate {
             header: Header::new(DISPATCH),
             list: list.as_raw(),
@@ -355,8 +373,17 @@ mod tests {
             provider(&[(1, "4.0.2".into()), (2, "3.1.4".into())]),
             Some(1)
         );
-        assert_eq!(flags(false, false, false), 0);
-        assert_eq!(flags(true, true, true), 14);
+        assert_eq!(flags(false, false, false, false), 0);
+        assert_eq!(flags(true, true, true, false), 14);
+        assert_eq!(flags(true, true, true, true), 46);
+        assert_eq!(encoding(true), (1, [0.0, 10_000.0]));
+        assert_eq!(encoding(false), (0, [0.0, 0.0]));
+        assert_ne!(
+            sdk::surface_format(
+                windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R10G10B10A2_UNORM
+            ),
+            0
+        );
         assert_eq!(std::mem::offset_of!(Generate, frame), 304);
         assert_eq!(std::mem::offset_of!(Prepare, position), 184);
     }
@@ -377,7 +404,7 @@ mod tests {
             println!("upscaling {:?}", upscale.name);
             let api = sdk::generation().expect("generation DLL");
             println!("generation providers {:?}", sdk::versions(api, device, CREATE));
-            let fg = Context::make(device, [1920, 1080], windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM, [1280, 720], flags(true, false, false));
+            let fg = Context::make(device, [1920, 1080], windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM, [1280, 720], flags(true, false, false, false));
             let ray = crate::ray_regeneration::verify_provider(device, [1280, 720]);
             println!("generation {:?}, denoiser {ray:?}", fg.as_ref().map(|_| ()));
             // SAFETY: this context has never recorded any command list.

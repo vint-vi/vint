@@ -87,6 +87,19 @@ impl Pipeline {
         given: Option<&[Option<super::super::prepare::precreate::StageKey>]>,
         name: Option<Name>,
     ) -> Result<Self> {
+        // VINT, 2026-12-30. The output and calibration are full-screen pixel
+        // passes. Keep the original VS, raster state and title descriptor heap.
+        if !plan.pixel.quad_mask && let Some((index, stage)) = plan.stages.iter().enumerate()
+            .find_map(|(i, stage)| crate::hdr::replacement(stage).map(|replacement| (i, replacement)))
+        {
+            super::root_layout::check_stage(plan.root_signature.raw(), super::root_layout::visibility(stage.stage),
+                stage.bytes, blake3::hash(stage.bytes).as_bytes())?;
+            let mut stages = plan.stages.to_vec();
+            stages[index] = stage;
+            let mapped = GraphicsPipelinePlan { stages: &stages, ..*plan };
+            // A host stage cannot match the console source a second time.
+            return Self::create_graphics_as(device, &mapped, None, None);
+        }
         #[cfg(feature = "shader-capture")]
         let name = name.filter(|_| !crate::measure::capture::wanted(plan.stages));
         // Named by the plan: one the process made before is answered here,
@@ -246,6 +259,13 @@ impl Pipeline {
     /// plan.
     pub fn create_compute(device: &ID3D12Device, plan: &ComputePipelinePlan<'_>) -> Result<Self> {
         plan.check()?;
+        // VINT, 2026-12-30. Replace the two HDR LUT builders before cache
+        // lookup, only on a root meeting the native shader's full contract.
+        if let Some(stage) = crate::hdr::replacement(&plan.stage) {
+            super::root_layout::check_stage(plan.root_signature.raw(), super::root_layout::ANY_STAGE,
+                stage.bytes, blake3::hash(stage.bytes).as_bytes())?;
+            return Self::create_compute(device, &ComputePipelinePlan {stage, ..*plan});
+        }
         // As `create_graphics_as`.
         let ids = Ids::of(std::slice::from_ref(&plan.stage), PixelForm::default());
         let name = super::recipe::compute(plan, &ids);

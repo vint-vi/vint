@@ -192,8 +192,21 @@ fn own_shaders(dxc: &Path, manifest: &Path, out_dir: &Path) -> Result<(), String
             }
         }
     }
+    // VINT, 2026-12-30. Both renderers consume the same PQ and Neutral transforms.
+    for include in ["pq.hlsl", "mapping.hlsl"] {
+        println!("cargo:rerun-if-changed={}", manifest.join("../../../crates/vint-gpu/src/hdr").join(include).display());
+    }
     println!("cargo:rerun-if-changed={}", manifest.join("shaders/hdr10.hlsli").display());
+    for source in ["shaders/hdr_scene.hlsli", "../../../shaders/renodx", "../../../shaders/replace/9cf35ba02ea589f6.compute.hlsl",
+                   "../../../shaders/replace/56a4ccd7485ca6c1.compute.hlsl"] {
+        println!("cargo:rerun-if-changed={}", manifest.join(source).display());
+    }
     for (source, model, entry, name) in [
+        // VINT, 2026-12-30. The two scene LUTs and the matching native output stages.
+        ("shaders/hdr_lut.hlsl", "cs_6_6", "main", "hdr_lut"),
+        ("shaders/hdr_lut_plain.hlsl", "cs_6_6", "main", "hdr_lut_plain"),
+        ("shaders/hdr_output.hlsl", "ps_6_6", "main", "hdr_output"),
+        ("shaders/hdr_calibration.hlsl", "ps_6_6", "main", "hdr_calibration"),
         ("shaders/detile.hlsl", "cs_6_0", "main", "detile"),
         // VINT, 2026-12-30. Embed the temporal mask shader and its root signature.
         ("shaders/fsr_masks.hlsl", "cs_6_0", "main", "fsr_masks"),
@@ -207,6 +220,7 @@ fn own_shaders(dxc: &Path, manifest: &Path, out_dir: &Path) -> Result<(), String
         ("shaders/compose.hlsl", "ps_6_0", "ps_main", "compose_planes"),
         ("shaders/compose.hlsl", "ps_6_0", "ps_base", "compose_base"),
         ("shaders/compose.hlsl", "ps_6_0", "ps_hdr10", "compose_hdr10"),
+        ("shaders/compose.hlsl", "ps_6_0", "ps_hdr10_base", "compose_hdr10_base"),
         ("shaders/overlay_panel.hlsl", "vs_6_0", "vs_main", "overlay_panel_vertex"),
         ("shaders/overlay_panel.hlsl", "ps_6_0", "ps_main", "overlay_panel_pixel"),
         ("shaders/overlay_panel.hlsl", "ps_6_0", "ps_hdr10", "overlay_panel_hdr10"),

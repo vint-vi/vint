@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Preserve HDR10 through generation and compose to the active display.
 // VINT, 2026-12-30. Generate paced FSR 2x pictures on the native direct queue.
 //! The presentation lane owns the context. Only private textures participate
 //! in legacy transitions. Both the generation dispatch and the draw that
@@ -10,11 +11,35 @@ use std::time::{Duration, Instant};
 use windows::Win32::Graphics::{Direct3D12::*, Dxgi::{Common::*, IDXGISwapChain3}};
 
 use super::{ACTIVE, Camera, Inputs, ffx};
-use crate::present::transition;
+use crate::present::{compose::HostColour, transition};
 
 const READ: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
 const WRITE: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-const FORMAT: DXGI_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;
+// CopyResource can copy to the corresponding typed member of the
+// source's format family. Never reinterpret PQ in an eight-bit surface.
+fn compatible(colour: HostColour, format: DXGI_FORMAT) -> bool {
+    match colour {
+        HostColour::Sdr709 => matches!(format,
+            DXGI_FORMAT_R8G8B8A8_UNORM | DXGI_FORMAT_R8G8B8A8_TYPELESS | DXGI_FORMAT_R8G8B8A8_UNORM_SRGB),
+        HostColour::Hdr10 => matches!(format, DXGI_FORMAT_R10G10B10A2_UNORM | DXGI_FORMAT_R10G10B10A2_TYPELESS),
+    }
+}
+
+fn hdr_writable(device: &ID3D12Device) -> bool {
+    let mut support = D3D12_FEATURE_DATA_FORMAT_SUPPORT {
+        Format: DXGI_FORMAT_R10G10B10A2_UNORM,
+        ..Default::default()
+    };
+    // SAFETY: a live device and a correctly sized in/out feature record.
+    let checked = unsafe {
+        device.CheckFeatureSupport(
+            D3D12_FEATURE_FORMAT_SUPPORT,
+            (&raw mut support).cast(),
+            size_of::<D3D12_FEATURE_DATA_FORMAT_SUPPORT>() as u32,
+        )
+    };
+    checked.is_ok() && support.Support2.0 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE.0 != 0
+}
 
 // The same camera convention as VINT's View::of, including inverted depth.
 // Reject an unrelated camera even when it has a plausible orientation.
@@ -41,13 +66,13 @@ fn axes(camera: Camera, planes: [f32; 2], fov: f32) -> Option<[[f32; 3]; 4]> {
     Some([right, up, back.map(|x| -x), position])
 }
 
-fn image(device: &ID3D12Device, [w, h]: [u32; 2], output: bool) -> Result<ID3D12Resource, String> {
+fn image(device: &ID3D12Device, [w, h]: [u32; 2], format: DXGI_FORMAT, output: bool) -> Result<ID3D12Resource, String> {
     let heap = D3D12_HEAP_PROPERTIES {
         Type: D3D12_HEAP_TYPE_DEFAULT, CreationNodeMask: 1, VisibleNodeMask: 1, ..Default::default()
     };
     let desc = D3D12_RESOURCE_DESC {
         Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D, Width: u64::from(w), Height: h,
-        DepthOrArraySize: 1, MipLevels: 1, Format: FORMAT,
+        DepthOrArraySize: 1, MipLevels: 1, Format: format,
         SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
         Flags: if output { D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS } else { D3D12_RESOURCE_FLAG_NONE },
         ..Default::default()
@@ -62,6 +87,7 @@ fn image(device: &ID3D12Device, [w, h]: [u32; 2], output: bool) -> Result<ID3D12
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Key {
+    colour: HostColour,
     render: [u32; 2],
     size: [u32; 2],
 }
@@ -76,7 +102,6 @@ fn check(inputs: &Inputs, desc: &D3D12_RESOURCE_DESC, extent: (u32, u32)) -> boo
     let (depth, vectors) = unsafe { (inputs.depth.GetDesc(), inputs.vectors.GetDesc()) };
     inputs.output == [extent.0, extent.1]
         && matches_image(desc, inputs.output)
-        && matches!(desc.Format, DXGI_FORMAT_R8G8B8A8_UNORM | DXGI_FORMAT_R8G8B8A8_TYPELESS | DXGI_FORMAT_R8G8B8A8_UNORM_SRGB)
         && inputs.render[0] <= extent.0 && inputs.render[1] <= extent.1
         && matches_image(&depth, inputs.render) && depth.Format == DXGI_FORMAT_R32_FLOAT
         && matches_image(&vectors, inputs.render) && vectors.Format == DXGI_FORMAT_R16G16_FLOAT
@@ -93,9 +118,17 @@ struct Resources {
 
 impl Resources {
     fn make(device: &ID3D12Device, key: Key) -> Result<Self, String> {
-        let sdk = ffx::Context::make(device, key.size, FORMAT, key.render, ffx::flags(true, false, false))?;
+        let hdr10 = key.colour == HostColour::Hdr10;
+        if hdr10 && !hdr_writable(device) {
+            return Err("HDR10 typed UAV stores unavailable".into());
+        }
+        let format = key.colour.chain_format();
+        let flags = ffx::flags(true, false, false, hdr10);
+        let sdk = ffx::Context::make(device, key.size, format, key.render, flags)?;
         Ok(Self {
-            key, sdk, picture: image(device, key.size, false)?, output: image(device, key.size, true)?,
+            key, sdk,
+            picture: image(device, key.size, format, false)?,
+            output: image(device, key.size, format, true)?,
         })
     }
 }
@@ -152,6 +185,7 @@ impl Generator {
         base: &ID3D12Resource,
         desc: &D3D12_RESOURCE_DESC,
         extent: (u32, u32),
+        colour: HostColour,
         token: u64,
         epoch: u64,
         inputs: &Arc<Inputs>,
@@ -160,7 +194,7 @@ impl Generator {
         if self.failed {
             return Output::Skip;
         }
-        if !check(inputs, desc, extent) {
+        if !compatible(colour, desc.Format) || !check(inputs, desc, extent) {
             self.skip("unsupported plane or temporal metadata");
             return Output::Skip;
         }
@@ -168,7 +202,7 @@ impl Generator {
             self.skip("missing camera or mismatched projection");
             return Output::Skip;
         };
-        let key = Key { size: inputs.output, render: inputs.render };
+        let key = Key { colour, size: inputs.output, render: inputs.render };
         if self.resources.as_ref().is_none_or(|old| old.key != key) {
             if !retired {
                 self.skip("previous generation size still in flight");
@@ -178,7 +212,7 @@ impl Generator {
             self.resources = None;
             match Resources::make(device, key) {
                 Ok(r) => {
-                    tracing::info!(size = ?key.size, render = ?key.render, "FSR generation: 2x direct queue");
+                    tracing::info!(size = ?key.size, render = ?key.render, ?colour, format = key.colour.chain_format().0, "FSR generation: 2x direct queue");
                     self.resources = Some(r);
                 }
                 Err(reason) => {
@@ -202,7 +236,8 @@ impl Generator {
         let frame = ffx::Frame {
             swap_chain: chain, depth: &inputs.depth, vectors: &inputs.vectors,
             picture: &r.picture, output: &r.output, size: key.size, render: key.render,
-            format: FORMAT, jitter: inputs.jitter, vectors_scale: inputs.vectors_scale,
+            format: key.colour.chain_format(), hdr10: colour == HostColour::Hdr10,
+            jitter: inputs.jitter, vectors_scale: inputs.vectors_scale,
             planes: inputs.planes, fov: inputs.fov, frame_ms: inputs.frame_ms.min(250.0),
             reset: prime, position, up, right, forward,
         };
@@ -224,6 +259,23 @@ impl Generator {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generation_preserves_pq_and_separates_contexts_by_input_colour() {
+        let sdr = Key { colour: HostColour::Sdr709, render: [1280, 720], size: [1920, 1080] };
+        let hdr = Key { colour: HostColour::Hdr10, ..sdr };
+        assert!(sdr != hdr);
+        assert_eq!(hdr.colour.chain_format(), DXGI_FORMAT_R10G10B10A2_UNORM);
+        for format in [DXGI_FORMAT_R10G10B10A2_TYPELESS, DXGI_FORMAT_R10G10B10A2_UNORM] {
+            assert!(compatible(hdr.colour, format));
+            assert!(!compatible(sdr.colour, format));
+        }
+        for format in [DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_UNORM] {
+            assert!(!compatible(hdr.colour, format));
+            assert!(compatible(sdr.colour, format));
+        }
+        assert!(!compatible(hdr.colour, DXGI_FORMAT_R16G16B16A16_FLOAT));
+    }
 
     fn camera() -> Camera {
         Camera {

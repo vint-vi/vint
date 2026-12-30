@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Preserve HDR10 through generation and compose to the active display.
 // VINT, 2026-12-30. Generate paced FSR 2x pictures on the native direct queue.
 //! Extra display flip on the same direct queue. Reuse the title frame's
 //! open list for a primer or a skipped pair. On an actual extra flip
@@ -52,8 +53,8 @@ impl PresentLane {
                 pair.inputs = None;
             }
         }
-        if self.colour != HostColour::Sdr709 || !pacer::can_generate() {
-            state.generator.skip("outside active SDR gameplay");
+        if !pacer::can_generate() {
+            state.generator.skip("outside active gameplay");
             return Ok(Next::Original);
         }
         let Some(inputs) = inputs else {
@@ -64,7 +65,7 @@ impl PresentLane {
         let pair = &mut state.pairs[index];
         let result = state.generator.record(
             &state.device, state.chain.chain().raw(), &pair.list,
-            base.resource, base_desc, base.extent, token, epoch, &inputs, retired,
+            base.resource, base_desc, base.extent, self.colour, token, epoch, &inputs, retired,
         );
         let generated = match result {
             Output::Skip => return Ok(Next::Original),

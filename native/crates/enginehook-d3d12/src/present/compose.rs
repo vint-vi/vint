@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Preserve HDR10 through generation and compose to the active display.
 //! The two-plane present: the console display planes as one draw into the
 //! back buffer.
 //!
@@ -32,7 +33,9 @@
 //! after the lane proved that image's last list completed, and records the
 //! draw on the lane's own list. Nothing is allocated per present.
 //!
-//! Formats: the planes are viewed as `R8G8B8A8_UNORM` (a `TYPELESS` plane is
+//! The HDR10 path reads a PQ BT.2020 scene through R10G10B10A2_UNORM.
+//! Both generated and original pictures use the same output transform.
+//! SDR planes are viewed as `R8G8B8A8_UNORM` (a `TYPELESS` plane is
 //! cast to it); an sRGB plane would need the encode in the shader and is
 //! `present-compose-srgb-unported` (display mode 3, not the default).
 
@@ -78,6 +81,7 @@ pub use colour::*;
 static VERTEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/compose_vertex.dxil"));
 static PLANES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/compose_planes.dxil"));
 static BASE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/compose_base.dxil"));
+static BASE_HDR10: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/compose_hdr10_base.dxil"));
 static PLANES_HDR10: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/compose_hdr10.dxil"));
 
 fn refuse(shape: &'static str) -> Error {
@@ -119,6 +123,8 @@ pub struct Composer {
     pso_base: ID3D12PipelineState,
     /// SDR white of an HDR10 output, in nits, for the HDR10 stage.
     hdr10_white: Option<f32>,
+    /// Frozen for a title frame, including both flips of a generated pair.
+    transform: Option<[u32; crate::hdr::WORDS]>,
     /// Owned for the handles below; bound through `heaps`.
     _srv: ID3D12DescriptorHeap,
     /// The bound heap array, built once (no per-present reference churn).
@@ -148,8 +154,8 @@ impl Composer {
     }
 
     /// [`Composer::create`] for the run's output: with `hdr10_white` (the
-    /// screen's SDR white in nits) the two-plane stage is the HDR10 one; the
-    /// one-plane stage is the same in both, the title's picture passing as it is.
+    /// screen's SDR white in nits) both stages map the scene before
+    /// blending any UI. An SDR run keeps the original stage pair.
     pub fn create_for(device: &ID3D12Device, format: DXGI_FORMAT, images: u32, hdr10_white: Option<f32>) -> Result<Self> {
         if images == 0 {
             return Err(refuse("present-compose-images"));
@@ -157,7 +163,8 @@ impl Composer {
         let root = root_signature(device)?;
         let two_planes = if hdr10_white.is_some() { PLANES_HDR10 } else { PLANES };
         let pso = pipeline(device, &root, VERTEX, two_planes, format)?;
-        let pso_base = pipeline(device, &root, VERTEX, BASE, format)?;
+        let one_plane = if hdr10_white.is_some() { BASE_HDR10 } else { BASE };
+        let pso_base = pipeline(device, &root, VERTEX, one_plane, format)?;
         let srv = heap(device, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, images * 2, true)?;
         let rtv = heap(device, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, images, false)?;
         // SAFETY: a live device.
@@ -182,6 +189,7 @@ impl Composer {
             pso,
             pso_base,
             hdr10_white,
+            transform: hdr10_white.map(|white| crate::hdr::constants(white, true, true)),
             heaps: [Some(srv.clone())],
             _srv: srv,
             _rtv: rtv,
@@ -192,6 +200,12 @@ impl Composer {
             rtv_step,
             images,
         })
+    }
+
+    /// The title can submit an SDR loading plane on an HDR run. The
+    /// destination can also change while the title keeps rendering PQ.
+    pub(super) fn colours(&mut self, input_pq: bool, output_pq: bool) {
+        self.transform = self.hdr10_white.map(|white| crate::hdr::constants(white, input_pq, output_pq));
     }
 
     pub(super) fn rtv_at(&self, image: u32) -> D3D12_CPU_DESCRIPTOR_HANDLE {
@@ -271,8 +285,8 @@ impl Composer {
             list.SetGraphicsRootSignature(&self.root);
             list.SetPipelineState(pso);
             list.SetGraphicsRootDescriptorTable(0, self.srv_table(image));
-            if let Some(white) = self.hdr10_white {
-                list.SetGraphicsRoot32BitConstants(1, 1, (&raw const white).cast(), 0);
+            if let Some(words) = &self.transform {
+                list.SetGraphicsRoot32BitConstants(1, crate::hdr::WORDS as u32, words.as_ptr().cast(), 0);
             }
             list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             list.RSSetViewports(&[D3D12_VIEWPORT {
@@ -354,11 +368,11 @@ fn root_signature(device: &ID3D12Device) -> Result<ID3D12RootSignature> {
             },
             ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
         },
-        // SDR white in nits, for the HDR10 stage alone.
+        // VINT HDR settings and input/output encodings, for the HDR10 stages.
         D3D12_ROOT_PARAMETER {
             ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
             Anonymous: D3D12_ROOT_PARAMETER_0 {
-                Constants: D3D12_ROOT_CONSTANTS { ShaderRegister: 0, RegisterSpace: 0, Num32BitValues: 1 },
+                Constants: D3D12_ROOT_CONSTANTS { ShaderRegister: 0, RegisterSpace: 0, Num32BitValues: crate::hdr::WORDS as u32 },
             },
             ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
         },

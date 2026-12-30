@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Preserve HDR10 through generation and compose to the active display.
 //! The window swap chain `create/device` builds at bring-up: one flip-model
 //! chain on the engine's own window, on the one direct queue.
 //!
@@ -272,7 +273,13 @@ impl WindowChain {
         colour: HostColour,
     ) -> Result<Self> {
         let tearing = tearing_supported(device)?;
-        let plan = window_plan_for(extent, tearing, colour)?;
+        let mut plan = window_plan_for(extent, tearing, colour)?;
+        // The title still produces HDR even if the monitor changes
+        // between detection and chain creation. Establish a tagged SDR
+        // destination first, then request PQ on this same 10-bit chain.
+        if colour == HostColour::Hdr10 {
+            plan.color_space = HostColour::Sdr709.dxgi();
+        }
         let chain = SwapChain::create(device, queue, hwnd, &plan)?;
         // From here the chain exists; a failure below drops it.
         let chain2: IDXGISwapChain2 = chain
@@ -286,7 +293,10 @@ impl WindowChain {
         if waitable.is_invalid() {
             return Err(refuse(Step::SwapChain, "swap-chain-waitable"));
         }
-        let this = WindowChain { chain, plan, waitable, tearing_supported: tearing };
+        let mut this = WindowChain { chain, plan, waitable, tearing_supported: tearing };
+        if colour == HostColour::Hdr10 {
+            this.set_hdr10(true);
+        }
         // SAFETY: a live factory and window; no alt-enter toggle on the
         // engine's window (module doc).
         hr(Step::SwapChain, unsafe {
@@ -327,7 +337,37 @@ impl WindowChain {
         self.tearing_supported
     }
 
-    /// The plan the chain was created from.
+    /// Called with exclusive ownership before the first present or at
+    /// a settled boundary. Change the shader destination only after
+    /// DXGI has accepted that encoding for this chain.
+    pub(super) fn set_hdr10(&mut self, requested: bool) {
+        use windows::Win32::Graphics::Dxgi::DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT;
+        let chain = self.chain.raw();
+        let pq = HostColour::Hdr10.dxgi();
+        let sdr = HostColour::Sdr709.dxgi();
+        // SAFETY: a live swap chain, used exclusively at a frame boundary.
+        let accepted = requested && unsafe {
+            chain.CheckColorSpaceSupport(pq).is_ok_and(|flags|
+                flags & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT.0 as u32 != 0)
+                && chain.SetColorSpace1(pq).is_ok()
+        };
+        if accepted {
+            self.plan.color_space = pq;
+            return;
+        }
+        if requested {
+            tracing::warn!("HDR10 unavailable on this output, requesting SDR tone mapping");
+        }
+        // SAFETY: the same live, exclusively held chain. On refusal leave
+        // the previous encoding intact, including in the shader.
+        if let Err(error) = unsafe { chain.SetColorSpace1(sdr) } {
+            tracing::warn!(%error, "DXGI refused changing to SDR, keeping the current encoding. Restart after changing displays");
+        } else {
+            self.plan.color_space = sdr;
+        }
+    }
+
+    /// The active plan, including any accepted display encoding change.
     pub fn plan(&self) -> &PresentPlan {
         &self.plan
     }
@@ -487,6 +527,25 @@ mod tests {
             assert_eq!(desc.Height, height);
             assert_eq!(desc.Format, CHAIN_FORMAT);
         }
+    }
+
+    #[test]
+    fn a_ten_bit_chain_can_fall_back_to_sdr_without_replacing_its_images() {
+        let device = open(AdapterRequest::Software, DeviceRequirements::NATIVE)
+            .expect("the software adapter");
+        let queue = DirectQueue::create(device.device()).expect("a direct queue");
+        let window = TestWindow::new();
+        let mut chain = WindowChain::create_for(&device, &queue, window.0, HostColour::Hdr10)
+            .expect("a ten-bit flip chain");
+        let before = chain.chain().back_buffer_at(0).unwrap();
+        chain.set_hdr10(false);
+        assert_eq!(chain.plan().color_space, HostColour::Sdr709.dxgi());
+        assert_eq!(chain.plan().format, DXGI_FORMAT_R10G10B10A2_UNORM);
+        // A PQ request may validly select either encoding on this monitor.
+        chain.set_hdr10(true);
+        assert!([HostColour::Sdr709.dxgi(), HostColour::Hdr10.dxgi()].contains(&chain.plan().color_space));
+        let after = chain.chain().back_buffer_at(0).unwrap();
+        assert_eq!(before, after);
     }
 
     #[test]

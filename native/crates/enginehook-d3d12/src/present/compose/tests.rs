@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Preserve HDR10 through generation and compose to the active display.
 //! The compose on the real default adapter: two synthetic planes composed
 //! into an output target, read back, and checked for the scale of plane 0 and
 //! the premultiplied blend of plane 1.
@@ -123,7 +124,11 @@ fn compose_at(ui_case: UiCase, picture: Picture) -> [[u8; 4]; 4] {
     compose_for(ui_case, picture, None)
 }
 
-fn compose_for(ui_case: UiCase, picture: Picture, hdr10_white: Option<f32>) -> [[u8; 4]; 4] {
+// HDR tests exercise real ten-bit targets on WARP, with no dependency
+// on Windows HDR being enabled or on the process-wide boot decision.
+fn compose_for(ui_case: UiCase, picture: Picture, transform: Option<[u32; crate::hdr::WORDS]>) -> [[u8; 4]; 4] {
+    let pq_base = transform.is_some_and(|words| words[4] != 0);
+    let output_format = if transform.is_some() { DXGI_FORMAT_R10G10B10A2_UNORM } else { DXGI_FORMAT_R8G8B8A8_UNORM };
     let device = open(AdapterRequest::Software, DeviceRequirements::NATIVE).expect("the software adapter");
     let queue = Arc::new(DirectQueue::create(device.device()).expect("a direct queue"));
     let frame = FrameHost::new(device.device(), &queue).expect("a frame host");
@@ -131,13 +136,19 @@ fn compose_for(ui_case: UiCase, picture: Picture, hdr10_white: Option<f32>) -> [
     let dev = device.device();
 
     // Plane 0: 2x1, left texel red, right texel blue (scaled 4x to 8x4).
-    let base = committed(dev, D3D12_HEAP_TYPE_DEFAULT, &texture_desc(2, 1), D3D12_RESOURCE_STATE_COMMON);
+    let mut desc = texture_desc(2, 1);
+    if pq_base {
+        desc.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
+    }
+    let base = committed(dev, D3D12_HEAP_TYPE_DEFAULT, &desc, D3D12_RESOURCE_STATE_COMMON);
     // Plane 1: top half clear, bottom half premultiplied green at alpha 0.5.
     let ui = ui_case.map(|(w, h)| {
         committed(dev, D3D12_HEAP_TYPE_DEFAULT, &texture_desc(u64::from(w), h), D3D12_RESOURCE_STATE_COMMON)
     });
     // The output stands in for a back buffer (`PRESENT` = `COMMON`).
-    let output = committed(dev, D3D12_HEAP_TYPE_DEFAULT, &texture_desc(8, 4), D3D12_RESOURCE_STATE_PRESENT);
+    let mut desc = texture_desc(8, 4);
+    desc.Format = output_format;
+    let output = committed(dev, D3D12_HEAP_TYPE_DEFAULT, &desc, D3D12_RESOURCE_STATE_PRESENT);
     let readback = committed(
         dev,
         D3D12_HEAP_TYPE_READBACK,
@@ -156,7 +167,9 @@ fn compose_for(ui_case: UiCase, picture: Picture, hdr10_white: Option<f32>) -> [
         D3D12_RESOURCE_STATE_COPY_DEST,
     );
 
-    let composer = Composer::create_for(dev, DXGI_FORMAT_R8G8B8A8_UNORM, 1, hdr10_white).expect("a composer");
+    let white = transform.map(|words| f32::from_bits(words[0]));
+    let mut composer = Composer::create_for(dev, output_format, 1, white).expect("a composer");
+    composer.transform = transform;
     composer.write_target(0, &output).unwrap();
     assert_eq!(shape(composer.write_target(1, &output).unwrap_err()), "present-back-buffer");
 
@@ -207,7 +220,7 @@ fn compose_for(ui_case: UiCase, picture: Picture, hdr10_white: Option<f32>) -> [
             PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
                 Offset: 0,
                 Footprint: D3D12_SUBRESOURCE_FOOTPRINT {
-                    Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+                    Format: output_format,
                     Width: OUT_W,
                     Height: OUT_H,
                     Depth: 1,
@@ -236,7 +249,14 @@ fn compose_for(ui_case: UiCase, picture: Picture, hdr10_white: Option<f32>) -> [
     let pixel = |x: u32, y: u32| -> [u8; 4] {
         let at = (y * PITCH + x * 4) as usize;
         // SAFETY: inside the mapped buffer.
-        unsafe { std::ptr::read(mapped.cast::<u8>().add(at).cast::<[u8; 4]>()) }
+        let raw = unsafe { std::ptr::read(mapped.cast::<u8>().add(at).cast::<[u8; 4]>()) };
+        if output_format == DXGI_FORMAT_R10G10B10A2_UNORM {
+            let word = u32::from_le_bytes(raw);
+            let channel = |shift: u32| ((((word >> shift) & 1023) * 255 + 511) / 1023) as u8;
+            [channel(0), channel(10), channel(20), (word >> 30) as u8 * 85]
+        } else {
+            raw
+        }
     };
     let pixels = [pixel(0, 0), pixel(3, 0), pixel(7, 0), pixel(0, 3)];
     // SAFETY: mapped above.
@@ -257,19 +277,50 @@ fn assert_base_scaled([left, mid, right, _]: [[u8; 4]; 4]) {
     assert!(near(mid, [159, 0, 96, 255]), "mid {mid:?}");
 }
 
-/// The HDR10 stage: plane 0 passes as it is, plane 1 is laid over it as the codes
-/// that show its white at the screen's level.
 #[test]
 fn an_hdr10_output_shows_the_interface_at_the_screens_white() {
-    for white in [80.0, 240.0] {
-        let whole = Picture { left: 0, top: 0, width: OUT_W, height: OUT_H };
-        let pixels = compose_for(Some((8, 4)), whole, Some(white));
+    use enginehook_contract::hdr::{P709_TO_P2020, pq_encode};
+    for white in [80.0f32, 240.0] {
+        let whole = Picture::whole((OUT_W, OUT_H));
+        let pixels = compose_for(Some((8, 4)), whole, Some(crate::hdr::constants(white, true, true)));
         assert_base_scaled(pixels);
-        // Green at alpha 0.5 over red.
-        let code = enginehook_contract::hdr::hdr10_codes([0, 255, 0], white).map(|c| f32::from(c) / 1023.0 * 0.5 * 255.0);
-        let want = [(code[0] + 127.5) as u8, code[1] as u8, code[2] as u8, 255];
-        assert!(near(pixels[3], want), "{white} nits: {:?}, not {want:?}", pixels[3]);
+        // Premultiplied green over full-scale red. Composite absolute
+        // light, then PQ encode. Alpha is quantised in the SDR plane.
+        let alpha = 128.0 / 255.0;
+        let expected = |channel: usize| {
+            let ui = P709_TO_P2020[channel][1] * f64::from(white);
+            let base = if channel == 0 { 10_000.0 } else { 0.0 };
+            (pq_encode(ui * alpha + base * (1.0 - alpha)) * 255.0).round() as u8
+        };
+        let want = [expected(0), expected(1), expected(2), 255];
+        assert!(near(pixels[3], want), "{white} nits: {:?}, expected {want:?}", pixels[3]);
     }
+}
+
+#[test]
+fn hdr_single_plane_maps_the_scene_and_changes_output_encoding() {
+    use enginehook_contract::hdr::{hdr10_codes, pq_encode};
+    let whole = Picture::whole((OUT_W, OUT_H));
+    let show = |words| compose_for(None, whole, Some(words));
+    // No UI. The pass-through stage must leave the original PQ values alone.
+    assert_base_scaled(show(crate::hdr::constants(203.0, true, true)));
+    let mut words = crate::hdr::constants(203.0, true, true);
+    words[1] = 0;
+    words[2] = 600.0f32.to_bits();
+    words[3] = 203.0f32.to_bits();
+    let limited = show(words);
+    let ceiling = (pq_encode(600.0) * 255.0).round() as u8;
+    assert!(near(limited[0], [ceiling, 0, 0, 255]), "limited {:?}", limited[0]);
+
+    let gamma = show(crate::hdr::constants(203.0, true, false));
+    assert!(near(gamma[0], [255, 0, 0, 255]));
+    assert!(near(gamma[2], [0, 0, 255, 255]));
+    // The mixed PQ texel is no longer the raw code when shown on SDR.
+    assert!(!near(gamma[1], [159, 0, 96, 255]), "SDR fallback {:?}", gamma[1]);
+
+    let loading = show(crate::hdr::constants(203.0, false, true));
+    let [r, g, b] = hdr10_codes([255, 0, 0], 203.0).map(|v| (u32::from(v) * 255 / 1023) as u8);
+    assert!(near(loading[0], [r, g, b, 255]), "SDR to PQ {:?}", loading[0]);
 }
 
 #[test]

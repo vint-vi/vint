@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Preserve HDR10 through generation and compose to the active display.
 //! The finished picture on the card. The worker writes it into a buffer in
 //! CPU-written video memory (the GPU-upload heap the product requires), the
 //! present draws one quad that reads it, pixel for pixel: no copy, barrier
@@ -55,9 +56,9 @@ static DRAWER: OnceLock<Drawer> = OnceLock::new();
 struct Drawer {
     root: ID3D12RootSignature,
     pso: ID3D12PipelineState,
-    /// SDR white of an HDR10 back buffer, in nits; 0 for an SDR one, whose stage
-    /// does not read it.
-    white_nits: f32,
+    /// Both shaders target the same R10 chain if HDR was requested.
+    pq: Option<ID3D12PipelineState>,
+    format: DXGI_FORMAT,
 }
 
 impl Front {
@@ -95,12 +96,14 @@ impl Front {
         let Some(drawer) = DRAWER.get() else { return };
         let slot = &self.slots[slot];
         let load = |v: &AtomicU32| v.load(Ordering::Relaxed);
-        let constants = [inv[0].to_bits(), inv[1].to_bits(), load(&slot.at), load(&slot.size), drawer.white_nits.to_bits()];
+        let pq = drawer.pq.as_ref().filter(|_| crate::overlay::output_pq());
+        let white = pq.and_then(|_| crate::overlay::hdr10_white(drawer.format)).unwrap_or_default();
+        let constants = [inv[0].to_bits(), inv[1].to_bits(), load(&slot.at), load(&slot.size), white.to_bits()];
         // SAFETY: a recording list with its target, viewport and topology set;
         // the buffer behind the address stays while the back buffer names it.
         unsafe {
             list.SetGraphicsRootSignature(&drawer.root);
-            list.SetPipelineState(&drawer.pso);
+            list.SetPipelineState(pq.unwrap_or(&drawer.pso));
             list.SetGraphicsRoot32BitConstants(0, 5, constants.as_ptr().cast(), 0);
             list.SetGraphicsRootShaderResourceView(2, slot.address.load(Ordering::Relaxed));
             list.DrawInstanced(4, 1, 0, 0);
@@ -133,11 +136,12 @@ impl Shelf {
     /// back buffers of `format`.
     pub fn open(front: &'static Front, device: &ID3D12Device, format: DXGI_FORMAT) -> Result<Shelf> {
         if DRAWER.get().is_none() {
-            let white = crate::overlay::hdr10_white(format);
-            let pixel = if white.is_some() { PIXEL_HDR10 } else { PIXEL };
             let root = root_signature(device)?;
-            let pso = pipeline(device, &root, VERTEX, pixel, format, D3D12_BLEND_ONE)?;
-            let _ = DRAWER.set(Drawer { root, pso, white_nits: white.unwrap_or_default() });
+            let pso = pipeline(device, &root, VERTEX, PIXEL, format, D3D12_BLEND_ONE)?;
+            let pq = crate::overlay::hdr10_white(format)
+                .map(|_| pipeline(device, &root, VERTEX, PIXEL_HDR10, format, D3D12_BLEND_ONE))
+                .transpose()?;
+            let _ = DRAWER.set(Drawer { root, pso, pq, format });
         }
         Ok(Shelf { front, device: device.clone(), buffers: [const { None }; SLOTS] })
     }

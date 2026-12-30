@@ -81,6 +81,8 @@ pub mod fence;
 pub mod frame;
 // VINT, 2026-12-30. Generate paced FSR 2x pictures on the native direct queue.
 pub mod framegen;
+// VINT, 2026-12-30. Shared scene and presentation HDR calibration.
+pub mod hdr;
 pub mod locks;
 pub mod machine;
 pub mod heap;

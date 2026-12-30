@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Preserve HDR10 through generation and compose to the active display.
 // VINT, 2026-12-30. Generate paced FSR 2x pictures on the native direct queue.
 // VINT, 2026-12-30. Support the shared pacing clocks in the native renderer.
 //! The present lane: the engine's `PresentX` (console queue slot `0x100`) as
@@ -213,6 +214,17 @@ pub fn present_path(base: (u32, u32), overlay: Option<(u32, u32)>, chain: (u32, 
     }
 }
 
+/// A single full-size picture can bypass composition only when it is
+/// already PQ, the ten-bit output is PQ, and no tone mapping is requested.
+/// Even SDR on an SDR-tagged ten-bit chain needs a draw to convert R8 to R10.
+fn hdr_path(path: PresentPath, input_pq: bool, output_pq: bool, map: bool) -> PresentPath {
+    if path == PresentPath::Copy && (!input_pq || !output_pq || map) {
+        PresentPath::Scale
+    } else {
+        path
+    }
+}
+
 /// One image's recording pair and the fence value of its last copy.
 struct Pair {
     allocator: ID3D12CommandAllocator,
@@ -247,6 +259,7 @@ struct LaneState {
     device: ID3D12Device,
     generator: crate::framegen::Generator,
     chain: WindowChain,
+    monitor: u64,
     playback: super::pacer::playback::Playback,
     /// The window's client extent from its `WM_SIZE` (module doc, "Images").
     client: ClientWatch,
@@ -324,10 +337,11 @@ impl PresentLane {
         let colour = HostColour::of_run();
         let chain = WindowChain::create_for(device, queue, hwnd, colour)?;
         if colour == HostColour::Hdr10 {
+            crate::overlay::set_output_pq(chain.plan().color_space == HostColour::Hdr10.dxgi());
             tracing::info!(
                 format = chain.plan().format.0,
                 color_space = chain.plan().color_space.0,
-                "present: HDR10 chain"
+                "present: 10-bit chain"
             );
         }
         let extent = (chain.plan().width, chain.plan().height);
@@ -345,6 +359,7 @@ impl PresentLane {
             device: device.device().clone(),
             generator: Default::default(),
             chain,
+            monitor: 0,
             playback: Default::default(),
             client,
             images: Vec::with_capacity(IMAGES),
@@ -438,8 +453,8 @@ impl PresentLane {
 
     /// [`PresentLane::present`] of a picture in `colour`, the title's own
     /// statement at `PresentX` (the base plane's colour code): `base` is the
-    /// scene, `overlay` its SDR interface plane. A colour that is not the
-    /// lane's is `present-hdr-mismatch`.
+    /// scene, `overlay` its SDR interface plane. The HDR lane also maps
+    /// a temporary eight-bit SDR scene into the ten-bit destination.
     pub fn present_as(
         &self,
         colour: HostColour,
@@ -460,8 +475,8 @@ impl PresentLane {
     ) -> Result<Presented> {
         enginehook_telemetry::count!(PRESENT_REQUESTS);
         enginehook_telemetry::timed!(PRESENT_TIME);
-        let answer = if colour == self.colour {
-            self.present_inner(token, base, overlay, submit)
+        let answer = if colour == self.colour || self.colour == HostColour::Hdr10 {
+            self.present_inner(token, colour, base, overlay, submit)
         } else {
             Err(refuse("present-hdr-mismatch"))
         };
@@ -479,13 +494,14 @@ impl PresentLane {
     fn present_inner(
         &self,
         token: u64,
+        input: HostColour,
         base: LanePlane<'_>,
         overlay: Option<LanePlane<'_>>,
         submit: &mut dyn FnMut(&ID3D12CommandList) -> Result<u64>,
     ) -> Result<Presented> {
         // SAFETY: live resources the book published.
         let base_desc = unsafe { base.resource.GetDesc() };
-        checked_extent(&base_desc, base.extent, self.colour)?;
+        checked_extent(&base_desc, base.extent, input)?;
         let overlay = match overlay {
             Some(plane) => {
                 // SAFETY: as above.
@@ -507,11 +523,31 @@ impl PresentLane {
             self.resize(&mut state, output)?;
             state.playback = Default::default();
         }
-        let path = present_path(
+        let mut path = present_path(
             base.extent,
             overlay.as_ref().map(|(plane, _)| plane.extent),
             output,
         );
+        if self.colour == HostColour::Hdr10 {
+            let monitor = super::monitor::output();
+            if state.monitor != monitor || current != output {
+                // The watch reports colour changes independently of WM_SIZE.
+                // Keep the title and SDK in their original encoding and
+                // translate to the accepted DXGI encoding at the last draw.
+                if current == output {
+                    self.wait_images(&state)?;
+                }
+                state.monitor = monitor;
+                state.chain.set_hdr10(monitor == 0 || monitor & 1 != 0);
+                let pq = state.chain.plan().color_space == HostColour::Hdr10.dxgi();
+                crate::overlay::set_output_pq(pq);
+                tracing::info!(pq, monitor, "present: display encoding");
+            }
+            let output_pq = state.chain.plan().color_space == HostColour::Hdr10.dxgi();
+            let input_pq = input == HostColour::Hdr10;
+            state.composer.colours(input_pq, output_pq);
+            path = hdr_path(path, input_pq, output_pq, crate::hdr::requires_compose());
+        }
         // The first present of each plane count, once (the UI plane's size
         // proves the legacy-UI layout).
         match overlay.as_ref() {
@@ -543,7 +579,12 @@ impl PresentLane {
         super::late::gpu_behind(completed < newest);
         let mut index = self.open_image(state, completed)?;
         let mut paired = false;
-        if token != 0 && crate::framegen::enabled() {
+        if token != 0 && crate::framegen::enabled() && input != self.colour {
+            // A temporary SDR plane on a PQ run can be a loading picture.
+            // Consume its proof without reinterpreting the plane as HDR.
+            let _ = crate::framegen::take(token, completed);
+            state.generator.skip("temporary SDR scene on an HDR run");
+        } else if token != 0 && crate::framegen::enabled() {
             match self.generate(state, token, index, base, &base_desc, overlay.as_ref(), output, completed, submit)? {
                 generated::Next::Original => {}
                 generated::Next::Lost(code) => return Ok(Presented::DeviceLost(code)),
@@ -670,15 +711,20 @@ impl PresentLane {
         }
     }
 
-    /// Resizes the images to `size`: after every earlier copy completed (no
-    /// image is referenced by queued work), with every image reference dropped.
-    fn resize(&self, state: &mut LaneState, size: (u32, u32)) -> Result<()> {
-        enginehook_telemetry::count!(PRESENT_RESIZES);
+    fn wait_images(&self, state: &LaneState) -> Result<()> {
         // Every earlier list, the title's and the loading frames' alike.
         let last = state.pairs.iter().map(|pair| pair.last).max().unwrap_or(0);
         if let (true, Some(pair)) = (last != 0, state.pairs.first()) {
             wait_copied(&*self.timeline, &pair.allocator, last, STALL_MS)?;
         }
+        Ok(())
+    }
+
+    /// Resizes the images to `size`: after every earlier copy completed (no
+    /// image is referenced by queued work), with every image reference dropped.
+    fn resize(&self, state: &mut LaneState, size: (u32, u32)) -> Result<()> {
+        enginehook_telemetry::count!(PRESENT_RESIZES);
+        self.wait_images(state)?;
         state.images.clear();
         state.chain.resize(size)?;
         state.fetch_images()

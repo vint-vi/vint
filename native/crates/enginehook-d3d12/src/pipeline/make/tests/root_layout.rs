@@ -169,3 +169,24 @@ fn host_owned_bindings_are_named_for_what_is_missing() {
     assert_eq!(unbound_shape(at(Class::Srv, ROOT_VIEW_SPACE, 0)), "shader-binding-not-in-root-signature");
     assert_eq!(unbound_shape(at(Class::Cbv, ROOT_CONSTANT_SPACE, 4)), "shader-binding-not-in-root-signature");
 }
+
+// VINT, 2026-12-30. Inspect the DXIL the native pipeline will bind, without
+// needing the title, a swap chain or a GPU.
+#[test]
+fn hdr_scene_stages_use_only_the_native_table_and_view_words() {
+    use enginehook_decompiler::engine::layout::{TABLE_SPACE, VIEW_WORDS};
+    let stages: [(&[u8], u32); 4] = [
+        (include_bytes!(concat!(env!("OUT_DIR"), "/hdr_lut.dxil")), 1),
+        (include_bytes!(concat!(env!("OUT_DIR"), "/hdr_lut_plain.dxil")), 1),
+        (include_bytes!(concat!(env!("OUT_DIR"), "/hdr_output.dxil")), 0),
+        (include_bytes!(concat!(env!("OUT_DIR"), "/hdr_calibration.dxil")), 0),
+    ];
+    for (dxil, register) in stages {
+        let (bindings, features) = stage_bindings(dxil).expect("embedded HDR shader");
+        assert_eq!(bindings.len(), 2, "{bindings:?}");
+        assert!(bindings.contains(&Binding { class: Class::Cbv, space: TABLE_SPACE, register }));
+        assert!(bindings.contains(&Binding { class: Class::Srv, space: VIEW_WORDS.space, register: VIEW_WORDS.index }));
+        assert_ne!(features & SFI_RESOURCE_HEAP, 0);
+        assert_eq!(features & SFI_SAMPLER_HEAP, 0);
+    }
+}

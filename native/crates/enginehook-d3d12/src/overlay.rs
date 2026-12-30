@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Preserve HDR10 through generation and compose to the active display.
 // VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
 //! The port's own overlay (status notices, the F9
 //! performance panel, the F10 settings menu) drawn over the presented image:
@@ -75,14 +76,26 @@ fn refuse(shape: &'static str) -> Error {
     Error::Unsupported { step: Step::Present, shape }
 }
 
-/// Where the screen shows SDR white, in nits, when a back buffer of `format` is
-/// that of the run's HDR10 chain, so the
-/// overlay is as bright as the desktop; `None` for an SDR back buffer.
+// Set at settled frame boundaries. The ten-bit chain can carry either
+// HDR10 or a tone-mapped SDR fallback without recreating the title.
+static OUTPUT_PQ: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn set_output_pq(pq: bool) {
+    OUTPUT_PQ.store(pq, Ordering::Release);
+}
+
+fn output_pq() -> bool {
+    OUTPUT_PQ.load(Ordering::Acquire)
+}
+
 pub(crate) fn hdr10_white(format: DXGI_FORMAT) -> Option<f32> {
     (format == windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R10G10B10A2_UNORM)
         .then(enginehook_contract::hdr::output)
         .flatten()
-        .map(|screen| screen.white_nits)
+        .map(|screen| match crate::hdr::get().ui_white {
+            0 => screen.white_nits,
+            nits => nits as f32,
+        })
 }
 
 struct Renderer {

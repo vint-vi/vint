@@ -40,12 +40,15 @@ class IndoorRunTests(unittest.TestCase):
 
     def test_pro_profile_owns_details_but_native_aa_wins(self):
         import re
-        source = (runner.ROOT/"crates/vint-hle/src/settings/ps5_pro.rs").read_text()
-        keys = set(re.findall(r'^\s*\("(\w+)", "', source, re.M))
+        source = (runner.ROOT/"crates/vint-game/src/ps5_pro.rs").read_text(encoding="utf-8")
+        keys = set(re.findall(r'\(\s*"(\w+)",\s*"\w*",\s*"[^"]+"', source))
+        self.assertEqual(len(keys), 51)
         self.assertEqual(runner.PRO_DETAILS, keys - {"upscaler_mode"})
         ini = self.args.seed/"example/settings.ini"
-        ini.write_bytes(ini.read_bytes() + b"vrs_enabled = on\r\ntimecycle_quality = high\r\n")
+        ini.write_bytes(ini.read_bytes() + b"vrs_enabled = on\r\ntimecycle_quality = high\r\n"
+                        b"motion_blur_scale = 0.5\r\nmotion_blur_limit = 3\r\nrt_local_shadows = low\r\n")
         runner.prepare_settings(self.args.seed, runner.DEFAULT_PRESET)
+        self.assertIn(b"motion_blur_scale = default\r\nmotion_blur_limit = default\r\nrt_local_shadows = default\r\n", ini.read_bytes())
         self.assertIn(b"vrs_enabled = default\r\ntimecycle_quality = default\r\n", ini.read_bytes())
         self.assertIn(b"upscaler_mode = native\r\n", ini.read_bytes())
 

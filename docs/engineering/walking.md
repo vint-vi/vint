@@ -2,7 +2,7 @@
 id: "walking"
 title: "Indoor walk and matched comparisons"
 kind: "runbook"
-revision: "970d42826b445c3487abeba96c4555d4874e74938a970138a2e1cc472b7bb98a"
+revision: "d924736df567bcc434adc4189cb5973ffbbfbd2a0992b079f56c510fe11fee9f"
 tags: ["walking","house","normal speed","route","benchmark","save isolation","input","frame time"]
 symbols: ["VINT_HOUSE_WALK","VINT_DRIVE_BENCH","VINT_INPUT_LIVE","VINT_DATA_DIR","track_walk","Pad","route_metrics","VINT_PIPELINED_PICKS","Pad::find_start","abba","walk_build","VINT_ALIAS_SHARE","vram_saved_mb","VINT_PGO_VIRAGE"]
 ---
@@ -27,7 +27,7 @@ The optional [runner](../../tools/house_run.py) uses Python 3.11 or later on Win
 
 All indoor presets use the [same 60 FPS cap](../../tools/route_report.py) and frame generation off. The runner writes the cap to the independent settings copy and `VINT_FRAME_RATE`, records `fps_cap` in new manifests and checks the loaded options for gameplay. Conflicting rate overrides are rejected. Read `fps_cap` and `near_cap` separately from measured FPS in `screen.json` and `score.json`. A result within 1 FPS of the cap cannot establish further headroom. Historical runs without the new field remain readable.
 
-The [Pro defaults](../../crates/vint-hle/src/settings/ps5_pro.rs) run on the Series X device model. The runner clears explicit values for the 47 Pro graphics fields in the independent copy. Otherwise an older seed can force VRS on and change volumetric lighting and timecycle quality. Native AA takes precedence over the Pro Balanced default. The [scorer](../../tools/route_report.py#L180) checks the console argument, runtime settings and panel startup, and rejects logged Smooth worker failures. Use `--preset 4k-native` to reproduce the initial Series X 4K walk without changing its detail overrides.
+The [shared Pro defaults](../../crates/vint-game/src/ps5_pro.rs) run on the Series X device model. The runner clears explicit values for the 50 Pro graphics fields in the independent copy, including local ray-traced shadows and both motion blur parameters. Otherwise an older seed can force VRS on and change volumetric lighting and timecycle quality. Native AA takes precedence over the Pro Balanced default. The [scorer](../../tools/route_report.py#L180) checks the console argument, runtime settings and panel startup, and rejects logged Smooth worker failures. Use `--preset 4k-native` to reproduce the initial Series X 4K walk without changing its detail overrides.
 
 For the earlier RX 9070 XT [comparison](indoor.md), pass `--preset 1440p-quality` on every command including precompile. This selects FSR Quality at 2560×1440 with Immediate pacing and no startup overlay. Archived unlabelled runs keep that interpretation. Compare only runs of the same preset. All presets now use render memory sharing on the 16 GB test machine. Add `--set VINT_ALIAS_SHARE=0` to reproduce the earlier separate allocations. The [reversed comparison](../../tools/house_match.py#L99) includes the per-run frame-weighted local VRAM means and `vram_saved_mb`, the control mean minus the trial mean in MiB. Compare these with the budget samples in the performance CSV. Use manual setup below for other hardware or capture settings.
 
@@ -43,7 +43,7 @@ python -B tools/house_run.py "$lab\trial-1" @walk --set VINT_UPLOAD_SPANS=1
 
 Use a new folder name for each invocation. Each folder is the record of that attempt, including failures. Precompile takes no save or game executable. The cache starts at a fresh path, restores the eight history files before each launch and retains translations and pipeline blobs. Use this cache only for the comparison. Keep precompiling, playing and compiling VINT separate from clean measurements.
 
-The [runner](../../tools/house_run.py#L64) explicitly enables partial uploads and [heap packing](streaming.md). Compare `--set VINT_VRAM_PACK=0` and `--set VINT_VRAM_PACK=1` using the same binary to isolate the residency changes.
+The [runner](../../tools/house_run.py#L65) explicitly enables partial uploads and [heap packing](streaming.md). Compare `--set VINT_VRAM_PACK=0` and `--set VINT_VRAM_PACK=1` using the same binary to isolate the residency changes.
 
 The default mode writes `score.json` after a completed walk. Review warnings, workload and images before repeating the pair in reverse order. Use `--mode profile` for a separate diagnostic walk or `--mode train` with an instrumented executable for the CPU build procedure below. Use `--set VINT_NAME=number` for numeric options or `--set "VINT_SHADER_TUNE=$selection"` for a local [shader selection](shader-translation.md). The runner passes its own recorded environment to the child and omits inherited VINT switches. The [scorer](../../tools/route_report.py) rejects training snapshots and diagnostic modes. Screen and profile manifests include the source seed hash before the runner edits the private settings. For [sampled hardware work](gpupasses.md), pair a profile with `--set VINT_DRAW_WORK=1` with an ordinary profile on the same executable, seed and history.
 

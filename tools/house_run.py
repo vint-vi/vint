@@ -49,6 +49,7 @@ PRO_DETAILS = frozenset("""
     timecycle_quality bvh_quality rt_directional_shadows rt_lod_light_shadows rt_dynamic_shadows
     global_illumination_quality reflection_quality mirror_quality directional_shadow_quality
     local_shadow_quality shadow_soft_shadows directional_screen_space_shadow_quality
+    rt_local_shadows motion_blur_limit motion_blur_scale
 """.split())
 
 PRESET = dict(

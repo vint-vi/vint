@@ -2,7 +2,7 @@
 id: "runtime"
 title: "From title startup to a presented frame"
 kind: "source"
-revision: "41fedff7ee28ec9906cee262ccefb0b41e8d48d75f93f8c0b9e53b060dae3d46"
+revision: "2d50bdc6095c95ce0a6d1ef6bb7b790fdb78f1ad1eaad42497e0ef20f4d32bbb"
 tags: ["architecture","build","windows","rust","d3d12x","loader","hle","shader","recording","audio","opus","xma"]
 symbols: ["run","identify","HleResolver","with_state","State::bind","submit_cut","Host::submit","relay_land","XApuEnqueueCommand","Xma::round","pacer"]
 ---
@@ -141,3 +141,33 @@ On Windows x64 install the Rust version in [the native toolchain file](../../nat
 The [helper](../../tools/build_native.py) selects the pinned compiler, clears both Rust flag overrides so Cargo reads [the native CPU flags](../../native/.cargo/config.toml), and builds the locked standard release offline. It refuses missing or mismatched SDK files before any download. The default output is `native/target/release/vint-native.exe` with its own runtime DLLs and notices. The helper isolates the DLLs from shared Cargo target and build directories. To use another location, set `VINT_NATIVE_TARGET_DIR` to a dedicated folder. Keep the complete runtime together and separate from the VINT binary directory.
 
 Run the three [upstream checks](../../native/tools/README.md) inside `native/`. Use `cargo test --locked --offline` there for the application and `cargo test --locked --offline -p enginehook-host` for [output isolation](../../native/crates/enginehook-host/src/policy.rs). Set `CARGO_NET_OFFLINE=true` when invoking Cargo directly to prevent SDK downloads too. Use a dedicated `ENGINEHOOK_HOME` for test data and an existing prepared `ENGINEHOOK_CACHE_DIR` outside both source trees. Do not point the native executable at VINT's saves. The benchmark uses a separate new game. For comparison keep the game, driver, settings, cache state and camera route fixed, with profiling and pictures disabled during scored flights.
+
+### Package the full renderer separately
+
+Build both packages from the same source revision. The standard [release builder](../../tools/release.py) can use an existing hash-checked runtime with `build --runtime <folder>`. Without this option it fetches the pinned files. Set `$Version` to the same `YYYY.MM.DD.N` release number in both calls. Use a trusted standard runtime in `$TrustedBin`, a new output directory outside the checkout in `$LocalStage` and a dedicated native Cargo target in `$NativeTarget`. Build the standard runner and launcher first. The [native build helper](../../tools/build_native.py) accepts `--for-package` to preserve the configured CPU target, remap local paths and omit debug information.
+
+```powershell
+$env:VINT_NATIVE_TARGET_DIR = $NativeTarget
+python -B tools/build_native.py --for-package
+$NativeBin = Join-Path $NativeTarget release
+python -B tools/package_vint.py --runtime $TrustedBin --output $LocalStage --version $Version --release-assets
+python -B tools/package_vint.py --native-runtime $NativeBin --output $LocalStage --version $Version
+python -B tools/package_vint.py --native-runtime $NativeBin --output $LocalStage --version $Version --verify-native
+```
+
+The [packager](../../tools/package_vint.py) verifies the native SDK hashes, EngineHook notices and local build paths. It includes the signed FidelityFX providers, DirectStorage, Agility Core, provenance, RenoDX and font notices. It omits the D3D12 debug layer, DXC, AGS and user files. `--verify-native` compares the native ZIP entries with the selected build and checks the adjacent `.zip.sha256` file. The [packaging tests](../../tools/test_package_vint.py) compare SDK pins with the native build manifest and check tampered archives.
+
+Extract `vint-v<version>.zip` first and the matching `vint-v<version>-native.zip` into the same root beside `vint-launcher.exe`. All native entries, including `version.txt` and `SHA256SUMS.txt`, live under `bin/native/`. The [portable runner updater](../../launcher/RunnerUpdate.cs) replaces only `bin/vint.exe`. The native ZIP is a separate manual install and has no automatic publication step. Supply complete matching source with any binary release and retain [EngineHook's notices](../../native/UPSTREAM.md). The native build includes GPL version 3-only files.
+
+### Review experimental menu compatibility
+
+For the full renderer, enable **Mods → VISE loader**. **Insert** opens VISE 1.2.2 and **F7** opens the optional Kerosene 0.15.0-alpha menu. The [launcher](../../launcher/ViseNative.cs) prepares only the selected bundled menus with separate settings. The [native host](../../native/apps/enginehook/src/vise.rs) checks the pinned files, title and site tables for supervised play. Use the normal renderer for custom plugins and scripts.
+
+With either menu active the [adapter](../../native/crates/enginehook-adapter/src/boot.rs) skips the extra Graphics tab. VISE checks the original bytes for `settings.row_visibility` where the tab would install `row_state`. Use **F10** for graphics settings.
+
+Run the [offline audit](../../tools/check_native_mod_sites.py) from the repository root. The first command checks the bundled profiles and native tables. For the second, provide local copies of both tagged source ZIPs. It compares static hook and validation ranges, including the known graphics tab conflict. The audit leaves 85 runtime profile locators unresolved. Computed addresses, hook timing and behavior in play still need separate checks.
+
+```powershell
+python -B tools/check_native_mod_sites.py
+python -B tools/check_native_mod_sites.py --vise-source $ViseSourceZip --kerosene-source $KeroseneSourceZip
+```

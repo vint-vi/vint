@@ -3,12 +3,13 @@
 An Xbox Series compatibility layer for Windows, for AMD Radeon cards only (RX 6000 and newer).
 It offers FSR upscaling, FSR Frame Generation and FSR Ray Regeneration. XeSS Frame Generation is optional.
 
-**Experiments → Use the full renderer** opens setup for the optional [EngineHook 3.2.0 renderer](docs/engineering/full-renderer.md). It starts off and needs a separate runtime, converted files and saves. Keep the original game installed. The full renderer offers experimental FSR 4 upscaling with 2× frame generation, temporal masks, Ray Regeneration and Beer. HDR10 uses the same tone mapper and brightness controls for original and generated frames. Enable HDR in Windows before starting. VISE and Kerosene still require the normal renderer.
+**Experiments → Use the full renderer** opens setup for the optional [EngineHook 3.2.0 renderer](docs/engineering/full-renderer.md). It starts off and needs a separate runtime, converted files and saves. Keep the original game installed. The full renderer offers experimental FSR 4 upscaling with 2× frame generation, temporal masks, Ray Regeneration and Beer. HDR10 uses the same tone mapper and brightness controls for original and generated frames. Enable HDR in Windows before starting. The bundled VISE and Kerosene menus are experimental on this renderer.
 
 See the [engineering guide](docs/engineering/README.md) for the source map, profiling counters and five-step performance investigation.
 
 Releases are checked, built and published from a Windows PC with [release.py](tools/release.py).
 See [release instructions](docs/engineering/releases.md) for pinned dependencies and release tags.
+The [EngineHook add-on](docs/engineering/runtime.md#package-the-full-renderer-separately) has a separate build and ZIP.
 
 ## Performance
 
@@ -98,16 +99,26 @@ not know the cause. Starting the game again worked.
 
 ## Playing a packaged build
 
-Download the full ZIP from [VINT releases](https://git.gtahub.st/vint/vint/releases/latest).
-Extract it into a new writable folder outside the source tree. Run
-`vint-launcher.exe` or `Vint Launcher.cmd` and select the game folder containing
+Extract the standard `vint-v<version>.zip` from [VINT releases](https://git.gtahub.st/vint/vint/releases/latest)
+into a new writable folder outside the source tree. For the full renderer, extract
+the matching `vint-v<version>-native.zip` into **that same folder**, beside the launcher.
+The add-on puts `vint-native.exe` and its DLLs in `bin/native/`. Leave those files together.
+
+Run `vint-launcher.exe` or `Vint Launcher.cmd` and select the game folder containing
 `MicrosoftGame.Config`. Keep the launcher beside `bin`. A fresh extraction has its own
 `data` folder. Back up existing saves before migrating any data.
 
 **Tools → Runner updates** controls the automatic startup check. It uses public
 GTA HUB releases without a sign-in and replaces only `bin\vint.exe`. You can play
-offline. Use a complete ZIP for launcher, shader or DLL changes.
-See [how updates are verified](docs/engineering/releases.md).
+offline. For launcher, shader or DLL changes use a fresh standard ZIP. To update
+EngineHook, install the matching native ZIP alongside it. The runner updater leaves
+`bin/native/` untouched. See [how updates are verified](docs/engineering/releases.md).
+
+For the experimental full renderer menus, turn on **Mods → VISE loader**. **Insert**
+opens VISE 1.2.2. Enable **Kerosene menu** for **F7** to open Kerosene 0.15.0-alpha.
+Only the bundled versions work on this path. Use the normal renderer for custom
+plugins and scripts. With either menu enabled, the extra in-game Graphics tab is
+hidden. Press **F10** for graphics settings.
 
 For the tested RX 9070 XT picture settings, choose **2560 × 1440**, **FSR 4.1**,
 **Quality** and **frame generation off**. F10 opens Picture in game. Overview,
@@ -126,7 +137,7 @@ Complete waits for missing pipelines. Smooth can defer some draws until they are
 ## Building from source
 
 VINT is a development fork of [Jaxe](https://git.gtahub.st/MrEikka/jaxe). Build the CLI with
-`cargo build --locked --release -p vint`, build the native launcher with
+`cargo build --locked --release -p vint`, build the desktop launcher with
 `./tools/build-launcher.ps1` and check `target/release/vint.exe --help`.
 See the [launcher](docs/engineering/launcher.md), [Picture controls](docs/engineering/picture-menu.md)
 and [Ray Regeneration checks](docs/engineering/ray-regeneration.md).
@@ -146,6 +157,7 @@ Use **F10 → HUD** or **Shift+F9** to start and stop. Press **Ctrl+F9** after a
 **System → Performance captures** opens the folder. See the [play session guide](docs/engineering/gameplay.md)
 for markers, partial captures and analysis.
 
-No game files are included. Licensed under the GNU General Public License v3.0 or later (see LICENSE); a modified
-version of GPL-3.0 code. Bundled third-party parts keep their own licences.
-See `bin/fsr` and `bin/licenses` for the AMD, Microsoft, SDL, Kumbh Sans and font renderer notices.
+No game files are included. VINT is licensed under the GNU General Public License v3.0 or later
+(see [LICENSE](LICENSE)). The optional [EngineHook build](native/UPSTREAM.md) includes GPL v3-only
+files and is distributed under GPL v3. Bundled third-party components keep their own licences.
+See `bin/fsr`, `bin/licenses` and `bin/native/licenses` for component notices.

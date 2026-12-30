@@ -1,12 +1,12 @@
 <h1><img src="vint-wordmark.svg" width="300" alt="VINT for Windows"></h1>
 
-1. Extract the entire archive to a new writable folder outside the source checkout. Keep the folder structure intact.
+1. Extract the standard `vint-v<version>.zip` into a new writable folder outside the source checkout. For the optional full renderer, extract `vint-v<version>-native.zip` of the **same version** into **that same folder**. Select the folder containing `vint-launcher.exe` as the destination. The archive creates `bin/native/` itself.
 2. Start **vint-launcher.exe**. The **Vint Launcher.cmd** shortcut opens the same launcher.
 3. Choose the game folder containing `MicrosoftGame.Config` and the executable. Select **Play game**. Allow pipeline preparation to finish on first launch.
 
 On the RX 9070 XT, the tested settings were **2560 × 1440**, **FSR 4.1 Quality** and **frame generation off**. The frame limit is a cap. Native AA uses more GPU time.
 
-If the optional EngineHook runtime is installed, **Experiments → Use the full renderer** opens setup. Check game support and choose a separate folder with 190 GiB free before preparing files. Keep the original game installed. Copying story saves in either direction is optional. Select **Use normal renderer** to switch back. The full renderer offers experimental FSR 4 upscaling with 2× frame generation, temporal masks, Ray Regeneration and Beer. HDR10 uses the same tone mapper and brightness controls for original and generated frames. Enable HDR in Windows before starting. VISE and Kerosene still require the normal renderer.
+With the optional EngineHook 3.2.0 runtime installed, **Experiments → Use the full renderer** opens setup. Check game support and choose a separate folder with 190 GiB free before preparing files. Keep the original game installed. Copying story saves in either direction is optional. Select **Use normal renderer** to switch back. The full renderer offers experimental FSR 4 upscaling with 2× frame generation, temporal masks, Ray Regeneration and Beer. HDR10 uses the same tone mapper and brightness controls for original and generated frames. Enable HDR in Windows before starting. The bundled [VISE and Kerosene menus](#optional-vise-mods) are experimental on the full renderer.
 
 **Overview → Quick settings**, **Display** and search all edit the same choices. Find **Frame pacing** just below **FPS cap** on Overview. Both renderers offer Immediate, Smooth, Smooth+ and EngineHook. Smooth is the default. Auto follows the active profile. The summary explains when frame generation requires FSR. The window has square corners and keeps the native Windows frame and shadow.
 
@@ -48,7 +48,7 @@ The runner defaults to bounded graphics uploads, local upload staging on support
 
 The desktop launcher checks [public GTA HUB releases](https://git.gtahub.st/vint/vint/releases/latest) in the background on startup. No sign-in is needed. **Tools → Runner updates** shows the result, turns automatic updates off and offers **Check and update**. To opt out before first launch, set `AutoUpdate=Off` in `vint.ini`. Play works offline. Starting a session during a download cancels the update.
 
-Only `bin\vint.exe` is replaced after verification. Your saves, settings, add-ons and pipeline cache stay in place. The launcher shows the current runner version. The original `version.txt` and `SHA256SUMS.txt` still describe the extracted package. Download the complete ZIP for launcher, shader or runtime changes. Keep your existing cache folder selected.
+Only `bin\vint.exe` is replaced after verification. Your saves, settings, add-ons and pipeline cache stay in place. The launcher shows the current runner version. The original `version.txt` and `SHA256SUMS.txt` still describe the extracted package. For launcher, shader or runtime changes, extract a fresh standard ZIP. To update the full renderer, add the matching native ZIP to the same folder. Runner updates leave `bin/native/` unchanged. Keep your existing cache folder selected.
 
 ## Train VINT for your gameplay
 
@@ -73,6 +73,16 @@ If the game freezes, leave it a few seconds if possible. A background writer rec
 The optional offline reader needs Python 3.10 or later. From this folder run `python tools/play_profile.py` to summarize the latest file or add `--mark 1` to inspect the five seconds on either side of the first marker. The report separates game frames from generated presents and skips F10 and background intervals by default. Use `--include-background` for a focus problem. The recording itself needs no Python.
 
 ## Optional VISE mods
+
+**Full renderer (experimental)**
+
+1. In **Mods**, turn on **VISE loader**. Keep **VISE menu** enabled for **Insert**. Enable **Kerosene menu** if you also want **F7**. Close one menu before opening the other.
+2. Choose **Play game**. Only the bundled VISE 1.2.2 and Kerosene 0.15.0-alpha versions are supported. If you installed a different Kerosene ZIP, disable that copy or restore the bundled version first.
+3. With either menu enabled, use **F10** for graphics settings. The extra EngineHook Graphics tab stays hidden because it changes a function VISE checks at startup.
+
+The full renderer keeps separate menu settings. Custom ASI plugins, loose file overrides and Luau scripts including No Filter require the normal renderer.
+
+**Normal renderer**
 
 1. On the **Mods** page, switch **VISE loader** on. Choose **Play game**. This uses the verified local VISE 1.2.2 bundle. No separate installer or network connection is needed.
 2. Press **Insert** in single player to open the VISE menu. **F10** still opens VINT picture settings. The **Mods** page adds ASI plugins (`bin/plugins`) and Luau scripts (`bin/scripts`), and switches each one on or off. Off moves the file to a `.disabled` folder beside it and never deletes it. ASI plugins are native code with your full Windows access, so only add ones you trust. File overrides go in `bin/mods`. VISE and the separate Mods folder loader are independent. Install each plugin in one place.
@@ -101,4 +111,4 @@ On 16 GB graphics cards, VINT shares render memory by default to reduce VRAM use
 
 Keep `bin/fsr`, `bin/D3D12` and `bin/shader-replace` together with the runner. This archive contains no game files, saves or compiled pipeline cache. The launcher uses local `data` for saves and can reuse an existing cache. Keep a separate backup before copying saves between installations. The desktop launcher reads `vint.ini`. Set the cache folder to the one containing `pipelines` to reuse an existing cache. Use the `VINT_` prefix in Advanced switches.
 
-The archive includes file checksums in `SHA256SUMS.txt`, the project licence in `LICENSE`, and component notices in `bin/licenses`, `bin/fsr` and the optional component folders.
+The standard archive includes file checksums in `SHA256SUMS.txt`, the project licence in `LICENSE`, and component notices in `bin/licenses` and `bin/fsr`. The optional native archive keeps its own `version.txt`, `SHA256SUMS.txt` and `licenses/` under `bin/native/`. The EngineHook build is distributed under GPL version 3.

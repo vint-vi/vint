@@ -794,7 +794,7 @@
       "id": "full-renderer",
       "title": "Full renderer in the VINT launcher",
       "kind": "source",
-      "revision": "41fedff7ee28ec9906cee262ccefb0b41e8d48d75f93f8c0b9e53b060dae3d46",
+      "revision": "2d50bdc6095c95ce0a6d1ef6bb7b790fdb78f1ad1eaad42497e0ef20f4d32bbb",
       "tags": [
         "EngineHook",
         "Windows",
@@ -814,7 +814,9 @@
         "tone mapping",
         "pacing",
         "Ray Regeneration",
-        "Beer"
+        "Beer",
+        "VISE",
+        "Kerosene"
       ],
       "symbols": [
         "FullRenderer",
@@ -842,6 +844,7 @@
       "related": [
         "hybrid",
         "runtime",
+        "full-renderer",
         "osd-design-system"
       ],
       "sources": {
@@ -893,6 +896,11 @@
         "crates/vint-pacing/src/motion.rs": "",
         "native/crates/enginehook-d3d12/src/present/pacer/playback.rs": "",
         "native/crates/enginehook-d3d12/src/ray_regeneration.rs": "",
+        "launcher/ViseNative.cs": "",
+        "native/apps/enginehook/src/vise.rs": "",
+        "native/crates/enginehook-hle/src/modules/lifecycle.rs": "",
+        "tools/test-vise.ps1": "",
+        "native/apps/enginehook/src/vise/tests.rs": "",
         "launcher/FullRendererFiles.cs": "",
         "native/crates/enginehook-saves/src/import.rs": "",
         "launcher/Runtime.cs": "",
@@ -1902,7 +1910,7 @@
       "id": "launcher",
       "title": "VINT desktop launcher",
       "kind": "source",
-      "revision": "41fedff7ee28ec9906cee262ccefb0b41e8d48d75f93f8c0b9e53b060dae3d46",
+      "revision": "2d50bdc6095c95ce0a6d1ef6bb7b790fdb78f1ad1eaad42497e0ef20f4d32bbb",
       "tags": [
         "launcher",
         "Windows",
@@ -2073,7 +2081,7 @@
         "launcher/VintLauncher.csproj": "",
         "tools/package_vint.py": "",
         "release/Vint Launcher.cmd": "",
-        "tools/package_vint.py#L71": "def training_source(src):",
+        "tools/package_vint.py#L90": "def training_source(src):",
         "launcher/PersonalBuild.cs": "",
         "tools/build_vint.py": "",
         "launcher/ChildProcess.cs": "",
@@ -2086,6 +2094,7 @@
         "launcher/LaunchPlan.cs#L17": "internal LaunchPlan(Store store, Values s, Hardware hw, bool firstRun = false)",
         "apps/vint/src/mods.rs": "",
         "launcher/LaunchPlan.cs#L106": "e[\"VINT_GRAPHICS_UPLOAD_KIB\"] = \"16384\";",
+        "launcher/ViseNative.cs": "",
         "launcher/Runtime.cs#L132": "? Vise.Configure(Store.Root, !precompile && Settings[\"ModMenu\"] == \"On\")",
         "launcher/Vise.cs#L112": "public static string Configure(string root, bool enabled)",
         "apps/vint/src/mods.rs#L67": "pub fn load_mods() {",
@@ -2507,7 +2516,7 @@
         "crates/vint-gpu/src/overlay/perf.rs#L1099": "fn summary(",
         "crates/vint-hle/src/settings/menu.rs#L1785": "/// Reads which of the F9 panel's parts show from hud.ini beside the settings file at `settings`: every part",
         "native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L173": "pub fn draw(canvas: &mut Canvas, ink: &mut Ink, f: &Figures, version: &str, scale: f32) {",
-        "launcher/FullRendererSettings.cs#L100": "[\"perf_overlay\"] = s[\"Overlay\"] switch { \"Expanded\" => \"full\", \"On\" => \"compact\", _ => \"off\" },",
+        "launcher/FullRendererSettings.cs#L99": "[\"perf_overlay\"] = s[\"Overlay\"] switch { \"Expanded\" => \"full\", \"On\" => \"compact\", _ => \"off\" },",
         "native/crates/enginehook-settings/src/hub.rs#L411": "pub fn key(code: u32, shift: bool, repeat: bool) -> bool {",
         "crates/vint-gpu/src/overlay/settings.rs#L140": "pub(super) fn full(panel: &Panel, page: usize, sony: bool, width: u32, height: u32) -> Picture {",
         "native/crates/enginehook-settings/src/menu_view.rs#L362": "pub fn build(view: &MenuView<'_>, s: &mut Scene) {",
@@ -3508,7 +3517,7 @@
       "id": "runtime",
       "title": "From title startup to a presented frame",
       "kind": "source",
-      "revision": "41fedff7ee28ec9906cee262ccefb0b41e8d48d75f93f8c0b9e53b060dae3d46",
+      "revision": "2d50bdc6095c95ce0a6d1ef6bb7b790fdb78f1ad1eaad42497e0ef20f4d32bbb",
       "tags": [
         "architecture",
         "build",
@@ -3654,7 +3663,14 @@
         "tools/build_native.py": "",
         "native/.cargo/config.toml": "",
         "native/tools/README.md": "",
-        "native/crates/enginehook-host/src/policy.rs": ""
+        "native/crates/enginehook-host/src/policy.rs": "",
+        "tools/release.py": "",
+        "tools/test_package_vint.py": "",
+        "launcher/RunnerUpdate.cs": "",
+        "launcher/ViseNative.cs": "",
+        "native/apps/enginehook/src/vise.rs": "",
+        "native/crates/enginehook-adapter/src/boot.rs": "",
+        "tools/check_native_mod_sites.py": ""
       },
       "references": [
         "https://learn.microsoft.com/en-us/cpp/build/stack-usage?view=msvc-170"

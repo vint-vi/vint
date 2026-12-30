@@ -2,7 +2,7 @@
 id: "launcher"
 title: "VINT desktop launcher"
 kind: "source"
-revision: "41fedff7ee28ec9906cee262ccefb0b41e8d48d75f93f8c0b9e53b060dae3d46"
+revision: "2d50bdc6095c95ce0a6d1ef6bb7b790fdb78f1ad1eaad42497e0ef20f4d32bbb"
 tags: ["launcher","Windows","WPF","Kumbh Sans","profiles","F10","graphics","save isolation","VISE","No Filter","ASI","Luau","window frame","controller","motion","full renderer"]
 symbols: ["Vint.Launcher.Shell","LaunchPlan","GameSettings","Runtime","ChildProcess","RateEditor","FrameRate","Benchmark.Prepare","VINT_RAY_REGENERATION","VINT_RAY_SCOPE","Vise.Configure","ModMenu","IndoorQuality","TryLightingTrial","TrySeparateMemory","VINT_ALIAS_SHARE","FullRenderer","FullRendererPage","MotionEffects","PadPrompts","WheelGoal"]
 ---
@@ -100,7 +100,7 @@ Use the [packager](../../tools/package_vint.py) to place the launcher at the arc
 
 ## Personal CPU builds
 
-The [package builder](../../tools/package_vint.py#L71) writes a deterministic source archive to a separate `cpu-training` ZIP, which players extract into the VINT folder. The full package lists its checksum. [Train VINT](../../launcher/PersonalBuild.cs) checks the archive, extracts a fresh source tree and invokes the [runner builder](../../tools/build_vint.py) with `--session` and `--prepare`. Use Python 3.11+, rustup with the pinned toolchain and LLVM tools, MSVC and the Windows SDK. A local session uses a copied save and settings, the selected cache and a separate executable with mods disabled. It can warm the normal cache. All compiler data stays on this computer.
+The [package builder](../../tools/package_vint.py#L90) writes a deterministic source archive to a separate `cpu-training` ZIP, which players extract into the VINT folder. The full package lists its checksum. [Train VINT](../../launcher/PersonalBuild.cs) checks the archive, extracts a fresh source tree and invokes the [runner builder](../../tools/build_vint.py) with `--session` and `--prepare`. Use Python 3.11+, rustup with the pinned toolchain and LLVM tools, MSVC and the Windows SDK. A local session uses a copied save and settings, the selected cache and a separate executable with mods disabled. It can warm the normal cache. All compiler data stays on this computer.
 
 The [training child](../../launcher/ChildProcess.cs) alone receives the LLVM output path and `VINT_PGO_CAPTURE=1`. Start and stop with Shift+F9, then exit normally. The [personal merge](../../tools/build_vint.py#L239) requires a completed interval and matching trainer digests. It never selects an indoor or offline profile. The launcher waits for an explicit install decision, checks the original runner again under the update mutex and replaces it with a backup in the same directory. Restore swaps the two builds. A local build has no published release identity. Restore the original before a runner-only update.
 
@@ -129,6 +129,8 @@ The [FSR preset and generation provider](frame-generation.md) are shared with F1
 [Desktop defaults](../../launcher/LaunchPlan.cs#L106) select the four [indoor improvements](indoor.md), adaptive mip retention, fast descriptor lookups and eight recording workers on hosts with at least 16 threads. Environment options in Tools take precedence. The [1440p Quality preset](../../launcher/Preferences.cs) applies the display and image options separately. It preserves unrelated switches and add-ons. The original 39.18 FPS median describes the warm indoor route with no VISE. No new throughput measurement was taken for this release.
 
 ## VISE, ASI and No Filter
+
+The [full renderer](full-renderer.md#vise-and-kerosene) reads the VISE and Kerosene menu switches and uses its own [isolated installation](../../launcher/ViseNative.cs). Only the two bundled menus are supported there. The proxy, scripting, general mod loading and live checks below describe regular VINT.
 
 [Desktop Play](../../launcher/Runtime.cs#L132) calls the [offline setup](../../launcher/Vise.cs#L112). The [packager](../../tools/package_vint.py) pins the original [VISE v1.2.2 runner archive](https://github.com/letilav0/VISE/releases/tag/v1.2.2), [No Filter](https://github.com/keiranross/nofilter) and its GPL text. Keep the seed separate from the VISE archive. The reviewed No Filter blob is `93ecf56d3ddd23493ca9d2b3c06898d6ab156b03`. The runtime loads native extensions from `bin/plugins`, Luau scripts from `bin/scripts` and loose files from `bin/mods`. The existing [generic mod loader](../../apps/vint/src/mods.rs#L67) has its own switch and search paths. Avoid installing one plugin twice.
 

@@ -2,8 +2,8 @@
 id: "full-renderer"
 title: "Full renderer in the VINT launcher"
 kind: "source"
-revision: "41fedff7ee28ec9906cee262ccefb0b41e8d48d75f93f8c0b9e53b060dae3d46"
-tags: ["EngineHook","Windows","WPF","Full renderer","PS5 Pro","AVX2","preparation","saves","F9","F10","FSR 4","temporal masks","sharpening","frame generation","HDR10","tone mapping","pacing","Ray Regeneration","Beer"]
+revision: "2d50bdc6095c95ce0a6d1ef6bb7b790fdb78f1ad1eaad42497e0ef20f4d32bbb"
+tags: ["EngineHook","Windows","WPF","Full renderer","PS5 Pro","AVX2","preparation","saves","F9","F10","FSR 4","temporal masks","sharpening","frame generation","HDR10","tone mapping","pacing","Ray Regeneration","Beer","VISE","Kerosene"]
 symbols: ["FullRenderer","FullRendererStatus","FullRendererFolder","FullRendererPage","RunFullRenderer","CopySaves","inspect_preparation","ENGINEHOOK_HOME","ENGINEHOOK_CONFIG","fsr_masks","fsr_sharpness","frame_inputs_supported","Snapshots"]
 ---
 
@@ -13,7 +13,7 @@ symbols: ["FullRenderer","FullRendererStatus","FullRendererFolder","FullRenderer
 
 ## Local build and layout
 
-Build the [regular runner and launcher](runtime.md) and the [separate native workspace](runtime.md#separate-enginehook-build). For a local preview outside the source tree keep the regular package layout and place the following files from the native release directory under `bin/native/`.
+Use [matching standard and optional native ZIPs](runtime.md#package-the-full-renderer-separately) for installation. Extract both at the launcher root. For a development build, build the [regular runner and launcher](runtime.md) and the [separate native workspace](runtime.md#separate-enginehook-build). For a local preview outside the source tree keep the regular package layout and place the following files from the native release directory under `bin/native/`.
 
 - `vint-native.exe`, `dstorage.dll` and `dstoragecore.dll`
 - `amd_fidelityfx_loader_dx12.dll` and `amd_fidelityfx_upscaler_dx12.dll`
@@ -32,7 +32,7 @@ Select an ordinary local folder outside the game, VINT data, binaries and other 
 
 **Prepare files** calls `prewarm <exe> --progress-json`. Progress, completion and errors arrive as individual JSON lines. Stop writes `stop` to standard input. Closing during preparation requests a stop. Lost input also requests a stop. [The store](../../native/crates/enginehook-cache/src/store.rs) checkpoints work as it goes. Use **Check setup → Resume** after interruption. Readiness requires the archive and texture completion stamps plus the [shader and pipeline checks](../../native/crates/enginehook-d3d12/src/pipeline/prepare/preparation.rs). A clean exit alone cannot mark the renderer ready.
 
-**Play** checks again, presents unsupported choices and calls `play <exe> --progress-json --no-mods`. The title starts separately after preparation. Error details and an Open log action remain in VINT. Changing renderer requires a user choice.
+**Play** checks again and lists unsupported choices. It calls `play <exe> --progress-json` with either `--no-mods` or a [reviewed menu selection](full-renderer.md#vise-and-kerosene). The title starts separately after preparation. Error details and an Open log action remain in VINT. Changing renderer requires a user choice.
 
 ## Settings and saves
 
@@ -109,6 +109,18 @@ Overview and Display select Immediate, Smooth, Smooth+ or EngineHook. Smooth rem
 ### Ray Regeneration and Beer
 
 [Ray Regeneration](../../native/crates/enginehook-d3d12/src/ray_regeneration.rs) requires FSR 4 on the full renderer. Auto targets opaque reflections and glass. Water is opt-in through Water or All. Beer requests raw opaque reflections and supports half or full resolution and rough surfaces. The launcher disables Beer for glass-only or water-only operation. All these controls start off. Unsupported layouts keep the original lighting. The native path holds private descriptors and resources through submission. Look for `Ray Regeneration lighting bound` by surface and check actual imagery separately.
+
+### VISE and Kerosene
+
+Use the existing **Mods → VISE loader** switch. Enable the VISE menu for **Insert**, Kerosene for **F7**, or both. When the loader or both menus are off, Play skips the plugin host. The separate loose-file and generic DLL/ASI loaders, custom plugins, Luau scripts, texture and VFS add-ons remain on the normal renderer. A custom Kerosene build must be disabled or replaced with the bundled version for this path.
+
+[The launcher](../../launcher/ViseNative.cs) reads the pinned VISE 1.2.2 archive, including its Kerosene 0.15.0-alpha payload. It stages the selected set under `native-data/vise/menu`, `kerosene` or `both`. Each selection keeps separate menu settings. Some upstream bookmarks and favourites use shared per-user storage. The regular XInput proxy stays out of the native folder. Check setup, preparation and benchmarks do not activate VISE.
+
+The [supervisor](../../native/apps/enginehook/src/supervision.rs) accepts `--vint-vise` only for Play. The [host](../../native/apps/enginehook/src/vise.rs) verifies the staged core, ViceHook, selected plugins, profiles and configuration again in the game process. It gives VISE the mapped image after EngineHook has installed its own hooks. Only the VISE plugin manager loads the ASIs. Before title entry the host requires a matching image, the exact plugin count, zero failures and unchanged bytes at all 1,060 recorded EngineHook sites. A failed check stops startup. See the selection's `vise.log` and the VINT launch log. The worker shuts down before the title mapping is released.
+
+The [tagged source review](runtime.md#review-experimental-menu-compatibility) found a shared function. VISE checks the original settings row visibility entry and EngineHook's extra Graphics tab rewrites it. [Boot](../../native/crates/enginehook-adapter/src/boot.rs) leaves that tab disabled when a menu is active. Use F10 for graphics. [The native input handler](../../native/crates/enginehook-hle/src/modules/lifecycle.rs) leaves F7 to Kerosene during those sessions. The default native weather fix stays off.
+
+On 30 December 2026 the audit covered 75 tables and 7,092 static checks. A different table digest blocks plugin activation until reviewed. [Launcher tests](../../tools/test-vise.ps1) covered isolated installation and refusal of altered or linked files. [The ABI check](../../native/apps/enginehook/src/vise/tests.rs) validated three staged selections, resolved the pinned DLL exports and read its stopped status without bootstrapping the game. This does not verify either menu in play. The 85 dynamic profile locators and hooks installed after startup require separate validation. Check inputs, menu rendering under HDR and generation, plugin exit and title restarts on a private save copy.
 
 ### Save transfer and removal
 

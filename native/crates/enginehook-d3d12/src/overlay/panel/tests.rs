@@ -443,3 +443,15 @@ fn expanded_keeps_every_compact_pixel_and_appends_details() {
         assert!(expanded.pixels.iter().any(|&p| p == 0xffffffff));
     }
 }
+
+#[test]
+fn extra_presents_are_counted_independently_and_reset_when_inactive() {
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let mut counter = super::Generated::default();
+    assert_eq!(counter.observe(start, true, 100), None);
+    assert_eq!(counter.observe(start + Duration::from_secs(1), true, 126), Some(26.0));
+    assert_eq!(counter.observe(start + Duration::from_secs(3), true, 154), Some(14.0));
+    assert_eq!(counter.observe(start + Duration::from_secs(4), false, 160), None);
+    assert_eq!(counter.observe(start + Duration::from_secs(5), true, 184), None);
+}

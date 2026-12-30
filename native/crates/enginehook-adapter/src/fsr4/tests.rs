@@ -10,6 +10,8 @@ use super::decode::*;
 use super::hooks::ORIGINAL_PICK;
 use super::install::{IMPORTS, Row, decode, rows_text};
 use super::*;
+// VINT, 2026-12-30. Cover explicit mask selection and the default-off path.
+use enginehook_settings::model::FsrMasks;
 
 fn table() -> SiteTable {
     SiteTable::parse(rows_text()).expect("the rows parse")
@@ -82,7 +84,7 @@ fn a_device_without_fsr4_is_refused_by_name() {
     use enginehook_d3d12::device::{AdapterRequest, DeviceRequirements, open};
     let open = open(AdapterRequest::Software, DeviceRequirements::NATIVE).expect("the software device");
     let vendored = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/fidelityfx-sdk-2.4.0/Kits/FidelityFX/signedbin");
-    let choice = |dll_dir: PathBuf, model| Choice { percent: 67, scale: 2.0 / 3.0, dll_dir, model };
+    let choice = |dll_dir: PathBuf, model| Choice { percent: 67, scale: 2.0 / 3.0, dll_dir, model, masks: FsrMasks::Off, sharpness: None };
     let ask = |choice: &Choice| {
         check(choice, None, open.device(), (1706, 960), (2560, 1440)).err().map(|r| r.name()).expect("a refusal")
     };
@@ -169,6 +171,12 @@ fn only_fsr4_makes_a_choice() {
     let choice = of_settings(&settings).expect("a folder").expect("FSR 4");
     assert_eq!((choice.percent, choice.scale), (50, 0.5));
     assert_eq!(choice.model, enginehook_d3d12::upscale::model::Model::Int8Lite);
+    assert_eq!(choice.masks, FsrMasks::Off);
+    assert_eq!(choice.sharpness, None);
+    settings.fsr_sharpness = Some(20);
+    assert_eq!(of_settings(&settings).unwrap().unwrap().sharpness, Some(20));
+    settings.fsr_masks = FsrMasks::Composition;
+    assert_eq!(of_settings(&settings).unwrap().unwrap().masks, FsrMasks::Composition);
 }
 
 struct FakeImage {
@@ -229,12 +237,22 @@ fn install_detours_the_pick_loads_the_scale_and_jumps_the_thunks() {
     }
     // The pick follows the taken choice both ways.
     ORIGINAL_PICK.store(title_pick as *const () as usize, Ordering::Release);
-    let fsr4 = Choice { percent: 50, scale: 0.5, dll_dir: PathBuf::from("C:/fsr4"), model: Model::Auto };
+    let fsr4 = Choice { percent: 50, scale: 0.5, dll_dir: PathBuf::from("C:/fsr4"), model: Model::Auto, masks: FsrMasks::Off, sharpness: None };
     take_choice(Some(fsr4.clone()));
     assert_eq!((pick(), choice()), (7, Some(fsr4)));
     assert_eq!(f32::from_bits(SCALE.load(Ordering::Acquire)), 0.5);
     take_choice(None);
     assert_eq!((pick(), choice()), (6, None));
+}
+
+#[test]
+fn frame_inputs_require_render_motion_and_finite_reversed_depth() {
+    let title = 1 | 8 | 0x20;
+    assert!(frame_inputs_supported(title));
+    assert!(!frame_inputs_supported(title & !8));
+    for unsupported in [2, 4, 16] {
+        assert!(!frame_inputs_supported(title | unsupported));
+    }
 }
 
 #[test]
@@ -263,6 +281,26 @@ fn the_dispatch_facts_are_the_descriptions_own_fields() {
     assert_eq!(facts.sharpness, None, "the pass is off whatever the strength says");
     desc[0x188] = 1;
     assert_eq!(dispatch_facts(&desc).sharpness, Some(0.3));
+}
+
+#[test]
+fn sharpness_preserves_the_title_or_sets_only_rcas() {
+    use enginehook_d3d12::upscale::ffx::DISPATCH_UPSCALE_SIZE;
+    let mut original = [0xA5; DISPATCH_UPSCALE_SIZE];
+    original[0x188] = 1;
+    original[0x18C..0x190].copy_from_slice(&0.6f32.to_le_bytes());
+    let mut desc = original;
+    apply_sharpness(&mut desc, None);
+    assert_eq!(desc, original);
+    for (percent, strength) in [(0, 0.0f32), (20, 0.2), (100, 1.0), (255, 1.0)] {
+        apply_sharpness(&mut desc, Some(percent));
+        assert_eq!(dispatch_facts(&desc).sharpness, (percent != 0).then_some(strength));
+        assert_eq!(&desc[0x18C..0x190], &strength.to_le_bytes());
+        let mut expected = original;
+        expected[0x188] = u8::from(percent != 0);
+        expected[0x18C..0x190].copy_from_slice(&strength.to_le_bytes());
+        assert_eq!(desc, expected);
+    }
 }
 
 /// The launcher shows the stop's line: it names the setting and what to choose.

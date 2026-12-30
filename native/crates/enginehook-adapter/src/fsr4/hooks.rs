@@ -14,9 +14,15 @@ use std::sync::{Mutex, PoisonError};
 
 use enginehook_contract::refusal::{Refusal, Value, stop, stop_with};
 use enginehook_d3d12::upscale::ffx::{
-    CreatePlan, DISPATCH_LIST_AT, DISPATCH_RESET_AT, DISPATCH_RESOURCES_AT, DISPATCH_UPSCALE_SIZE, Header, RESOURCE_SIZE,
+    CreatePlan, DISPATCH_LIST_AT, DISPATCH_RESOURCES_AT, DISPATCH_UPSCALE_SIZE, Header, RESOURCE_SIZE,
     RETURN_OK, Sdk,
 };
+// VINT, 2026-12-30. Record mask generation inside the SDK's direct-list
+// interval and retire its resources with that context.
+use enginehook_d3d12::framegen;
+use enginehook_d3d12::upscale::frame_inputs::Snapshots;
+use enginehook_d3d12::upscale::masks::{Masks, Sample};
+use enginehook_settings::model::FsrMasks;
 use enginehook_d3d12::upscale::model::{self as upscale_model, Model};
 use windows::Win32::Graphics::Direct3D12::ID3D12Device;
 
@@ -52,6 +58,8 @@ const LOGGED: [u32; 2] = [1, 600];
 struct Retired {
     context: usize,
     closes: u64,
+    _masks: Option<Box<Masks>>,
+    _snapshots: Option<Box<Snapshots>>,
 }
 
 struct State {
@@ -63,6 +71,17 @@ struct State {
     /// The live context's dispatches, and those that asked a history reset.
     dispatched: u32,
     resets: u32,
+    masks: Option<Box<Masks>>,
+    sharpness: Option<u8>,
+    snapshots: Option<Box<Snapshots>>,
+    capture_failed: bool,
+}
+
+fn requested(mode: FsrMasks) -> [bool; 2] {
+    [
+        matches!(mode, FsrMasks::Reactive | FsrMasks::Both),
+        matches!(mode, FsrMasks::Composition | FsrMasks::Both),
+    ]
 }
 
 /// The version id the known effect DLL's FSR 4 providers register.
@@ -81,7 +100,10 @@ fn apply_model(sdk: &Sdk, model: Model, device: &ID3D12Device) -> Result<&'stati
 fn prepare<'a>(slot: &'a mut Option<State>, choice: &Choice, device: &ID3D12Device) -> Result<&'a mut State, Refusal> {
     let state = match slot {
         Some(state) => state,
-        None => slot.insert(State { sdk: Sdk::load(&choice.dll_dir)?, live: 0, retired: Vec::new(), model: "", dispatched: 0, resets: 0 }),
+        None => slot.insert(State {
+            sdk: Sdk::load(&choice.dll_dir)?, live: 0, retired: Vec::new(), model: "", dispatched: 0, resets: 0,
+            masks: None, sharpness: None, snapshots: None, capture_failed: false,
+        }),
     };
     enginehook_settings::model::set_own_upscaler(state.sdk.origin.is_own());
     state.model = apply_model(&state.sdk, choice.model, device)?;
@@ -278,12 +300,38 @@ pub extern "C" fn create_context(context: *mut usize, desc: *mut Header, allocat
     unsafe { context.write(handle) };
     enginehook_telemetry::count!(super::CREATES);
     let own = state.sdk.origin.is_own();
+    state.sharpness = if own { None } else { choice.sharpness };
+    if own && choice.sharpness.is_some() {
+        tracing::warn!("upscale: FSR sharpening override skipped for a custom upscaler");
+    }
+    // VINT, 2026-12-30. Capture only the depth and vector convention
+    // supported by the frame generation context, on the shipped provider.
+    state.capture_failed = false;
+    state.snapshots = if !framegen::enabled() {
+        None
+    } else if own || !super::decode::frame_inputs_supported(plan.flags) {
+        tracing::warn!(own, flags = plan.flags, "upscale: frame generation cannot use this provider or input convention");
+        None
+    } else {
+        Some(Box::default())
+    };
+    let slots = requested(choice.masks);
+    state.masks = if !slots.contains(&true) {
+        None
+    } else if own {
+        tracing::warn!("upscale: FSR mask generation skipped for a custom upscaler");
+        None
+    } else {
+        Some(Box::new(Masks::new(slots)))
+    };
     let model = if own || provider.id == DLL_FSR4_ID { state.model } else { "driver-provided provider: model not identified" };
     enginehook_settings::model::set_fsr4_active(Some(model));
     tracing::info!(
         provider = %provider.name,
         model,
         model_choice = model_name(choice.model),
+        requested_masks = ?choice.masks,
+        requested_sharpness_percent = ?choice.sharpness,
         upscaler_blake3 = %state.sdk.upscaler_blake3,
         provider_id = format_args!("{:#x}", provider.id),
         upscaler_dll = %state.sdk.upscaler.display(),
@@ -321,7 +369,15 @@ pub extern "C" fn destroy_context(context: *mut usize, _allocator: *const c_void
     // SAFETY: the title's `obj+0x128`.
     let handle = unsafe { live(state, context) };
     state.live = 0;
-    state.retired.push(Retired { context: handle, closes: frame_closes(owner) });
+    enginehook_d3d12::ray_regeneration::upscale([0; 2], [0; 2], true);
+    let masks = state.masks.take();
+    let snapshots = state.snapshots.take();
+    if snapshots.is_some() {
+        framegen::invalidate();
+    }
+    state.retired.push(Retired {
+        context: handle, closes: frame_closes(owner), _masks: masks, _snapshots: snapshots,
+    });
     RETIRING.store(true, Ordering::Relaxed);
     enginehook_telemetry::count!(super::DESTROYS);
     RETURN_OK
@@ -358,19 +414,20 @@ pub extern "C" fn query(context: *mut usize, desc: *mut Header) -> u32 {
 struct DispatchCopy([u8; DISPATCH_UPSCALE_SIZE]);
 
 /// Logs what the title tells FSR in the dispatches of [`LOGGED`].
-fn log_dispatch(state: &mut State, facts: impl FnOnce() -> DispatchFacts, reset: bool) {
+fn log_dispatch(state: &mut State, facts: DispatchFacts, generated: [bool; 2]) {
     state.dispatched = state.dispatched.saturating_add(1);
-    state.resets = state.resets.saturating_add(reset.into());
+    state.resets = state.resets.saturating_add(facts.reset.into());
     if !LOGGED.contains(&state.dispatched) {
         return;
     }
-    let facts = facts();
     tracing::info!(
         dispatch = state.dispatched,
         resets = state.resets,
         render = ?facts.render,
         output = ?facts.output,
         optional_inputs = ?facts.optional_given(),
+        generated_reactive = generated[0],
+        generated_composition = generated[1],
         jitter = ?facts.jitter,
         vector_scale = ?facts.vector_scale,
         sharpness = ?facts.sharpness,
@@ -415,11 +472,65 @@ pub extern "C" fn dispatch(context: *mut usize, desc: *const Header) -> u32 {
     // SAFETY: the title's `obj+0x128`.
     let handle = unsafe { live(state, context) };
     retire_ready(state, owner, false);
-    log_dispatch(state, || dispatch_facts(&copy.0), copy.0[DISPATCH_RESET_AT] != 0);
-    // SAFETY: a live context; a complete description whose list is the open
-    // native list and whose resources are booked native resources.
+    super::decode::apply_sharpness(&mut copy.0, state.sharpness);
+    let facts = dispatch_facts(&copy.0);
+    enginehook_d3d12::ray_regeneration::upscale(facts.render, facts.output, facts.reset);
     let event = enginehook_d3d12::measure::gpu_events::own::scope(&native, &enginehook_d3d12::measure::gpu_events::own::UPSCALER);
+    let snapshot = if let Some(pool) = &mut state.snapshots {
+        if facts.reset {
+            framegen::invalidate();
+        }
+        // SAFETY: the native list and both temporal inputs are verified
+        // above. The pool and its heap retire with the SDK context. The
+        // consumer owns a separate Arc through the final present fence.
+        let captured = unsafe {
+            pool.capture(owner.open().device(), &native, owner.frame(), &copy.0, facts.render, |depth, vectors| {
+                framegen::Inputs {
+                    depth, vectors, render: facts.render, output: facts.output,
+                    jitter: facts.jitter, vectors_scale: facts.vector_scale,
+                    planes: [facts.near, facts.far], fov: facts.fov, frame_ms: facts.frame_time,
+                    reset: facts.reset, camera: framegen::current_camera(),
+                }
+            })
+        };
+        match captured {
+            Ok(inputs) => {
+                if state.capture_failed || state.dispatched == 0 {
+                    tracing::info!(render = ?inputs.render, "upscale: frame generation inputs captured");
+                }
+                state.capture_failed = false;
+                Some(inputs)
+            }
+            Err(reason) => {
+                if !state.capture_failed {
+                    tracing::warn!(%reason, "upscale: no frame generation until temporal inputs are available");
+                }
+                state.capture_failed = true;
+                framegen::invalidate();
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let generated = state.masks.as_mut().map_or([false; 2], |masks| {
+        let sample = Sample {
+            render: facts.render, jitter: facts.jitter, vector_scale: facts.vector_scale,
+            pre_exposure: facts.pre_exposure, reset: facts.reset,
+        };
+        // SAFETY: the list and title resources passed the checks above. The
+        // SDK context holds every private resource through queue retirement.
+        unsafe { masks.apply(owner.open().device(), &native, owner.frame(), &mut copy.0, sample) }
+    });
+    log_dispatch(state, facts, generated);
+    // SAFETY: a live context, an open direct list and booked title resources
+    // or the private masks just recorded on that same list.
     let code = unsafe { state.sdk.dispatch(handle, copy.0.as_mut_ptr().cast()) };
+    if code == RETURN_OK {
+        if let Some(inputs) = snapshot {
+            framegen::publish(&native, inputs);
+        }
+    }
     drop(event);
     let source = state.sdk.origin;
     drop(guard);

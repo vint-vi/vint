@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Install the title camera for FSR generation.
 //! Seam adapters: one module per seam.
 
 // Text to the console goes through the privacy filter.
@@ -131,3 +132,6 @@ pub mod mod_files;
 pub mod script_fixes;
 #[cfg(windows)]
 pub mod water_queue;
+
+#[cfg(windows)]
+mod viewport;

@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Generate paced FSR 2x pictures on the native direct queue.
 //! The one way to the five engine queues: every execute, signal and present
 //! of the title and of the backend's own frame work is an item of the
 //! timeline ([`enginehook_core::timeline`]), handed to D3D12 when its labels
@@ -432,6 +433,11 @@ impl FenceTimeline for EngineTimeline {
 
     fn wait_for(&self, value: u64, timeout_ms: u32) -> Result<()> {
         wait_raw(self.direct()?.fence(), self.promised(QueueId::Direct), value, timeout_ms)
+    }
+
+    fn ready_for_extra_present(&self) -> bool {
+        let queue = QueueId::Direct;
+        self.handed(index(queue), self.promised(queue))
     }
 
     fn present(&self, call: PresentCall) -> Result<Option<PresentAnswer>> {

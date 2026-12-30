@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Generate paced FSR 2x pictures on the native direct queue.
 //! The submission: validate the batch, check each pool list closed by the
 //! title (close an unsealed frame list once), execute
 //! under the frame host's (or the compute queue's) order, record the proof.
@@ -72,6 +73,9 @@ pub(crate) trait Submitted {
     /// The queue this list's submission went to (`clock`: its index in
     /// `QueueUse`) and the submission's value on that clock.
     fn stamp_clock(&mut self, _clock: usize, _value: u64) {}
+
+    // VINT, 2026-12-30. Finalize private reflection views in submission order.
+    fn reflections(&self) {}
 
     /// The key this list is open under in the compute queues' open lists
     /// (`OpenLists`: a pool list's box address); 0 when it is in none.
@@ -196,6 +200,10 @@ impl Submitted for ConsoleList {
 
     fn stamp_clock(&mut self, clock: usize, value: u64) {
         ConsoleList::stamp_clock(self, clock, value);
+    }
+
+    fn reflections(&self) {
+        crate::ray_regeneration::submitting((self as *const Self as usize, self.generation()));
     }
 
     fn take_update_wait(&self) -> u64 {
@@ -1014,7 +1022,19 @@ fn submit_closed(
 /// each pool list exactly once, submit the batch (sealed frame lists
 /// included) in the frame host's order, and record the proof afterwards.
 pub(super) fn submit_batch(order: &dyn FrameOrder, lists: &mut [&mut dyn Submitted], token: u64) -> Result<u64> {
-    let value = submit_closed(lists, &mut |work| order.submit(work, &mut |_| {}))?;
+    let value = submit_closed(lists, &mut |work| {
+        let value = order.submit(work, &mut |_| {
+            // The direct timeline has booked the batch and holds its order
+            // lock. No ExecuteCommandLists for this batch has been issued.
+            if crate::ray_regeneration::enabled() && let Submit::Batch(batch) = work {
+                for list in batch.lists { list.reflections(); }
+            }
+        })?;
+        if let Submit::Batch(batch) = work {
+            crate::framegen::submitted(token, batch.handles, value);
+        }
+        Ok(value)
+    })?;
     stamp_all(lists, 0, value);
     // The lists have their place in the queue: the retirement holds for them
     // until that value completed (`DirectLists`).

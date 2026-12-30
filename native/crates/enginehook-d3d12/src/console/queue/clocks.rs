@@ -494,6 +494,8 @@ impl RetireClocks for QueueOrder {
             .bind_engine(engine)
             .map_err(|why| Error::Unsupported { step: Step::QueueCreation, shape: why.name() })?;
         self.clocks.direct.set(self.frame.timeline()).map_err(|_| bound())?;
+        // VINT, 2026-12-30. Share the actual direct queue fence.
+        crate::ray_regeneration::timeline(self.frame.timeline());
         self.clocks.engine.bind_uploads(uploads)
     }
 }

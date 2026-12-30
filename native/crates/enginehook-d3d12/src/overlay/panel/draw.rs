@@ -213,7 +213,9 @@ fn compact(s: &mut Sheet<'_>, f: &Figures) {
     let rate = frames.mean.filter(|ms| *ms > 0.0).map(|ms| format!("{:.0}", 1000.0 / ms)).unwrap_or_else(|| "-".into());
     let end = s.left(PAD, 40.0, (38.0, true), &rate, TEXT);
     s.caption(end + 7.0, 40.0, 22.0, "FPS", ACCENT);
-    if let Some(ms) = frames.mean {
+    if let (Some(ms), Some(extra)) = (frames.mean, frames.generated) {
+        s.value(right, 40.0, TITLE, format_args!("+{extra:.0} FG   {ms:.1} ms"), TEXT);
+    } else if let Some(ms) = frames.mean {
         s.value(right, 40.0, TITLE, format_args!("{ms:.1} ms"), TEXT);
     }
     pacing(s, f, right, 69.0);

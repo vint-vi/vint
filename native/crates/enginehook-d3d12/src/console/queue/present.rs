@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Generate paced FSR 2x pictures on the native direct queue.
 //! Queue slot `0x100` `PresentX(planes, plane_array, parameters)`: decode the plane array once into
 //! [`PresentPlanes`] and hand it to the process present lane ([`crate::present::lane`]).
 //!
@@ -228,8 +229,8 @@ pub(super) fn present_x(queue: &ConsoleQueue, count: u32, planes: *const u8) -> 
         (None, _) => None,
         (Some(_), None) => stop("present-plane-unknown"),
     };
-    // The present list's own order value: the lane submits exactly one list
-    // per present, through this closure.
+    // Only the last list closes a title frame. A preceding generated
+    // picture shares this direct order and is covered by the same proof.
     let mut copied = 0;
     let mut submit = |list: &ID3D12CommandList| {
         let value = order.submit(&Submit::Lists(&[Some(list.clone())]), &mut |_| {})?;
@@ -238,7 +239,7 @@ pub(super) fn present_x(queue: &ConsoleQueue, count: u32, planes: *const u8) -> 
     };
     // The measuring build's present-call time (`frame-times.tsv`).
     enginehook_telemetry::present_begin();
-    let answer = lane.present_as(planes.colour, base, overlay, &mut submit);
+    let answer = lane.present_frame(planes.token, planes.colour, base, overlay, &mut submit);
     if copied != 0 {
         // The copy is in the queue whatever the chain answered: its value
         // ends the generation, so the per-slot history retires.

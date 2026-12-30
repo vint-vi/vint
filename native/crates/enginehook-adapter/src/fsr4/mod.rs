@@ -59,6 +59,10 @@ pub struct Choice {
     pub dll_dir: PathBuf,
     /// The FSR 4 model (AMD's choice unless the user forced one).
     pub model: enginehook_d3d12::upscale::model::Model,
+    /// VINT, 2026-12-30. Which missing temporal hints to estimate.
+    pub masks: enginehook_settings::model::FsrMasks,
+    /// RCAS in the FidelityFX dispatch, 0 to disable or None for the title's choice.
+    pub sharpness: Option<u8>,
 }
 
 /// The settings' DLL folder cannot be resolved against the binary's folder.
@@ -115,6 +119,8 @@ pub fn of_settings(settings: &enginehook_settings::model::Settings) -> Result<Op
         scale: enginehook_settings::model::fsr4_scale(percent),
         dll_dir: dll_dir(&settings.fsr4_dll_dir, exe.as_deref())?,
         model: model_of(settings.fsr4_model),
+        masks: settings.fsr_masks,
+        sharpness: settings.fsr_sharpness,
     }))
 }
 

@@ -30,6 +30,9 @@ pub struct About {
 /// The frames of the last minute.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Frames {
+    /// Successful interpolated presents per second, sampled separately
+    /// from render intervals. Never multiply the rendered rate by two.
+    pub generated: Option<f32>,
     /// The mean time of the last second's frames, milliseconds.
     pub mean: Option<f32>,
     /// Population variance in ms squared for that same window.

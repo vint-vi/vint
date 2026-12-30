@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Generate paced FSR 2x pictures on the native direct queue.
 //! Fences: signal a value on a queue, wait until that queue has reached it.
 //!
 //! A [`Fence`] belongs to one queue. [`Fence::create`] stores that queue, and
@@ -452,6 +453,13 @@ pub trait FenceTimeline: Send + Sync {
     /// only when it stood still for `still_ms`.
     fn wait_while_moving(&self, value: u64, still_ms: u32) -> Result<()> {
         wait_while_moving(still_ms, || self.passed(), |ms| self.wait_for(value, ms))
+    }
+
+    /// An extra flip needs another swapchain image in the same title
+    /// call. Avoid that dependency when a label still holds a prior
+    /// direct submission. Ordinary immediate timelines never defer work.
+    fn ready_for_extra_present(&self) -> bool {
+        true
     }
 
     /// Makes the present call behind all that was submitted. `None`: the work

@@ -79,6 +79,8 @@ pub mod target_format;
 pub mod measure;
 pub mod fence;
 pub mod frame;
+// VINT, 2026-12-30. Generate paced FSR 2x pictures on the native direct queue.
+pub mod framegen;
 pub mod locks;
 pub mod machine;
 pub mod heap;
@@ -90,6 +92,9 @@ pub mod overlay;
 pub mod pipeline;
 pub mod present;
 pub mod queue;
+// VINT, 2026-12-30. Direct-queue reflection denoising and Beer guides.
+mod fidelityfx;
+pub mod ray_regeneration;
 pub mod removal;
 pub mod resource;
 /// PC residency: the card's budget and the residency priority of GPU-written

@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Generate paced FSR 2x pictures on the native direct queue.
 // VINT, 2026-12-30. Support the shared pacing clocks in the native renderer.
 //! The frame limiter: one frame per period of the user's frame cap.
 //!
@@ -356,6 +357,17 @@ fn hold(period: i64) -> Result<(), &'static str> {
     Ok(())
 }
 
+// The user cap is expressed in displayed pictures per second. Only
+// an actual extra flip earns a second period at the next simulation.
+fn render_period(output: Option<i64>, minimised: bool, generated: bool) -> Option<i64> {
+    let paired = generated && !minimised;
+    effective_period_ns(output.map(|ns| if paired { ns.saturating_mul(2) } else { ns }), minimised)
+}
+
+pub(super) fn can_generate() -> bool {
+    held_at_start() && !window_minimised() && DUE.snapshot().1
+}
+
 /// A frame of the game is about to start and read its input: holds it to the
 /// cap, and gives AMD Anti-Lag 2 its delay when it is on. The driver's own
 /// limiter then holds a cap it can take, and this one is silent. Nothing when
@@ -369,7 +381,7 @@ pub fn frame_start() -> Result<(), &'static str> {
         return Err(CAP_MISSING);
     }
     let minimised = held_minimised();
-    let period = effective_period_ns(cap_period_ns(), minimised);
+    let period = render_period(cap_period_ns(), minimised, crate::framegen::active());
     if minimised {
         enginehook_telemetry::count!(MINIMISED_CAPPED_FRAMES);
     }
@@ -417,6 +429,16 @@ mod tests {
     use super::*;
 
     const P: i64 = 1_000_000_000 / 30;
+
+    #[test]
+    fn only_real_pairs_double_the_input_period_including_odd_output_caps() {
+        let odd = 1_000_000_000 / 119;
+        assert_eq!(render_period(Some(odd), false, true), Some(2 * odd));
+        assert_eq!(render_period(Some(odd), false, false), Some(odd));
+        assert_eq!(render_period(Some(odd), true, true), Some(LOADING_PERIOD_NS));
+        assert_eq!(render_period(None, false, true), None);
+        assert_eq!(whole_fps(2 * odd), None, "Anti-Lag accepts only whole rates");
+    }
 
     #[test]
     fn only_vint_expires_starts_across_menus_and_loads() {

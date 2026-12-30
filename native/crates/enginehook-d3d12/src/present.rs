@@ -1,3 +1,4 @@
+// VINT, 2026-12-30. Generate paced FSR 2x pictures on the native direct queue.
 // VINT, 2026-12-30. Support the shared pacing clocks in the native renderer.
 //! The present path: the swap chain, the images it rotates and the present
 //! that shows one of them.
@@ -373,7 +374,7 @@ impl SwapChain {
     /// The call of [`SwapChain::present`], for whoever makes it at its place
     /// in the direct queue's order.
     pub fn call(&self, sync_interval: u32, flags: DXGI_PRESENT) -> PresentCall {
-        PresentCall { chain: self.chain.clone(), sync_interval, flags, timing: None }
+        PresentCall { chain: self.chain.clone(), sync_interval, flags, timing: None, generated: false }
     }
 
     /// Gives the chain images of `width` by `height` texels.
@@ -413,6 +414,7 @@ pub struct PresentCall {
     sync_interval: u32,
     flags: DXGI_PRESENT,
     timing: Option<pacer::playback::Timing>,
+    generated: bool,
 }
 
 // SAFETY: DXGI's present is free-threaded; the chain is used for nothing else
@@ -436,7 +438,11 @@ impl PresentCall {
         }
         let called = std::time::Instant::now();
         let answer = enginehook_telemetry::timed!(lane::PRESENT_DXGI, enginehook_telemetry::doing::during(enginehook_telemetry::doing::Doing::Present, || unsafe { self.chain.Present(self.sync_interval, self.flags) }));
-        record::made(&self.chain, called.elapsed().as_micros() as u64);
+        if !self.generated {
+            record::made(&self.chain, called.elapsed().as_micros() as u64);
+        } else if answer.0 == 0 {
+            crate::framegen::shown();
+        }
         // Three success codes mean something other than "the image was
         // shown", and they are matched before the generic success arm so no
         // one of them can read as a drawn frame.

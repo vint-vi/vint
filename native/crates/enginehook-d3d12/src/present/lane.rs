@@ -1,9 +1,10 @@
+// VINT, 2026-12-30. Generate paced FSR 2x pictures on the native direct queue.
 // VINT, 2026-12-30. Support the shared pacing clocks in the native renderer.
 //! The present lane: the engine's `PresentX` (console queue slot `0x100`) as
-//! one PC present.
+//! one PC present, or an interpolated picture followed by the original.
 //!
 //! The engine renders into its own DEFAULT display targets (texture arm E) and
-//! keeps them. Per present the lane records one direct list on the image DXGI
+//! keeps them. Per flip the lane records one direct list on the image DXGI
 //! presents next, chosen once from the decoded planes:
 //!
 //! - **one plane** (the output is the plane): the display target
@@ -46,6 +47,8 @@
 //!
 //! The default path has no readback or CPU wait in steady state. For VINT
 //! display clocks, one slot follows the chain through the ordered present.
+
+mod generated;
 
 use crate::measure::gpu_events::own;
 use enginehook_contract::picture::{picture, Picture};
@@ -215,6 +218,9 @@ struct Pair {
     allocator: ID3D12CommandAllocator,
     list: ID3D12GraphicsCommandList,
     last: u64,
+    // Keep the captured inputs alive until this list retires, even when
+    // the dispatch only primes history and no extra flip is made.
+    inputs: Option<Arc<crate::framegen::Inputs>>,
 }
 
 impl Pair {
@@ -233,11 +239,13 @@ impl Pair {
         hr(Step::CommandListClose, unsafe { list.Close() })?;
         #[cfg(feature = "diagnostics")]
         crate::measure::debug_name::set(&list, format_args!("present list"));
-        Ok(Pair { allocator, list, last: 0 })
+        Ok(Pair { allocator, list, last: 0, inputs: None })
     }
 }
 
 struct LaneState {
+    device: ID3D12Device,
+    generator: crate::framegen::Generator,
     chain: WindowChain,
     playback: super::pacer::playback::Playback,
     /// The window's client extent from its `WM_SIZE` (module doc, "Images").
@@ -334,6 +342,8 @@ impl PresentLane {
         let sample = ScreenSample::create(device.device(), format)?;
         composer.write_target(SAMPLE_SLOT, sample.target())?;
         let mut state = LaneState {
+            device: device.device().clone(),
+            generator: Default::default(),
             chain,
             playback: Default::default(),
             client,
@@ -437,10 +447,21 @@ impl PresentLane {
         overlay: Option<LanePlane<'_>>,
         submit: &mut dyn FnMut(&ID3D12CommandList) -> Result<u64>,
     ) -> Result<Presented> {
+        self.present_frame(0, colour, base, overlay, submit)
+    }
+
+    pub(crate) fn present_frame(
+        &self,
+        token: u64,
+        colour: HostColour,
+        base: LanePlane<'_>,
+        overlay: Option<LanePlane<'_>>,
+        submit: &mut dyn FnMut(&ID3D12CommandList) -> Result<u64>,
+    ) -> Result<Presented> {
         enginehook_telemetry::count!(PRESENT_REQUESTS);
         enginehook_telemetry::timed!(PRESENT_TIME);
         let answer = if colour == self.colour {
-            self.present_inner(base, overlay, submit)
+            self.present_inner(token, base, overlay, submit)
         } else {
             Err(refuse("present-hdr-mismatch"))
         };
@@ -457,6 +478,7 @@ impl PresentLane {
 
     fn present_inner(
         &self,
+        token: u64,
         base: LanePlane<'_>,
         overlay: Option<LanePlane<'_>>,
         submit: &mut dyn FnMut(&ID3D12CommandList) -> Result<u64>,
@@ -515,19 +537,26 @@ impl PresentLane {
             tracing::info!(?picture, window = ?output, title = ?base.extent, "present: the picture's place in the window");
         }
         debug_assert_eq!(state.chain.plan().format, self.colour.chain_format());
-        let index = state.chain.chain().current_index() as usize;
         let state = &mut *state;
         let newest = state.pairs.iter().map(|pair| pair.last).max().unwrap_or(0);
-        let (Some(image), Some(pair)) = (state.images.get(index), state.pairs.get_mut(index)) else {
-            return Err(refuse("present-back-buffer"));
-        };
         let completed = if newest != 0 { self.timeline.completed()? } else { 0 };
         super::late::gpu_behind(completed < newest);
-        if completed < pair.last {
-            enginehook_telemetry::count!(PRESENT_ALLOCATOR_WAITS);
-            wait_copied(&*self.timeline, &pair.allocator, pair.last, STALL_MS)?;
+        let mut index = self.open_image(state, completed)?;
+        let mut paired = false;
+        if token != 0 && crate::framegen::enabled() {
+            match self.generate(state, token, index, base, &base_desc, overlay.as_ref(), output, completed, submit)? {
+                generated::Next::Original => {}
+                generated::Next::Lost(code) => return Ok(Presented::DeviceLost(code)),
+                generated::Next::Advance => {
+                    // Only after the first Present was actually made is
+                    // DXGI's next index valid, including occluded windows.
+                    index = self.open_image(state, self.timeline.completed()?)?;
+                    paired = true;
+                }
+            }
         }
-        reset(pair)?;
+        let image = &state.images[index];
+        let pair = &mut state.pairs[index];
         let stretch = crate::measure::gpu_trail::present_begin(&pair.list);
         if path == PresentPath::Copy {
             enginehook_telemetry::count!(PRESENT_COPIED);
@@ -621,7 +650,11 @@ impl PresentLane {
         // `None`: the frame before it still waits on the CPU. The answer then
         // comes to the next present.
         let mut call = state.chain.call(interval, tearing)?;
-        call.timing = state.playback.schedule(&self.timeline, &pair.allocator, pair.last);
+        call.timing = if paired {
+            state.playback.follow()
+        } else {
+            state.playback.schedule(&self.timeline, &pair.allocator, pair.last)
+        };
         let answer = self.timeline.present(call);
         answered(answer, "present-failed")
     }

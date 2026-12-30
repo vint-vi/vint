@@ -92,6 +92,19 @@ pub fn install(image_base: usize, observed: &ImageIdentity, cache: &std::path::P
     // when it was not started); the cap and the output size are boot facts.
     let settings = enginehook_settings::hub::settings();
     enginehook_contract::display::choose_client(settings.output_size())?;
+    if settings.frame_generation {
+        if settings.upscaler != enginehook_settings::model::Upscaler::Temporal {
+            tracing::warn!("FSR frame generation disabled: select FSR 4 upscaling");
+        } else if !crate::viewport::install(image_base, &observed.blake3) {
+            tracing::warn!("FSR frame generation disabled: no verified camera for this game build");
+        } else {
+            enginehook_d3d12::framegen::enable();
+        }
+    }
+    enginehook_d3d12::ray_regeneration::configure(
+        settings.ray_regeneration, settings.ray_raw, settings.ray_full,
+        settings.ray_rough, settings.ray_scope as u32,
+    );
     // HDR10 output: the user's setting
     // and the main screen's state in Windows now. The title asks once at
     // start-up and is answered from this; the present lane's chain follows it.

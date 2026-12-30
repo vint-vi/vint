@@ -107,6 +107,12 @@ pub fn record(list: &ID3D12GraphicsCommandList, image: u32, target: &ID3D12Resou
     record_frame(list, image, target, extent, false)
 }
 
+/// Compose into another idle swap-chain image without counting it as a
+/// rendered frame or advancing the title frame-time history.
+pub fn record_generated(list: &ID3D12GraphicsCommandList, image: u32, target: &ID3D12Resource, extent: (u32, u32)) -> Result<()> {
+    record_frame(list, image, target, extent, true)
+}
+
 thread_local! {
     /// Milliseconds without a title frame while this thread draws a loading
     /// frame ([`record_stalled`]); 0 otherwise. The source reads it inside

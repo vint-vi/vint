@@ -101,7 +101,32 @@ pub(super) fn paint(list: &ID3D12GraphicsCommandList, picture: usize, inv: [f32;
 const VERSION: &str = crate::gpu_build::PANEL_VERSION;
 
 /// Everything the worker keeps between two pictures.
+/// Count successful extra DXGI presents over a full sample interval.
+/// A hidden panel or a change of mode starts a new window.
+#[derive(Default)]
+struct Generated {
+    sample: Option<(Instant, u64)>,
+    rate: Option<f32>,
+}
+
+impl Generated {
+    fn observe(&mut self, now: Instant, active: bool, count: u64) -> Option<f32> {
+        if !active {
+            *self = Self::default();
+            return None;
+        }
+        let (before, previous) = *self.sample.get_or_insert((now, count));
+        let elapsed = now.saturating_duration_since(before);
+        if elapsed >= Duration::from_secs(1) {
+            self.rate = count.checked_sub(previous).map(|n| n as f32 / elapsed.as_secs_f32());
+            self.sample = Some((now, count));
+        }
+        self.rate
+    }
+}
+
 struct Worker {
+    generated: Generated,
     source: Source,
     shelf: show::Shelf,
     system: system::System,
@@ -124,6 +149,7 @@ impl Worker {
         minute.restart(&TIMES);
         let system = system::System::open(device);
         Ok(Worker {
+            generated: Generated::default(),
             source,
             shelf: show::Shelf::open(&FRONT, device, format).map_err(super::shape_of)?,
             ink: canvas::Ink::new()?,
@@ -148,6 +174,7 @@ impl Worker {
                 }
                 ASLEEP.store(false, Ordering::Relaxed);
                 // Nothing was noted while hidden.
+                self.generated = Generated::default();
                 self.minute.restart(&TIMES);
                 self.system.forget();
                 self.figures = Figures { parts: std::mem::take(&mut self.figures.parts), ..Figures::default() };
@@ -192,6 +219,7 @@ impl Worker {
             self.ink.clear();
         }
         self.minute.now(&mut f.frames, draw::graph_slices(scale));
+        f.frames.generated = self.generated.observe(Instant::now(), crate::framegen::active(), crate::framegen::generated_count());
         draw::draw(&mut self.canvas, &mut self.ink, f, VERSION, scale);
         // In the corner the settings name; a picture larger than the output
         // starts at its edge.

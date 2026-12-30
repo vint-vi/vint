@@ -144,8 +144,32 @@ pub const RESOURCES: [(&str, bool); 7] = [
     ("output", true),
 ];
 
-/// What the title's dispatch description says besides its textures, for the
-/// log ([`dispatch_facts`]). Forwarded to the SDK as the title wrote it.
+// VINT, 2026-12-30. The frame generation context takes render-resolution,
+// unjittered motion vectors and finite inverted depth.
+pub(super) fn frame_inputs_supported(flags: u32) -> bool {
+    const DISPLAY_VECTORS: u32 = 1 << 1;
+    const JITTERED_VECTORS: u32 = 1 << 2;
+    const INVERTED_DEPTH: u32 = 1 << 3;
+    const INFINITE_DEPTH: u32 = 1 << 4;
+    flags & (DISPLAY_VECTORS | JITTERED_VECTORS | INVERTED_DEPTH | INFINITE_DEPTH) == INVERTED_DEPTH
+}
+
+// VINT, 2026-12-30. FfxDispatchDescUpscale::enableSharpening and sharpness.
+// The settings file uses whole percentages. RCAS takes a normalised float.
+const SHARPEN: usize = 0x188;
+const SHARPNESS: usize = 0x18C;
+
+/// Only the private dispatch copy changes. Preserve the title's original
+/// values unless the user chose an explicit strength, including Off.
+pub(super) fn apply_sharpness(desc: &mut [u8; DISPATCH_UPSCALE_SIZE], percent: Option<u8>) {
+    if let Some(value) = percent {
+        desc[SHARPEN] = u8::from(value > 0);
+        let strength = f32::from(value.min(100)) / 100.0;
+        desc[SHARPNESS..SHARPNESS + 4].copy_from_slice(&strength.to_le_bytes());
+    }
+}
+
+/// The effective dispatch inputs before binding any generated mask textures.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DispatchFacts {
     /// Which of [`RESOURCES`] are given.
@@ -189,7 +213,7 @@ pub fn dispatch_facts(desc: &[u8; DISPATCH_UPSCALE_SIZE]) -> DispatchFacts {
         vector_scale: [float(0x170), float(0x174)],
         render: [word(0x178), word(0x17C)],
         output: [word(0x180), word(0x184)],
-        sharpness: (desc[0x188] != 0).then(|| float(0x18C)),
+        sharpness: (desc[SHARPEN] != 0).then(|| float(SHARPNESS)),
         frame_time: float(0x190),
         pre_exposure: float(0x194),
         reset: desc[DISPATCH_RESET_AT] != 0,

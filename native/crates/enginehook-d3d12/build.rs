@@ -162,9 +162,42 @@ fn library_sources(dir: &Path, out: &mut Vec<PathBuf>) {
 /// names stays in the container (`CreateRootSignature` reads it). The program
 /// compiles no HLSL while it runs: Wine's compiler is not Microsoft's.
 fn own_shaders(dxc: &Path, manifest: &Path, out_dir: &Path) -> Result<(), String> {
+    // VINT, 2026-12-30. Build all reflection variants with the bundled DXC.
+    let source = manifest.join("src/ray_regeneration/opaque.hlsl");
+    println!("cargo:rerun-if-changed={}", source.display());
+    for (variant, defines) in [
+        ("opaque", ""),
+        ("glass", "-DGLASS"),
+        ("water", "-DWATER"),
+        ("beer", "-DBEER_RAW"),
+        ("beer_full", "-DBEER_RAW -DBEER_FULL"),
+        ("beer_rough", "-DBEER_RAW -DBEER_ROUGH"),
+        ("beer_full_rough", "-DBEER_RAW -DBEER_FULL -DBEER_ROUGH"),
+    ] {
+        for pass in ["guide", "resolve"] {
+            let mut compiler = table::dxc_command(dxc);
+            compiler.args(["-T", "cs_6_0", "-E", "main", "-HV", "2018", "-O3", "-Qstrip_debug", "-Qstrip_reflect"]);
+            compiler.args(defines.split_ascii_whitespace());
+            if pass == "resolve" {
+                compiler.arg("-DRESOLVE");
+                if variant.starts_with("beer") {
+                    compiler.arg("-DBEER_DETAIL");
+                }
+            }
+            let out = out_dir.join(format!("ray_{variant}_{pass}.dxil"));
+            let run = compiler.arg("-Fo").arg(&out).arg(&source).output().map_err(|e| table::cannot_run(dxc, &e))?;
+            if !run.status.success() {
+                return Err(format!("reflection-shader-compile: {variant} {pass}: {}{}",
+                    String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr)));
+            }
+        }
+    }
     println!("cargo:rerun-if-changed={}", manifest.join("shaders/hdr10.hlsli").display());
     for (source, model, entry, name) in [
         ("shaders/detile.hlsl", "cs_6_0", "main", "detile"),
+        // VINT, 2026-12-30. Embed the temporal mask shader and its root signature.
+        ("shaders/fsr_masks.hlsl", "cs_6_0", "main", "fsr_masks"),
+        ("shaders/fsr_frame_inputs.hlsl", "cs_6_0", "main", "fsr_frame_inputs"),
         ("shaders/accel_decode.hlsl", "cs_6_0", "cs_positions", "accel_decode_positions"),
         ("shaders/accel_decode.hlsl", "cs_6_0", "cs_indices", "accel_decode_indices"),
         ("shaders/card_probe.hlsl", "cs_6_0", "alu", "card_probe_alu"),

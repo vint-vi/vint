@@ -98,7 +98,7 @@ mod halves;
 pub mod hdr;
 mod host;
 pub(crate) mod hudless;
-pub use host::{note_title_window, set_cursor_wanted, set_on_close};
+pub use host::{WINDOW_ICON, note_title_window, set_cursor_wanted, set_on_close};
 mod heat_haze;
 mod indirect;
 pub mod list;

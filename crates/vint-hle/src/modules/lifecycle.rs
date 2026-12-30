@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture};
 use windows_sys::Win32::UI::WindowsAndMessaging::{self as wm, HMENU};
@@ -271,8 +272,36 @@ fn hook(hwnd: HWND) {
     // Windows keeps one raw device target per process. A later child
     // must not steal the mouse from the window showing the map and menus.
     if top_level(hwnd) {
+        set_icon(hwnd);
         vint_gpu::note_title_window(hwnd);
         super::gameinput::register_raw_mouse(hwnd);
+    }
+}
+
+/// Shows `vint.exe`'s icon in the title bar, the taskbar and Alt+Tab. A
+/// console title names none. Set on the class, so that the title's window
+/// procedure gets no message a console never sends.
+fn set_icon(hwnd: HWND) {
+    // SAFETY: a window this thread just created, and a resource of our own
+    // executable. The class keeps the icons until the process ends.
+    unsafe {
+        let program = GetModuleHandleW(std::ptr::null());
+        for (slot, width, height) in [
+            (wm::GCLP_HICON, wm::SM_CXICON, wm::SM_CYICON),
+            (wm::GCLP_HICONSM, wm::SM_CXSMICON, wm::SM_CYSMICON),
+        ] {
+            let icon = wm::LoadImageW(
+                program,
+                usize::from(vint_gpu::WINDOW_ICON) as PCWSTR,
+                wm::IMAGE_ICON,
+                wm::GetSystemMetrics(width),
+                wm::GetSystemMetrics(height),
+                wm::LR_DEFAULTCOLOR,
+            );
+            if !icon.is_null() {
+                wm::SetClassLongPtrW(hwnd, slot, icon as isize);
+            }
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 //! Exports the two data symbols the D3D12 loader reads to pick the Agility
-//! SDK's runtime (`src/agility.rs`), and compiles the replacement shaders.
+//! SDK's runtime (`src/agility.rs`), embeds the icon and version, and
+//! compiles the replacement shaders.
 //!
 //! The replacement shaders (`shaders/replace/`, its `README.md`) are loaded
 //! by the layer from `target/shader-replace/`, compiled. They are compiled
@@ -54,24 +55,57 @@ fn main() {
         // where the tools' messages are not in English).
         println!("cargo:rustc-link-arg-bins=/NOIMPLIB");
         println!("cargo:rustc-link-arg-bins=/NOEXP");
-        if let Ok(version) = std::env::var("VINT_BUILD_VERSION") {
-            version_resource(&version);
-        }
+        resources(std::env::var("VINT_BUILD_VERSION").ok().as_deref());
     }
     replacements();
 }
 
+/// Embeds the icon in every build and the version in release builds. Only a
+/// release build fails without the Windows SDK's resource compiler.
+fn resources(version: Option<&str>) {
+    let icon = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/vint.ico");
+    println!("cargo:rerun-if-changed={}", icon.display());
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    // Copied beside the script, so that no checkout path reaches rc.exe.
+    let bytes = std::fs::read(&icon).unwrap_or_else(|e| panic!("{}: {e}", icon.display()));
+    std::fs::write(out.join("vint.ico"), bytes).expect("write VINT icon");
+    // The windows load the icon by this number (`WINDOW_ICON` in vint-gpu).
+    let mut text = String::from("1 ICON \"vint.ico\"\n");
+    if let Some(version) = version {
+        text.push_str(&version_resource(version));
+    }
+    std::fs::write(out.join("vint.rc"), text).expect("write VINT resources");
+    let compiler = dxc().with_file_name("rc.exe");
+    let run = Command::new(&compiler)
+        .args(["/nologo", "/fo", "vint.res", "vint.rc"])
+        .current_dir(&out)
+        .status();
+    match run {
+        Ok(status) if status.success() => {
+            println!(
+                "cargo:rustc-link-arg-bin=vint={}",
+                out.join("vint.res").display()
+            );
+        }
+        Err(e) if version.is_none() && e.kind() == std::io::ErrorKind::NotFound => {
+            println!(
+                "cargo:warning=no icon in vint.exe: {} is missing",
+                compiler.display()
+            );
+        }
+        Ok(status) => panic!("{}: {status}", compiler.display()),
+        Err(e) => panic!("{}: {e}", compiler.display()),
+    }
+}
+
 /// A portable install can learn the exact runner version without executing
 /// a download or modifying the version of the surrounding package.
-fn version_resource(version: &str) {
+fn version_resource(version: &str) -> String {
     let [year, month, day, revision] = release_version::parse(version).expect(
         "VINT_BUILD_VERSION must be a real YYYY.MM.DD.N date in 1980..=2107 with an unpadded revision in 1..=65535",
     );
     let numeric = format!("{year},{month},{day},{revision}");
-    let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
-    let rc = out.join("vint-version.rc");
-    let res = out.join("vint-version.res");
-    let text = format!(
+    format!(
         r#"1 VERSIONINFO
  FILEVERSION {numeric}
  PRODUCTVERSION {numeric}
@@ -96,17 +130,7 @@ BEGIN
  END
 END
 "#
-    );
-    std::fs::write(&rc, text).expect("write VINT version resource");
-    let compiler = dxc().with_file_name("rc.exe");
-    let status = Command::new(&compiler)
-        .args(["/nologo", "/fo"])
-        .arg(&res)
-        .arg(&rc)
-        .status()
-        .unwrap_or_else(|e| panic!("{}: {e}", compiler.display()));
-    assert!(status.success(), "failed to compile VINT version resource");
-    println!("cargo:rustc-link-arg-bin=vint={}", res.display());
+    )
 }
 
 /// A replacement's stage names and dxc's target profiles.

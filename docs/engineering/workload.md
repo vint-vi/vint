@@ -27,7 +27,7 @@ The [test harness](../../crates/vint-gpu/src/workload.rs) runs one unscored warm
 | Phase | Fixed inputs and checks |
 |---|---|
 | descriptors | Round-trip 262,144 [placed views](../../crates/vint-gpu/src/descriptor.rs#L885) through the shape indexes. Compare the decoded kind, resource, normalized view and address. |
-| copies | Plan 2,048 [overlapping batches](../../crates/vint-gpu/src/host.rs#L474) across one or nine destinations. Before timing, [check](../../crates/vint-gpu/src/host.rs#L19769) every page against the last writer in serial order and reject overlap inside a run. |
+| copies | Plan 2,048 [overlapping batches](../../crates/vint-gpu/src/host.rs#L474) across one or nine destinations. Before timing, [check](../../crates/vint-gpu/src/host.rs#L19778) every page against the last writer in serial order and reject overlap inside a run. |
 | uploads | Perform 768 [write-watch and staging passes](../../crates/vint-gpu/src/pgo.rs#L53) over 128 KiB, 512 KiB and 2 MiB objects. Compare the reconstructed bytes after full writes, sparse edits and unchanged closes. The timer includes the byte checks and allocation. |
 | record | Time CPU recording of 32 batches of eight reused lists, each containing 32 [indirect dispatch clamps](../../crates/vint-gpu/src/indirect.rs#L499), barriers and a readback copy. Include reset and close. After each batch [execute and wait](../../crates/vint-gpu/src/host.rs#L11447) outside the timer and check every output word. |
 

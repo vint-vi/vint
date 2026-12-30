@@ -19604,6 +19604,9 @@ fn mark_fullscreen(hwnd: HWND, on: bool) {
     }
 }
 
+/// The icon's resource number in `vint.exe` (`apps/vint/build.rs`).
+pub const WINDOW_ICON: u16 = 1;
+
 fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
     const CLASS: PCWSTR = w!("vint");
     // SAFETY: registers our class once and creates a window of it.
@@ -19615,6 +19618,12 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
             hInstance: instance.into(),
             lpszClassName: CLASS,
             hCursor: LoadCursorW(None, IDC_ARROW)?,
+            // Null in a program without the icon, such as a test.
+            hIcon: LoadIconW(
+                Some(instance.into()),
+                PCWSTR(WINDOW_ICON as usize as *const u16),
+            )
+            .unwrap_or_default(),
             ..Default::default()
         };
         RegisterClassExW(&class);

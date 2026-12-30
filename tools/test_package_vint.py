@@ -68,7 +68,7 @@ class Release(unittest.TestCase):
             write(self.src / name, name.encode())
         for asset in ('assets/fonts/vint-figures/VINTFigures-Regular.ttf',
                       'assets/fonts/vint-figures/VINTFigures-Bold.ttf', 'assets/fonts/vint-figures/OFL.txt',
-                      'shaders/renodx/LICENSE.txt', 'assets/dusk.png', 'assets/fonts/bebas-neue/BebasNeue.ttf', 'assets/fonts/bebas-neue/OFL.txt'):
+                      'shaders/renodx/LICENSE.txt', 'assets/dusk.png', 'assets/vint.ico', 'assets/fonts/bebas-neue/BebasNeue.ttf', 'assets/fonts/bebas-neue/OFL.txt'):
             write(self.src / asset, (pack.ROOT / asset).read_bytes())
         write(self.src / OFL, (pack.ROOT / OFL).read_bytes())
         for name, payload in [('0000000000000001.compute.hlsl', b'shader'),
@@ -148,6 +148,8 @@ class Release(unittest.TestCase):
         with ZipFile(io.BytesIO(data)) as z:
             self.assertIn("crates/vint-gpu/src/pgo.rs", z.namelist())
             self.assertIn("tools/build_vint.py", z.namelist())
+            # The build script embeds it.
+            self.assertIn("assets/vint.ico", z.namelist())
             self.assertFalse(any("private" in n for n in z.namelist()))
 
     def test_corrupt_or_absent_dependency_never_publishes(self):

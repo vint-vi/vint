@@ -78,7 +78,7 @@ def training_source(src):
              "assets/fonts/kumbh-sans/KumbhSans-Medium.ttf",
              "assets/fonts/vint-figures/VINTFigures-Regular.ttf",
              "assets/fonts/vint-figures/VINTFigures-Bold.ttf", "assets/fonts/vint-figures/OFL.txt",
-             "assets/dusk.png", "assets/fonts/bebas-neue/BebasNeue.ttf",
+             "assets/dusk.png", "assets/vint.ico", "assets/fonts/bebas-neue/BebasNeue.ttf",
              "assets/fonts/bebas-neue/OFL.txt", "assets/fonts/kumbh-sans/OFL.txt"}
     for folder, suffixes in (("apps", {".rs", ".toml"}),
                              ("crates", {".rs", ".toml", ".h", ".hlsl", ".cpp", ".c"}),

@@ -87,6 +87,7 @@ namespace Vint.Launcher
         {
             var haystack = string.Join(" ", Page, Group, Label, Key.Replace('_', ' '), Help, string.Join(" ", Values));
             if (Key == "FrameRate") haystack += " frame rate limit";
+            if (Key == "FgScheduler") haystack += " frame pacer";
             if (Key == "RayRegeneration" || Key == "RayScope") haystack += " FSR RR denoiser";
             if (Key == "D_motion_blur") haystack += " MB";
             if (Key == "DepthOfField") haystack += " DOF";

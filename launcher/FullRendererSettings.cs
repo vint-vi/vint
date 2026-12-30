@@ -23,7 +23,8 @@ namespace Vint.Launcher
             void If(bool show, string note) { if (show) changes.Add(note); }
             If(s["FrameGen"] != "Off", "Frame generation is off");
             If(s["Hdr"] == "On" || s["Hdr"] == "Auto" && hw.Hdr, "SDR replaces HDR");
-            If(s["RayRegeneration"] == "On" || s["RayRaw"] == "On", "Ray Regeneration and Beer reflections are off");
+            If(s["RayRegeneration"] == "On", "Ray Regeneration is off");
+            If(s["RayRaw"] == "On", "Beer reflections are off");
             If(s["ModMenu"] == "On", "VISE is off");
             If(s["Upscaler"] is not ("Off" or "Game") && s["FsrVersion"].StartsWith("3.1"), "FSR 4 replaces FSR 3.1");
             If(s["UpscaleQuality"] == "Ultra Performance", "FSR Performance replaces Ultra Performance");
@@ -31,17 +32,17 @@ namespace Vint.Launcher
             If(s["Resolution"] is "720p" or "936p", "1080p is the minimum output");
             If(s["Ultrawide"] != "Off", "Ultrawide is off");
             If(s["Window"] is "Fullscreen" or "Borderless (No Signal fix)", "Borderless window");
-            If(s["FgScheduler"] != "Immediate", "EngineHook frame pacing");
+            If(s["FgScheduler"] != "Immediate", "EngineHook controls pacing. VINT " + s["FgScheduler"] + " is unavailable.");
             If(int.TryParse(s["FrameRate"], out int fps) && fps < 20, "20 FPS minimum cap");
-            If(s["TextureFilter"] != "Game" || s["TextureBias"] != "Off", "Native texture filtering and streaming");
-            If(s["Weather"] != "Off" || s["RainFix"] == "On", "Native weather and rain");
+            If(s["TextureFilter"] != "Game" || s["TextureBias"] != "Off", "VINT texture filtering and sharpness overrides are off");
+            If(s["Weather"] != "Off" || s["RainFix"] == "On", "VINT weather and rain fixes are off");
             If(s["OverlayBlur"] == "On", "Overlay blur is off");
             If(s["Theme"] != "Purple", "The overlay uses the standard VINT colours");
             If(s["Language"] != "English", "Choose the interface language in the full renderer’s F10 menu");
             If(s["UiScale"] != "Auto", "Choose panel and text sizes in the full renderer’s F10 menu");
             If(!string.IsNullOrWhiteSpace(s["Extra"]), "Extra VINT switches are ignored");
             foreach (var opt in Option.All.Where(o => o.Key.StartsWith("D_") && !Graphics.ContainsKey(o.Key)))
-                If(s[opt.Key] != "Profile", "Native default for " + opt.Label);
+                If(s[opt.Key] != "Profile", opt.Label + " override stays in normal VINT");
             return changes.ToArray();
         }
 

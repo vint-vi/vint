@@ -138,7 +138,7 @@ namespace Vint.Launcher
                     ButtonFor("Open setup", OpenFullRenderer, "TextButton", "Arrow", true));
             Heading("Quick settings", ButtonFor("Display settings", () => Navigate(Section.Display), "TextButton", "Arrow", true));
             Line();
-            foreach (string key in new[] { "Console", "Resolution", "FrameGen", "Upscaler", "UpscaleQuality", "FrameRate" })
+            foreach (string key in new[] { "Console", "Resolution", "FrameGen", "Upscaler", "UpscaleQuality", "FrameRate", "FgScheduler" })
                 Setting(Option.ByKey[key]);
             var summary = new DockPanel { Margin = new Thickness(0, 15,0,0) };
             var picture = ButtonFor("Picture settings", () => Navigate(Section.Picture), "TextButton","Arrow",true);
@@ -406,9 +406,14 @@ namespace Vint.Launcher
                 AutomationProperties.SetName(control, opt.Label);
                 AutomationProperties.SetAutomationId(control, opt.Key);
             }
-            AutomationProperties.SetHelpText(control, opt.Help);
             bool missing = opt.Key == "RayRegeneration" && !HasDenoiser;
             string help = missing ? "Missing the denoiser DLL in bin\\fsr. Extract the complete VINT release to use this feature." : opt.Help;
+            if (opt.Key == "FgScheduler")
+            {
+                if (FullSelected) help = "This choice applies to normal VINT. The full renderer uses its own frame pacing.";
+                else if (Current == Section.Overview) help = "Smooth and Smooth+ steady frame delivery at the cost of input delay. Smooth+ needs a restart.";
+            }
+            AutomationProperties.SetHelpText(control, help);
             var description = Row(opt.Label, help, control, missing);
             if (opt.Key == "FrameRate" && Current != Section.Overview)
             {

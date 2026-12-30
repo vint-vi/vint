@@ -121,11 +121,16 @@ namespace Vint.Launcher.Tests
             shell.Settings["UpscaleQuality"] = "Native";
             shell.Settings["FrameRate"] = "60";
             shell.Navigate(Section.Overview);
+            await Shot(shell, "overview-pacing", 1110,1220,1);
             await Shot(shell, "overview", 1110,768,1);
             Assert(shell.RailWidth.ActualWidth == 426, "Full sidebar uses the doubled width.");
             var quickRows = new[] { "Console", "Resolution", "FrameGen", "Upscaler", "UpscaleQuality" }
                 .Select(key => Find<ComboBox>(shell, key).TranslatePoint(new Point(), shell.PageHost).Y).ToArray();
             Assert(quickRows.Zip(quickRows.Skip(1), (a,b) => a < b).All(inOrder => inOrder), "Overview uses one column.");
+            var rateY = Find<Slider>(shell, "FrameRate").TranslatePoint(new Point(), shell.PageHost).Y;
+            var pacingY = Find<ComboBox>(shell, "FgScheduler").TranslatePoint(new Point(), shell.PageHost).Y;
+            Assert(quickRows.Last() < rateY && rateY < pacingY, "Overview places frame pacing after the FPS cap.");
+            Assert(Option.ByKey["FgScheduler"].Matches("Frame pacer"), "Frame pacer finds the existing pacing choice.");
             await VerifyMotion(shell);
             using (var controller = new Controller())
             {
@@ -448,7 +453,7 @@ namespace Vint.Launcher.Tests
             shell.Navigate(Section.Overview);
             Assert(Find<ComboBox>(shell, "Console").SelectedIndex == 0 && await shell.Flush()
                 && store.Load()["Console"] == "PS5 Pro", "Overview follows World detail.");
-            foreach (string key in new[] { "Resolution", "Upscaler", "UpscaleQuality" })
+            foreach (string key in new[] { "Resolution", "Upscaler", "UpscaleQuality", "FgScheduler" })
             {
                 var opt = Option.ByKey[key];
                 string original = shell.Settings[key];
@@ -458,12 +463,16 @@ namespace Vint.Launcher.Tests
                 shell.Navigate(Section.Overview);
                 var quick = Find<ComboBox>(shell, key);
                 Assert(quick.Items.Cast<string>().SequenceEqual(labels) && quick.SelectedIndex == full.SelectedIndex,
-                    key + " shows identical labels, auto choice and selection.");
-                quick.SelectedIndex = Array.IndexOf(opt.Values, "Profile");
+                    key + " shows identical labels and selection.");
+                int profile = Array.IndexOf(opt.Values, "Profile");
+                if (profile >= 0) quick.SelectedIndex = profile;
                 shell.Navigate(opt.Page);
                 full = Find<ComboBox>(shell, key);
-                Assert(full.SelectedItem.Equals(opt.Caption("Profile")) && shell.Settings[key] == "Profile",
-                    key + " auto choice synchronises from Overview.");
+                if (profile >= 0)
+                    Assert(full.SelectedItem.Equals(opt.Caption("Profile")) && shell.Settings[key] == "Profile",
+                        key + " auto choice synchronises from Overview.");
+                else
+                    Assert(labels.SequenceEqual(new[] { "Immediate", "Smooth", "Smooth+" }), "All frame pacing choices are available.");
                 full.SelectedIndex = opt.Values.Length - 1;
                 shell.Navigate(Section.Overview);
                 quick = Find<ComboBox>(shell, key);

@@ -8,7 +8,7 @@ On the RX 9070 XT, the tested settings were **2560 × 1440**, **FSR 4.1 Quality*
 
 If the optional EngineHook runtime is installed, **Experiments → Use the full renderer** opens setup. Check game support and choose a separate folder with 190 GiB free before preparing files. Keep the original game installed. Copying story saves in either direction is optional. Select **Use normal renderer** to switch back. Frame generation, HDR, VISE, Kerosene and Ray Regeneration need the normal renderer.
 
-**Overview → Quick settings**, **Display** and search all edit the same choices. Auto follows the active profile. The summary explains when frame generation requires FSR. The window has square corners and keeps the native Windows frame and shadow.
+**Overview → Quick settings**, **Display** and search all edit the same choices. Find **Frame pacing** just below **FPS cap** on Overview. Auto follows the active profile. The summary explains when frame generation requires FSR. The window has square corners and keeps the native Windows frame and shadow.
 
 **FPS cap** counts all displayed frames. Drag the slider or type a whole number from 1 to 1000. The default is 60. Enter 0 for Uncapped. Auto also uses 60. At 60 FPS with 2× generation, VINT targets 30 rendered frames and 30 generated frames per second, one picture every 16.67 ms. At 3× the same cap targets 20 rendered frames and 40 generated frames. Actual rates depend on the hardware and scene.
 

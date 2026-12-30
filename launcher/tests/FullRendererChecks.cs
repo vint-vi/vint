@@ -131,6 +131,10 @@ namespace Vint.Launcher.Tests
             s["UpscaleQuality"] = "Quality";
             s["Overlay"] = "Expanded";
             var wanted = FullRenderer.NativeOptions(s, hw);
+            var custom = new Values(s) { ["D_exposure"] = "+0.5", ["RayRegeneration"] = "On", ["RayRaw"] = "Off" };
+            var skipped = FullRenderer.Unsupported(custom, hw);
+            Check(skipped.Contains("Exposure override stays in normal VINT") && !skipped.Any(x => x.Contains("Beer")),
+                "identify individual exceptions to the chosen profile");
             var alternate = new Values(s) { ["Theme"] = "Slate", ["Language"] = "French", ["UiScale"] = "150%" };
             Check(FullRenderer.Unsupported(alternate, hw).Length == FullRenderer.Unsupported(s, hw).Length + 3,
                 "explain native language, scaling and palette choices");

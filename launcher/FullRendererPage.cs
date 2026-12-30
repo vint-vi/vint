@@ -312,7 +312,7 @@ namespace Vint.Launcher
                 if (!FullReady) return;
                 var unsupported = FullLimitations();
                 if (unsupported.Length > 0 && !await Ask("Play without these settings?",
-                    "These choices still apply to the normal renderer. Cancel to review setup.\n\n" +
+                    Settings["Console"] + " is the starting profile. Supported overrides and saved F10 edits still apply. These exceptions affect only the full renderer.\n\n" +
                     "•  " + string.Join("\n•  ", unsupported), "Play game")) return;
             }
             CancelRunnerCheck();

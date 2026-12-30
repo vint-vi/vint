@@ -1871,6 +1871,7 @@
         "VINT_TABLE_RECORDS",
         "VINT_TEMPORAL_AA",
         "VINT_TREE_EDGES",
+        "VINT_TREE_HOLD",
         "VINT_UPLOAD_SPANS",
         "VINT_UPSCALER_BIAS",
         "VINT_V",
@@ -1912,6 +1913,7 @@
         "launcher/LaunchPlan.cs#L123": "if (On(\"TreeEdges\")) e[\"VINT_TREE_EDGES\"] = \"1\";",
         "crates/vint-shader/src/emit/by_hash/tree_edges.rs": "",
         "crates/vint-shader/src/emit/by_hash/code.rs": "",
+        "crates/vint-shader/src/emit/by_hash/tree_hold.rs": "",
         "launcher/Options.cs#L257": "",
         "crates/vint-hle/src/settings/menu.rs#L188": "TAB_EXPERIMENTS => Page::Experiments,",
         "launcher/LaunchPlan.cs#L93": "if (On(\"FgReserve\")) e[\"VINT_FG_RESERVE\"] = \"1\";",
@@ -1993,7 +1995,7 @@
         "launcher/Tools.cs#L252": "async void LightingTrial()",
         "launcher/Preferences.cs#L123": "[\"WaveWidth\"] = \"Auto\", [\"DepthOfField\"] = \"On\", [\"Ultimate\"] = \"On\",",
         "launcher/Preferences.cs#L219": "var result = Defaults();",
-        "launcher/LaunchPlan.cs#L136": "else if (s[\"NativeMarch\"] == \"Guarded rows\") e[\"VINT_NATIVE_MARCH\"] = \"3\";",
+        "launcher/LaunchPlan.cs#L136": "else if (s[\"NativeMarch\"] == \"Scalar loads\") e[\"VINT_NATIVE_MARCH\"] = \"2\";",
         "crates/vint-gpu/src/cardmem.rs#L476": "pub(crate) fn share_pool() -> bool {",
         "launcher/Tools.cs#L234": "async void SharingOverride()"
       },
@@ -3699,7 +3701,7 @@
       ],
       "sources": {
         "tools/streaming_profile.py": "",
-        "launcher/LaunchPlan.cs#L207": "e[\"VINT_OVERLAY_OPACITY\"] = s[\"OverlayOpacity\"].TrimEnd('%');",
+        "launcher/LaunchPlan.cs#L207": "}",
         "crates/vint-gpu/src/pager.rs#L303": "/// the title's leaves the title's.",
         "crates/vint-hle/src/modules/dstorage.rs#L963": "let staging = staging_bytes(&self.lanes.get(&id)?.reads.front()?.1);",
         "crates/vint-gpu/src/cardmem.rs#L121": "pub(crate) fn target(&self) -> u64 {",

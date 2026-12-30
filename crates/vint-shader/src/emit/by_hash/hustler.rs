@@ -18,6 +18,8 @@ mod young_light;
 // identity, so a new switch leaves every other program's cached translation valid.
 #[path = "tree_edges.rs"]
 mod tree_edges;
+#[path = "tree_hold.rs"]
+mod tree_hold;
 
 type Key = (usize, u64);
 const PROBES: Key = (7808, 0xe36f_ad00_adf6_e332); // 34fb51b8a0312e82
@@ -80,6 +82,7 @@ pub(super) fn rules(len: usize, fnv: u64) -> impl Iterator<Item = &'static Code>
     selected((len, fnv), *SETTINGS).chain(
         tree_edges::rules()
             .iter()
+            .chain(tree_hold::rules())
             .filter(move |r| (r.len, r.fnv) == (len, fnv)),
     )
 }

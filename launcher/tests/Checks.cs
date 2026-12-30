@@ -356,7 +356,7 @@ namespace Vint.Launcher.Tests
             void VerifyNativeOption(string key, string variable, string value = "On", string code = "1")
             {
                 var option = Option.ByKey[key];
-                Assert(option.Page == Section.Experiments && option.Group == (key == "TreeEdges" ? "Foliage" : key.StartsWith("Hustler", StringComparison.Ordinal) ? "Hustler-AMD" : "Hybrid native renderer")
+                Assert(option.Page == Section.Experiments && option.Group == (key.StartsWith("Tree", StringComparison.Ordinal) ? "Foliage" : key.StartsWith("Hustler", StringComparison.Ordinal) ? "Hustler-AMD" : "Hybrid native renderer")
                     && defaults[key] == "Off" && !nativeWalk.Env.ContainsKey(variable), key + " stays off with Native AA.");
                 var enabled = new Values(quality) { [key] = value };
                 var restored = new Values(quality);
@@ -459,6 +459,7 @@ namespace Vint.Launcher.Tests
             VerifyNativeOption("NativePanelUpload", "VINT_NATIVE_PANEL_UPLOAD");
             VerifyNativeOption("NativeRayRoutes", "VINT_NATIVE_RAY_ROUTES");
             VerifyNativeOption("TreeEdges", "VINT_TREE_EDGES");
+            VerifyNativeOption("TreeHold", "VINT_TREE_HOLD");
             VerifyNativeOption("HustlerProfiles", "VINT_HUSTLER_PROFILES");
             VerifyNativeOption("HustlerProbe", "VINT_HUSTLER_PROBE");
             VerifyNativeOption("HustlerConstants", "VINT_HUSTLER_CONSTANTS");

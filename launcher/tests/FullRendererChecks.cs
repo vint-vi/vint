@@ -49,6 +49,7 @@ namespace Vint.Launcher.Tests
             if (args[0] == "benchmark") return BenchmarkFixture(home, args);
             if (args[0] == "play")
             {
+                if (Environment.GetEnvironmentVariable("VINT_OWNED_ADDONS") != "vintage") return 15;
                 if (Environment.GetEnvironmentVariable("ENGINEHOOK_CONTROLS") != "gamepad" ||
                     Environment.GetEnvironmentVariable("ENGINEHOOK_MNK") != "0" ||
                     Environment.GetEnvironmentVariable("ENGINEHOOK_PROMPTS") != "auto") return 13;
@@ -143,6 +144,7 @@ namespace Vint.Launcher.Tests
                 Refuses(() => native.PrepareSharedSaves(s));
             Check(!native.ReviewedLegacy(s), "a conflicting writer prevents setup");
             var clean = new Values(s) { ["ModMenu"] = "Off", ["Intro"] = "Skip",
+                ["Ultimate"] = "Off", ["VintageViceCity"] = "On",
                 ["Controls"] = "Controller only", ["Prompts"] = "Auto" };
             Check(System.Threading.Tasks.Task.Run(() => resume.Play(clean, hw)).GetAwaiter().GetResult() == 0 && native.ReviewedLegacy(s),
                 "the child sees story, Player and setup data, after the backup");
@@ -244,6 +246,39 @@ namespace Vint.Launcher.Tests
             Check(FullRenderer.NativeMenuArguments(gates, Stage) == " --vint-vise menu", "opt-out retains bundled menus");
         }
 
+        static void CheckContent(Store store, Hardware hw)
+        {
+            const string key = "VINT_OWNED_ADDONS";
+            var defaults = Preferences.Defaults(true);
+            Check(defaults["Ultimate"] == "On" && defaults["VintageViceCity"] == "On", "both packs by default");
+            foreach (var old in new[] { "On", "Off" })
+            {
+                var text = "Ultimate=" + old;
+                var restored = new Values { ["VintageViceCity"] = old == "On" ? "Off" : "On" };
+                new Slot { Settings = Values.Parse(text) }.Apply(restored, true);
+                foreach (var migrated in new[] { Preferences.Load(text), Preferences.Import(text), restored })
+                    Check(migrated["Ultimate"] == old && migrated["VintageViceCity"] == old, "combined choice " + old);
+            }
+            Check(!Preferences.Import("FrameRate=60").ContainsKey("VintageViceCity"), "unrelated imports preserve content");
+            foreach (var (ultimate, vintage, expected) in new[] {
+                ("On", "On", (string)null), ("On", "Off", "ultimate"), ("Off", "On", "vintage"), ("Off", "Off", "0") })
+            {
+                var settings = new Values(defaults) { ["Ultimate"] = ultimate, ["VintageViceCity"] = vintage };
+                var slot = new Values();
+                Slot.From(settings, false).Apply(slot, false);
+                foreach (var saved in new[] { Preferences.Load(settings.Serialize()), Preferences.Import(Preferences.Export(settings).Serialize()), slot })
+                    Check(saved["Ultimate"] == ultimate && saved["VintageViceCity"] == vintage, "independent content settings survive saves");
+                var normal = new LaunchPlan(store, settings, hw);
+                normal.Env.TryGetValue(key, out string regular);
+                var play = FullRenderer.Child("vint-native.exe", "play", "private", null, settings).EnvironmentVariables;
+                Check(regular == expected && play[key] == expected && FullRenderer.Unsupported(settings, hw).Length == 0,
+                    "same content on either renderer for " + ultimate + "/" + vintage);
+            }
+            defaults["Extra"] = "vint_owned_addons=0;VINT_LOG=debug";
+            var child = FullRenderer.Child("vint-native.exe", "play", "private", null, defaults).EnvironmentVariables;
+            Check(child[key] == "0" && child["VINT_LOG"] == null, "only the explicit content override reaches native Play");
+        }
+
         internal static void Run(string scratch)
         {
             CheckDisplayAndMenus(scratch);
@@ -257,6 +292,7 @@ namespace Vint.Launcher.Tests
             var s = Preferences.Defaults();
             s["GameDir"] = game;
             var hw = new Hardware { Gpu = "AMD", Height = 1440, Ram = 32, Vram = 16 };
+            CheckContent(store, hw);
             var title = Title.Read(game);
             // New complete and standard-only packages exercise the real loader.
             var fresh = new Store(Path.Combine(root, "fresh"));

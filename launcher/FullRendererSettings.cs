@@ -40,7 +40,7 @@ namespace Vint.Launcher
             option.Key is "D_texture_detail" or "D_grass_lod"
                 or "DsTouchpad" or "Mods"
                 or "StreamBudget" or "CrashFix" or "Compile" or "CompileThreads" or "WaveWidth"
-                or "Ultimate" or "CrashData" or "DebugMode";
+                or "CrashData" or "DebugMode";
 
         static string WideOutput(Values s, Hardware hw)
         {
@@ -91,7 +91,7 @@ namespace Vint.Launcher
             "VINT_FSR_FG_VERSION", "VINT_EXPOSURE", "VINT_THEME_ACCENT", "VINT_THEME_BG"
         };
         static readonly string[] PlaySwitches = PictureSwitches.Concat(new[] {
-            "VINT_DS_TRIGGER_STRENGTH", "VINT_DS_HAPTICS", "VINT_HAPTICS_GAIN_DB"
+            "VINT_OWNED_ADDONS", "VINT_DS_TRIGGER_STRENGTH", "VINT_DS_HAPTICS", "VINT_HAPTICS_GAIN_DB"
         }).ToArray();
 
         static void ApplyRunOptions(Values s, System.Collections.Specialized.StringDictionary env, bool play)
@@ -101,7 +101,8 @@ namespace Vint.Launcher
             if (s["Theme"] is not ("" or "Purple")) LaunchPlan.ApplyPalette(overrides, s["Theme"]);
             string ev = Option.ByKey["D_exposure"].Read(s["D_exposure"]);
             if (ev is not (null or "Profile" or "0.0")) overrides["VINT_EXPOSURE"] = ev;
-            LaunchPlan.ApplyOverrides(overrides, s["Extra"]);
+            if (play) LaunchPlan.ApplyPlayOverrides(overrides, s);
+            else LaunchPlan.ApplyOverrides(overrides, s["Extra"]);
             // Never forward arbitrary advanced switches or VINT_DATA_DIR.
             // Play uses an explicit save argument and benchmarks have their own home.
             foreach (string name in play ? PlaySwitches : PictureSwitches)

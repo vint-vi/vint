@@ -81,6 +81,8 @@ jobs:
           cargo check --locked -p enginehook-d3d12
           $env:CARGO_NET_OFFLINE = 'true'
           cargo test --locked --offline -p enginehook -- --test-threads=4
+      - name: Check both edition switches in the selected runtime
+        run: python -B tools/check_editions.py ${{ matrix.build }}
       - name: Package and verify the isolated native runtime
         if: matrix.build == 'native'
         run: |

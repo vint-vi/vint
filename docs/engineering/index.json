@@ -795,7 +795,7 @@
       "id": "full-renderer",
       "title": "Full renderer in the VINT launcher",
       "kind": "source",
-      "revision": "e204d0662922db57e4f315346dc7d2698c7cbcf5b3cbd98e6da7372e223d0fef",
+      "revision": "d6987f5641bee6159e5eb488c57693f0f1e1257e9d12c329d0464c87a58f9ab7",
       "tags": [
         "EngineHook",
         "Direct",
@@ -863,7 +863,8 @@
         "VINT_DS_HAPTICS",
         "VINT_EXPOSURE",
         "VINT_FSR_FG_VERSION",
-        "VINT_HAPTICS_GAIN_DB"
+        "VINT_HAPTICS_GAIN_DB",
+        "VINT_OWNED_ADDONS"
       ],
       "related": [
         "hybrid",
@@ -1003,6 +1004,10 @@
         "native/apps/enginehook/src/mods/desktop.rs": "",
         "native/apps/enginehook/src/mods.rs": "",
         "native/crates/enginehook-adapter/src/mod_files/mod.rs": "",
+        "crates/vint-hle/src/modules/xstore.rs": "",
+        "native/crates/enginehook-hle/src/modules/xstore.rs": "",
+        "crates/vint-game/src/addons.rs": "",
+        "launcher/tests/NativeBenchmarkChecks.cs": "",
         "launcher/FullRendererFiles.cs": "",
         "native/crates/enginehook-hle/src/runtime.rs": "",
         "apps/vint/src/run.rs": "",
@@ -2024,7 +2029,7 @@
       "id": "launcher",
       "title": "VINT desktop launcher",
       "kind": "source",
-      "revision": "e204d0662922db57e4f315346dc7d2698c7cbcf5b3cbd98e6da7372e223d0fef",
+      "revision": "d6987f5641bee6159e5eb488c57693f0f1e1257e9d12c329d0464c87a58f9ab7",
       "tags": [
         "launcher",
         "Windows",
@@ -2104,6 +2109,7 @@
         "VINT_FSR_PATH",
         "VINT_HEAT_HAZE",
         "VINT_LOG",
+        "VINT_OWNED_ADDONS",
         "VINT_PGO_CAPTURE",
         "VINT_PICK_DELTAS",
         "VINT_PREWARM_SEEN_QUADS",
@@ -2163,8 +2169,9 @@
         "launcher/PackageFiles.cs": "",
         "launcher/Motion.cs": "",
         "launcher/Theme.xaml": "",
-        "launcher/FullRendererPage.cs": "",
         "launcher/Preferences.cs": "",
+        "crates/vint-game/src/addons.rs": "",
+        "launcher/FullRendererPage.cs": "",
         "launcher/FullRenderer.cs": "",
         "launcher/ConversionMode.cs": "",
         "launcher/FullRendererFiles.cs": "",
@@ -2177,11 +2184,11 @@
         "crates/vint-shader/src/emit/by_hash/tree_edges.rs": "",
         "crates/vint-shader/src/emit/by_hash/code.rs": "",
         "crates/vint-shader/src/emit/by_hash/tree_hold.rs": "",
-        "launcher/Options.cs#L286": "Add(\"FgReserve\", \"FSR pacing reserve\", \"Hold early frames for up to 4 ms to reduce jitter. May add input delay. Requires an FPS cap, Smooth pacing and FSR 2x on the AMD swap chain. Switch live in F10.\");",
+        "launcher/Options.cs#L287": "Add(\"FgReserve\", \"FSR pacing reserve\", \"Hold early frames for up to 4 ms to reduce jitter. May add input delay. Requires an FPS cap, Smooth pacing and FSR 2x on the AMD swap chain. Switch live in F10.\");",
         "crates/vint-hle/src/settings/menu.rs#L187": "TAB_EXPERIMENTS => Page::Experiments,",
         "launcher/LaunchPlan.cs#L93": "if (On(\"FgReserve\")) e[\"VINT_FG_RESERVE\"] = \"1\";",
         "launcher/GameSettings.cs#L31": "new GameLink(\"FgReserve\", \"fg_reserve\", \"Off|On\"),",
-        "crates/vint-hle/src/settings.rs#L556": "Target::FrameGen => vint_gpu::framegen::line_status(),",
+        "crates/vint-hle/src/settings.rs#L558": "Target::FgReserve => match vint_gpu::framegen::reserve_status() {",
         "apps/vint/src/run.rs": "",
         "crates/vint-game/src/ps5_pro.rs": "",
         "crates/vint-hle/src/settings/ps5_pro.rs": "",
@@ -2257,7 +2264,7 @@
         "launcher/LauncherFault.cs": "",
         "launcher/tests/FullRendererChecks.cs": "",
         "launcher/Tools.cs#L216": "Row(\"Lighting and recording\", \"Try the RX 9070 XT and Ryzen 9 5950X indoor settings for eight lighting shaders and command recording.\",",
-        "launcher/Preferences.cs#L146": "internal const string LightingSelection =",
+        "launcher/Preferences.cs#L149": "internal const string LightingSelection =",
         "launcher/LaunchPlan.cs#L127": "if (hw.Vram >= 16) e[\"VINT_ALIAS_SHARE\"] = hw.Vram == 16 ? \"1\" : \"0\";",
         "crates/vint-gpu/src/cardmem.rs#L476": "pub(crate) fn share_pool() -> bool {",
         "launcher/Tools.cs#L214": "Row(\"Render memory sharing\", \"On by default. Disable if water edges or grass show a tint at night.\","
@@ -2583,7 +2590,7 @@
         "queues"
       ],
       "sources": {
-        "crates/vint-game/src/lib.rs#L25": "pub const KNOWN_BUILDS: &[KnownBuild] = &[KnownBuild {",
+        "crates/vint-game/src/lib.rs#L26": "pub const KNOWN_BUILDS: &[KnownBuild] = &[KnownBuild {",
         "tools/perf_reports.py": "",
         "crates/vint-gpu/src/host.rs": "",
         "crates/vint-gpu/src/host.rs#L9691": "}"
@@ -2650,7 +2657,7 @@
         "crates/vint-gpu/src/overlay/perf.rs#L1099": "fn summary(",
         "crates/vint-hle/src/settings/menu.rs#L1785": "/// Reads which of the F9 panel's parts show from hud.ini beside the settings file at `settings`: every part",
         "native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L180": "pub fn draw(canvas: &mut Canvas, ink: &mut Ink, f: &Figures, version: &str, scale: f32) {",
-        "launcher/FullRendererSettings.cs#L222": "[\"perf_overlay\"] = s[\"Overlay\"] switch { \"Expanded\" => \"full\", \"On\" => \"compact\", _ => \"off\" },",
+        "launcher/FullRendererSettings.cs#L223": "[\"perf_overlay\"] = s[\"Overlay\"] switch { \"Expanded\" => \"full\", \"On\" => \"compact\", _ => \"off\" },",
         "native/crates/enginehook-settings/src/hub.rs#L436": "pub fn key(code: u32, shift: bool, repeat: bool) -> bool {",
         "crates/vint-gpu/src/overlay/settings.rs#L144": "pub(super) fn full(panel: &Panel, page: usize, sony: bool, width: u32, height: u32) -> Picture {",
         "native/crates/enginehook-settings/src/menu_view.rs#L364": "pub fn build(view: &MenuView<'_>, s: &mut Scene) {",
@@ -3525,7 +3532,7 @@
       "id": "releases",
       "title": "Windows releases",
       "kind": "runbook",
-      "revision": "560364bcfd7ed428e71d450dd30eb8097fa71b63f7b2303503e0de82a7dbc736",
+      "revision": "dee92579ec0ac89e14b7d6088a7a54002fe9fbbf1b3b044179aa2c0906a59722",
       "tags": [
         "Windows",
         "releases",
@@ -3550,6 +3557,7 @@
       ],
       "path": "docs/engineering/releases.md",
       "sections": [
+        "Check edition support",
         "Reproduce a package",
         "Check and publish",
         "Local release checks",
@@ -3565,6 +3573,11 @@
         "quality"
       ],
       "sources": {
+        ".github/workflows/windows.yml": "",
+        "tools/check_editions.py": "",
+        "launcher/tests/FullRendererChecks.cs": "",
+        "crates/vint-hle/src/modules/xstore.rs": "",
+        "native/crates/enginehook-hle/src/modules/xstore.rs": "",
         "tools/fetch_runtime.py": "",
         "tools/package_vint.py": "",
         "apps/vint/build.rs": "",
@@ -3573,7 +3586,6 @@
         "crates/vint-hle/src/modules/lifecycle.rs": "",
         "launcher/VintLauncher.csproj": "",
         "tools/package_full.py": "",
-        ".github/workflows/windows.yml": "",
         "tools/release.py": "",
         "tools/mirror_release.py": "",
         "tools/kb.py": "",
@@ -3756,7 +3768,7 @@
       "sources": {
         "apps/vint/src/main.rs#L117": "/// Prepare, map and bind a title executable; with --execute, run it.",
         "apps/vint/src/run.rs#L29": "vint_hle::modules::lifecycle::wait_for_previous();",
-        "crates/vint-game/src/lib.rs#L37": "pub fn identify(blake3_hex: &str) -> Option<&'static KnownBuild> {",
+        "crates/vint-game/src/lib.rs#L38": "pub fn identify(blake3_hex: &str) -> Option<&'static KnownBuild> {",
         "apps/vint/src/run.rs#L150": "for (name, dll) in &dlls {",
         "crates/vint-hle/src/modules/d3d12x.rs#L20": "vint_gpu::resource::use_allocator(super::xmem::XMemAlloc, super::xmem::XMemFree);",
         "crates/vint-gpu/src/lib.rs#L1": "//! D3D12.X on host D3D12.",
@@ -3781,7 +3793,7 @@
         "crates/vint-gpu/src/mips.rs#L1": "//! Streamed mip levels held on the card only, under handles.",
         "crates/vint-gpu/src/host.rs#L9105": "\"a host queue could not be told to wait for the copy queue ({e})\"",
         "apps/vint/src/main.rs#L261": "/// Play and Precompile must use the same cache and shader replacements.",
-        "crates/vint-hle/src/settings.rs#L649": "",
+        "crates/vint-hle/src/settings.rs#L651": "pub fn load_profile(path: PathBuf, use_ps5_pro: bool) {",
         "crates/vint-hle/src/settings.rs#L359": "const SYSTEM_LANGUAGE: f64 = -1.0;",
         "crates/vint-hle/src/modules/xgamesave.rs#L355": "fn commit(",
         "crates/vint-hle/src/modules/xasync.rs#L115": "fn remove_owned(tasks: &mut VecDeque<Queued>, owner: u64, pending: &mut Vec<Task>) {",

@@ -2,7 +2,7 @@
 id: "full-renderer"
 title: "Full renderer in the VINT launcher"
 kind: "source"
-revision: "e204d0662922db57e4f315346dc7d2698c7cbcf5b3cbd98e6da7372e223d0fef"
+revision: "d6987f5641bee6159e5eb488c57693f0f1e1257e9d12c329d0464c87a58f9ab7"
 tags: ["EngineHook","Direct","BCPack","DirectStorage","Windows","WPF","Full renderer","PS5 Pro","AVX2","preparation","saves","F9","F10","FSR 4","temporal masks","sharpening","frame generation","HDR10","tone mapping","pacing","Ray Regeneration","Beer","VISE","Kerosene","texture filtering","texture sharpness","weather","rain","overlay blur"]
 symbols: ["FullRenderer","FullRendererStatus","FullRendererFolder","FullRendererPage","RunFullRenderer","PrepareSharedSaves","RecoverLegacySaves","inspect_preparation","ENGINEHOOK_HOME","ENGINEHOOK_CONFIG","fsr_masks","fsr_sharpness","frame_inputs_supported","Snapshots","texture_filter","texture_bias","dynamic_weather","weather_variance","fix_dry_rain","weather_sites","overlay_blur"]
 ---
@@ -292,6 +292,8 @@ On 30 December 2026 the audit covered 75 tables and 7,092 static checks. A diffe
 For live validation use an independent test folder with one benign requested XML file. Require [a served lookup](../../native/crates/enginehook-adapter/src/mod_files/mod.rs) matching the owner and virtual path plus a nonzero run total. A mount alone is insufficient. Static checks leave dynamic VISE locators unresolved. Keep the two loaders exclusive pending a served-file check and a combined hook audit.
 
 ### Shared saves and removal
+
+**System → Content** selects Ultimate Edition and the Vintage Vice City Pack independently. The [standard](../../crates/vint-hle/src/modules/xstore.rs) and [native](../../native/crates/enginehook-hle/src/modules/xstore.rs) offline hosts share the [same two durable IDs](../../crates/vint-game/src/addons.rs). Direct, Selective and Full all use this path. The [launcher](../../launcher/FullRenderer.cs) clears inherited overrides before applying the selection for Play. Changing packs needs a new launch and does not require preparation. [Setup and benchmarks](../../launcher/tests/NativeBenchmarkChecks.cs) receive neither the pack choices nor an explicit `VINT_OWNED_ADDONS` override. Product enumeration stays empty. The offline tests exercise the individual queries and the launcher environment. Verify item availability in game with an independent save copy.
 
 Both launcher Play paths use the standard connected storage tree under `data/<title>/saves`, including `Player`, `SettingsProfileSettings` and story containers. A recognized `VINT_DATA_DIR` changes the base for both. [Full renderer Play](../../launcher/FullRendererFiles.cs) backs up the shared profile before passing `--vint-saves` via the [supervisor](../../native/apps/enginehook/src/supervision.rs). [Native title initialization](../../native/apps/enginehook/src/run/mod.rs) redirects only [connected storage](../../native/crates/enginehook-hle/src/runtime.rs). Local storage, screenshots, conversion data, benchmark copies and standalone native profiles stay separate. [Standard Play](../../apps/vint/src/run.rs), [native Play](../../native/apps/enginehook/src/saves.rs) and [launcher backup and recovery](../../launcher/Runtime.cs) take an exclusive `vint-saves.lock` beside the save directory. Native `fix_weather` remains off.
 

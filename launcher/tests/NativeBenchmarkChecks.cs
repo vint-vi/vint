@@ -17,6 +17,7 @@ namespace Vint.Launcher.Tests
                 Environment.GetEnvironmentVariable("VINT_FSR_FG_VERSION") != "3.1" ||
                 Environment.GetEnvironmentVariable("VINT_THEME") != null ||
                 Environment.GetEnvironmentVariable("VINT_DATA_DIR") != null ||
+                Environment.GetEnvironmentVariable("VINT_OWNED_ADDONS") != null ||
                 Environment.GetEnvironmentVariable("VINT_DS_HAPTICS") != null ||
                 Environment.GetEnvironmentVariable("VINT_DS_TRIGGER_STRENGTH") != null ||
                 Environment.GetEnvironmentVariable("VINT_HAPTICS_GAIN_DB") != null ||
@@ -53,13 +54,15 @@ namespace Vint.Launcher.Tests
         {
             var flight = new Values(settings) {
                 ["D_exposure"] = "+0.5", ["Theme"] = "Red", ["DsHaptics"] = "On", ["DsStrength"] = "Weak",
+                ["Ultimate"] = "Off", ["VintageViceCity"] = "On",
                 ["Extra"] = "VINT_DATA_DIR=custom data;VINT_DS_HAPTICS=1;VINT_HAPTICS_GAIN_DB=-4;" +
-                    "VINT_DS_TRIGGER_STRENGTH=45;VINT_FSR_FG_VERSION=3.1",
+                    "VINT_DS_TRIGGER_STRENGTH=45;VINT_FSR_FG_VERSION=3.1;VINT_OWNED_ADDONS=0",
                 ["ModMenu"] = "On", ["FullRendererCustomMods"] = "On", ["DirectDataMods"] = "On"
             };
             var setup = FullRenderer.Child("vint-native.exe", "status", "private", null, flight).EnvironmentVariables;
             Check(setup["VINT_EXPOSURE"] == null && setup["VINT_FSR_FG_VERSION"] == null &&
-                setup["ENGINEHOOK_CONTROLS"] == null, "the status check preceding a benchmark gets no run settings");
+                setup["ENGINEHOOK_CONTROLS"] == null && setup["VINT_OWNED_ADDONS"] == null,
+                "the status check preceding a benchmark gets no run settings");
             var overlap = new Values(flight) { ["Extra"] = @"VINT_DATA_DIR=native-data\benchmark\run" };
             Refuses(() => renderer.Benchmark(overlap, hw, null).GetAwaiter().GetResult());
             Refuses(() => FullRenderer.CheckCompletion("benchmark", 0, new FullRendererStatus { Type = "started" }));

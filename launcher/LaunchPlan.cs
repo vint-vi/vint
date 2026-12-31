@@ -161,7 +161,6 @@ namespace Vint.Launcher
             e["VINT_FEED_DIRECT"] = "1";
             if (hw.Vram < 12) e["VINT_LOAD_RESET"] = "0";
             if (On("FirstPerson")) e["VINT_FIRST_PERSON"] = "on";
-            if (!On("Ultimate")) e["VINT_OWNED_ADDONS"] = "0";
             if (!On("Mods")) e["VINT_NO_MODS"] = "1";
             ApplyPalette(e, s["Theme"]);
             e["VINT_RELEASE"] = store.Version;
@@ -192,7 +191,7 @@ namespace Vint.Launcher
                 case "Few": e["VINT_PRELOAD_THREADS"] = "low"; break;
             }
             if (s["WaveWidth"] != "Auto") e["VINT_HOST_MAX_WAVE"] = s["WaveWidth"];
-            ApplyOverrides(e, s["Extra"]);
+            ApplyPlayOverrides(e, s);
             // Standard treats an environment override as locked. Leave the
             // menu editable by writing the regular language setting instead.
             g["language"] = e.ContainsKey("VINT_LANGUAGE") ? "default" : GameLink.InterfaceCode(s["Language"]);
@@ -272,6 +271,16 @@ namespace Vint.Launcher
         }
 
         internal static bool Allowed(string key) => Variables.Contains(key);
+
+        internal static void ApplyPlayOverrides(Values env, Values settings)
+        {
+            // Keep both-on implicit, as in the original standard renderer.
+            bool ultimate = settings["Ultimate"] == "On";
+            bool vintage = settings["VintageViceCity"] == "On";
+            if (!ultimate || !vintage)
+                env["VINT_OWNED_ADDONS"] = ultimate ? "ultimate" : vintage ? "vintage" : "0";
+            ApplyOverrides(env, settings["Extra"]);
+        }
 
         internal static void ApplyOverrides(Values env, string text)
         {

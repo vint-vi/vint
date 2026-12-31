@@ -444,7 +444,6 @@ namespace Vint.Launcher
                     "RayRaw" => "Requires FSR Ray Regeneration on opaque surfaces. Water and glass alone cannot use Beer.",
                     "Overlay" => "On shows the compact panel. Expanded opens the full panel. Cycle with F9.",
                     "D_texture_detail" => "Texture detail scale on the Full renderer page controls distance, not the texture resolution limit.",
-                    "Ultimate" => "The full renderer does not provide add-on licenses.",
                     "D_grass_lod" => "The game ignores grass distance in Direct.",
                     "D_volumetrics_quality" => "Set both fog lighting and raymarch quality. Reset graphics settings in the game to apply. F10 can adjust them separately.",
                     "D_exposure" => "Adjust scene exposure in stops. Menus and HUD keep their original brightness.",

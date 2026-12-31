@@ -402,6 +402,16 @@ namespace Vint.Launcher.Tests
             Check(info.EnvironmentVariables["ENGINEHOOK_CONTROLS"] == null &&
                 info.EnvironmentVariables["ENGINEHOOK_MNK"] == null && info.EnvironmentVariables["ENGINEHOOK_PROMPTS"] == null,
                 "Setup and status have no game input overrides");
+            foreach (var strength in Option.ByKey["DsStrength"].Values)
+            {
+                var input = new Values(Preferences.Defaults(true)) { ["DsStrength"] = strength };
+                var play = FullRenderer.Child("vint-native.exe", "play", "private", null, input).EnvironmentVariables;
+                Check(play["VINT_DS_TRIGGER_STRENGTH"] == (strength == "Strong" ? null : strength.ToLowerInvariant())
+                    && FullRenderer.Unsupported(input, hw).Length == 0, "DualSense trigger choice " + strength);
+                input["Extra"] = "vint_ds_trigger_strength=45";
+                Check(FullRenderer.Child("vint-native.exe", "play", "private", null, input).EnvironmentVariables["VINT_DS_TRIGGER_STRENGTH"] == "45"
+                    && FullRenderer.Unsupported(input, hw).Length == 0, "explicit trigger strength takes precedence");
+            }
             foreach (var (device, mode, mnk) in new[] { ("Controller only", "gamepad", "0"),
                 ("Mouse and keyboard", "keyboard", "1"), ("Auto", "auto", "1") })
             foreach (var (icons, layout) in new[] { ("Auto", mode == "keyboard" ? "keys" : "auto"),

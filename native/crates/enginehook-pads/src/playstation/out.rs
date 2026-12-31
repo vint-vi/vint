@@ -5,6 +5,7 @@
 //! and over Bluetooth a CRC-32 at the end.
 
 use crate::motors::Motors;
+use crate::settings::Strength;
 use crate::trigger::{Side, Trigger};
 use super::Sony;
 use super::trigger::{encode, motor};
@@ -94,7 +95,7 @@ mod dualshock4 {
 /// descriptor says a report is long; `first`: no report went to this pad yet.
 /// The DualShock 4 has no trigger motors: its grip motors do what they did,
 /// and the trigger levels and effects go nowhere.
-pub(super) fn report(pad: Sony, bluetooth: bool, length: usize, out: &Out, first: bool) -> Vec<u8> {
+pub(super) fn report(pad: Sony, bluetooth: bool, length: usize, out: &Out, first: bool, strength: Strength) -> Vec<u8> {
     let Motors { low, high, left, right } = out.motors;
     let (low, high) = ((low >> 8) as u8, (high >> 8) as u8);
     let least = match pad {
@@ -129,9 +130,14 @@ pub(super) fn report(pad: Sony, bluetooth: bool, length: usize, out: &Out, first
             b[0] = dualsense::RUMBLE | dualsense::RIGHT_TRIGGER | dualsense::LEFT_TRIGGER;
             b[dualsense::MOTORS] = high;
             b[dualsense::MOTORS + 1] = low;
-            let effect = |side: Side, level| match out.triggers[side as usize] {
-                Trigger::Off => encode(motor(level)),
-                effect => encode(effect),
+            // Apply strength once, after resolving the fallback. Off must
+            // release the triggers even with a nonzero trigger motor request.
+            let effect = |side: Side, level| {
+                let requested = match out.triggers[side as usize] {
+                    Trigger::Off => motor(level),
+                    effect => effect,
+                };
+                encode(strength.apply(requested))
             };
             b[dualsense::RIGHT_EFFECT..][..11].copy_from_slice(&effect(Side::Right, right));
             b[dualsense::LEFT_EFFECT..][..11].copy_from_slice(&effect(Side::Left, left));
@@ -166,6 +172,32 @@ pub(super) fn report(pad: Sony, bluetooth: bool, length: usize, out: &Out, first
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn report(pad: Sony, bluetooth: bool, length: usize, out: &Out, first: bool) -> Vec<u8> {
+        super::report(pad, bluetooth, length, out, first, Strength::Strong)
+    }
+
+    #[test]
+    fn both_links_scale_the_effect_and_fallback_but_leave_grip_rumble_alone() {
+        let mut out = grips(0xff00, 0x8000);
+        out.triggers[Side::Left as usize] = Trigger::Weapon { start: 2, end: 6, strength: 8 };
+        out.motors.right = u16::MAX;
+        for (bt, at, len) in [(false, 1, 48), (true, 3, 547)] {
+            for (choice, n) in [(Strength::Strong, 8), (Strength::Medium, 5), (Strength::Weak, 3), (Strength::Off, 0)] {
+                let packet = super::report(Sony::DualSense, bt, len, &out, false, choice);
+                assert_eq!(&packet[at + 2..at + 4], &[0x80, 0xff]);
+                assert_eq!(packet[at + 10], if n == 0 { 5 } else { 0x26 });
+                assert_eq!(packet[at + 21], if n == 0 { 5 } else { 0x25 });
+                if n != 0 {
+                    assert_eq!(packet[at + 13] & 7, n - 1);
+                    assert_eq!(packet[at + 24], n - 1);
+                }
+                if bt {
+                    assert_eq!(&packet[74..78], &crc32(&[&[0xa2], &packet[..74]]).to_le_bytes());
+                }
+            }
+        }
+    }
 
     fn grips(low: u16, high: u16) -> Out {
         Out { motors: Motors { low, high, ..Motors::OFF }, ..Out::default() }

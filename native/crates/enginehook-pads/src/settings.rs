@@ -1,7 +1,61 @@
-//! The player's pad options. Each is an `ENGINEHOOK_*` value the launcher
+//! The player's pad options. Each is an environment value the launcher
 //! writes; each is read once, here, the first time somebody asks.
 
 use std::sync::LazyLock;
+
+use crate::trigger::Trigger;
+
+/// VINT, 2026-12-31. The named levels are exact thirds, as in the standard
+/// renderer. Keep the original orders in the mailbox for all other pads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Strength {
+    Strong,
+    Medium,
+    Weak,
+    Percent(u8),
+    Off,
+}
+
+impl Strength {
+    pub(crate) fn configured() -> Self {
+        static CHOICE: LazyLock<Strength> = LazyLock::new(|| {
+            Strength::parse(&std::env::var("VINT_DS_TRIGGER_STRENGTH").unwrap_or_default())
+        });
+        *CHOICE
+    }
+
+    fn parse(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "off" | "false" | "none" => Self::Off,
+            "weak" | "low" => Self::Weak,
+            "medium" | "mid" => Self::Medium,
+            s => match s.parse::<u8>() {
+                Ok(0) => Self::Off,
+                Ok(p @ 1..=99) => Self::Percent(p),
+                _ => Self::Strong,
+            },
+        }
+    }
+
+    pub(crate) fn apply(self, effect: Trigger) -> Trigger {
+        let (mul, div): (u16, u16) = match self {
+            Self::Strong => return effect,
+            Self::Off => return Trigger::Off,
+            Self::Medium => (2, 3),
+            Self::Weak => (1, 3),
+            Self::Percent(p) => (u16::from(p), 100),
+        };
+        let scale = |n: u8| {
+            if n == 0 { 0 } else { ((u16::from(n) * mul + div / 2) / div).max(1) as u8 }
+        };
+        match effect {
+            Trigger::Off => Trigger::Off,
+            Trigger::Resistance(zones) => Trigger::Resistance(zones.map(scale)),
+            Trigger::Vibration { hz, zones } => Trigger::Vibration { hz, zones: zones.map(scale) },
+            Trigger::Weapon { start, end, strength } => Trigger::Weapon { start, end, strength: scale(strength) },
+        }
+    }
+}
 
 /// Which PlayStation pads are read (`ENGINEHOOK_DUALSENSE`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,6 +185,32 @@ pub(crate) fn reports_log() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strength_preserves_active_zones_frequency_and_weapon_travel() {
+        let input = [0, 1, 2, 3, 4, 5, 6, 7, 8, 0];
+        for (value, zones) in [
+            ("Strong", input),
+            ("Medium", [0, 1, 1, 2, 3, 3, 4, 5, 5, 0]),
+            ("Weak", [0, 1, 1, 1, 1, 2, 2, 2, 3, 0]),
+            ("45", [0, 1, 1, 1, 2, 2, 3, 3, 4, 0]),
+            ("1", [0, 1, 1, 1, 1, 1, 1, 1, 1, 0]),
+            ("Off", [0; 10]),
+        ] {
+            let strength = Strength::parse(value);
+            for (effect, expected) in [
+                (Trigger::Off, Trigger::Off),
+                (Trigger::Resistance(input), Trigger::Resistance(zones)),
+                (Trigger::Vibration { hz: 84, zones: input }, Trigger::Vibration { hz: 84, zones }),
+                (Trigger::Weapon { start: 3, end: 6, strength: 8 },
+                 Trigger::Weapon { start: 3, end: 6, strength: zones[8] }),
+            ] {
+                assert_eq!(strength.apply(effect), expected.tidy(), "{value} {effect:?}");
+            }
+        }
+        assert_eq!(Strength::parse(""), Strength::Strong);
+        assert_eq!(Strength::parse("0"), Strength::Off);
+    }
 
     #[test]
     fn the_trigger_motors_can_be_turned_off() {

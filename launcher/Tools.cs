@@ -215,7 +215,7 @@ namespace Vint.Launcher
                     ButtonFor("Review", SharingOverride));
             Row("Lighting and recording", "Try the RX 9070 XT and Ryzen 9 5950X indoor settings for eight lighting shaders and command recording.",
                 ButtonFor("Review", LightingTrial));
-            ContentStack.Children.Add(LabelText(FullSelected ? "VINT_DATA_DIR sets the shared save location. Other switches apply only to the normal renderer."
+            ContentStack.Children.Add(LabelText(FullSelected ? "VINT_DATA_DIR sets the shared save location. VINT_DS_TRIGGER_STRENGTH accepts a percentage from 0 to 100."
                 : "Enter supported VINT_ settings as NAME=value pairs separated by semicolons. Overrides take precedence on Play.",
                 13.5, "Muted", null, true));
             var text = new TextBox { Text = Settings["Extra"], Margin = new Thickness(0,12,0,0), TextWrapping = TextWrapping.Wrap,

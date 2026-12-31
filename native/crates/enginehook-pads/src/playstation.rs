@@ -493,7 +493,9 @@ mod host {
                     lit = Some(Instant::now());
                 }
                 sent = wanted;
-                let report = super::out::report(kind, bluetooth, reports.output, &wanted, first);
+                let report = super::out::report(
+                    kind, bluetooth, reports.output, &wanted, first, crate::settings::Strength::configured(),
+                );
                 first = false;
                 if !write(handle, wrote, &report) && !write_failed {
                     write_failed = true;

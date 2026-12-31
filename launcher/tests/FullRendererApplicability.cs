@@ -31,7 +31,7 @@ namespace Vint.Launcher.Tests
             foreach (var option in Option.All)
             {
                 var key = option.Key;
-                if (key is "FullRenderer" or "MenuGuide" or "Window" or "Intro" or "Controls" or "Prompts"
+                if (key is "FullRenderer" or "MenuGuide" or "Window" or "Intro" or "Controls" or "Prompts" or "DsStrength"
                     or "ModMenu" or "FullRendererCustomMods" or "Mods")
                 {
                     if (key == "Mods") normal++; // The setup page checks the actual files.

@@ -38,7 +38,7 @@ namespace Vint.Launcher
         internal static bool NormalOnly(Option option) =>
             option.Page == Section.Experiments && option.Key != "FullRenderer" ||
             option.Key is "D_exposure" or "D_texture_detail" or "D_grass_lod" or "D_volumetrics_quality"
-                or "DsStrength" or "DsHaptics" or "DsTouchpad" or "Theme" or "Mods"
+                or "DsHaptics" or "DsTouchpad" or "Theme" or "Mods"
                 or "StreamBudget" or "CrashFix" or "Compile" or "CompileThreads" or "WaveWidth"
                 or "Ultimate" or "CrashData" or "DebugMode";
 
@@ -87,6 +87,10 @@ namespace Vint.Launcher
             return (size, wide, scale, warning);
         }
 
+        // Only explicit overrides for recognized Play features cross the
+        // process boundary. VINT_DATA_DIR is handled by shared saves instead.
+        static readonly string[] PlaySwitches = { "VINT_DS_TRIGGER_STRENGTH" };
+
         internal static string[] Unsupported(Values s, Hardware hw)
         {
             var changes = new List<string>();
@@ -119,9 +123,16 @@ namespace Vint.Launcher
             {
                 var overrides = new Values();
                 LaunchPlan.ApplyOverrides(overrides, extra);
-                bool shared = overrides["VINT_DATA_DIR"].Length != 0;
-                If(!shared || extra.Split(';').Any(t => !t.StartsWith("VINT_DATA_DIR=", StringComparison.OrdinalIgnoreCase)),
-                    "Only VINT_DATA_DIR applies to shared saves. Other advanced switches need normal VINT.");
+                bool Supported(string token)
+                {
+                    int separator = token.IndexOf('=');
+                    if (separator <= 0) return false;
+                    string key = token.Substring(0, separator);
+                    if (key.Equals("VINT_DATA_DIR", StringComparison.OrdinalIgnoreCase)) return overrides[key].Length != 0;
+                    return PlaySwitches.Contains(key, StringComparer.OrdinalIgnoreCase) && overrides.ContainsKey(key);
+                }
+                If(extra.Split(';').Any(t => !Supported(t)), "Direct accepts VINT_DATA_DIR and " +
+                    string.Join(", ", PlaySwitches) + ". Other advanced switches need normal VINT.");
             }
             var defaults = Preferences.Defaults();
             var normal = Option.All.Where(o => NormalOnly(o) && o.Key != "Theme" && o.Key != "Mods" &&
@@ -142,6 +153,8 @@ namespace Vint.Launcher
             bool keyboard = s["Controls"] == "Mouse and keyboard";
             env["ENGINEHOOK_CONTROLS"] = controller ? "gamepad" : keyboard ? "keyboard" : "auto";
             env["ENGINEHOOK_MNK"] = controller ? "0" : "1";
+            if (s["DsStrength"] is "Weak" or "Medium" or "Off")
+                env["VINT_DS_TRIGGER_STRENGTH"] = s["DsStrength"].ToLowerInvariant();
             env["ENGINEHOOK_PROMPTS"] = s["Prompts"] switch {
                 "PlayStation" => "playstation", "Xbox" => "xbox", "Keyboard" => "keys",
                 _ => keyboard ? "keys" : "auto"

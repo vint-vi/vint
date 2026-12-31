@@ -209,6 +209,78 @@ fn spare_of(order: &[u8]) -> Vec<u8> {
     order.iter().rev().take(count).copied().collect()
 }
 
+// VINT, 2026-12-30. Rank decoder hints by physical neighbours. Preserve
+// hybrid placement, including low-power exclusions. Keep the title masks
+// and the placement of unrelated workers exactly as they were.
+fn decoder_order(cpus: &[Cpu], free: bool) -> Vec<u8> {
+    let p = placement(cpus);
+    if p.fast < cpus.len() || cpus.is_empty() {
+        return p.background;
+    }
+    let cpu = |logical: &u8| cpus.iter().find(|c| c.logical == *logical).unwrap();
+    let pinned = &p.order[..p.order.len().min(TITLE_PINNED_PROCESSORS)];
+    let mut candidates = p.background;
+    candidates.sort_by_key(|id| {
+        let core = cpu(id).core;
+        let seat = pinned.iter().rposition(|other| cpu(other).core == core);
+        let rank = match seat {
+            None => 0,                                      // both siblings free
+            Some(13) => 1,                                  // audio sibling
+            Some(i) if i < FRAME_FROM => 2,                 // shared job queue
+            _ => 3,                                         // recorders last
+        };
+        (rank, p.order.iter().position(|logical| logical == id))
+    });
+    if free && let Some(frame) = p.order.get(FRAME_FROM).map(|id| cpu(id).cache)
+        && cpus.iter().any(|c| c.cache != frame)
+    {
+        // Windows can migrate every title thread. Give at most two workers
+        // a hint in the usual recording cache. No thread gets a hard mask.
+        let mut given = 0;
+        candidates.retain(|id| {
+            if cpu(id).cache != frame { return true; }
+            given += 1;
+            given <= 2
+        });
+    }
+    candidates
+}
+
+#[cfg(windows)]
+static DECODE_HINTS: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+
+/// Counts available logical and physical processors before sizing the pool.
+#[cfg(windows)]
+pub fn decode_capacity() -> (usize, usize) {
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessAffinityMask};
+    let logical = std::thread::available_parallelism().map_or(1, usize::from);
+    let mut cpus = host_cpus().unwrap_or_default();
+    let (mut allowed, mut system) = (0usize, 0usize);
+    // SAFETY: the calling process and two writable masks.
+    if unsafe { GetProcessAffinityMask(GetCurrentProcess(), &mut allowed, &mut system) } != 0 && allowed != 0 {
+        cpus.retain(|c| allowed & bits(&[c.logical]) != 0);
+    }
+    let mut cores: Vec<_> = cpus.iter().map(|c| c.core).collect();
+    cores.sort_unstable();
+    cores.dedup();
+    let physical = if cores.is_empty() { logical.div_ceil(2) } else { cores.len().min(logical) };
+    let free = match std::env::var("ENGINEHOOK_TITLE_AFFINITY").as_deref().map(str::trim) {
+        Ok("free") => true,
+        Ok("fast" | "keep") => false,
+        _ => host_uniform(),
+    };
+    let hints = DECODE_HINTS.get_or_init(|| decoder_order(&cpus, free));
+    tracing::info!(logical, physical, free, ?hints, "direct: decode worker topology");
+    (logical, physical)
+}
+
+#[cfg(windows)]
+pub fn place_decode(index: usize) -> Option<u8> {
+    let list = DECODE_HINTS.get()?;
+    let cpu = list.get(index)?;
+    hint(*cpu)
+}
+
 /// The [`placement`] on this host, read once. `None` when the OS gives no CPU
 /// set information.
 #[cfg(windows)]
@@ -255,8 +327,6 @@ pub fn host_uniform() -> bool {
 #[cfg(windows)]
 pub fn place_current(work: Work) -> Option<u8> {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use windows_sys::Win32::System::Kernel::PROCESSOR_NUMBER;
-    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadIdealProcessorEx};
     static NEXT: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
     let Placement { waited, background, .. } = host_placement()?;
     // One list for both kinds has one turn for both.
@@ -265,6 +335,13 @@ pub fn place_current(work: Work) -> Option<u8> {
         return None;
     }
     let logical = list[NEXT[turn].fetch_add(1, Ordering::Relaxed) % list.len()];
+    hint(logical)
+}
+
+#[cfg(windows)]
+fn hint(logical: u8) -> Option<u8> {
+    use windows_sys::Win32::System::Kernel::PROCESSOR_NUMBER;
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadIdealProcessorEx};
     let ideal = PROCESSOR_NUMBER { Group: 0, Number: logical, Reserved: 0 };
     // SAFETY: the calling thread's pseudo handle and a filled processor
     // number; a refusal leaves the OS's own ideal processor (a hint only).

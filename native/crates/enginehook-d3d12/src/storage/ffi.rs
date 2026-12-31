@@ -61,6 +61,10 @@ pub const PRIORITY_NORMAL: i8 = 0;
 pub const MIN_CAPACITY: u16 = 0x80;
 /// `DSTORAGE_MAX_QUEUE_CAPACITY`.
 pub const MAX_CAPACITY: u16 = 0x2000;
+// VINT, 2026-12-30. Archive geometry on the dedicated file buffer queue.
+pub const FORMAT_NONE: u64 = 0;
+pub const FORMAT_ZLIB: u64 = 0x80; // DSTORAGE_CUSTOM_COMPRESSION_0
+pub const DEST_IN_UPLOAD_HEAP: u32 = 1;
 /// `DSTORAGE_COMPRESSION_FORMAT_GDEFLATE`.
 pub const FORMAT_GDEFLATE: u64 = 1;
 /// `DSTORAGE_REQUEST_DESTINATION_BUFFER`.
@@ -90,6 +94,41 @@ const _: () = {
     assert!(offset_of!(Request, uncompressed_size) == 80 && offset_of!(Request, cancellation_tag) == 88);
     assert!(offset_of!(Request, name) == 96);
 };
+
+/// DSTORAGE_CUSTOM_DECOMPRESSION_REQUEST. Its pointers belong to the
+/// runtime until the matching ID is returned through SetRequestResults.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct CustomRequest {
+    pub id: u64,
+    pub format: u8,
+    pub reserved: [u8; 3],
+    pub flags: u32,
+    pub source_size: u64,
+    pub source: *const u8,
+    pub dest_size: u64,
+    pub dest: *mut u8,
+}
+
+#[repr(C)]
+pub struct CustomResult {
+    pub id: u64,
+    pub result: HRESULT,
+}
+
+const _: () = {
+    assert!(size_of::<CustomRequest>() == 48 && offset_of!(CustomRequest, flags) == 12);
+    assert!(offset_of!(CustomRequest, source_size) == 16 && offset_of!(CustomRequest, source) == 24);
+    assert!(offset_of!(CustomRequest, dest_size) == 32 && offset_of!(CustomRequest, dest) == 40);
+    assert!(size_of::<CustomResult>() == 16 && offset_of!(CustomResult, result) == 8);
+};
+
+#[windows::core::interface("97179b2f-2c21-49ca-8291-4e1bf4a160df")]
+pub unsafe trait IDStorageCustomDecompressionQueue: IUnknown {
+    pub unsafe fn GetEvent(&self) -> *mut c_void;
+    pub unsafe fn GetRequests(&self, max: u32, requests: *mut CustomRequest, count: *mut u32) -> HRESULT;
+    pub unsafe fn SetRequestResults(&self, count: u32, results: *const CustomResult) -> HRESULT;
+}
 
 /// `DSTORAGE_ERROR_RECORD` as a failed request fills it: how many commands
 /// failed since the last read, and the first of them.

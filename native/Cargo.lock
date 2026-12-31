@@ -297,6 +297,7 @@ dependencies = [
  "enginehook-shader-tuning",
  "enginehook-telemetry",
  "foldhash",
+ "libdeflater",
  "memchr",
  "tempfile",
  "tracing",

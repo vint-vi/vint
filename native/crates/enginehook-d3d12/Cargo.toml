@@ -75,6 +75,8 @@ enginehook-decompiler.workspace = true
 enginehook-shader-tuning.workspace = true
 # Packs the list of pipelines a release brings (`pipeline::prepare::precreate::shipped`).
 zlib-rs.workspace = true
+# VINT, 2026-12-30. DirectStorage custom decompression for archive geometry.
+libdeflater.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

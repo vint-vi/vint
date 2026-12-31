@@ -32,6 +32,11 @@
 //! that escapes a job stops the product (`workers-job-panicked`); a batch
 //! job's unwind is the caller's named refusal.
 
+// VINT, 2026-12-30. Archive lanes are enabled only for a Direct play pool.
+#[path = "workers_direct.rs"]
+mod direct;
+pub use direct::configure_direct;
+
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::mem::{MaybeUninit, align_of, size_of};
@@ -99,6 +104,10 @@ pub enum Priority {
     Waited,
     /// Nothing waits for it; it yields to every waited job.
     Background,
+    /// A game thread waits synchronously.
+    Urgent,
+    /// Direct only. Retain its byte charge until the job returns.
+    Texture(u32),
 }
 
 /// One unit of work, moved into the pool by value and run once.
@@ -210,6 +219,7 @@ enum Taken {
 }
 
 struct State {
+    direct: Option<direct::Schedule>,
     waited: VecDeque<Entry>,
     background: VecDeque<Once>,
     background_running: usize,
@@ -244,6 +254,7 @@ impl State {
 struct Inner {
     state: Mutex<State>,
     ready: Condvar,
+    space: Condvar,
     background_limit: usize,
 }
 
@@ -279,7 +290,7 @@ pub fn shared() -> Result<&'static Pool, Refusal> {
     let pool = SHARED.get_or_init(|| {
         let logical = std::thread::available_parallelism().map_or(MIN_WORKERS, std::num::NonZeroUsize::get);
         let workers = worker_count(logical);
-        Pool::start_placed(workers, background_limit(workers), "enginehook-worker", true)
+        Pool::start_placed(workers, background_limit(workers), "enginehook-worker", true, None)
     });
     pool.as_ref().map_err(|e| *e)
 }
@@ -334,27 +345,29 @@ impl Pool {
     /// Starts `workers` threads named `name-<index>`, of which at most
     /// `background_limit` run background jobs at once.
     pub fn start(workers: usize, background_limit: usize, name: &str) -> Result<Pool, Refusal> {
-        Pool::start_placed(workers, background_limit, name, false)
+        Pool::start_placed(workers, background_limit, name, false, None)
     }
 
     /// [`Pool::start`]; with `placed`, each thread takes its ideal processor
     /// on the spare tail ([`place_current`]). The offline pool is not placed:
     /// with the title closed every processor is free.
-    fn start_placed(workers: usize, background_limit: usize, name: &str, placed: bool) -> Result<Pool, Refusal> {
+    fn start_placed(workers: usize, background_limit: usize, name: &str, placed: bool, direct: Option<usize>) -> Result<Pool, Refusal> {
         let inner = Arc::new(Inner {
             state: Mutex::new(State {
+                direct: direct.map(|cores| direct::Schedule::new(workers, cores)),
                 waited: VecDeque::with_capacity(WAITED_ROOM),
                 background: VecDeque::with_capacity(BACKGROUND_ROOM),
                 background_running: 0,
                 shutdown: false,
             }),
             ready: Condvar::new(),
+            space: Condvar::new(),
             background_limit: background_limit.max(1),
         });
         let pool = Pool { inner, workers, threads: Mutex::new(Vec::with_capacity(workers)) };
         for index in 0..workers {
             let inner = Arc::clone(&pool.inner);
-            match crate::pipeline::prepare::compile_stack::sized(std::thread::Builder::new().name(format!("{name}-{index}"))).spawn(move || work(&inner, index, placed)) {
+            match crate::pipeline::prepare::compile_stack::sized(std::thread::Builder::new().name(format!("{name}-{index}"))).spawn(move || work(&inner, index, placed, direct.is_some())) {
                 Ok(handle) => pool.threads.lock().unwrap_or_else(|e| e.into_inner()).push(handle),
                 Err(_) => {
                     pool.shutdown();
@@ -472,41 +485,36 @@ impl Pool {
     }
 }
 
-fn work(inner: &Inner, index: usize, placed: bool) {
+fn work(inner: &Inner, index: usize, placed: bool, direct: bool) {
     below_normal();
     if placed {
-        place_current(Work::Background);
+        if direct {
+            let _ = enginehook_host::cpus::place_decode(index);
+        } else {
+            place_current(Work::Background);
+        }
     }
     INDEX.set(Some(index));
     loop {
         let taken = {
             let mut state = inner.lock();
             loop {
-                if let Some(taken) = state.take_waited() {
+                if let Some(taken) = state.next(inner) {
                     break taken;
                 }
-                if state.background_running < inner.background_limit
-                    && let Some(once) = state.background.pop_front()
-                {
-                    state.background_running += 1;
-                    break Taken::Once(once, Priority::Background);
-                }
-                if state.shutdown && state.waited.is_empty() && state.background.is_empty() {
+                if state.shutdown && state.waited.is_empty() && state.background.is_empty() && state.direct.as_ref().is_none_or(direct::Schedule::empty) {
                     return;
                 }
                 state = inner.ready.wait(state).unwrap_or_else(|e| e.into_inner());
             }
         };
-        let background = matches!(taken, Taken::Once(_, Priority::Background));
+        let priority = match &taken {
+            Taken::Once(_, priority) => *priority,
+            Taken::Batch(_) => Priority::Waited,
+        };
         run(taken);
-        if background {
-            let mut state = inner.lock();
-            state.background_running -= 1;
-            // A thread kept from a background job by the limit, or one
-            // waiting to end, re-checks.
-            if !state.background.is_empty() || state.shutdown {
-                inner.ready.notify_one();
-            }
+        if direct || priority == Priority::Background {
+            inner.finished(priority);
         }
     }
 }
@@ -516,7 +524,7 @@ fn run(taken: Taken) {
         Taken::Once(once, priority) => {
             let _posted = once.posted;
             match priority {
-                Priority::Waited => count!(WAITED_STARTED, _posted.map_or(0, |at| at.elapsed().as_nanos())),
+                Priority::Waited | Priority::Urgent | Priority::Texture(_) => count!(WAITED_STARTED, _posted.map_or(0, |at| at.elapsed().as_nanos())),
                 Priority::Background => count!(BACKGROUND_STARTED, _posted.map_or(0, |at| at.elapsed().as_nanos())),
             }
             if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| once.run())).is_err() {

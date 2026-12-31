@@ -1,0 +1,232 @@
+//! VINT, 2026-12-30. DirectStorage owns the file read, staging, copy and
+//! proof. A single pump owns the factory's custom queue. It lends staging
+//! spans to a bounded number of below-normal pool jobs and returns each ID
+//! exactly once. The title's buffer token is never a decompression pointer.
+
+use std::cell::RefCell;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{SyncSender, sync_channel};
+use std::thread::JoinHandle;
+
+use enginehook_contract::refusal::{Refusal, Value, hresult, stop_with};
+use libdeflater::Decompressor;
+use windows::Win32::Foundation::{E_FAIL, HANDLE, S_OK, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows::Win32::System::Threading::WaitForSingleObject;
+use windows::core::{HRESULT, Interface};
+
+use super::ffi::{self, CustomRequest, CustomResult, IDStorageCustomDecompressionQueue, IDStorageFactory1};
+use crate::workers::{self, Job, MAX_WORKERS, Pool};
+
+pub(super) const FORMAT: Refusal = Refusal::new("storage-direct-format");
+const QUEUE: Refusal = Refusal::new("storage-custom-queue");
+const DECODE: Refusal = Refusal::new("storage-geometry-zlib-invalid");
+const SIZE: Refusal = Refusal::new("storage-geometry-zlib-size");
+const INVALID_DATA: HRESULT = HRESULT(0x8007_000du32 as i32);
+const BAD_LENGTH: HRESULT = HRESULT(0x8007_0018u32 as i32);
+static DIRECT: AtomicBool = AtomicBool::new(false);
+
+/// Called at install, before the process creates its DirectStorage factory.
+/// Full and Selective never request a custom queue.
+pub fn enable_direct() {
+    DIRECT.store(true, Ordering::Release);
+}
+
+pub(super) fn enabled() -> bool {
+    DIRECT.load(Ordering::Acquire)
+}
+
+/// The same exact-size zlib decode for the custom queue and the offline
+/// byte comparison. libdeflate verifies the zlib checksum.
+pub fn inflate_geometry(decoder: &mut Decompressor, source: &[u8], dest: &mut [u8]) -> Result<(), Refusal> {
+    match decoder.zlib_decompress(source, dest) {
+        Ok(n) if n == dest.len() => Ok(()),
+        Ok(_) | Err(libdeflater::DecompressionError::InsufficientSpace) => Err(SIZE),
+        Err(libdeflater::DecompressionError::BadData) => Err(DECODE),
+    }
+}
+
+#[derive(Default)]
+struct Scratch {
+    decoder: Decompressor,
+    buffer: Vec<u8>,
+}
+
+thread_local! {
+    static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch::default());
+}
+
+impl Scratch {
+    /// SAFETY: the runtime lends both ranges, disjoint and valid, through
+    /// SetRequestResults. The destination belongs exclusively to this ID.
+    unsafe fn decode(&mut self, request: &CustomRequest) -> Result<(), Refusal> {
+        if request.format != ffi::FORMAT_ZLIB as u8 || request.source.is_null() || request.dest.is_null() {
+            return Err(DECODE);
+        }
+        // SAFETY: see above. The pump checked sizes before posting.
+        let source = unsafe { std::slice::from_raw_parts(request.source, request.source_size as usize) };
+        let len = request.dest_size as usize;
+        if request.flags & ffi::DEST_IN_UPLOAD_HEAP == 0 {
+            // SAFETY: see above. Ordinary RAM permits DEFLATE backreferences.
+            let out = unsafe { std::slice::from_raw_parts_mut(request.dest, len) };
+            return inflate_geometry(&mut self.decoder, source, out);
+        }
+        // Never read write-combined memory. Keep only small scratch allocations
+        // between jobs so one large read cannot permanently grow every worker.
+        self.buffer.resize(len, 0);
+        let result = inflate_geometry(&mut self.decoder, source, &mut self.buffer);
+        if result.is_ok() {
+            // SAFETY: see above. The decoder wrote the full range in scratch.
+            unsafe { std::ptr::copy_nonoverlapping(self.buffer.as_ptr(), request.dest, len) };
+        }
+        if self.buffer.capacity() > 512 << 10 {
+            self.buffer = Vec::new();
+        }
+        result
+    }
+}
+
+struct Decode {
+    request: CustomRequest,
+    done: SyncSender<(CustomResult, u64)>,
+}
+
+// SAFETY: only this job may touch the leased spans until it returns the
+// result. The pump retains the queue and drains every job before exiting.
+unsafe impl Send for Decode {}
+
+impl Job for Decode {
+    fn run(self) {
+        let r = self.request;
+        let result = std::panic::catch_unwind(|| {
+            // SAFETY: the pump validates both lengths, and lends this ID once.
+            SCRATCH.with_borrow_mut(|decoder| unsafe { decoder.decode(&r) })
+        });
+        let result = match result {
+            Ok(Ok(())) => S_OK,
+            Ok(Err(SIZE)) => BAD_LENGTH,
+            Ok(Err(_)) => INVALID_DATA,
+            Err(_) => E_FAIL,
+        };
+        let _ = self.done.send((CustomResult { id: r.id, result }, r.dest_size));
+    }
+}
+
+struct Queue(IDStorageCustomDecompressionQueue);
+
+// SAFETY: factory interfaces are free-threaded. One pump exclusively owns
+// this one, including every GetRequests and SetRequestResults call.
+unsafe impl Send for Queue {}
+
+#[cold]
+fn failed(operation: &'static str, hr: HRESULT) -> ! {
+    stop_with("d3d12/storage", QUEUE, &[("operation", Value::Name(operation)), ("hresult", hresult(hr.0))])
+}
+
+impl Queue {
+    fn report(&self, result: &CustomResult) {
+        // SAFETY: a single completed ID, with no outstanding buffer access.
+        let hr = unsafe { self.0.SetRequestResults(1, result) };
+        if hr.is_err() {
+            failed("SetRequestResults", hr);
+        }
+    }
+
+    fn run(self, pool: &Pool, limit: u64, stop: &AtomicBool) {
+        workers::below_normal();
+        // SAFETY: the queue remains alive for the duration of every wait.
+        let event = HANDLE(unsafe { self.0.GetEvent() });
+        if event.is_invalid() {
+            failed("GetEvent", E_FAIL);
+        }
+        let width = pool.workers().min(MAX_WORKERS);
+        let (done, answers) = sync_channel::<(CustomResult, u64)>(width);
+        let mut requests = [CustomRequest::default(); MAX_WORKERS];
+        let mut active = 0usize;
+        let mut bytes = 0;
+        let finish = |active: &mut usize, bytes: &mut u64| {
+            let (result, len) = answers.recv().unwrap_or_else(|_| failed("worker", E_FAIL));
+            self.report(&result);
+            *active -= 1;
+            *bytes -= len;
+        };
+        loop {
+            if active == width {
+                finish(&mut active, &mut bytes);
+            }
+            let mut ready = 0;
+            let room = (width - active) as u32;
+            // SAFETY: room entries fit in the array. No built-in decompression
+            // is disabled, so this interface receives only custom formats.
+            let hr = unsafe { self.0.GetRequests(room, requests.as_mut_ptr(), &mut ready) };
+            if hr.is_err() || ready > room {
+                failed("GetRequests", hr);
+            }
+            if ready == 0 {
+                if active != 0 {
+                    finish(&mut active, &mut bytes);
+                    continue;
+                }
+                if stop.load(Ordering::Acquire) {
+                    return;
+                }
+                // SAFETY: live queue event. The timeout only polls for shutdown.
+                match unsafe { WaitForSingleObject(event, 50) } {
+                    WAIT_OBJECT_0 | WAIT_TIMEOUT => continue,
+                    _ => failed("wait", E_FAIL),
+                }
+            }
+            for &request in &requests[..ready as usize] {
+                if !(1..=limit).contains(&request.source_size) || !(1..=limit).contains(&request.dest_size) {
+                    self.report(&CustomResult { id: request.id, result: BAD_LENGTH });
+                    continue;
+                }
+                // Runtime staging already bounds the upload bytes. Give
+                // simultaneous scratch decodes the same independent ceiling.
+                while request.dest_size > limit - bytes {
+                    finish(&mut active, &mut bytes);
+                }
+                bytes += request.dest_size;
+                active += 1;
+                pool.post_geometry(Decode { request, done: done.clone() }, request.dest_size as u32);
+            }
+        }
+    }
+}
+
+pub(super) struct Pump {
+    stop: Arc<AtomicBool>,
+    thread: std::sync::Mutex<Option<JoinHandle<()>>>,
+}
+
+impl Pump {
+    pub(super) fn start(factory: &IDStorageFactory1, staging: u32) -> Result<Self, Refusal> {
+        let pool = workers::shared()?;
+        let queue = Queue(factory.cast().map_err(|_| QUEUE)?);
+        let stop = Arc::new(AtomicBool::new(false));
+        let end = Arc::clone(&stop);
+        let thread = std::thread::Builder::new().name("vint-archive-inflate".into())
+            .spawn(move || queue.run(pool, u64::from(staging), &end)).map_err(|_| super::WORKER_SPAWN)?;
+        Ok(Self { stop, thread: std::sync::Mutex::new(Some(thread)) })
+    }
+
+    /// Join before the buffer queue closes, even after a device loss. Never
+    /// invalidate custom pointers while a worker can still touch them.
+    pub(super) fn finish(&self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.lock().unwrap_or_else(|p| p.into_inner()).take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "tests_direct.rs"]
+mod tests;
+
+impl Drop for Pump {
+    fn drop(&mut self) {
+        // Also covers a factory that failed before it could make a lane.
+        self.finish();
+    }
+}

@@ -1,3 +1,4 @@
+//! VINT, 2026-12-30. Check retries from archives as well as converted packs.
 //! A batch that fails once: its second try, and that nothing at or behind it
 //! counts before that succeeded. A failed read is made with a range past the
 //! end of a short file; it heals when the file id names a whole one.
@@ -120,6 +121,76 @@ fn a_batch_that_heals_on_its_second_try_counts_with_the_ones_behind_it() {
     for (at, entry) in [0, 1, 2, 3, 0, 1].into_iter().enumerate() {
         assert!(got[at * RAW..(at + 1) * RAW] == image(entry)[..], "the bytes at {at}");
     }
+}
+
+/// A Direct zlib stream fails its checksum on the first try. Supply a valid
+/// stream on retry. The logical offset omits the lead in the physical target.
+#[test]
+fn direct_zlib_retries_at_the_physical_lead_and_shares_with_plain() {
+    let _serial = serial();
+    let device = crate::resource::tests::ring_test_device();
+    let dir = tempfile::tempdir().unwrap();
+    let raw = image(3);
+    let mut compressed = vec![0; zlib_rs::compress_bound(RAW)];
+    let (compressed, result) = zlib_rs::compress_slice(&mut compressed, &raw, zlib_rs::DeflateConfig::default());
+    assert_eq!(result, zlib_rs::ReturnCode::Ok);
+    let good = dir.path().join("good.rpf");
+    let bad = dir.path().join("bad.rpf");
+    let mut archive = image(2);
+    archive.extend_from_slice(compressed);
+    std::fs::write(&good, &archive).unwrap();
+    *archive.last_mut().unwrap() ^= 1;
+    std::fs::write(&bad, archive).unwrap();
+
+    let storage = GpuStorage::open_mode(Path::new(DLL_DIR), &device, STAGING, 128, true).unwrap();
+    let [whole, broken] = [&good, &bad].map(|p| storage.open_file(p).unwrap());
+    let buffer = default_buffer(&device, (2 * RAW) as u64);
+    let lead = Dst::Buffer { offset: RAW as u64 };
+    let zero = Dst::Buffer { offset: 0 };
+    let compressed = Load { file: broken, offset: RAW as u64, stored_len: compressed.len() as u32, raw_len: RAW as u32, codec: StoredCodec::Zlib, dst: zero };
+    let plain = Load { file: whole, offset: 0, codec: StoredCodec::Plain, stored_len: RAW as u32, ..compressed };
+    assert_eq!(storage.load(&Load { stored_len: 1, ..plain }, Target::of(&buffer, zero)), Err(LOAD_SIZE));
+    assert_eq!(storage.load(&Load { codec: StoredCodec::GDeflate, ..plain }, Target::of(&buffer, zero)), Err(direct::FORMAT));
+    assert_eq!(storage.load(&plain, Target::of(&buffer, zero)), Ok(1));
+    assert_eq!(storage.load(&compressed, Target::of(&buffer, lead)), Ok(1));
+    storage.flush();
+    let lane = storage.lane(LoadLane::Buffers);
+    lane::wait_passed(&lane.fence, 1).unwrap();
+    // SAFETY: slot zero belongs to the completed first batch.
+    assert!(unsafe { lane.status.GetHResult(0) }.is_err(), "a damaged stream failed the batch");
+    let whole = lane.file(whole).unwrap();
+    storage.common.files.lock().unwrap()[broken as usize].0 = whole;
+    storage.wait(LoadLane::Buffers, 1).unwrap();
+    let got = bytes(&device, &buffer, 2 * RAW);
+    assert_eq!(&got[..RAW], image(2));
+    assert_eq!(&got[RAW..], raw);
+}
+
+/// Fill the file queue and drop the owner with a final open batch. The
+/// runtime must finish the loans before the queue or its modules close.
+#[test]
+fn direct_zlib_shutdown_drains_saturated_queue() {
+    let _serial = serial();
+    const N: usize = 257;
+    let device = crate::resource::tests::ring_test_device();
+    let dir = tempfile::tempdir().unwrap();
+    let raw = image(5);
+    let mut compressed = vec![0; zlib_rs::compress_bound(RAW)];
+    let (compressed, result) = zlib_rs::compress_slice(&mut compressed, &raw, zlib_rs::DeflateConfig::default());
+    assert_eq!(result, zlib_rs::ReturnCode::Ok);
+    let path = dir.path().join("many.rpf");
+    std::fs::write(&path, &*compressed).unwrap();
+    let buffer = default_buffer(&device, (RAW * N) as u64);
+    let storage = GpuStorage::open_mode(Path::new(DLL_DIR), &device, STAGING, 128, true).unwrap();
+    let file = storage.open_file(&path).unwrap();
+    for n in 0..N {
+        let dst = Dst::Buffer { offset: (n * RAW) as u64 };
+        let load = Load { file, offset: 0, stored_len: compressed.len() as u32, raw_len: RAW as u32, codec: StoredCodec::Zlib, dst };
+        storage.load(&load, Target::of(&buffer, dst)).unwrap();
+    }
+    drop(storage);
+    let got = bytes(&device, &buffer, RAW * N);
+    assert!(got.chunks_exact(RAW).all(|chunk| chunk == raw));
 }
 
 /// Two batches in a row fail once each: each has a second try, one after the

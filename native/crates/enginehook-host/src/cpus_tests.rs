@@ -1,5 +1,27 @@
 use super::*;
 
+// VINT, 2026-12-30. Decode placement uses physical cores, including SMT.
+#[test]
+fn direct_hints_keep_spare_physical_cores_first() {
+    for count in [6, 8, 12, 16] {
+        let mut cpus = smt(count);
+        for cpu in &mut cpus { cpu.cache = u8::from(cpu.core >= count / 2); }
+        let original = placement(&cpus);
+        let hints = decoder_order(&cpus, false);
+        assert_eq!(bits(&hints), bits(&original.background));
+        assert_eq!(hints.len(), original.background.len());
+        if count == 16 {
+            assert_eq!(&hints[..5], &[28, 30, 29, 31, 27]);
+            assert!(hints[5..13].iter().all(|&id| id < 16));
+            let free = decoder_order(&cpus, true);
+            assert_eq!(free.iter().filter(|&&id| id >= 16).count(), 2);
+            assert!(free.len() >= 8);
+        }
+    }
+    let mixed = hybrid(6, true, 8);
+    assert_eq!(decoder_order(&mixed, true), placement(&mixed).background);
+}
+
 fn smt(cores: u8) -> Vec<Cpu> {
     (0..cores * 2)
         .map(|logical| Cpu { logical, core: logical / 2, cache: 0, class: 0 })

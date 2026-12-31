@@ -24,11 +24,24 @@ use super::ffi::{self, IDStorageFile, IDStorageQueue2, IDStorageStatusArray};
 use super::ledger::{Failed, Ledger, Record};
 use super::*;
 
+/// VINT, 2026-12-30. A queue declares one compression family. Plain
+/// archive spans can share the zlib queue. Never route a converted fallback
+/// onto a Direct geometry queue, or an archive request onto a Full queue.
+fn archive_geometry(direct: bool, lane: LoadLane) -> bool {
+    direct && lane == LoadLane::Buffers
+}
+
+fn format_allowed(direct: bool, lane: LoadLane, codec: StoredCodec) -> bool {
+    archive_geometry(direct, lane) == matches!(codec, StoredCodec::Zlib | StoredCodec::Plain)
+}
+
 /// The request DirectStorage receives for `load` into `target` (pure: the
 /// layout the tests check).
 pub(super) fn request(load: &Load, file: &IDStorageFile, target: Target<'_>) -> ffi::Request {
     let format = match load.codec {
         StoredCodec::GDeflate => ffi::FORMAT_GDEFLATE,
+        StoredCodec::Zlib => ffi::FORMAT_ZLIB,
+        StoredCodec::Plain => ffi::FORMAT_NONE,
     };
     let (kind, destination) = match target {
         Target::Buffer { resource, offset } => {
@@ -132,7 +145,7 @@ pub(super) fn error_record(queue: &IDStorageQueue2) -> Option<ffi::ErrorRecord> 
 /// the one of this batch that DirectStorage names as the first of them.
 #[cold]
 #[inline(never)]
-fn request_failed(lane: LoadLane, failed: Failed, path: &Path, last_path: &Path, failures: u32, named: Option<&ffi::Request>) -> ! {
+fn request_failed(lane: LoadLane, failed: Failed, path: &Path, last_path: &Path, failures: u32, named: Option<&ffi::Request>, failed_path: &Path) -> ! {
     use enginehook_contract::refusal::{Value, hex, hresult, stop_with};
     let r = failed.first;
     let l = failed.last;
@@ -174,6 +187,7 @@ fn request_failed(lane: LoadLane, failed: Failed, path: &Path, last_path: &Path,
             ("failed_stored_len", Value::U(word(|r| r.source[2]))),
             ("failed_resource", hex(word(|r| r.destination[0]))),
             ("failed_first_or_offset", hex(word(|r| r.destination[1]))),
+            ("failed_file", Value::Show(&failed_path.display())),
         ],
     )
 }
@@ -213,7 +227,7 @@ impl Lane {
             priority: ffi::PRIORITY_NORMAL,
             name: name.as_ptr().cast(),
             device: device.as_raw(),
-            compression_format: ffi::FORMAT_GDEFLATE as u8,
+            compression_format: if archive_geometry(common.direct.is_some(), kind) { ffi::FORMAT_ZLIB as u8 } else { ffi::FORMAT_GDEFLATE as u8 },
             uses_gacl_shuffle: 0,
         };
         let mut raw: *mut c_void = std::ptr::null_mut();
@@ -273,6 +287,15 @@ impl Lane {
     }
 
     pub(super) fn load(&self, load: &Load, target: Target<'_>) -> Result<u64, Refusal> {
+        if !format_allowed(self.common.direct.is_some(), self.kind, load.codec) {
+            return Err(super::direct::FORMAT);
+        }
+        if load.codec != StoredCodec::GDeflate && (load.stored_len > self.common.staging || !matches!(target, Target::Buffer { .. })) {
+            return Err(LOAD_SIZE);
+        }
+        if load.codec == StoredCodec::Plain && load.stored_len != load.raw_len {
+            return Err(LOAD_SIZE);
+        }
         if load.stored_len == 0 || load.raw_len == 0 || load.raw_len > self.common.staging {
             return Err(LOAD_SIZE);
         }
@@ -308,7 +331,12 @@ impl Lane {
             stored_len: load.stored_len,
             raw_len: load.raw_len,
             codec: load.codec,
-            dst: load.dst,
+            // The backend's target includes the physical lead of a placed
+            // buffer. A retry must write the very same physical bytes.
+            dst: match target {
+                Target::Buffer { offset, .. } => Dst::Buffer { offset },
+                Target::Subresources { .. } => load.dst,
+            },
             resource: resource.as_raw() as usize,
             enqueued: enginehook_telemetry::stamp(),
             at_ms: enginehook_contract::progress::now_ms(),
@@ -455,7 +483,11 @@ impl Lane {
             if ordered.again == Some(failed.first.value) {
                 let named = record.as_ref().filter(|r| r.command == ffi::COMMAND_REQUEST).map(|r| &r.request);
                 let named = named.filter(|r| ordered.ledger.batch(failed.first.value).any(|l| l.offset == r.source[1] && l.resource as u64 == r.destination[0]));
-                request_failed(self.kind, failed, &path, &last_path, failures, named);
+                let failed_path = named.and_then(|r| {
+                    let files = self.common.files.lock().unwrap_or_else(|p| p.into_inner());
+                    files.iter().find(|(f, _)| f.as_raw() as u64 == r.source[0]).map(|(_, path)| path.clone())
+                }).unwrap_or_default();
+                request_failed(self.kind, failed, &path, &last_path, failures, named, &failed_path);
             }
             tracing::warn!(
                 queue = self.kind.name(),
@@ -597,6 +629,18 @@ impl Drop for Lane {
     /// [`Common`] (the last field) after them.
     fn drop(&mut self) {
         let ordered = self.ordered.get_mut().unwrap_or_else(|p| p.into_inner());
+        if self.kind == LoadLane::Buffers && let Some(pump) = &self.common.direct {
+            // Close may cancel unfinished requests. The owner submitted all
+            // work before joining the deferred worker. Let its signals pass
+            // and end every loan of staging memory before closing the queue.
+            if ordered.signalled != 0 {
+                let _ = wait_passed(&self.fence, ordered.signalled);
+            }
+            if let Some(value) = ordered.again && ordered.backlog.is_empty() {
+                let _ = wait_passed(&self.again.fence, value);
+            }
+            pump.finish();
+        }
         // SAFETY: the queue is closed once, before its implementation unloads.
         unsafe { ordered.queue.Close() };
     }

@@ -6,7 +6,9 @@
 //! so on a shared one a texture would wait for the buffers ahead of it. Queues
 //! of one factory share its D3D12 queues and staging memory.
 //!
-//! The CPU never reads, decompresses or copies the bytes: a [`Load`] names
+//! VINT, 2026-12-30. In Direct mode the buffer queue accepts archive
+//! spans. DirectStorage stages zlib, our pool inflates it into the runtime's
+//! memory and DirectStorage copies it to the resource. A [`Load`] names
 //! a file this module opened, the stored range, the decompressed size and the
 //! destination (a buffer range, or a range of texture subresources whose
 //! stored image is the `GetCopyableFootprints` layout at base offset 0, i.e.
@@ -45,6 +47,8 @@
 
 mod again;
 mod deferred;
+mod direct;
+pub use direct::{enable_direct, inflate_geometry};
 mod entries;
 mod ffi;
 #[cfg(feature = "telemetry")]
@@ -186,6 +190,9 @@ impl<'a> Target<'a> {
 /// What the queues share: the factory with its staging size, the opened files
 /// and the modules.
 struct Common {
+    /// All lanes keep the decoder alive until their queues have closed.
+    /// Its last job and COM reference go before the factory and modules.
+    direct: Option<direct::Pump>,
     factory: IDStorageFactory1,
     /// Opened files and the paths they name (for a failure report).
     files: Mutex<Vec<(IDStorageFile, std::path::PathBuf)>>,
@@ -240,6 +247,9 @@ impl Drop for LaneOwner {
     /// Stops the worker once it enqueued everything deferred, then drops
     /// this owner's reference (the uploads may hold the queue longer).
     fn drop(&mut self) {
+        if self.lane.common.direct.is_some() {
+            self.lane.flush();
+        }
         self.lane.lock().stopping = true;
         self.lane.wake.notify_all();
         if let Some(worker) = self.worker.take() {
@@ -280,18 +290,22 @@ impl GpuStorage {
     /// belong to the process-wide DirectStorage factory: a second
     /// `GpuStorage` while one is open is refused ([`CONFIGURE_FAILED`]).
     pub fn open(dll_dir: &Path, device: &ID3D12Device, staging: u32, capacity: u16) -> Result<Self, Refusal> {
+        Self::open_mode(dll_dir, device, staging, capacity, direct::enabled())
+    }
+
+    fn open_mode(dll_dir: &Path, device: &ID3D12Device, staging: u32, capacity: u16, direct: bool) -> Result<Self, Refusal> {
         let core = load_module(dll_dir, "dstoragecore.dll")?;
         let module = load_module(dll_dir, "dstorage.dll").inspect_err(|_| free(core))?;
         // On a refusal `create` dropped what it made; the modules go last.
         let modules = Modules { module, core };
         use crate::machine::memory::shared_ledger::{Item, around, made};
         let _doing = enginehook_telemetry::doing::enter(enginehook_telemetry::doing::Doing::StorageOpen);
-        let storage = around(Item::Storage, || Self::create(modules, device, staging, capacity))?;
+        let storage = around(Item::Storage, || Self::create(modules, device, staging, capacity, direct))?;
         made(Item::Storage, u64::from(staging));
         Ok(storage)
     }
 
-    fn create(modules: Modules, device: &ID3D12Device, staging: u32, capacity: u16) -> Result<Self, Refusal> {
+    fn create(modules: Modules, device: &ID3D12Device, staging: u32, capacity: u16, direct: bool) -> Result<Self, Refusal> {
         if staging == 0 || !(ffi::MIN_CAPACITY..=ffi::MAX_CAPACITY).contains(&capacity) {
             return Err(CREATE_FAILED);
         }
@@ -329,7 +343,9 @@ impl GpuStorage {
             tracing::error!(why = STAGING_FAILED.name(), hresult = hr.0, staging, "DirectStorage staging size");
             return Err(STAGING_FAILED);
         }
+        let direct = direct.then(|| direct::Pump::start(&factory, staging)).transpose()?;
         let common = Arc::new(Common {
+            direct,
             factory,
             files: Mutex::new(Vec::new()),
             staging,

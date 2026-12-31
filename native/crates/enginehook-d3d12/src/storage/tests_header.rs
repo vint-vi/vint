@@ -82,6 +82,8 @@ fn every_interface_has_the_headers_id_base_and_method_order() {
         h, IDStorageFactory, IDStorageFactory_Vtbl, "IUnknown", IUnknown_Vtbl,
         [CreateQueue, OpenFile, CreateStatusArray, SetDebugFlags, SetStagingBufferSize]
     );
+    // VINT, 2026-12-30. Check the factory's custom queue against this SDK.
+    check!(h, IDStorageCustomDecompressionQueue, IDStorageCustomDecompressionQueue_Vtbl, "IUnknown", IUnknown_Vtbl, [GetEvent, GetRequests, SetRequestResults]);
     check!(h, IDStorageFactory1, IDStorageFactory1_Vtbl, "IDStorageFactory", IDStorageFactory_Vtbl, [CreateQueue1]);
     check!(h, IDStorageFile, IDStorageFile_Vtbl, "IUnknown", IUnknown_Vtbl, [Close, GetFileInformation]);
     check!(h, IDStorageStatusArray, IDStorageStatusArray_Vtbl, "IUnknown", IUnknown_Vtbl, [IsComplete, GetHResult]);
@@ -103,6 +105,9 @@ fn every_constant_is_the_headers() {
         ("DSTORAGE_MIN_QUEUE_CAPACITY", i64::from(MIN_CAPACITY)),
         ("DSTORAGE_MAX_QUEUE_CAPACITY", i64::from(MAX_CAPACITY)),
         ("DSTORAGE_COMPRESSION_FORMAT_GDEFLATE", FORMAT_GDEFLATE as i64),
+        ("DSTORAGE_COMPRESSION_FORMAT_NONE", FORMAT_NONE as i64),
+        ("DSTORAGE_CUSTOM_COMPRESSION_0", FORMAT_ZLIB as i64),
+        ("DSTORAGE_CUSTOM_DECOMPRESSION_FLAG_DEST_IN_UPLOAD_HEAP", i64::from(DEST_IN_UPLOAD_HEAP)),
         ("DSTORAGE_COMMAND_TYPE_REQUEST", i64::from(COMMAND_REQUEST)),
         ("DSTORAGE_REQUEST_DESTINATION_BUFFER", DESTINATION_BUFFER as i64),
         ("DSTORAGE_REQUEST_DESTINATION_MULTIPLE_SUBRESOURCES_RANGE", DESTINATION_SUBRESOURCES_RANGE as i64),

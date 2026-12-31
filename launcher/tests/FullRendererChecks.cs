@@ -312,6 +312,18 @@ namespace Vint.Launcher.Tests
                 var fog = FullRenderer.NativeOptions(settings, hw);
                 Check(fog[lighting] == "high" && fog[march] == "high", "legacy fog choice controls both working rows");
                 string edited = "console_profile = ps5-pro\ntitle.volumetrics_lighting = low\ntitle.volumetrics_raymarch = high\n";
+                var beforeFog = new Values(fog);
+                beforeFog.Remove(lighting);
+                beforeFog.Remove(march);
+                string priorFog = edited.Replace("raymarch = high", "raymarch = ultra");
+                var upgradedFog = FullRenderer.Project(settings, hw, priorFog, Encode(beforeFog), out var preserved);
+                Check(upgradedFog[group] == "Custom" && preserved[lighting] == "low" && preserved[march] == "ultra",
+                    "upgrading an older non-empty snapshot preserves both F10 fog levels over Standard's high level");
+                var explicitFog = new Values(settings);
+                FullRenderer.RecordEdit(explicitFog, lighting, "medium");
+                FullRenderer.Project(explicitFog, hw, priorFog, Encode(beforeFog), out var revised);
+                Check(revised[lighting] == "medium" && revised[march] == "ultra",
+                    "an explicit fog edit during upgrade only changes the edited row");
                 var view = FullRenderer.Project(settings, hw, edited, Encode(fog), out var rows);
                 Check(view[group] == "Custom" && rows[lighting] == "low" && rows[march] == "high", "preserve a split F10 fog edit");
                 FullRenderer.RecordEdit(settings, group, "high");

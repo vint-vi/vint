@@ -188,7 +188,7 @@ namespace Vint.Launcher
             });
         }
 
-        internal static ProcessStartInfo Child(string binary, string args, string data, string config, Values play = null)
+        internal static ProcessStartInfo Child(string binary, string args, string data, string config, Values settings = null)
         {
             var info = new ProcessStartInfo(binary, args)
             {
@@ -202,16 +202,12 @@ namespace Vint.Launcher
                     key.StartsWith("ENGINEHOOK_", StringComparison.OrdinalIgnoreCase)) env.Remove(key);
             env["ENGINEHOOK_HOME"] = data;
             if (config != null) env["ENGINEHOOK_CONFIG"] = config;
-            if (play != null)
+            // SupervisedCommand puts the verb first. Only Play may use
+            // controller policy. Benchmark shares picture choices alone.
+            if (settings != null)
             {
-                ControllerOptions(play, env);
-                var overrides = new Values();
-                if (play["Theme"] is not ("" or "Purple")) LaunchPlan.ApplyPalette(overrides, play["Theme"]);
-                string ev = Option.ByKey["D_exposure"].Read(play["D_exposure"]);
-                if (ev is not (null or "Profile" or "0.0")) overrides["VINT_EXPOSURE"] = ev;
-                LaunchPlan.ApplyOverrides(overrides, play["Extra"]);
-                foreach (string name in PlaySwitches)
-                    if (overrides.TryGetValue(name, out string value)) env[name] = value;
+                string verb = args.Split(new[] { ' ' }, 2)[0];
+                if (verb is "play" or "benchmark") ApplyRunOptions(settings, env, play: verb == "play");
             }
             return info;
         }
@@ -280,7 +276,7 @@ namespace Vint.Launcher
             bool checking = operation == "check-game-files";
             string config = checking ? null : Path.Combine(home, "enginehook.toml");
             if (config != null) Plain(config);
-            var start = Child(exe, args, home, config, operation == "play" ? settings : null);
+            var start = Child(exe, args, home, config, settings);
             if (checking) start.WorkingDirectory = store.Root;
             // VINT, 2026-12-31. Bind every child to the validated paths.
             // In particular a status check just before cleanup must use the

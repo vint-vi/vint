@@ -87,12 +87,26 @@ namespace Vint.Launcher
             return (size, wide, scale, warning);
         }
 
-        // Only explicit overrides for recognized Play features cross the
-        // process boundary. VINT_DATA_DIR is handled by shared saves instead.
-        static readonly string[] PlaySwitches = {
-            "VINT_DS_TRIGGER_STRENGTH", "VINT_FSR_FG_VERSION",
-            "VINT_DS_HAPTICS", "VINT_HAPTICS_GAIN_DB", "VINT_EXPOSURE", "VINT_THEME_ACCENT", "VINT_THEME_BG"
+        static readonly string[] PictureSwitches = {
+            "VINT_FSR_FG_VERSION", "VINT_EXPOSURE", "VINT_THEME_ACCENT", "VINT_THEME_BG"
         };
+        static readonly string[] PlaySwitches = PictureSwitches.Concat(new[] {
+            "VINT_DS_TRIGGER_STRENGTH", "VINT_DS_HAPTICS", "VINT_HAPTICS_GAIN_DB"
+        }).ToArray();
+
+        static void ApplyRunOptions(Values s, System.Collections.Specialized.StringDictionary env, bool play)
+        {
+            if (play) ControllerOptions(s, env);
+            var overrides = new Values();
+            if (s["Theme"] is not ("" or "Purple")) LaunchPlan.ApplyPalette(overrides, s["Theme"]);
+            string ev = Option.ByKey["D_exposure"].Read(s["D_exposure"]);
+            if (ev is not (null or "Profile" or "0.0")) overrides["VINT_EXPOSURE"] = ev;
+            LaunchPlan.ApplyOverrides(overrides, s["Extra"]);
+            // Never forward arbitrary advanced switches or VINT_DATA_DIR.
+            // Play uses an explicit save argument and benchmarks have their own home.
+            foreach (string name in play ? PlaySwitches : PictureSwitches)
+                if (overrides.TryGetValue(name, out string value)) env[name] = value;
+        }
 
         internal static string[] Unsupported(Values s, Hardware hw)
         {
@@ -232,11 +246,16 @@ namespace Vint.Launcher
             if (last == null) throw new InvalidDataException("Unreadable full renderer settings snapshot.");
             bool Edited(string key) => wanted.TryGetValue(EditPrefix + key, out string token) &&
                 (!last.TryGetValue(EditPrefix + key, out string old) || old != token);
-            // Older snapshots omit the interface language. Preserve an F10
-            // choice unless the launcher already had a non-default language
-            // or the player explicitly chose English.
-            bool Changed(string key) => Edited(key) || (last.TryGetValue(key, out var old)
-                ? old != wanted[key] : key == "interface_language" ? wanted[key] != "en" : last.Count != 0);
+            bool Changed(string key)
+            {
+                if (Edited(key)) return true;
+                if (last.TryGetValue(key, out var old)) return old != wanted[key];
+                // Older launchers had no authority over either fog row.
+                // A Standard preference alone must not replace saved F10 values.
+                if (FogFields.Contains(key)) return false;
+                if (key == "interface_language") return wanted[key] != "en";
+                return last.Count != 0;
+            }
             var saved = ReadNative(current);
             bool known = last.TryGetValue("vint_profile", out string prior);
             bool reset = current.Length == 0 || Edited("vint_profile") || (known && prior != wanted["vint_profile"]);

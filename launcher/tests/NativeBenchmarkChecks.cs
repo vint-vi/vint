@@ -11,8 +11,17 @@ namespace Vint.Launcher.Tests
         static int BenchmarkFixture(string home, string[] args)
         {
             if (args.Length != 3 || args[2] != "--progress-json" ||
+                Environment.GetEnvironmentVariable("VINT_EXPOSURE") != "+0.5" ||
+                Environment.GetEnvironmentVariable("VINT_THEME_BG") != "#161619" ||
+                Environment.GetEnvironmentVariable("VINT_THEME_ACCENT") != "#ED1C24" ||
+                Environment.GetEnvironmentVariable("VINT_FSR_FG_VERSION") != "3.1" ||
+                Environment.GetEnvironmentVariable("VINT_THEME") != null ||
                 Environment.GetEnvironmentVariable("VINT_DATA_DIR") != null ||
                 Environment.GetEnvironmentVariable("VINT_DS_HAPTICS") != null ||
+                Environment.GetEnvironmentVariable("VINT_DS_TRIGGER_STRENGTH") != null ||
+                Environment.GetEnvironmentVariable("VINT_HAPTICS_GAIN_DB") != null ||
+                Environment.GetEnvironmentVariable("ENGINEHOOK_PROMPTS") != null ||
+                Environment.GetEnvironmentVariable("ENGINEHOOK_MNK") != null ||
                 Environment.GetEnvironmentVariable("ENGINEHOOK_CONTROLS") != null) return 21;
             Console.WriteLine("{\"type\":\"started\",\"stage\":\"flight\"}");
             Console.WriteLine("{\"type\":\"progress\",\"stage\":\"flight\",\"done\":17,\"total\":60}");
@@ -43,9 +52,14 @@ namespace Vint.Launcher.Tests
         static void VerifyCityBenchmark(FullRenderer renderer, Values settings, Hardware hw, string home, string backups, string story)
         {
             var flight = new Values(settings) {
-                ["Extra"] = "VINT_DATA_DIR=custom data;VINT_DS_HAPTICS=0",
-                ["ModMenu"] = "On", ["FullRendererCustomMods"] = "On"
+                ["D_exposure"] = "+0.5", ["Theme"] = "Red", ["DsHaptics"] = "On", ["DsStrength"] = "Weak",
+                ["Extra"] = "VINT_DATA_DIR=custom data;VINT_DS_HAPTICS=1;VINT_HAPTICS_GAIN_DB=-4;" +
+                    "VINT_DS_TRIGGER_STRENGTH=45;VINT_FSR_FG_VERSION=3.1",
+                ["ModMenu"] = "On", ["FullRendererCustomMods"] = "On", ["DirectDataMods"] = "On"
             };
+            var setup = FullRenderer.Child("vint-native.exe", "status", "private", null, flight).EnvironmentVariables;
+            Check(setup["VINT_EXPOSURE"] == null && setup["VINT_FSR_FG_VERSION"] == null &&
+                setup["ENGINEHOOK_CONTROLS"] == null, "the status check preceding a benchmark gets no run settings");
             var overlap = new Values(flight) { ["Extra"] = @"VINT_DATA_DIR=native-data\benchmark\run" };
             Refuses(() => renderer.Benchmark(overlap, hw, null).GetAwaiter().GetResult());
             Refuses(() => FullRenderer.CheckCompletion("benchmark", 0, new FullRendererStatus { Type = "started" }));

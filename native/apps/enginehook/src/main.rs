@@ -147,6 +147,13 @@ enum Command {
         #[command(flatten)]
         launcher: play::Launcher,
     },
+    /// VINT, 2026-12-31. Check original streamed ranges without preparing any cache.
+    #[cfg(windows)]
+    CheckGameFiles {
+        exe: PathBuf,
+        #[arg(long)]
+        progress_json: bool,
+    },
     /// Read-only inspection of the title, graphics device and prepared stores.
     #[cfg(windows)]
     Status {
@@ -495,7 +502,7 @@ fn run_command() -> Result<()> {
         #[cfg(windows)]
         Command::TextureCatalog { exe, out, threads, sample, assets, dll_dir } => texture_catalog::run(&exe, &out, threads, sample, assets, dll_dir),
         #[cfg(windows)]
-        Command::Prewarm { .. } | Command::Status { .. } => unreachable!("handled above"),
+        Command::Prewarm { .. } | Command::Status { .. } | Command::CheckGameFiles { .. } => unreachable!("handled above"),
     }
 }
 

@@ -13,7 +13,7 @@ namespace Vint.Launcher
     internal sealed class FullRendererStatus
     {
         internal string Type, Stage, Message, Log;
-        internal long Done, Total, RemainingBytes, AvailableBytes, UsedBytes;
+        internal long Done, Total, RemainingBytes, AvailableBytes, UsedBytes, LegacyBytes;
         internal bool Ready, CanPrepare;
         internal bool CanWarm => Type == "status" && (Ready || CanPrepare && (Stage == "shaders" || Stage == "pipelines"));
         internal long StageIndex, StageCount, GroupIndex, GroupCount;
@@ -45,13 +45,19 @@ namespace Vint.Launcher
 
         internal static long InitialBytes(bool selective) => (selective ? 150L : 190L) << 30;
 
-        internal void CheckSpace(long available, long used, bool selective = false)
+        // VINT, 2026-12-31. Space used by the other storage mode cannot count
+        // toward this setup, even when the two use the same parent directory.
+        internal static long InitialBytes(string mode) => mode == "Direct" ? 6L << 30 : InitialBytes(mode == "Selective");
+        internal void CheckSpace(long available, long used, bool selective = false) =>
+            CheckSpace(available, used, selective ? "Selective" : "Full");
+
+        internal void CheckSpace(long available, long used, string mode)
         {
             AvailableBytes = available;
             UsedBytes = used;
             if (Ready) RemainingBytes = 0;
-            else if (RemainingBytes < 0) RemainingBytes = InitialBytes(selective);
-            else if (used == 0) RemainingBytes = Math.Max(InitialBytes(selective), RemainingBytes);
+            else if (mode == "Direct" || RemainingBytes < 0) RemainingBytes = InitialBytes(mode);
+            else if (used == 0) RemainingBytes = Math.Max(InitialBytes(mode), RemainingBytes);
             CanPrepare = !Ready && Type == "status" && available >= RemainingBytes;
             if (!Ready && !CanPrepare && Type == "status")
                 Message = "There isn't enough free space on this drive. Choose another folder.";
@@ -92,6 +98,8 @@ namespace Vint.Launcher
 
         internal Task<FullRendererStatus> Status(Values settings, Hardware hw) =>
             Start("status", settings, hw, null);
+        internal Task<FullRendererStatus> VerifyFiles(Values settings, Hardware hw, IProgress<FullRendererStatus> progress) =>
+            Start("check-game-files", settings, hw, progress);
         internal Task<FullRendererStatus> Prepare(Values settings, Hardware hw, IProgress<FullRendererStatus> progress) =>
             Start("prewarm", settings, hw, progress);
         internal Task<FullRendererStatus> WarmPipelines(Values settings, Hardware hw, IProgress<FullRendererStatus> progress) =>
@@ -138,14 +146,17 @@ namespace Vint.Launcher
                     if (!Enabled(store)) throw new FileNotFoundException(@"Full renderer needs bin\native\vint-native.exe.");
                     var title = Title.Read(copy["GameDir"]);
                     ValidateFolders(copy, title);
-                    Stores(preparing: action != "status");
+                    if (action == "check-game-files") return Supervise(action, title, copy, progress);
+                    bool direct = copy["ConversionMode"] == "Direct";
+                    Stores(preparing: action != "status", direct: direct);
                     WriteSettings(title, copy, hw);
                     Directory.CreateDirectory(store.Logs);
                     LogPath = Path.Combine(store.Logs, "native-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") + ".log");
                     FullRendererStatus Check()
                     {
                         var status = Supervise("status", title, copy, null);
-                        status.CheckSpace(new DriveInfo(Path.GetPathRoot(folder)).AvailableFreeSpace, Stores().Sum(f => f.Length), copy["ConversionMode"] == "Selective");
+                        status.CheckSpace(new DriveInfo(Path.GetPathRoot(folder)).AvailableFreeSpace, Stores(direct: direct).Sum(f => f.Length), copy["ConversionMode"]);
+                        if (direct && status.Ready) status.LegacyBytes = OfferedLegacyBytes();
                         return status;
                     }
                     var check = Check();
@@ -155,7 +166,9 @@ namespace Vint.Launcher
                     if (action == "prewarm" && !pipelinesOnly && !check.CanPrepare) throw new IOException(check.Message);
                     lock (gate)
                         if (stopping) return new FullRendererStatus { Type = "stopped", Message = "Preparation stopped." };
+                    string started = direct && action == "play" ? StartMarker() : null;
                     var result = Supervise(action, title, copy, progress, pipelinesOnly);
+                    if (started != null && result.Type == "started") RememberStart(started);
                     if (action != "prewarm" || result.Type == "stopped") return result;
                     return CheckedPreparation(Check(), result, pipelinesOnly);
                 }
@@ -185,6 +198,7 @@ namespace Vint.Launcher
         {
             if (exit == 0 && final != null && (operation switch {
                 "status" => final.Type == "status",
+                "check-game-files" => final.Type == "stopped" || final.Type == "verified",
                 "prewarm" => final.Type == "stopped" || final.Type == "ready" && final.Ready,
                 "play" => final.Type == "started" || final.Type == "stopped",
                 _ => false
@@ -234,9 +248,19 @@ namespace Vint.Launcher
                 args += NativeMenuArguments(settings, custom => Vise.PrepareNativeSelection(store.Root, home, custom));
                 if (settings["Intro"] == "Skip") args += " -- -skipToIIS";
             }
-            var start = Child(exe, args, home, Path.Combine(home, "enginehook.toml"), operation == "play" ? settings : null);
+            bool checking = operation == "check-game-files";
+            string config = checking ? null : Path.Combine(home, "enginehook.toml");
+            if (config != null) Plain(config);
+            var start = Child(exe, args, home, config, operation == "play" ? settings : null);
+            if (checking) start.WorkingDirectory = store.Root;
+            // VINT, 2026-12-31. Bind every child to the validated paths.
+            // In particular a status check just before cleanup must use the
+            // confirmed cache even if the shared settings file has changed.
+            start.EnvironmentVariables["ENGINEHOOK_CACHE_DIR"] = folder;
+            start.EnvironmentVariables["ENGINEHOOK_GAME_DIR"] = title.Directory;
             if (settings["Window"] != "Windowed") start.EnvironmentVariables["ENGINEHOOK_FULLSCREEN"] = "1";
-            using var log = new StreamWriter(LogPath, true, new UTF8Encoding(false)) { AutoFlush = true };
+            using TextWriter log = checking || LogPath == null ? TextWriter.Null :
+                new StreamWriter(LogPath, true, new UTF8Encoding(false)) { AutoFlush = true };
             using var process = new Process { StartInfo = start };
             FullRendererStatus final = null;
             // Keep draining both pipes even when the log volume fills.
@@ -268,13 +292,13 @@ namespace Vint.Launcher
                     try { update = FullRendererStatus.Read(line); }
                     catch (ArgumentException) { continue; }
                     if (update.Type == "started") lock (gate) preparing = null;
-                    if (update.Type == "status" || update.Type == "ready" || update.Type == "stopped" ||
+                    if (update.Type == "status" || update.Type == "verified" || update.Type == "ready" || update.Type == "stopped" ||
                         update.Type == "started" || update.Type == "error") final = update;
                     if (operation == "prewarm" && update.Type == "progress")
                     {
                         if (used < 0 || sample.ElapsedMilliseconds >= 1000)
                         {
-                            try { used = Stores().Sum(f => f.Length); }
+                            try { used = Stores(direct: settings["ConversionMode"] == "Direct").Sum(f => f.Length); }
                             catch (IOException) { } // A checkpoint may have just been replaced.
                             catch (UnauthorizedAccessException) { }
                             sample.Restart();

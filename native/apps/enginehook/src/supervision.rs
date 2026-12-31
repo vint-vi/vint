@@ -28,6 +28,7 @@ pub(crate) fn requested(args: impl Iterator<Item = OsString>) -> bool {
 /// interpret any of those as instructions for the supervisor.
 pub(crate) fn run(command: &Command) -> Option<Result<()>> {
     match command {
+        Command::CheckGameFiles { exe, progress_json } => Some(check_game_files(exe, *progress_json)),
         Command::Status { exe, progress_json } => Some(status::show(exe, *progress_json)),
         Command::Play(options) if options.launcher.progress_json => {
             Some(supervise(Kind::Play, options.exe.as_deref(), &options.title_args, options.no_mods, options.vint_vise, options.vint_saves.as_deref()))
@@ -83,9 +84,54 @@ impl Inputs {
     }
 }
 
+// VINT, 2026-12-31. This action never opens the data folder, creates a
+// store, compiles a pipeline or starts the game. Keep stdout bounded for
+// the launcher, even on a warm file cache.
+fn check_game_files(exe: &Path, json: bool) -> Result<()> {
+    use enginehook_adapter::dstorage::piece_store::{convert, direct};
+    let inputs = Inputs::checked(Some(exe))?;
+    let image = std::fs::read(&inputs.exe)?;
+    ensure!(blake3::hash(&image).to_hex().as_str() == inputs.title.image_hash, "Game changed during check");
+    let stop = Arc::new(AtomicBool::new(false));
+    if json {
+        let signal = stop.clone();
+        std::thread::Builder::new().name("vint-check-stop".into()).spawn(move || {
+            wait_for_stop(io::stdin());
+            signal.store(true, Ordering::Release);
+        })?;
+    }
+    let last = std::sync::Mutex::new(std::time::Instant::now());
+    let source = std::sync::Mutex::new(String::new());
+    let progress = |file: &str, index: usize, count: usize, done: u64, total: u64| {
+        if done == 0 { *source.lock().unwrap() = file.to_owned(); }
+        if !json { return; }
+        let mut at = last.lock().unwrap();
+        if done != 0 && done != total && at.elapsed().as_millis() < 150 { return; }
+        *at = std::time::Instant::now();
+        let event = Event {
+            done, total, stage_index: 1, stage_count: 1, group_index: index + 1, group_count: count,
+            ..Event::new("progress", "check", file)
+        };
+        if event.send().is_err() { stop.store(true, Ordering::Release); }
+    };
+    let checked = direct::verify::check(inputs.exe.parent().expect("checked"), &image, &inputs.title.image_hash, &stop, &progress);
+    let report = match checked {
+        Ok(report) => report,
+        Err(convert::CANCELLED) => return Ok(Event::new("stopped", "check", "Game file check stopped.").send()?),
+        Err(r) => anyhow::bail!("Game file check failed in {} ({})", source.lock().unwrap(), r.name()),
+    };
+    let message = format!("Checked {} streamed ranges in {} game archives.", report.requests, report.files);
+    if json { Event::new("verified", "check", &message).send()?; } else { println!("{message}"); }
+    Ok(())
+}
+
 fn supervise(kind: Kind, given: Option<&Path>, title_args: &[String], no_mods: bool, vise: Option<crate::vise::Mode>, saves: Option<&Path>) -> Result<()> {
     let inputs = Inputs::checked(given)?;
     let data = &inputs.config.data_dir;
+    let direct = matches!(kind, Kind::Prepare | Kind::Clean)
+        && enginehook_settings::file::load(&data.join(enginehook_settings::file::FILE_NAME))
+            .map_err(|e| anyhow::anyhow!("Invalid full renderer settings: {e}"))?.storage_mode
+            == enginehook_settings::model::StorageMode::Direct;
     let logs = if kind == Kind::Benchmark { benchmark::Folders::of(data).logs() } else { data.join(layout::LOGS) };
     let mut command = std::process::Command::new(std::env::current_exe()?);
     match kind {
@@ -133,7 +179,7 @@ fn supervise(kind: Kind, given: Option<&Path>, title_args: &[String], no_mods: b
         if let Some(at) = session.at()
             && previous.as_ref() != Some(&at)
         {
-            if !output_lost && Event::progress(&at, session.pid(), kind).send().is_err() {
+            if !output_lost && Event::progress(&at, session.pid(), kind, direct).send().is_err() {
                 output_lost = true;
                 session.stop();
             }
@@ -219,10 +265,17 @@ impl<'a> Event<'a> {
         Self { kind, stage, message, ..Self::default() }
     }
 
-    fn progress(at: &'a Snapshot, pid: u32, kind: Kind) -> Self {
+    fn progress(at: &'a Snapshot, pid: u32, kind: Kind, direct: bool) -> Self {
         let (stage_index, stage_count) = if kind == Kind::Pipelines {
             // The child retains boot's original step numbers for its own view.
             (if at.stage.id == crate::progress::PIPELINES.id { 2 } else { 1 }, 2)
+        } else if direct {
+            let slot = match at.stage.id {
+                "shaders" => 2,
+                "pipelines" => 3,
+                _ => 1,
+            };
+            (slot, 3)
         } else {
             let steps = crate::progress::STEPS.len();
             (at.step.saturating_add(1).min(steps), steps)

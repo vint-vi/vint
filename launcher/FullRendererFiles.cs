@@ -53,9 +53,9 @@ namespace Vint.Launcher
                 Plain(Path.Combine(home, leaf));
         }
 
-        // EngineHook keeps older producers side by side. Only these two
-        // kinds, including their versioned folders, contain converted files.
-        internal List<FileInfo> Stores(bool preparing = false)
+        // VINT, 2026-12-31. Inspect only the requested storage family. A
+        // Direct rebuild must never remove a Full or Selective conversion.
+        internal List<FileInfo> Stores(bool preparing = false, bool direct = false)
         {
             var files = new List<FileInfo>();
             string root = Path.Combine(folder, "enginehook");
@@ -63,7 +63,9 @@ namespace Vint.Launcher
             if (!Directory.Exists(root)) return files;
             foreach (var dir in new DirectoryInfo(root).EnumerateDirectories())
             {
-                var match = Regex.Match(dir.Name, @"\A(assets|pieces)(?:-[0-9a-f]{16})?\z");
+                // Windows also resolves "direct" to a pre-existing "Direct".
+                // Never skip the marker and contents checks on that account.
+                var match = Regex.Match(dir.Name.ToLowerInvariant(), direct ? @"\A(direct)(?:-[0-9a-f]{16})?\z" : @"\A(assets|pieces)(?:-[0-9a-f]{16})?\z");
                 if (!match.Success) continue;
                 string kind = match.Groups[1].Value;
                 string marker = Path.Combine(dir.FullName, "cache.toml");
@@ -76,7 +78,7 @@ namespace Vint.Launcher
                     continue;
                 }
                 if (new FileInfo(marker).Length > 4096) throw new IOException("Unknown converted store.");
-                string identity = kind == "assets" ? "enginehook-texture-stream" : "enginehook-rpf9-pieces";
+                string identity = direct ? "vint-direct" : kind == "assets" ? "enginehook-texture-stream" : "enginehook-rpf9-pieces";
                 var lines = File.ReadAllLines(marker);
                 if (lines.Length != 3 || !lines.Contains("producer = \"" + identity + "\"") ||
                     !lines.Any(l => Regex.IsMatch(l, "^image_hash = \"[a-zA-Z0-9._-]*\"$")) ||
@@ -134,22 +136,110 @@ namespace Vint.Launcher
             {
                 Runtime.CheckIdle();
                 ValidateFolders(copy, Title.Read(copy["GameDir"]));
-                var files = Stores(preparing: expectedBytes.HasValue);
+                var files = Stores(preparing: expectedBytes.HasValue, direct: copy["ConversionMode"] == "Direct");
                 long bytes = files.Sum(f => f.Length);
                 if (expectedBytes.HasValue)
                 {
                     if (bytes != expectedBytes.Value) throw new IOException("The converted files changed. Check setup again.");
                     var available = new DriveInfo(Path.GetPathRoot(folder)).AvailableFreeSpace;
-                    var required = FullRendererStatus.InitialBytes(copy["ConversionMode"] == "Selective");
+                    var required = FullRendererStatus.InitialBytes(copy["ConversionMode"]);
                     if (!RebuildSpace(available, bytes, required))
                         throw new IOException("Not enough space to rebuild. The converted files were left alone.");
                 }
-                foreach (var f in files)
-                {
-                    Plain(f.FullName);
-                    f.Delete();
-                }
+                DeleteChecked(files);
                 return bytes;
+            });
+        }
+
+        static void DeleteChecked(List<FileInfo> files)
+        {
+            foreach (var f in files)
+            {
+                Plain(f.FullName);
+                f.Delete();
+            }
+        }
+
+        // Record success only after the supervised game both started and
+        // exited normally. A new source stamp or folder invalidates consent
+        // eligibility. No folder names are stored in the receipt.
+        internal string StartMarker()
+        {
+            try
+            {
+                // Native can choose a versioned generation alongside the plain
+                // one. Without an authoritative generation ID, never infer play
+                // eligibility for one from a different generation's stamp.
+                var markers = Stores(preparing: true, direct: true).Where(f => f.Name == "cache.toml").ToArray();
+                if (markers.Length != 1 || !markers[0].Directory.Name.Equals("direct", StringComparison.OrdinalIgnoreCase)) return null;
+                string stamp = Path.Combine(markers[0].DirectoryName, "complete.stamp");
+                Plain(stamp);
+                if (!File.Exists(stamp) || new FileInfo(stamp).Length is <= 0 or > 1048576) return null;
+                using var hash = System.Security.Cryptography.SHA256.Create();
+                var id = System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(folder).ToUpperInvariant() + "\0" + File.ReadAllText(stamp));
+                string name = "direct-started-" + BitConverter.ToString(hash.ComputeHash(id)).Replace("-", "") + ".ok";
+                var marker = Path.Combine(home, name);
+                Plain(marker);
+                return marker;
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+        }
+
+        internal void RememberStart(string receipt)
+        {
+            try
+            {
+                if (receipt == null || receipt != StartMarker() || File.Exists(receipt)) return;
+                using var file = new FileStream(receipt, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                file.WriteByte(1);
+            }
+            catch (IOException) { } // An optional offer never turns a successful play into an error.
+            catch (UnauthorizedAccessException) { }
+        }
+
+        internal long OfferedLegacyBytes()
+        {
+            try
+            {
+                string marker = StartMarker();
+                if (marker == null || !File.Exists(marker)) return 0;
+                using var receipt = File.OpenRead(marker);
+                if (receipt.Length != 1 || receipt.ReadByte() != 1) return 0;
+                return Stores(preparing: true).Sum(f => f.Length);
+            }
+            catch (IOException) { return 0; }
+            catch (UnauthorizedAccessException) { return 0; }
+        }
+
+        // Invoked only by the confirmation button. Check both the active
+        // policy and the prepared title again before touching any old data.
+        internal Task RemoveLegacy(Values settings, long expectedBytes)
+        {
+            var copy = new Values(settings);
+            return Task.Run(() =>
+            {
+                lock (gate)
+                {
+                    if (active) throw new IOException("The full renderer is busy.");
+                    Runtime.CheckIdle();
+                    var title = Title.Read(copy["GameDir"]);
+                    ValidateFolders(copy, title);
+                    string ini = Path.Combine(home, "enginehook-settings.ini");
+                    Plain(ini);
+                    string receipt = StartMarker();
+                    if (copy["ConversionMode"] != "Direct" || expectedBytes <= 0 || receipt == null ||
+                        ReadNative(Store.ReadOptional(ini))["storage_mode"] != "direct" || OfferedLegacyBytes() != expectedBytes)
+                        throw new IOException("Direct setup or converted files changed. Check setup again.");
+                    if (!Supervise("status", title, copy, null).Ready || StartMarker() != receipt ||
+                        ReadNative(Store.ReadOptional(ini))["storage_mode"] != "direct" || OfferedLegacyBytes() != expectedBytes)
+                        throw new IOException("Direct setup or converted files changed. Check setup again.");
+                    Runtime.CheckIdle();
+                    var files = Stores(preparing: true);
+                    if (files.Sum(f => f.Length) != expectedBytes)
+                        throw new IOException("The converted files changed. Check setup again.");
+                    DeleteChecked(files);
+                }
             });
         }
 

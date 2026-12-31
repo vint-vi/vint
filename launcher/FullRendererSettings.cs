@@ -184,7 +184,7 @@ namespace Vint.Launcher
                 ["fix_dry_rain"] = On("RainFix"),
                 ["overlay_blur"] = On("OverlayBlur"),
                 ["texture_readers"] = s["TextureReaders"] is "2" or "4" or "8" ? s["TextureReaders"] : "1",
-                ["compact_cache"] = s["ConversionMode"] == "Selective" ? "on" : "off",
+                ["storage_mode"] = s["ConversionMode"] switch { "Direct" => "direct", "Selective" => "selective", _ => "full" },
                 ["fsr_masks"] = s["FsrMasks"].ToLowerInvariant(),
                 ["render_scale"] = output.scale,
                 ["anti_lag"] = On("AntiLag"), ["first_person"] = On("FirstPerson"),
@@ -237,7 +237,8 @@ namespace Vint.Launcher
             {
                 int eq = line.IndexOf('=');
                 string key = eq < 0 ? "" : line.Substring(0, eq).Trim();
-                if (key is "defaults" or "vint_profile" or "vint_inherit" or "profile_revision") continue;
+                // VINT, 2026-12-31. The launcher owns storage policy, including after F10 saves.
+                if (key is "defaults" or "vint_profile" or "vint_inherit" or "profile_revision" or "compact_cache" or "storage_mode") continue;
                 if (apply && key == "console_profile") continue;
                 if (key.StartsWith(EditPrefix, StringComparison.Ordinal)) continue;
                 if (key.StartsWith("title.", StringComparison.Ordinal) && (reset || Removed(key))) continue;
@@ -246,7 +247,7 @@ namespace Vint.Launcher
                     // Generation requires the selected FSR path even after a live F10 upscaler change.
                     if (Changed(key) || large && (key == "render_scale" && saved[key] == "100" ||
                             key == "upscaler" && saved[key] == "native") ||
-                        key is "texture_readers" or "compact_cache" or "fix_weather" or "wide_output" ||
+                        key is "texture_readers" or "fix_weather" or "wide_output" ||
                         (key == "upscaler" && wanted[key] == "fsr" && (wanted["frame_generation"] == "fsr-2x" ||
                             wanted["ray_regeneration"] == "on" || wanted["fsr_masks"] != "off"))) continue;
                     // Preserve unchanged F10 values in the same slot. Expanding

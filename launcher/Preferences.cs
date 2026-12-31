@@ -199,7 +199,7 @@ namespace Vint.Launcher
                 }
                 result[entry.Key] = value;
             }
-            if (result["ConversionMode"] != "Selective") result["ConversionMode"] = "Full";
+            if (result["ConversionMode"] is not ("Selective" or "Direct")) result["ConversionMode"] = "Full";
             if (result["TextureReaders"] is not ("2" or "4" or "8")) result["TextureReaders"] = "1";
             foreach (var entry in UpgradeRuntime(source)) result[entry.Key] = entry.Value;
             result["Language"] = Regex.Replace(result["Language"], @"\s*\([^)]+\)$", "");

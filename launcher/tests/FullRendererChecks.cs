@@ -43,6 +43,8 @@ namespace Vint.Launcher.Tests
         {
             string home = Environment.GetEnvironmentVariable("ENGINEHOOK_HOME");
             if (home == null || Path.GetFileName(home) != "native-data" || !File.Exists(args[1])) return 2;
+            if (Environment.GetEnvironmentVariable("ENGINEHOOK_CACHE_DIR") != Path.Combine(Path.GetDirectoryName(home), "resumable") ||
+                Environment.GetEnvironmentVariable("ENGINEHOOK_GAME_DIR") != Path.GetDirectoryName(args[1])) return 14;
             string partial = Path.Combine(home, "partial"), complete = Path.Combine(home, "complete");
             if (args[0] == "play")
             {
@@ -58,6 +60,11 @@ namespace Vint.Launcher.Tests
                 if (!Directory.EnumerateFiles(Path.Combine(Path.GetDirectoryName(root), "auto-backups"), "*.zip").Any()) return 12;
                 File.WriteAllText(Path.Combine(profile, Story, "v3", "0"), "saved in full renderer");
                 Console.WriteLine("{\"type\":\"started\",\"pid\":1}");
+                return 0;
+            }
+            if (args[0] == "check-game-files")
+            {
+                Console.WriteLine("{\"type\":\"verified\",\"message\":\"Checked game files\"}");
                 return 0;
             }
             if (args[0] == "status")
@@ -104,6 +111,14 @@ namespace Vint.Launcher.Tests
             File.WriteAllText(Path.Combine(pieces, "cache.toml"),
                 "image_hash = \"\"\nproducer = \"enginehook-rpf9-pieces\"\nproducer_version = \"rpf9-pieces-2\"\n");
             File.WriteAllText(Path.Combine(pieces, "store.tmp"), "partial");
+            // The optional integrity check must not run the normal settings,
+            // logging, backup or conversion path, even when no setup exists.
+            string[] Files() => Directory.GetFiles(store.Root, "*", SearchOption.AllDirectories)
+                .Select(path => path + "|" + File.GetLastWriteTimeUtc(path).Ticks).OrderBy(x => x).ToArray();
+            var beforeCheck = Files();
+            var verified = resume.VerifyFiles(s, hw, null).GetAwaiter().GetResult();
+            Check(verified.Type == "verified" && resume.LogPath == null && beforeCheck.SequenceEqual(Files()),
+                "checking game files creates or updates no launcher files");
             var stopped = resume.Prepare(s, hw, new StopOnProgress(resume)).GetAwaiter().GetResult();
             Check(stopped.Type == "stopped" && !stopped.Ready, "request stop via standard input");
             var ready = resume.Prepare(s, hw, null).GetAwaiter().GetResult();
@@ -146,6 +161,24 @@ namespace Vint.Launcher.Tests
                 File.ReadAllText(Path.Combine(input, "0")) == "story", "explicit recovery preserves both originals");
             var backups = Path.Combine(store.Data, "7952987A", "auto-backups");
             Check(Directory.GetFiles(backups, "*.zip").Length == 2, "backup before play and recovery only");
+
+            // The status fixture requires the selected roots even after a
+            // different launcher window has changed the shared TOML paths.
+            string home = Path.Combine(store.Root, "native-data");
+            var direct = new Values(s) { ["ConversionMode"] = "Direct", ["FullRendererFolder"] = folder };
+            string source = Directory.CreateDirectory(Path.Combine(folder, "enginehook", "direct")).FullName;
+            File.WriteAllText(Path.Combine(source, "cache.toml"), "image_hash = \"\"\nproducer = \"vint-direct\"\nproducer_version = \"direct-facts-1\"\n");
+            string stamp = Path.Combine(source, "complete.stamp");
+            File.WriteAllText(stamp, "played");
+            resume.RememberStart(resume.StartMarker());
+            long expected = resume.OfferedLegacyBytes();
+            Check(expected > 0, "recognized old files in the confirmed session folder");
+            File.WriteAllText(Path.Combine(home, "enginehook.toml"), "[paths]\ngame_dir = 'other'\ncache_dir = 'another'");
+            File.WriteAllText(Path.Combine(home, "enginehook-settings.ini"), "storage_mode = direct\n");
+            Refuses(() => resume.RemoveLegacy(direct, expected + 1).GetAwaiter().GetResult());
+            Check(resume.OfferedLegacyBytes() == expected, "an unconfirmed size touches neither store");
+            resume.RemoveLegacy(direct, expected).GetAwaiter().GetResult();
+            Check(!File.Exists(Path.Combine(pieces, "store.tmp")) && File.Exists(stamp), "cleanup rechecks the selected roots and preserves Direct");
         }
 
         internal static void CheckDisplayAndMenus(string scratch)
@@ -157,8 +190,18 @@ namespace Vint.Launcher.Tests
             var compact = Preferences.Load("ConversionMode=Selective");
             Check(Preferences.Load(compact.Serialize())["ConversionMode"] == "Selective" &&
                 Preferences.Load("ConversionMode=unknown")["ConversionMode"] == "Full", "conversion policy persistence");
-            Check(FullRenderer.NativeOptions(compact, new Hardware())["compact_cache"] == "on" &&
-                FullRenderer.NativeOptions(Preferences.Defaults(), new Hardware())["compact_cache"] == "off", "conversion policy bridge");
+            Check(FullRenderer.NativeOptions(compact, new Hardware())["storage_mode"] == "selective" &&
+                FullRenderer.NativeOptions(Preferences.Defaults(), new Hardware())["storage_mode"] == "full", "conversion policy bridge");
+            // VINT, 2026-12-31. Neither an F10 save nor a stale conversion key can override the launcher.
+            var sourceMode = Preferences.Load("ConversionMode=Direct");
+            var directOptions = FullRenderer.NativeOptions(sourceMode, new Hardware());
+            string directIni = FullRenderer.MergeSettings("storage_mode = selective\ncompact_cache = off\n", "", directOptions);
+            string fullIni = FullRenderer.MergeSettings(directIni, "", FullRenderer.NativeOptions(Preferences.Defaults(), new Hardware()));
+            Check(directIni.Contains("storage_mode = direct") && !directIni.Contains("storage_mode = selective") &&
+                !directIni.Contains("compact_cache") && !fullIni.Contains("storage_mode = direct") &&
+                fullIni.Contains("storage_mode = full"), "storage selection always wins");
+            FullRenderer.CheckCompletion("check-game-files", 0, new FullRendererStatus { Type = "verified" });
+            Refuses(() => FullRenderer.CheckCompletion("check-game-files", 0, new FullRendererStatus { Type = "ready", Ready = true }));
             var estimate = new FullRendererStatus { Type = "status" };
             estimate.CheckSpace(150L << 30, 0, true);
             Check(estimate.CanPrepare && estimate.RemainingBytes == 150L << 30, "selective fresh capacity");
@@ -365,6 +408,16 @@ namespace Vint.Launcher.Tests
             var folder = FullRenderer.DefaultFolder(store);
             var native = new FullRenderer(store, folder);
             native.ValidateFolders(s, title);
+            foreach (var name in new[] { "Direct", "DIRECT-1234567890ABCDEF", "Assets", "PIECES" })
+            {
+                var parent = Path.Combine(root, "mixed-case", name);
+                var dir = Directory.CreateDirectory(Path.Combine(parent, "enginehook", name));
+                string unrelated = Path.Combine(dir.FullName, "unrelated.txt");
+                File.WriteAllText(unrelated, "keep");
+                var mixed = new FullRenderer(store, parent);
+                Refuses(() => mixed.Stores(preparing: true, direct: name.StartsWith("direct", StringComparison.OrdinalIgnoreCase)));
+                Check(File.Exists(unrelated), "mixed-case names cannot bypass marker checks");
+            }
             var assets = Path.Combine(folder, "enginehook", "assets");
             var pieces = Path.Combine(folder, "enginehook", "pieces");
             Directory.CreateDirectory(assets);
@@ -380,6 +433,15 @@ namespace Vint.Launcher.Tests
             Refuses(() => native.Stores());
             File.WriteAllText(marker, "image_hash = \"content-keyed\"\nproducer = \"enginehook-texture-stream\"\nproducer_version = \"texture-units-2\"\n");
             Refuses(() => native.Stores(preparing: true));
+            var source = Directory.CreateDirectory(Path.Combine(folder, "enginehook", "direct")).FullName;
+            var stampFile = Path.Combine(source, "complete.stamp");
+            File.WriteAllText(stampFile, "stamp1");
+            File.WriteAllText(Path.Combine(source, "cache.toml"), "image_hash = \"\"\nproducer = \"vint-direct\"\nproducer_version = \"direct-facts-1\"\n");
+            Check(native.Stores(preparing: true, direct: true).Count == 2, "Direct ignores unrelated legacy files");
+            Directory.CreateDirectory(Path.Combine(store.Root, "native-data"));
+            Check(native.OfferedLegacyBytes() == 0, "no offer before first normal Direct exit");
+            native.RememberStart(native.StartMarker());
+            Check(native.OfferedLegacyBytes() == 0, "no offer when legacy files are unsafe");
             var side = Directory.CreateDirectory(assets + "-1234567890abcdef").FullName;
             File.Copy(marker, Path.Combine(side, "cache.toml"));
             string compacted = Path.Combine(side, "store-2.data"), checkpoint = Path.Combine(side, "store.checkpoint");
@@ -397,8 +459,25 @@ namespace Vint.Launcher.Tests
             Refuses(() => native.Remove(s).GetAwaiter().GetResult());
             Check(File.Exists(payload) && File.Exists(Path.Combine(outside, "store.data")), "preflight before removing anything");
             Directory.Delete(pieces);
+            string away = Path.Combine(root, "unrelated.txt");
+            File.Move(keep, away);
+            Check(native.OfferedLegacyBytes() > 0, "recognized legacy stores after Direct success");
+            using (File.Open(stampFile, FileMode.Open, FileAccess.Read, FileShare.None))
+                Check(native.StartMarker() == null && native.OfferedLegacyBytes() == 0, "a locked stamp suppresses only the optional receipt");
+            using (File.Open(native.StartMarker(), FileMode.Open, FileAccess.Read, FileShare.None))
+                Check(native.OfferedLegacyBytes() == 0, "a locked receipt suppresses only the optional offer");
+            File.WriteAllText(stampFile, "stamp2");
+            Check(native.OfferedLegacyBytes() == 0, "a changed Direct stamp needs a new launch");
+            File.WriteAllText(stampFile, "stamp1");
+            var generation = Directory.CreateDirectory(source + "-1234567890abcdef").FullName;
+            File.Copy(Path.Combine(source, "cache.toml"), Path.Combine(generation, "cache.toml"));
+            File.WriteAllText(Path.Combine(generation, "complete.stamp"), "other");
+            Check(native.StartMarker() == null && native.OfferedLegacyBytes() == 0, "two Direct generations cannot share a play receipt");
+            Check(File.Exists(payload) && File.Exists(stampFile), "ambiguous generations preserve both stores");
+            File.Move(away, keep);
             Check(native.Remove(s).GetAwaiter().GetResult() > 0 && File.Exists(keep) && !File.Exists(payload)
                 && !File.Exists(marker) && !File.Exists(compacted) && !File.Exists(checkpoint) && File.Exists(Path.Combine(outside, "store.data")), "only marked converted files removed");
+            Check(File.Exists(stampFile), "legacy removal must preserve Direct");
             VerifyTransfer(s, store, native, hw);
             Console.WriteLine("Full renderer checks passed.");
         }

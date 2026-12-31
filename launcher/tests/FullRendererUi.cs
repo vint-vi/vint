@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
@@ -87,7 +88,11 @@ namespace Vint.Launcher.Tests
             await VerifyFullRendererSync();
             await VerifyCustomVise();
             var old = Preferences.Load("Resolution=1440p");
-            Assert(old["FullRenderer"] == "Off", "Old preferences retain the normal renderer.");
+            Assert(old["FullRenderer"] == "Off" && old["ConversionMode"] == "Full", "Old preferences retain the normal renderer and Full setup mode.");
+            var directPrefs = Preferences.Load("ConversionMode=Direct");
+            Assert(Preferences.Load(directPrefs.Serialize())["ConversionMode"] == "Direct" &&
+                !Preferences.Export(directPrefs).ContainsKey("ConversionMode") &&
+                !Preferences.Import(directPrefs.Serialize()).ContainsKey("ConversionMode"), "Direct is saved locally only.");
             old["FullRendererFolder"] = Path.Combine(store.Root, "test-cache");
             old["FullRenderer"] = "On";
             var exported = Preferences.Export(old);
@@ -157,7 +162,8 @@ namespace Vint.Launcher.Tests
             Assert(shell.Settings["TextureReaders"] == "4" && shell.FullState == checkedStatus,
                 "Reader count does not invalidate readiness or require a rebuild.");
             var mode = Find<ComboBox>(shell, "ConversionMode");
-            Assert(mode.IsEnabled, "Conversion choice unlocks after redrawing while the launcher is busy.");
+            Assert(mode.IsEnabled && mode.Items.Cast<string>().SequenceEqual(new[] { "Full", "Selective", "Direct" }),
+                "The conversion choice offers all three modes after a busy redraw.");
             mode.SelectedIndex = 1;
             Assert(Find<ComboBox>(shell, "ConversionMode").Width == mode.Width, "Conversion names keep a fixed control width.");
             Assert(shell.FullState == null && !Find<Button>(shell, "FullRendererRebuild").IsEnabled &&
@@ -175,7 +181,41 @@ namespace Vint.Launcher.Tests
             await Dispatcher.Yield(DispatcherPriority.Background);
             Assert(!shell.Running && shell.FullState?.UsedBytes == 100L << 30 &&
                 !Directory.Exists(FullRenderer.DefaultFolder(store)), "Cancelling does not touch the cache.");
+            Find<ComboBox>(shell, "ConversionMode").SelectedItem = "Direct";
+            bool HasLegacyAction() => Tree(shell.ContentStack).OfType<Button>().Any(b =>
+                AutomationProperties.GetAutomationId(b) == "FullRendererRemoveLegacy");
+            string setup = string.Join(" ", Tree(shell.ContentStack).OfType<TextBlock>().Select(t => t.Text));
+            Assert(shell.FullState == null && !shell.PrepAction.IsEnabled && Find<Button>(shell, "FullRendererVerify").IsEnabled &&
+                !Find<ComboBox>(shell, "TextureReaders").IsEnabled && !HasLegacyAction() && setup.Contains("6 GiB") &&
+                setup.Contains("more CPU time") && !setup.Contains("190 GiB") && !setup.Contains("150 GiB"),
+                "Direct shows its own requirements. Checking the game is optional and previous conversions are protected.");
+            Assert(await shell.Flush() && store.Load()["ConversionMode"] == "Direct", "Direct survives a launcher save.");
+            var direct = new FullRendererStatus { Type = "status", Ready = true, Message = "Direct ready" };
+            direct.CheckSpace(6L << 30, 8L << 20, "Direct");
+            shell.FullState = direct;
+            shell.Navigate(Section.FullRenderer);
+            Assert(!HasLegacyAction(), "A prepared Direct cache alone does not authorize removing previous conversions.");
+            Click(Find<Button>(shell, "FullRendererRebuild"));
+            Assert(shell.Description.Text.Contains(Path.Combine(FullRenderer.DefaultFolder(store), "enginehook", "direct")) &&
+                shell.Description.Text.Contains("8 MiB") && shell.Description.Text.Contains("6 GiB") &&
+                shell.Description.Text.Contains("versioned Direct folders") && shell.Description.Text.Contains("Full and Selective files stay in place"),
+                "Direct rebuild consent covers all Direct generations and preserves the earlier conversions.");
+            shell.PadAction(Pad.Cancel);
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            direct.LegacyBytes = 121L << 30;
+            shell.Navigate(Section.FullRenderer);
+            Click(Find<Button>(shell, "FullRendererRemoveLegacy"));
+            Assert(shell.Description.Text.Contains("121 GiB") && shell.Description.Text.Contains("pieces and assets") &&
+                shell.Description.Text.Contains("cannot be undone") && shell.Description.Text.Contains("Direct files") &&
+                shell.Description.Text.Contains(Path.Combine(FullRenderer.DefaultFolder(store), "enginehook")),
+                "Old conversion cleanup requires separate, sized consent after successful Direct play.");
+            shell.PadAction(Pad.Cancel);
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            Assert(!shell.Running && shell.FullState == direct && !Directory.Exists(FullRenderer.DefaultFolder(store)),
+                "Cancel leaves both stores and readiness untouched.");
             Find<ComboBox>(shell, "ConversionMode").SelectedIndex = 0;
+            Assert(shell.FullState == null && !HasLegacyAction() && Find<ComboBox>(shell, "TextureReaders").IsEnabled &&
+                (string)Find<ComboBox>(shell, "TextureReaders").SelectedItem == "4", "Switching back restores Full settings and invalidates Direct status.");
             SetStatus(false, 100L << 30);
             await VerifyPreparation(shell);
             var resume = Find<Button>(shell, "FullRendererPrepare");

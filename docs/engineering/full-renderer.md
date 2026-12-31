@@ -219,6 +219,8 @@ The [size query](../../native/crates/enginehook-adapter/src/fsr4/hooks.rs) compu
 
 F9 shows the real frame rate and [a separate generated rate](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs) as `+N FG`. Only successful extra presentations count. Check the log for `FSR generation: first generated picture presented`. Use generation off for performance comparisons.
 
+The [GPU load reader](../../native/crates/enginehook-d3d12/src/measure/gpu_load.rs) sums the Windows engine counters for this process. Windows can stop counting 3D and compute time for every program until the PC restarts. The log then warns that `Windows is not counting GPU time on this card`. F9 falls back to [the AMD driver's graphics activity](../../native/crates/enginehook-d3d12/src/machine/card/card_clocks.rs), which covers the whole card and all programs. Other vendors show no figure in this case. Benchmark and telemetry columns stay on the Windows counters, so discard their GPU load when the warning appears.
+
 ### HDR and tone mapping
 
 Choose HDR and the tone mapper in Display before launch. [Boot](../../native/crates/enginehook-adapter/src/boot.rs) checks whether Windows HDR is active on the primary display. Auto follows Windows. On falls back to SDR when the display cannot enable HDR. A launch in SDR requires a restart to enter HDR. On an HDR launch the [monitor poll](../../native/crates/enginehook-d3d12/src/present/monitor.rs) checks for changes every 500 ms. If PQ output is unavailable the [swap chain](../../native/crates/enginehook-d3d12/src/present/swapchain.rs) can use SDR on its existing ten-bit images. Display primaries and automatic peak calibration stay fixed until restart.

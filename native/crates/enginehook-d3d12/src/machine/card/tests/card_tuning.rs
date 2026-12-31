@@ -1,6 +1,20 @@
 //! The tuning's texts, its change, AMD's lists and the Linux files; no device.
 
-use super::adl::{Chill, Range, Target, limits, settings};
+use super::adl::{Chill, Range, SENSORS, Sensed, Target, limits, sensed, settings};
+
+#[test]
+fn a_sensor_counts_only_where_the_card_has_it() {
+    let mut sensors = [[0; 2]; SENSORS];
+    (sensors[73], sensors[19]) = ([0, 300], [0, 97]);
+    assert_eq!(sensed(&sensors), Sensed::default());
+    (sensors[73], sensors[19]) = ([1, 300], [1, 97]);
+    assert_eq!(sensed(&sensors), Sensed { watts: Some(300), busy: Some(97) });
+    // No power is no figure, no load is an idle card.
+    (sensors[73], sensors[19]) = ([1, 0], [1, 0]);
+    assert_eq!(sensed(&sensors), Sensed { watts: None, busy: Some(0) });
+    (sensors[73], sensors[19]) = ([1, -1], [1, 101]);
+    assert_eq!(sensed(&sensors), Sensed::default());
+}
 use super::*;
 
 fn set(value: i64, default: i64) -> Option<Setting> {

@@ -168,7 +168,8 @@ pub fn current_stamp_for(title_dir: &Path, image_hash: &str, compact: bool) -> R
 
 /// The stamp line of the conversion's rule inputs (pure): the file types of
 /// each list, sorted, in hex.
-fn rules_line(types: &FileTypes) -> String {
+// VINT, 2026-12-30. Share the stamp's rule identity with Direct.
+pub(super) fn rules_line(types: &FileTypes) -> String {
     let list = |types: &[u8]| {
         let mut types = types.to_vec();
         types.sort_unstable();

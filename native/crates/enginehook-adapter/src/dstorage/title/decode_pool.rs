@@ -12,7 +12,7 @@
 //! known-size destination with libdeflate (whole-buffer decoder, no window
 //! copy, measured 1.15-1.33x the throughput of `zlib-rs` on `levels.rpf`
 //! streams); the zlib stage before BCPack, whose size the request does not
-//! state, streams with `zlib-rs` to the stream's own end. Each task writes only its read's destination (the engine
+//! state, uses the same decoder and retries with a growing buffer on overflow. Each task writes only its read's destination (the engine
 //! builds one destination per request; a texture read lands inside its own
 //! upgrade's staging, `engine::READ_STAGING`) and reads only its own
 //! source buffer, which its queue worker does not touch until the task
@@ -140,20 +140,33 @@ pub fn start() -> Result<usize, Refusal> {
 }
 
 /// Hands `task` to the pool; its outcome reports when it ran.
-pub fn post(task: Task) {
+pub fn post(task: Task, urgent: bool) {
     let pool = workers::shared().unwrap_or_else(|_| crate::dstorage::refuse_with(crate::dstorage::SEAM_READ, POOL_SPAWN_FAILED, &[]));
     // SAFETY: the owner's outcome, idle until now.
     unsafe { &*task.outcome }.state.store(POSTED, Ordering::Relaxed);
-    pool.post(task);
+    // VINT, 2026-12-30. A pending poll gives the next CPU decodes
+    // priority. It never changes the order of queue statuses.
+    if crate::dstorage::piece_store::direct::installed() {
+        let bytes = task.read.destination_size;
+        pool.post_decode(task, bytes, urgent);
+    } else {
+        pool.post(task);
+    }
     count!(super::DECODE_POSTED);
 }
 
 /// Runs one queued waited job (a decode of any queue, or a detile batch) on
 /// the calling queue worker, which was about to wait on a decode. Answers
 /// whether it ran one.
-pub fn help() -> bool {
-    // A pool that failed to start answered by name at the post.
-    workers::shared().is_ok_and(workers::Pool::help)
+pub fn help(urgent: bool) -> bool {
+    // Called only by the title's I/O queue worker, never the submitting thread.
+    workers::shared().is_ok_and(|pool| {
+        if crate::dstorage::piece_store::direct::installed() {
+            urgent && pool.help_urgent()
+        } else {
+            pool.help()
+        }
+    })
 }
 
 /// Runs `decode` timed on worker `index`'s counter (`dstorage/decode-w<index>`),
@@ -188,6 +201,20 @@ impl Default for Decoder {
 }
 
 impl Decoder {
+    // VINT 2026-12-30. The final BC size is only a hint. Some small streams
+    // expand beyond it. Retry only insufficient space, never bad checksums.
+    fn packed(&mut self, source: &[u8], hint: usize) -> Result<&[u8], Refusal> {
+        if self.intermediate.len() < hint {
+            enginehook_telemetry::zeroed!(INFLATE_SCRATCH, hint - self.intermediate.len(), self.intermediate.resize(hint, 0));
+        }
+        match self.whole.zlib_decompress(source, &mut self.intermediate) {
+            Ok(n) => Ok(&self.intermediate[..n]),
+            Err(DecompressionError::BadData) => Err(super::bcpack::INFLATE_FAILED),
+            Err(DecompressionError::InsufficientSpace) =>
+                super::bcpack::inflate_to_end(&mut self.inflate, source, &mut self.intermediate, hint),
+        }
+    }
+
     /// Turns the landed `source` into the destination bytes per the codec
     /// the request stated (a plain read already landed in place).
     pub fn decode(&mut self, source: &[u8], read: Read) -> Result<(), Refusal> {
@@ -196,7 +223,7 @@ impl Decoder {
             Codec::Zlib => inflate(&mut self.whole, source, read),
             Codec::Bcpack { bc } => super::bcpack::unpack(bc, source, destination(read)),
             Codec::ZlibBcpack { bc } => {
-                let packed = super::bcpack::inflate_to_end(&mut self.inflate, source, &mut self.intermediate, read.destination_size as usize)?;
+                let packed = self.packed(source, read.destination_size as usize)?;
                 super::bcpack::unpack(bc, packed, destination(read))
             }
             Codec::Lz4 => crate::dstorage::piece_store::lz4::decode_exact(source, destination(read)),

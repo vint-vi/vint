@@ -54,6 +54,19 @@ fn a_corrupt_stream_is_an_inflate_refusal() {
     assert_eq!(inflate_exact(&mut Decompressor::new(), &[0x12, 0x34, 0, 0, 0, 0, 0], &mut out), Err(INFLATE_FAILED));
 }
 
+// VINT 2026-12-30. BCPack intermediate sizes aren't in the request.
+#[test]
+fn packed_length_comes_from_the_checked_stream() {
+    let mut decoder = super::Decoder::default();
+    let raw = sample();
+    let mut stream = zlib(&raw);
+    assert_eq!(decoder.packed(&stream, 128).unwrap(), raw);
+    assert_eq!(decoder.packed(&zlib(&raw[..16]), 160).unwrap(), &raw[..16]);
+    assert!(decoder.packed(&stream[..stream.len()-2], raw.len()).is_err());
+    *stream.last_mut().unwrap() ^= 1;
+    assert!(decoder.packed(&stream, raw.len()).is_err());
+}
+
 #[test]
 fn one_decompressor_serves_many_streams() {
     let mut decompressor = Decompressor::new();

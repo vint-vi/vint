@@ -70,7 +70,12 @@ pub(crate) fn boot(logs: PathBuf, cache: &Path, title_dir: &Path, exe: &Path, im
     pipeline::install_disk_cache(open.device(), cache).unwrap_or_else(|e| e.stop_at(device::SEAM));
     drop(window);
     crate::progress::stop_if_asked();
-    if let Err(r) = enginehook_adapter::dstorage::piece_store::pieces::install(cache, &pieces) {
+    // VINT, 2026-12-30. Choose the storage queue once, before handing over the device.
+    use enginehook_adapter::dstorage::piece_store;
+    if enginehook_settings::hub::settings().storage_mode == enginehook_settings::model::StorageMode::Direct {
+        piece_store::direct::install(cache, title_dir, &pieces).unwrap_or_else(|r| stop(crate::pieces::SEAM, r));
+        enginehook_d3d12::storage::enable_direct();
+    } else if let Err(r) = piece_store::pieces::install(cache, &pieces) {
         stop(crate::pieces::SEAM, r);
     }
     if let Err(r) = stamp::set_expected(textures) {

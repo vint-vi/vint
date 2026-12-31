@@ -169,10 +169,21 @@ recorded in batches and submitted before the engine work that needs them. The CP
 waits only when the staging memory is full; that wait has a limit, and passing it
 is a named stop.
 
-Streamed textures, models and part of the other game data are read from the converted
-files by DirectStorage straight into video memory and decompressed on the GPU. Textures
+In Full, DirectStorage reads converted textures and models into video memory and
+decompresses them on the GPU. Selective can also inflate CPU reads from the archives.
+Textures
 and buffers have a queue each. An upload that touches content still being loaded is kept
 on the CPU until the load is proven done, so no engine queue waits for the disk.
+
+VINT, 2026-12-31. Direct loads CPU data and geometry from the original files.
+Preparation records the title image, source identities and acceleration structure
+facts. Launch verifies this stamp, checks the stored payloads and holds the
+archives read-only. For each request it checks identity and range before reading.
+CPU jobs inflate into the named CPU span. A geometry destination is a token.
+DirectStorage reads the archive and asks the bounded worker pool to inflate into
+its staging buffer. The existing completion fence and batch status still own
+readiness. A bad size or stream fails by name. No converted geometry is opened
+on this path. A pending poll affects decode priority only.
 
 Content the engine drops stays in video memory for its next ask, up to 1 GiB, and the
 oldest goes first. The engine's own memory check does not count it as used.
@@ -211,6 +222,7 @@ its own folder:
 |---|---|
 | `assets` | streamed textures, converted to the PC layout and compressed with GDeflate |
 | `pieces` | parts of the game archives, models among them, converted for fast loading |
+| `direct` | archive identities and prebuilt acceleration structure facts for Direct |
 | `p2` | translated shaders (DXIL), the pipelines that the game asked for and those it drew with |
 | `pipelines` | what says that the pipelines are prepared, per card, driver and build. The compiled code itself is in the graphics driver's own cache |
 

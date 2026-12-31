@@ -1,7 +1,9 @@
+// VINT, 2026-12-30. Direct geometry loads use the same chunk and queue proofs.
 //! Seam `create/streamed-chunks-gpu`, piece reads: a page-list piece whose
 //! destination is a GPU chunk's token address is loaded by DirectStorage from
 //! the `pieces` store's GDeflate entry straight into the chunk's VRAM buffer,
-//! at the token's offset. No CPU read, no inflate, no staging copy.
+//! at the token's offset. Direct supplies the original archive and codec
+//! to the storage backend instead, always keeping the token opaque.
 //!
 //! - **Decision**: the streamer's page-list read (site
 //!   [`super::pieces::Site::Pages`]); the destination is a token address only when
@@ -26,7 +28,7 @@ use enginehook_telemetry::reload::{self, Event, Op};
 use enginehook_telemetry::{count, counters};
 
 use super::pieces::{ENTRY_SHAPE, KIND_GDEFLATE, NOT_INSTALLED, PIECE_MISSING, Served, key};
-use crate::dstorage::title::request::Read;
+use crate::dstorage::title::request::{Codec, Read};
 use crate::device::DeviceOwner;
 use crate::streamed_chunks::fill::{self, Buffers, Piece, Source};
 
@@ -55,6 +57,18 @@ pub fn gpu_load(read: &Read, entry: Place, file: u32, offset: u64) -> Result<Loa
         return Err(ENTRY_SHAPE);
     }
     Ok(Load { file, offset: entry.offset, stored_len: entry.stored_len, raw_len: entry.raw_len, codec: StoredCodec::GDeflate, dst: Dst::Buffer { offset } })
+}
+
+/// The request's original archive range and the chunk-relative destination.
+/// The token address is deliberately absent from the returned load.
+pub(super) fn direct_load(read: &Read, file: u32, offset: u64) -> Result<Load, Refusal> {
+    if read.source_size == 0 || read.destination_size == 0 { return Err(ENTRY_SHAPE); }
+    let codec = match read.codec {
+        Codec::Zlib => StoredCodec::Zlib,
+        Codec::Plain if read.source_size == read.destination_size => StoredCodec::Plain,
+        _ => return Err(ENTRY_SHAPE),
+    };
+    Ok(Load { file, offset: read.offset, stored_len: read.source_size, raw_len: read.destination_size, codec, dst: Dst::Buffer { offset } })
 }
 
 /// The reload trace's record of one read issued into `into`.
@@ -113,6 +127,21 @@ pub(super) fn serve(read: &Read, archive: u64) -> Result<Served, Refusal> {
     };
     #[cfg(feature = "telemetry")]
     Class::Geometry.record(archive, read, false);
+    let load = if super::direct::installed() {
+        let storage = owner.book().backend().storage().ok_or(GPU_NO_STORAGE)?;
+        let id = super::direct::gpu_file(archive, read.offset, read.source_size, |path| storage.open_file(path))?;
+        direct_load(read, id, offset)?
+    } else {
+        converted_load(owner, read, archive, offset)?
+    };
+    let proof = owner.book().load(chunk, &load)?;
+    trace_load(read.destination as u64, &load, &proof);
+    count!(GPU_LOADS);
+    count!(GPU_LOAD_BYTES, u64::from(load.raw_len));
+    Ok(Served::Loaded(proof))
+}
+
+fn converted_load(owner: &DeviceOwner, read: &Read, archive: u64, offset: u64) -> Result<Load, Refusal> {
     let pieces = super::pieces::store().ok_or(NOT_INSTALLED)?;
     let entry = pieces.get(key(archive, read.offset, read.source_size, read.destination_size)).ok_or(PIECE_MISSING)?;
     let id = {
@@ -125,10 +154,5 @@ pub(super) fn serve(read: &Read, archive: u64) -> Result<Served, Refusal> {
             }
         }
     };
-    let load = gpu_load(read, entry, id, offset)?;
-    let proof = owner.book().load(chunk, &load)?;
-    trace_load(read.destination as u64, &load, &proof);
-    count!(GPU_LOADS);
-    count!(GPU_LOAD_BYTES, u64::from(load.raw_len));
-    Ok(Served::Loaded(proof))
+    gpu_load(read, entry, id, offset)
 }

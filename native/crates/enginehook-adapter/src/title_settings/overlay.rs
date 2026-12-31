@@ -40,6 +40,11 @@ pub const SOURCE_TWICE: Refusal = Refusal::new("title-settings-overlay-source-tw
 /// overlay draws nothing. Returns the settings the boot's other seams read.
 pub fn start(data_dir: &std::path::Path) -> Result<enginehook_settings::model::Settings, Refusal> {
     let settings = load(data_dir);
+    // VINT, 2026-12-30. Configure before any boot seam can request the pool.
+    if settings.storage_mode == enginehook_settings::model::StorageMode::Direct {
+        let (logical, physical) = enginehook_host::cpus::decode_capacity();
+        enginehook_d3d12::workers::configure_direct(logical, physical)?;
+    }
     if let Some(untested) = settings.untested() {
         tracing::info!("settings: graphics that were not tested: {}", untested.told());
     }

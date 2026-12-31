@@ -10,6 +10,8 @@ use std::cell::OnceCell;
 use std::path::Path;
 use std::time::Instant;
 
+use enginehook_adapter::dstorage::piece_store::direct;
+use enginehook_settings::model::StorageMode;
 use enginehook_adapter::dstorage::piece_store::convert::{self, Compacted};
 use enginehook_contract::refusal::Refusal;
 use enginehook_host::conversion_threads;
@@ -36,7 +38,33 @@ fn line(archive: &str, index: usize, count: usize, done: u64, total: u64) -> Str
 /// opened here on first need.
 pub(crate) fn ensure(cache: &Path, title_dir: &Path, exe: &Path, image_hash: &str, window: &OnceCell<Progress>) -> Result<(String, Compacted), Refusal> {
     // Play and prewarm load the same persisted settings before calling ensure.
-    let selective = enginehook_settings::hub::settings().compact_cache;
+    // VINT, 2026-12-30. Direct neither opens nor compacts the legacy stores.
+    let mode = enginehook_settings::hub::settings().storage_mode;
+    if mode == StorageMode::Direct {
+        let start = Instant::now();
+        let stamp = direct::current_stamp(title_dir, image_hash)?;
+        if direct::finished(cache, &stamp) {
+            told!("direct         archive identities and acceleration structures verified");
+            return Ok((stamp, Compacted::default()));
+        }
+        let image = std::fs::read(exe).map_err(|_| IMAGE_READ)?;
+        let window = window.get_or_init(Progress::open);
+        window.stage(CHECK, 0);
+        let threads = conversion_threads::now(conversion_threads::Phase::Own);
+        let progress = |archive: &str, index, count, done, total| window.progress(archive, index, count, done, total);
+        let result = direct::prepare(cache, title_dir, &image, image_hash, threads, window.cancel_flag(), &progress);
+        if matches!(result, Err(r) if r == convert::CANCELLED) {
+            told!("direct         preparation cancelled, completed archives are kept");
+            std::process::exit(0);
+        }
+        let prepared = result?;
+        if prepared != stamp || !direct::finished(cache, &stamp) {
+            return Err(CHANGED);
+        }
+        told!("direct         prepared archive index and acceleration structures in {:.1} s", start.elapsed().as_secs_f64());
+        return Ok((stamp, Compacted::default()));
+    }
+    let selective = mode == StorageMode::Selective;
     let stamp = convert::current_stamp_for(title_dir, image_hash, selective)?;
     // The window cell (the name `window` is the open window below).
     let cell = window;

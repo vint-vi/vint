@@ -23,7 +23,7 @@ use crate::knobs::{self, KNOBS};
 use crate::profiles::Profile;
 use crate::model::{
     FRAME_LOG_KEYS, Field, FirstPersonFov, FpsCap, InternalResolution, MAX_CONVERSION_THREADS, OVERLAY_SCALES, PerfOverlay, PresentMode, RENDER_SCALES, Settings, TextureDetail,
-    Upscaler, CopyRoute, Fsr4Model, Language, FramePacing, TextureBias, DynamicWeather, WeatherVariance, FsrMasks, RayScope, HdrMapper,
+    Upscaler, CopyRoute, Fsr4Model, Language, FramePacing, TextureBias, DynamicWeather, WeatherVariance, FsrMasks, RayScope, HdrMapper, StorageMode,
 };
 
 /// The file's name in the data folder.
@@ -149,7 +149,14 @@ pub fn parse_all(text: &str) -> Result<(Settings, Vec<Unknown>), FileError> {
             "texture_readers" => settings.texture_readers = match value {
                 "1" => 1, "2" => 2, "4" => 4, "8" => 8, _ => return Err(bad()),
             },
-            "compact_cache" => settings.compact_cache = match value { "on" => true, "off" => false, _ => return Err(bad()) },
+            // VINT, 2026-12-30. The explicit mode wins in either order.
+            "storage_mode" => settings.storage_mode = choice(&StorageMode::ALL, StorageMode::key, value).ok_or_else(bad)?,
+            "compact_cache" => {
+                let legacy = match value { "on" => StorageMode::Selective, "off" => StorageMode::Full, _ => return Err(bad()) };
+                if !seen.contains(&"storage_mode") {
+                    settings.storage_mode = legacy;
+                }
+            }
             "fsr_masks" => settings.fsr_masks = choice(&FsrMasks::ALL, FsrMasks::key, value).ok_or_else(bad)?,
             "fsr_sharpness" => {
                 settings.fsr_sharpness = match value {
@@ -369,7 +376,7 @@ pub fn render(settings: &Settings) -> String {
     out.push_str(&format!("dynamic_weather = {}\nweather_variance = {}\n", settings.dynamic_weather.key(), settings.weather_variance.key()));
     out.push_str(&format!("overlay_blur = {}\n", if settings.overlay_blur { "on" } else { "off" }));
     out.push_str(&format!("texture_readers = {}\n", settings.texture_readers));
-    out.push_str(&format!("compact_cache = {}\n", if settings.compact_cache { "on" } else { "off" }));
+    out.push_str(&format!("storage_mode = {}\n", settings.storage_mode.key()));
     out.push_str(&format!("fsr_masks = {}\n", settings.fsr_masks.key()));
     let sharpness = settings.fsr_sharpness.map_or_else(|| String::from("default"), |v| v.to_string());
     out.push_str(&format!("fsr_sharpness = {sharpness}\n"));

@@ -565,6 +565,28 @@ pub const MAX_CONVERSION_THREADS: u16 = 256;
 /// takes for nothing else (F7 to F11 are its own). The sixth is the default.
 pub const FRAME_LOG_KEYS: [u8; 7] = [1, 2, 3, 4, 5, 6, 12];
 
+/// VINT, 2026-12-30. The source for streamed archive data. This is a
+/// preparation choice, never inferred from whichever files happen to exist.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StorageMode {
+    #[default]
+    Full,
+    Selective,
+    Direct,
+}
+
+impl StorageMode {
+    pub const ALL: [Self; 3] = [Self::Full, Self::Selective, Self::Direct];
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Full => "full",
+            Self::Selective => "selective",
+            Self::Direct => "direct",
+        }
+    }
+}
+
 /// Every setting.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
@@ -576,8 +598,7 @@ pub struct Settings {
     pub dynamic_weather: DynamicWeather,
     pub weather_variance: WeatherVariance,
     pub overlay_blur: bool,
-    /// Read eligible CPU archive pieces from the original game in Selective mode.
-    pub compact_cache: bool,
+    pub storage_mode: StorageMode,
     /// Independent synchronous readers per texture archive during preparation.
     pub texture_readers: u8,
     pub fsr_masks: FsrMasks,
@@ -696,7 +717,7 @@ impl Default for Settings {
             dynamic_weather: DynamicWeather::Off,
             weather_variance: WeatherVariance::High,
             overlay_blur: false,
-            compact_cache: false,
+            storage_mode: StorageMode::Full,
             texture_readers: 1,
             fsr_masks: FsrMasks::default(),
             fsr_sharpness: None,

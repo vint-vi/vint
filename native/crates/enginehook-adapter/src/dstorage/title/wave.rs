@@ -121,6 +121,7 @@ struct Context {
     retired: usize,
     /// The first failure in command order; nothing is issued after it.
     failure: Option<Failed>,
+    urgent: bool,
 }
 
 fn event(manual: bool) -> Result<HANDLE, Refusal> {
@@ -146,11 +147,16 @@ impl Context {
             issued: 0,
             retired: 0,
             failure: None,
+            urgent: false,
         })
     }
 
     fn fail(&mut self, failed: Failed) {
         if self.failure.is_none() {
+            // VINT, 2026-12-30. Keep the original source location on Direct errors.
+            if let Some((read, id)) = failed.read {
+                crate::dstorage::piece_store::direct::report_failure(id, read.offset, failed.refusal);
+            }
             self.failure = Some(failed);
         }
     }
@@ -242,7 +248,7 @@ impl Context {
                     posted: enginehook_telemetry::stamp(),
                     outcome: &self.outcomes[slot],
                     wake: self.wake,
-                });
+                }, self.urgent);
                 self.slots[slot].stage = Stage::Decoding;
                 return;
             }
@@ -306,7 +312,7 @@ impl Context {
         }
         // A decode is owed: run queued decodes here rather than sleep behind
         // a busy pool (the caller re-checks every slot before it waits).
-        if decoding && super::decode_pool::help() {
+        if decoding && super::decode_pool::help(self.urgent) {
             return;
         }
         handles[count] = self.wake;
@@ -339,7 +345,18 @@ impl Context {
 
     /// Runs until the first `reads` reads of the batch retired (or one failed).
     fn until(&mut self, commands: &[Command], issue_at: &mut usize, marker: usize, reads: usize) {
+        // The title polls a batch's status while waiting. A poll can
+        // arrive during I/O, so resample at every harvest. Never follow a
+        // status outside its owned command vector.
+        let trace = if crate::dstorage::piece_store::direct::installed() {
+            commands[marker..].iter().find_map(|cmd| match *cmd {
+                // SAFETY: the owning batch holds the status through retirement.
+                Command::Status { status, index: 0 } => Some(unsafe { &(*status).trace }),
+                _ => None,
+            })
+        } else { None };
         loop {
+            self.urgent = trace.is_some_and(super::trace::Trace::waiting);
             self.pump(commands, issue_at, marker);
             self.advance();
             if self.retired >= reads || self.failure.is_some() {

@@ -1,9 +1,11 @@
+// VINT, 2026-12-30. Direct uses the original request on the CPU decode pool.
 //! Seam `content/stored-reencoded-reads`, play side: the archive zlib pieces
 //! bound for CPU memory are served from the `pieces` store the conversion
 //! ([`super::convert`]) filled before play, so no zlib inflate runs for
 //! them. VINT, 2026-12-30. Selective mode can instead keep a verified
 //! CPU-source marker under the same exact key. Only these entries admit
-//! source zlib reads into RAM. GPU tokens still require GDeflate.
+//! source zlib reads into RAM in Selective. Direct uses the validated archive
+//! catalog instead. No GPU token is used as a pointer by either route.
 //!
 //! - **Decision**: the CPU read sites that walk an RPF9 range table: the streamer's page-list read
 //!   ([`crate::dstorage::title::hooks::read_cpu_pages`]) and the compressed-range fiDevice read
@@ -318,6 +320,7 @@ pub(in crate::dstorage) enum Served {
 /// the conversion's stamp must name this image and these archives, whose
 /// acceleration-structure records are read here.
 pub fn install(cache_root: &std::path::Path, stamp: &str) -> Result<(), Refusal> {
+    if super::direct::installed() { return Err(INSTALLED_TWICE); }
     if !super::convert::stamp_matches(cache_root, stamp) {
         return Err(INCOMPLETE);
     }
@@ -350,7 +353,10 @@ pub(in crate::dstorage) fn serve(read: Read, file: *const File) -> Result<Served
         producer => serve_cpu(read, file, producer).map(|(read, file)| Served::Read(read, file)),
     };
     served.inspect_err(|&refusal| {
-        if let Some(pieces) = PIECES.get() {
+        if super::direct::installed() {
+            // SAFETY: the checked file is alive until the enqueue returns.
+            super::direct::report_failure(unsafe { &*file }.identity(), read.offset, refusal);
+        } else if let Some(pieces) = PIECES.get() {
             // SAFETY: as above.
             forget_unfit(&pieces.store, unsafe { &*file }.identity(), &read, refusal);
         }
@@ -380,9 +386,18 @@ pub(super) fn forget_unfit(store: &AssetStore, archive: u64, read: &Read, refusa
 /// The store's read for a zlib piece of `producer` (a fiDevice buffer, a slab
 /// block or a chunk in RAM), or the title's own where the store keeps none.
 fn serve_cpu(read: Read, file: *const File, producer: Producer) -> Result<(Read, *const File), Refusal> {
-    let pieces = PIECES.get().ok_or(NOT_INSTALLED)?;
     // SAFETY: our file object (checked by the caller).
     let archive = unsafe { &*file }.identity();
+    if super::direct::installed() {
+        // Decode only on the title's existing asynchronous queue. Its
+        // inflate_exact checks the precise destination size before retirement.
+        if read.codec != Codec::Zlib || read.destination_size == 0 { return Err(ENTRY_SHAPE); }
+        super::direct::piece(archive, read.offset, read.source_size)?;
+        count!(SOURCE_HITS);
+        count!(SOURCE_BYTES, read.destination_size);
+        return Ok((read, file));
+    }
+    let pieces = PIECES.get().ok_or(NOT_INSTALLED)?;
     let stored = match cpu_read(&pieces.store, pieces.compact, archive, producer, read) {
         // A prebuilt acceleration structure into the caller's buffer.
         Err(refusal) if refusal == PIECE_MISSING && producer == Producer::Device && crate::packed_bvh::holds(archive, read.offset) => None,

@@ -89,10 +89,22 @@ fn launch_overrides_preserve_legacy_defaults_and_round_trip() {
 
 #[test]
 fn selective_archive_conversion_is_explicit_and_persistent() {
-    assert!(!file::parse("").unwrap().compact_cache);
-    let selected = file::parse("compact_cache = on\n").unwrap();
-    assert!(selected.compact_cache);
-    assert!(file::parse(&file::render(&selected)).unwrap().compact_cache);
+    use crate::model::StorageMode::{Direct, Full, Selective};
+    assert_eq!(file::parse("").unwrap().storage_mode, Full);
+    assert_eq!(file::parse("compact_cache = on").unwrap().storage_mode, Selective);
+    assert_eq!(file::parse("compact_cache = off").unwrap().storage_mode, Full);
+    for mode in [Direct, Selective, Full] {
+        let key = format!("storage_mode = {}", mode.key());
+        for text in [key.clone(), format!("compact_cache = off\n{key}"), format!("{key}\ncompact_cache = on")] {
+            let settings = file::parse(&text).unwrap();
+            assert_eq!(settings.storage_mode, mode);
+            let saved = file::render(&settings);
+            assert!(!saved.contains("compact_cache"));
+            assert_eq!(file::parse(&saved).unwrap().storage_mode, mode);
+        }
+    }
+    assert!(file::parse("storage_mode = auto").is_err());
+    assert!(file::parse("storage_mode = direct\nstorage_mode = full").is_err());
     assert!(file::parse("compact_cache = unknown\n").is_err());
 }
 

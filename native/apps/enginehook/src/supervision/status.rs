@@ -7,6 +7,7 @@ use enginehook_adapter::dstorage::piece_store::{convert, pieces};
 use enginehook_adapter::dstorage::texture_store::{stamp, stored};
 use enginehook_d3d12::pipeline::{Inspection, Unprepared};
 use enginehook_host::layout;
+use enginehook_settings::model::StorageMode;
 
 use super::{Event, Inputs, play, precompile};
 
@@ -81,8 +82,8 @@ pub(super) fn inspect(inputs: &Inputs) -> Result<Status> {
     let inspection = enginehook_adapter::device::inspect_preparation(
         &cache, &precompile::stamp(&title.sources, &title.image_hash), precompile::left_out(&settings.effects),
     ).map_err(|e| anyhow!("{e}"))?;
-    let stores = Stores::inspect(&cache, folder, &title.image_hash, settings.compact_cache)?;
-    Ok(Status::of(stores.pieces, stores.textures, inspection, stores.archive_bytes, stores.texture_bytes, settings.compact_cache))
+    let stores = Stores::inspect(&cache, folder, &title.image_hash, settings.storage_mode)?;
+    Ok(Status::of(stores.pieces, stores.textures, inspection, stores.archive_bytes, stores.texture_bytes, settings.storage_mode == StorageMode::Selective))
 }
 
 // Shared by status and the pipeline-only worker. Recheck under the worker's
@@ -95,7 +96,19 @@ pub(crate) struct Stores {
 }
 
 impl Stores {
-    pub(crate) fn inspect(cache: &Path, folder: &Path, image_hash: &str, selective: bool) -> Result<Self> {
+    pub(crate) fn inspect(cache: &Path, folder: &Path, image_hash: &str, mode: StorageMode) -> Result<Self> {
+        if mode == StorageMode::Direct {
+            use enginehook_adapter::dstorage::piece_store::direct;
+            let catalog = direct::current_stamp(folder, image_hash).map_err(|why| anyhow!("{}", why.name()))?;
+            let textures = enginehook_cache::current_dir(cache, stamp::STORE_KIND, &stored::identity()).map_err(|why| anyhow!("{}", why.name()))?;
+            return Ok(Self {
+                pieces: direct::finished(cache, &catalog),
+                textures: textures.is_some() && stamp::finished(cache, &stamp::current_stamp(folder, image_hash)),
+                archive_bytes: payload(Some(&cache.join("direct"))),
+                texture_bytes: payload(textures.as_deref()),
+            });
+        }
+        let selective = mode == StorageMode::Selective;
         let piece_stamp = convert::current_stamp_for(folder, image_hash, selective).map_err(|why| anyhow!("{}", why.name()))?;
         let texture_stamp = stamp::current_stamp(folder, image_hash);
         let current = |kind, identity| enginehook_cache::current_dir(cache, kind, &identity).map_err(|why| anyhow!("{}", why.name()));

@@ -132,8 +132,9 @@ fn run(exe: &Path, limit: Option<usize>, dry_run: bool, fresh_driver_cache: bool
     let cache = cfg.cache_subdir(enginehook_host::layout::CONVERTED)?;
     let title_dir = exe.parent().context("prewarm: the title's folder")?;
     if pipelines_only {
-        let selective = enginehook_settings::hub::settings().compact_cache;
-        crate::supervision::status::Stores::inspect(&cache, title_dir, &title.image_hash, selective)?.require_converted()?;
+        // VINT, 2026-12-30. Validate the chosen source before a pipeline-only run.
+        let mode = enginehook_settings::hub::settings().storage_mode;
+        crate::supervision::status::Stores::inspect(&cache, title_dir, &title.image_hash, mode)?.require_converted()?;
     }
     if dry_run {
         dry_run_textures(pool, &cache, &title.image_hash, title_dir)?;

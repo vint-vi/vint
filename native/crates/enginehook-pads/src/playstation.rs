@@ -7,6 +7,8 @@ use crate::{
 pub(crate) mod battery;
 #[cfg(any(windows, test))]
 pub(crate) mod out;
+#[cfg(windows)]
+mod stream;
 #[cfg(any(windows, test))]
 mod trigger;
 pub mod touch;
@@ -219,7 +221,21 @@ mod host {
         PADS.lock().unwrap_or_else(crate::kept)
     }
 
-    static TWINS: Mutex<Vec<(Vec<u16>, [u8; 6])>> = Mutex::new(Vec::new());
+    struct Twin {
+        path: Vec<u16>,
+        mac: [u8; 6],
+        bluetooth: bool,
+    }
+
+    static TWINS: Mutex<Vec<Twin>> = Mutex::new(Vec::new());
+
+    // Windows can add the same pad's USB endpoint while its Bluetooth
+    // reader stays active. A different controller's USB stream must never
+    // suppress this controller's ordinary grip requests.
+    fn wired_twin(mac: Option<[u8; 6]>) -> bool {
+        crate::haptics::usb_active() && TWINS.lock().unwrap_or_else(crate::kept)
+            .iter().any(|twin| !twin.bluetooth && Some(twin.mac) == mac)
+    }
 
     #[cfg(test)]
     pub(crate) fn pads() -> Vec<(u64, PadState)> {
@@ -330,7 +346,7 @@ mod host {
             .flatten()
     }
 
-    fn write(handle: HANDLE, event: HANDLE, report: &[u8]) -> bool {
+    fn write(handle: HANDLE, event: HANDLE, report: &[u8], timeout: u32) -> bool {
         let mut overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
         overlapped.hEvent = event;
         let mut put = 0;
@@ -346,8 +362,8 @@ mod host {
         if started == 0 && unsafe { GetLastError() } != ERROR_IO_PENDING {
             return false;
         }
-        if unsafe { GetOverlappedResultEx(handle, &overlapped, &mut put, WRITE_MS, 0) } != 0 {
-            return true;
+        if unsafe { GetOverlappedResultEx(handle, &overlapped, &mut put, timeout, 0) } != 0 {
+            return put as usize == report.len();
         }
         unsafe {
             CancelIoEx(handle, &overlapped);
@@ -364,8 +380,8 @@ mod host {
             TWINS
                 .lock()
                 .unwrap_or_else(crate::kept)
-                .retain(|(path, mac)| {
-                    paths.contains(path) && pads.iter().any(|pad| pad.mac == Some(*mac))
+                .retain(|twin| {
+                    paths.contains(&twin.path) && pads.iter().any(|pad| pad.mac == Some(twin.mac))
                 });
         }
         for path in paths {
@@ -378,7 +394,7 @@ mod host {
                     .lock()
                     .unwrap_or_else(crate::kept)
                     .iter()
-                    .any(|(twin, _)| *twin == path)
+                    .any(|twin| twin.path == path)
             {
                 continue;
             }
@@ -424,7 +440,7 @@ mod host {
                     TWINS
                         .lock()
                         .unwrap_or_else(crate::kept)
-                        .push((path, mac));
+                        .push(Twin { path, mac, bluetooth });
                 }
                 unsafe { CloseHandle(handle) };
                 continue;
@@ -477,6 +493,27 @@ mod host {
         let mut battery = None;
         let (touchpad, mut trail) = (crate::settings::touchpad(), super::touch::Trail::default());
         let mut write_failed = false;
+        // A single output worker owns *all* writes on an opted-in Bluetooth
+        // DualSense. It shares the overlapped file but never the read event.
+        // The reader joins it before closing either handle. A slow Bluetooth
+        // write cannot hold the input loop or the mixer.
+        let writer = if kind == Sony::DualSense && bluetooth && reports.output >= 142
+            && !wrote.is_null() && !event.is_null() && crate::haptics::enabled()
+        {
+            let (file, event, length) = (handle as usize, wrote as usize, reports.output);
+            std::thread::Builder::new().name("vint-pad-output".into()).spawn(move || {
+                super::stream::run(
+                    id,
+                    length,
+                    || lock().iter().find(|pad| pad.id == id).map(|pad| {
+                        (Out { audio: wired_twin(pad.mac), ..pad.out }, pad.state.is_some())
+                    }),
+                    |bytes| write(file as HANDLE, event as HANDLE, bytes, 21),
+                );
+            }).map_err(|error| tracing::warn!(%error, "Bluetooth haptics: using ordinary rumble")).ok()
+        } else {
+            None
+        };
         let why = 'pad: loop {
             if event.is_null() {
                 break 'pad "no event";
@@ -489,7 +526,7 @@ mod host {
                 wanted.motors.low = 0;
                 wanted.motors.high = 0;
             }
-            if wanted != sent
+            if writer.is_none() && wanted != sent
                 && reports.output > 0
                 && !wrote.is_null()
                 && super::out::due(&sent, &wanted, lit.map(|lit| lit.elapsed()))
@@ -502,7 +539,7 @@ mod host {
                     kind, bluetooth, reports.output, &wanted, first, crate::settings::Strength::configured(),
                 );
                 first = false;
-                if !write(handle, wrote, &report) && !write_failed {
+                if !write(handle, wrote, &report, WRITE_MS) && !write_failed {
                     write_failed = true;
                     tracing::info!(
                         pad = kind.name(),
@@ -571,6 +608,9 @@ mod host {
             if let Some(state) = state
                 && let Some(asked) = set(state)
             {
+                if asked != wanted && let Some(worker) = &writer {
+                    worker.thread().unpark();
+                }
                 wanted = asked;
             }
         };
@@ -581,6 +621,10 @@ mod host {
             "PlayStation pad disconnected"
         );
         lock().retain(|pad| pad.id != id);
+        if let Some(worker) = writer {
+            worker.thread().unpark();
+            let _ = worker.join();
+        }
         unsafe {
             for event in [event, wrote] {
                 if !event.is_null() {

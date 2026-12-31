@@ -5,7 +5,7 @@
 mod player;
 mod ring;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::thread::JoinHandle;
 
@@ -17,6 +17,9 @@ const VINT_HAPTICS_GAIN_DB: &str = "VINT_HAPTICS_GAIN_DB";
 
 static AUDIO: ring::Ring<4096> = ring::Ring::new();
 static CAPTURING: AtomicBool = AtomicBool::new(false);
+static ARMED: AtomicBool = AtomicBool::new(false);
+static WIRELESS: AtomicBool = AtomicBool::new(false);
+static SELECTED: AtomicU64 = AtomicU64::new(u64::MAX);
 static STOPPING: AtomicBool = AtomicBool::new(false);
 static PLAYER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 static SETTING: LazyLock<HapticsSetting> =
@@ -53,31 +56,28 @@ fn parse_haptics_setting(raw: Option<&str>) -> HapticsSetting {
     HapticsSetting::Auto
 }
 
-/// Only an enabled, verified site may arm the player.
-pub fn enabled() -> bool {
-    match *SETTING {
-        HapticsSetting::Off => false,
-        HapticsSetting::Auto => crate::settings::sony() != crate::settings::Mode::Off,
-        HapticsSetting::ForceOn => true,
-    }
+// Keep Auto on ordinary rumble until real-pad checks have ruled out
+// missing effects. Never arm on an unrecognised value.
+fn requested(setting: HapticsSetting) -> bool {
+    setting == HapticsSetting::ForceOn
 }
 
-/// Register with the existing HID change watcher, including pads attached
-/// after startup. In Auto no WASAPI thread is needed until a pad is present.
+pub fn enabled() -> bool {
+    requested(*SETTING)
+}
+
+/// Called only after the mixer site was successfully verified and installed.
 pub fn start() {
-    if !enabled() {
+    if !enabled() || STOPPING.load(Ordering::Acquire) {
         return;
     }
-    if *SETTING == HapticsSetting::ForceOn {
-        start_or_wake();
-    }
+    ARMED.store(true, Ordering::Release);
+    start_or_wake();
     crate::scan::want(scan);
 }
 
 fn scan() -> bool {
-    if !STOPPING.load(Ordering::Acquire)
-        && (*SETTING == HapticsSetting::ForceOn || crate::playstation_present())
-    {
+    if ARMED.load(Ordering::Acquire) {
         start_or_wake();
     }
     false
@@ -104,17 +104,68 @@ fn start_or_wake() {
 /// Join before the host tears down game audio. The tap never owns an endpoint
 /// or a pointer into the player, so an in-flight mixer copy may finish safely.
 pub fn stop() {
+    ARMED.store(false, Ordering::Release);
     STOPPING.store(true, Ordering::Release);
     CAPTURING.store(false, Ordering::Release);
     if let Some(player) = PLAYER.lock().unwrap_or_else(crate::kept).take() {
         player.thread().unpark();
         let _ = player.join();
     }
+    // The HID writer owns the final hand-back report. Allow a packet
+    // period plus its bounded writes before the title process exits.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(100);
+    while WIRELESS.load(Ordering::Acquire) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
 }
 
-/// A single atomic read for each mixer group while no output is available.
-pub fn usb_active() -> bool {
+pub(crate) fn usb_active() -> bool {
     CAPTURING.load(Ordering::Acquire)
+}
+
+/// The producer never calls the HID driver or wakes a worker.
+pub fn capturing() -> bool {
+    ARMED.load(Ordering::Acquire) && (usb_active() || WIRELESS.load(Ordering::Acquire))
+}
+
+/// The title has one stereo mix. Give USB priority, then a single wireless
+/// writer. Each new owner begins at the current tail to avoid stale effects.
+pub(crate) struct Wireless {
+    cursor: usize,
+}
+
+fn first_sony(slots: &[Option<u64>]) -> Option<u64> {
+    slots.iter().flatten().copied().find(|id| id & crate::generic::ID == 0)
+}
+
+pub(crate) fn select(slots: &[Option<u64>]) {
+    if ARMED.load(Ordering::Relaxed) {
+        SELECTED.store(first_sony(slots).unwrap_or(u64::MAX), Ordering::Release);
+    }
+}
+
+impl Wireless {
+    pub(crate) fn available(id: u64) -> bool {
+        ARMED.load(Ordering::Acquire) && !usb_active() && SELECTED.load(Ordering::Acquire) == id
+    }
+
+    pub(crate) fn claim(id: u64) -> Option<Self> {
+        if !Self::available(id) {
+            return None;
+        }
+        WIRELESS.compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed).ok()?;
+        Some(Self { cursor: AUDIO.tail() })
+    }
+
+    pub(crate) fn read(&mut self, out: &mut [[f32; 2]; 1024]) -> usize {
+        AUDIO.pop(&mut self.cursor, BACKLOG, out)
+    }
+}
+
+impl Drop for Wireless {
+    fn drop(&mut self) {
+        WIRELESS.store(false, Ordering::Release);
+    }
 }
 
 /// Called by the mixer only, once for the live PadHaptics group.
@@ -160,7 +211,7 @@ fn gain_from_text(text: Option<&str>) -> f32 {
         .unwrap_or_else(|| 10f32.powf(DEFAULT_GAIN_DB / 20.0))
 }
 
-fn gain_from_env() -> f32 {
+pub(crate) fn gain_from_env() -> f32 {
     gain_from_text(std::env::var(VINT_HAPTICS_GAIN_DB).ok().as_deref())
 }
 
@@ -216,6 +267,23 @@ mod tests {
             |&id, _| if id == 10 { Err("unavailable") } else { Ok(2) },
         );
         assert_eq!(none, None);
+    }
+
+    #[test]
+    fn wireless_follows_sony_slot_order_instead_of_the_first_thread_to_wake() {
+        assert_eq!(first_sony(&[None, Some(crate::generic::ID | 1), None]), None);
+        assert_eq!(first_sony(&[Some(crate::generic::ID), Some(2), Some(0)]), Some(2));
+        assert_eq!(first_sony(&[None, None, Some(0)]), Some(0));
+    }
+
+    #[test]
+    fn only_explicit_on_enables_either_audio_transport() {
+        for value in [None, Some("Auto"), Some("0"), Some("off"), Some("invalid")] {
+            assert!(!requested(parse_haptics_setting(value)));
+        }
+        for value in ["1", "on", "true", "yes"] {
+            assert!(requested(parse_haptics_setting(Some(value))));
+        }
     }
 
     #[test]

@@ -71,7 +71,7 @@ pub(super) fn run() {
                 }
             }
             Ok(None) if !announced => {
-                tracing::info!("USB haptics waiting for a four-channel DualSense audio endpoint");
+                tracing::info!("USB haptics waiting for a four-channel 48 kHz DualSense audio endpoint");
                 announced = true;
             }
             Ok(None) => {}
@@ -121,7 +121,26 @@ where
     None
 }
 
-/// The controller's endpoint: a render endpoint by its name, with 4 channels.
+/// The mixer and shared-mode endpoint must have the same clock. Report no
+/// usable channels at other rates so a later eligible endpoint can still win.
+fn mixer_channels(channels: u16, rate: u32) -> u16 {
+    if rate == RATE { channels } else { 0 }
+}
+
+#[test]
+fn only_four_channel_endpoints_at_the_mixer_rate_can_start() {
+    let candidate = |rate| (rate, "Speakers (DualSense Wireless Controller)".to_owned());
+    let probe = |&rate: &u32, _: &str| Ok::<_, &'static str>(mixer_channels(4, rate));
+    let rejected = [candidate(44_100), candidate(96_000)];
+    assert!(select_endpoint(rejected, probe).is_none());
+    assert_eq!(
+        select_endpoint([candidate(44_100), candidate(48_000)], probe),
+        Some(candidate(48_000))
+    );
+    assert_ne!(mixer_channels(2, RATE), 4);
+}
+
+/// The controller's endpoint: a render endpoint by its name, with 4 channels at 48 kHz.
 unsafe fn find() -> windows::core::Result<Option<(IMMDevice, String)>> {
     // SAFETY: COM calls with parameters built here; the property and the
     // mix format are read, then freed.
@@ -155,7 +174,7 @@ unsafe fn find() -> windows::core::Result<Option<(IMMDevice, String)>> {
             if format.is_null() {
                 return Ok(0);
             }
-            let channels = (*format).nChannels;
+            let channels = mixer_channels((*format).nChannels, (*format).nSamplesPerSec);
             CoTaskMemFree(Some(format as *const _));
             Ok::<u16, windows::core::Error>(channels)
         }))
@@ -197,23 +216,20 @@ unsafe fn play(device: &IMMDevice, name: &str, gain: f32) -> windows::core::Resu
         let bits = f.wBitsPerSample;
         let rate = f.nSamplesPerSec;
         let channels = usize::from(f.nChannels);
-        if channels != 4
+        // Check the newly activated client's format again. Windows can
+        // change it between discovery and playback. Leave grip rumble on
+        // unless the output can consume the mix without resampling.
+        if mixer_channels(f.nChannels, rate) != 4
             || !(float && bits == 32 || pcm && bits == 16)
             || f.nBlockAlign != bits / 8 * 4
         {
             CoTaskMemFree(Some(format as *const _));
-            tracing::warn!(channels, bits, "USB haptics: unsupported mix format");
+            tracing::warn!(channels, bits, rate, "USB haptics: unsupported mix format");
             return Ok(());
         }
         let result = client.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, BUFFER_HNS, 0, format, None);
         CoTaskMemFree(Some(format as *const _));
         result?;
-        if rate != RATE {
-            tracing::warn!(
-                rate,
-                "USB haptics: endpoint rate differs from the 48 kHz mixer"
-            );
-        }
         let target = TARGET_FRAMES.min(client.GetBufferSize()?);
         let render: IAudioRenderClient = client.GetService()?;
         let mut frames = vec![[0.0; 2]; target as usize];

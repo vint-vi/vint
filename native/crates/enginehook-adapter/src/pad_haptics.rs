@@ -81,7 +81,7 @@ pub(super) fn install(base: usize, observed: &ImageIdentity) {
         Ok(()) => haptics::start(),
         Err(reason) => tracing::warn!(
             reason = reason.name(),
-            "USB haptics unavailable for this session"
+            "DualSense audio haptics unavailable for this session"
         ),
     }
 }
@@ -111,7 +111,7 @@ fn install_checked(base: usize, observed: &ImageIdentity) -> Result<(), Refusal>
 }
 
 unsafe extern "system" fn output(group: usize) -> usize {
-    if haptics::usb_active() {
+    if haptics::capturing() {
         // SAFETY: the mixer owns this live group and its frame throughout the call.
         unsafe { capture(IMAGE.load(Ordering::Acquire), group) };
     }

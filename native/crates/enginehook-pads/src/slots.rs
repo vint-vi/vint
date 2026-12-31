@@ -67,6 +67,7 @@ impl Pads {
             }
             hid
         });
+        crate::haptics::select(&self.hid_slots);
         if let Some(stadia) = stadia::latest()
             && let Some(free) = self.pads.iter_mut().find(|p| p.is_none())
         {

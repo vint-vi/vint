@@ -14,7 +14,7 @@ use super::trigger::{encode, motor};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Out {
     pub motors: Motors,
-    /// The DualSense grip actuators are receiving USB audio. Selecting
+    /// The DualSense grip actuators are receiving audio. Selecting
     /// ordinary rumble in any HID report switches them away from that stream.
     pub audio: bool,
     /// The light bar's red, green and blue; `None`: the pad's own light stays.
@@ -48,7 +48,7 @@ pub(super) fn due(sent: &Out, wanted: &Out, since_light: Option<std::time::Durat
         || since_light.is_none_or(|since| since >= LIGHT_EVERY)
 }
 
-pub(super) fn crc32(parts: &[&[u8]]) -> u32 {
+pub(crate) fn crc32(parts: &[&[u8]]) -> u32 {
     let mut crc = !0u32;
     for byte in parts.iter().flat_map(|p| p.iter()) {
         crc ^= u32::from(*byte);
@@ -99,6 +99,11 @@ mod dualshock4 {
 /// The DualShock 4 has no trigger motors: its grip motors do what they did,
 /// and the trigger levels and effects go nowhere.
 pub(super) fn report(pad: Sony, bluetooth: bool, length: usize, out: &Out, first: bool, strength: Strength) -> Vec<u8> {
+    numbered(pad, bluetooth, length, out, first, strength, 0)
+}
+
+/// The wireless audio writer shares one 4-bit sequence across 0x31 and 0x32.
+pub(super) fn numbered(pad: Sony, bluetooth: bool, length: usize, out: &Out, first: bool, strength: Strength, sequence: u8) -> Vec<u8> {
     let Motors { low, high, left, right } = out.motors;
     let (low, high) = ((low >> 8) as u8, (high >> 8) as u8);
     let least = match pad {
@@ -113,7 +118,7 @@ pub(super) fn report(pad: Sony, bluetooth: bool, length: usize, out: &Out, first
         }
         (Sony::DualSense, true) => {
             r[0] = 0x31;
-            r[1] = 0x00;
+            r[1] = (sequence & 15) << 4;
             r[2] = 0x10;
             3
         }
@@ -135,6 +140,11 @@ pub(super) fn report(pad: Sony, bluetooth: bool, length: usize, out: &Out, first
                 b[0] |= dualsense::RUMBLE;
                 b[dualsense::MOTORS] = high;
                 b[dualsense::MOTORS + 1] = low;
+            } else if bluetooth {
+                // Restore normal motor power and the haptics low-pass filter.
+                // Leave speaker volume, mic, mute and routing alone.
+                b[dualsense::FLAGS_1] |= 0x40 | 0x20;
+                b[39] = 1;
             }
             // Apply strength once, after resolving the fallback. Off must
             // release the triggers even with a nonzero trigger motor request.
@@ -148,7 +158,7 @@ pub(super) fn report(pad: Sony, bluetooth: bool, length: usize, out: &Out, first
             b[dualsense::RIGHT_EFFECT..][..11].copy_from_slice(&effect(Side::Right, right));
             b[dualsense::LEFT_EFFECT..][..11].copy_from_slice(&effect(Side::Left, left));
             if let Some(colour) = out.light {
-                b[dualsense::FLAGS_1] = dualsense::LIGHT_BAR;
+                b[dualsense::FLAGS_1] |= dualsense::LIGHT_BAR;
                 b[dualsense::COLOUR..][..3].copy_from_slice(&colour);
                 if first {
                     b[dualsense::FLAGS_2] = dualsense::LIGHT_START;

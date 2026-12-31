@@ -15,6 +15,8 @@ mod desk;
 mod generic;
 #[cfg(windows)]
 pub mod haptics;
+#[cfg(windows)]
+mod wireless;
 pub mod motors;
 pub mod orders;
 #[cfg(any(windows, test))]

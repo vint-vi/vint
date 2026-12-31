@@ -1,4 +1,4 @@
-//! One mixer writes complete batches. Only the WASAPI reader owns a cursor.
+//! One mixer writes complete batches. Each output owns a separate cursor.
 //! Each stereo pair fits in one atomic word on our x64 target. A stalled
 //! reader can lose old frames but the writer never has to wait for space.
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};

@@ -1,73 +1,53 @@
-"""Offline feasibility checks only. No HID, audio endpoint or game access.
+"""Independent Windows Bluetooth wire vectors. No hardware or driver access.
 
-Packet observations: https://github.com/boykopovar/AnyPS5/issues/2056
-Windows reference: https://github.com/yyusvf/ds5-bt-haptics
+Check the Rust encoder against zlib and the ds5-bt-haptics Windows bridge
+(DS5BtHaptics/Protocol.cs and SelfTest.cs, upstream commit 3b07d4e).
 """
-import math
 import struct
 import unittest
 import zlib
 
 
-def payload(first, second):
-    """Two 256-frame stereo mixer calls. Box averaging is a test signal
-    reducer, not a proposed production anti-alias filter."""
-    if len(first) != 256 or len(second) != 256:
-        raise ValueError("expected two complete mixer blocks")
-    out = bytearray()
-    for block in (first, second):
-        for i in range(0, 256, 16):
-            for channel in zip(*block[i:i + 16], strict=True):
-                average = sum(x if math.isfinite(x) else 0 for x in channel) / 16
-                out.append(max(-128, min(127, round(128 * average))) & 255)
-    if len(out) != 64:
-        raise ValueError("expected stereo")
-    return out
-
-
-def report(stereo, sequence, counter):
-    if len(stereo) != 64:
-        raise ValueError("expected 32 stereo samples")
+def packet(sequence, counter=0, data=b""):
     body = bytearray(138)
-    body[:13] = bytes([0x32, (sequence & 15) << 4, 0x91, 7, 0xFE,
-                       16, 16, 16, 16, 16, counter & 255, 0x92, 0x40])
-    body[13:77] = stereo
+    body[:5] = bytes([0x32, (sequence & 15) << 4, 0x91, 1, 2])
+    if data:
+        if len(data) not in (64, 128):
+            raise ValueError("expected one or two stereo frames")
+        tag = 0x92 if len(data) == 64 else 0xD2
+        body[3:10] = bytes([4, 0x66, 48, 48, counter & 255, tag, 64])
+        body[10:10 + len(data)] = data
     return body + struct.pack("<I", zlib.crc32(bytes([0xA2]) + body))
 
 
 class WirelessHaptics(unittest.TestCase):
-    def test_channel_order_clipping_and_nonfinite_input(self):
-        out = payload([(2, -2)] * 256, [(math.nan, math.inf)] * 256)
-        self.assertEqual(out, bytes([127, 128]) * 16 + bytes(32))
-        self.assertEqual(payload([(1, -1), (-1, 1)] * 128, [(0, 0)] * 256), bytes(64))
+    def test_start_and_single_frame(self):
+        self.assertEqual(packet(0)[138:], bytes.fromhex("de 07 a7 49"))
+        block = packet(15, 255, bytes([64, 192]) * 32)
+        self.assertEqual(block[138:], bytes.fromhex("83 50 b0 73"))
         with self.assertRaises(ValueError):
-            payload([], [(1, -1)] * 256)
+            packet(0, 0, bytes(127))
 
-    def test_wire_layout_and_crc_before_descriptor_padding(self):
-        block = [(0.5, -0.5)] * 256
-        packet = report(payload(block, block), 15, 255)
-        self.assertEqual(len(packet), 142)
-        self.assertEqual(packet[13:77], bytes([64, 192]) * 32)
-        self.assertEqual(packet[77:138], bytes(61))
-        self.assertEqual(packet[138:], bytes.fromhex("b0 b9 a0 fd"))
+    def test_bridge_double_frame_self_test(self):
+        data = struct.pack("128b", *range(-64, 64))
+        report = packet(0, 0, data)
+        self.assertEqual(len(report), 142)
+        self.assertEqual(report[138:], bytes.fromhex("fe dc 34 07"))
+        self.assertEqual(packet(31, 254, bytes(range(128)))[138:], bytes.fromhex("3a 37 fe cc"))
 
-    def test_sample_clock_and_shared_sequence(self):
-        # Interleave a light/trigger write every 7 packets, wrapping both
-        # counters. Count source frames rather than rounding 10.667 ms to 11.
-        block = [(0.5, -0.5)] * 256
-        data = payload(block, block)
+    def test_audio_clock_and_shared_sequence(self):
         sequence = sent = 0
-        for i in range(3000):
+        for i in range(1500):
             if i % 7 == 0:
-                sequence += 1
-            packet = report(data, sequence, i)
-            self.assertEqual(packet[1], ((i + 1 + i // 7) % 16) * 16)
-            self.assertEqual(packet[10], i % 256)
+                sequence += 1  # interleaved light or trigger report
+            report = packet(sequence, i * 2, bytes(128))
+            self.assertEqual(report[1], ((i + 1 + i // 7) % 16) * 16)
+            self.assertEqual(report[7], i * 2 % 256)
             sequence += 1
-            sent += len(packet)
-        self.assertEqual(sent, 426000)
-        self.assertEqual(3000 * 512 / 48000, 3000 * 32 / 3000)
-        self.assertEqual(3000 * 512 / 48000, 32)
+            sent += len(report)
+        self.assertEqual(sent, 213000)
+        self.assertEqual(1500 * 1024 / 48000, 1500 * 64 / 3000)
+        self.assertEqual(1500 * 1024 / 48000, 32)
 
 
 if __name__ == "__main__":

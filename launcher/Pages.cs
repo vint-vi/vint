@@ -448,6 +448,7 @@ namespace Vint.Launcher
                     "D_grass_lod" => "The game ignores grass distance in Direct.",
                     "D_volumetrics_quality" => "Set both fog lighting and raymarch quality. Reset graphics settings in the game to apply. F10 can adjust them separately.",
                     "D_exposure" => "Adjust scene exposure in stops. Menus and HUD keep their original brightness.",
+                    "DsHaptics" => "Auto and Off keep ordinary rumble. On enables experimental audio haptics over USB or Bluetooth. USB needs a four-channel 48 kHz endpoint and takes priority.",
                     "Theme" => "Choose the background and accent colours for F9 and F10. Warning colours stay the same.",
                     _ => help
                 };

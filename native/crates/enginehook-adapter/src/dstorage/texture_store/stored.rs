@@ -106,10 +106,16 @@ static STORED: OnceLock<Stored> = OnceLock::new();
 pub fn install(owner: &DeviceOwner) -> Result<(), Refusal> {
     let root = crate::boot::cache_root().ok_or(NO_CACHE_ROOT)?;
     let dir: PathBuf = std::env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from)).ok_or(NO_DLL_DIR)?;
-    super::stamp::check_installed(root)?;
+    // VINT, 2026-12-31. The Direct catalog owns validation and file lifetime.
+    // Only the device queues are common to both paths.
+    let direct = crate::dstorage::piece_store::direct::installed();
+    if !direct {
+        super::stamp::check_installed(root)?;
+    }
     let backend = owner.book().backend();
     let storage = GpuStorage::open(&dir, backend.device(), STAGING, CAPACITY)?;
     backend.install_storage(storage)?;
+    if direct { return Ok(()); }
     let image_hash = crate::boot::image_blake3().unwrap_or_default();
     adopt_earlier(root)?;
     let store = super::stamp::open_store(root)?;

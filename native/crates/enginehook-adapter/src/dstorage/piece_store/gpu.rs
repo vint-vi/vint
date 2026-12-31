@@ -73,10 +73,14 @@ pub(super) fn direct_load(read: &Read, file: u32, offset: u64) -> Result<Load, R
 
 /// The reload trace's record of one read issued into `into`.
 pub(in crate::dstorage) fn trace_load(into: u64, load: &Load, proof: &enginehook_contract::proof::Proof) {
+    let disk = load.stored_len;
+    // VINT, 2026-12-31. A memory recipe is a token, not a disk read.
+    #[cfg(feature = "telemetry")]
+    let disk = if matches!(load.codec, StoredCodec::Texture | StoredCodec::TextureBc) { 0 } else { disk };
     reload::record(Event {
         who: into,
         what: reload::content(u64::from(load.file), load.offset),
-        a: u64::from(load.stored_len),
+        a: u64::from(disk),
         b: u64::from(load.raw_len),
         // The value of the DirectStorage queue the read went to.
         d: proof.loads.iter().copied().max().unwrap_or(0),

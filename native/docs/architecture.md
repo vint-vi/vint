@@ -185,6 +185,15 @@ its staging buffer. The existing completion fence and batch status still own
 readiness. A bad size or stream fails by name. No converted geometry is opened
 on this path. A pending poll affects decode priority only.
 
+For Direct textures, the title's staging addresses are offsets only. A held
+level returns its current proof without a read. Otherwise a request ID refers
+to a validated recipe retained through copy completion or retry. Independent
+DirectStorage memory queues carry the zlib and BCPack results. Below-normal
+workers read into bounded scratch and detile into the requested D3D12 layout.
+A texture can depend on both queues. The book checks both clocks and the
+geometry clock independently. All levels named by the view must be ready.
+Direct never opens the converted texture payload.
+
 Content the engine drops stays in video memory for its next ask, up to 1 GiB, and the
 oldest goes first. The engine's own memory check does not count it as used.
 
@@ -226,7 +235,7 @@ its own folder:
 | `p2` | translated shaders (DXIL), the pipelines that the game asked for and those it drew with |
 | `pipelines` | what says that the pipelines are prepared, per card, driver and build. The compiled code itself is in the graphics driver's own cache |
 
-`assets` and `pieces` are filled before play, by the first start or by
+In Full and Selective, `assets` and `pieces` are filled before play, by the first start or by
 `enginehook prewarm`. Each has one data file and one sorted manifest, which is
 loaded at start and searched in memory. An interrupted conversion continues from
 its last checkpoint. The shaders in `p2` are in numbered pack files with an index and a

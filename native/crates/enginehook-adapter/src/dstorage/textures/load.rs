@@ -1,8 +1,7 @@
-//! The loads of an upgrade: its units looked up in the converted store, one
-//! DirectStorage load for each, and the stop that names a unit the conversion
-//! did not store (`stored-texture-missing`).
+//! VINT, 2026-12-31. One DirectStorage load per upgrade unit, sourced from
+//! the converted store or the original archive, with one residency proof.
 
-
+use enginehook_contract::plan::{Dst, Load};
 use enginehook_contract::proof::Proof;
 use enginehook_contract::refusal::{Refusal, Value};
 use enginehook_core::resources::Key;
@@ -78,33 +77,42 @@ pub(super) fn load_mips(
         // SAFETY: each held read keeps one reference to its file (dropped only by `drop_reads`
         // below).
         reads.iter().map(|(r, file)| crate::dstorage::texture_store::stored::ReadId::of(r, unsafe { &**file }, staging)).collect();
-    let served = timed!(super::STREAM_FIND_TIME, {
-        let units = upgrade_units(shape, read, &dest.plan, record, &ids, submits);
-        units.and_then(|units| serve_units(owner, units))
-    });
-    if let Ok(Served::Missing(missing)) = &served {
-        // The held reads keep their files alive for the stop's names.
-        // SAFETY: the reads still hold their file references: they are dropped after this stop,
-        // which does not return.
-        let paths = reads.iter().map(|(_, file)| unsafe { &**file }.path());
-        missing_stop(missing, &record.desc, read, image as u64, &ids, paths)
-    }
-    // Every upgrade is a stored load: the engine's reads are never issued.
-    let Served::Load(loads) = served? else { return Err(crate::dstorage::texture_store::stored::TEXTURE_MISSING) };
-    timed!(super::STREAM_ISSUE_TIME);
-    let mut proof = Proof::NONE;
-    for load in &loads {
-        let load = host_load(load, &dest)?;
-        let loaded = owner.book().load(key, &load)?;
-        count!(super::STREAM_LOADS);
-        crate::dstorage::piece_store::gpu::trace_load(slot as u64, &load, &loaded);
-        proof = proof.and(loaded);
-    }
+    let (n, proof) = if crate::dstorage::piece_store::direct::installed() {
+        super::direct::issue(slot, owner, record, shape, read, ids, image, dest)?
+    } else {
+        let served = timed!(super::STREAM_FIND_TIME, {
+            let units = upgrade_units(shape, read, &dest.plan, record, &ids, submits);
+            units.and_then(|units| serve_units(owner, units))
+        });
+        if let Ok(Served::Missing(missing)) = &served {
+            // The held reads keep their files alive for the stop's names.
+            // SAFETY: the reads still hold their file references: they are dropped after this stop,
+            // which does not return.
+            let paths = reads.iter().map(|(_, file)| unsafe { &**file }.path());
+            missing_stop(missing, &record.desc, read, image as u64, &ids, paths)
+        }
+        // Every upgrade is a stored load: the engine's reads are never issued.
+        let Served::Load(loads) = served? else { return Err(crate::dstorage::texture_store::stored::TEXTURE_MISSING) };
+        timed!(super::STREAM_ISSUE_TIME);
+        let mut proof = Proof::NONE;
+        for load in &loads {
+            let load = host_load(load, &dest)?;
+            proof = proof.and(issue_load(slot, owner, key, &load)?);
+        }
+        (loads.len() as u64, proof)
+    };
     mark_resident(owner, key, mips, proof)?;
     let proof = named_proof(owner, key, first, chain)?;
     com::push_loaded(queue, proof);
     *owed = owed.and(proof);
-    Ok(loads.len() as u64)
+    Ok(n)
+}
+
+pub(super) fn issue_load(slot: usize, owner: &DeviceOwner, key: Key, load: &Load) -> Result<Proof, Refusal> {
+    let loaded = owner.book().load(key, load)?;
+    count!(super::STREAM_LOADS);
+    crate::dstorage::piece_store::gpu::trace_load(slot as u64, load, &loaded);
+    Ok(loaded)
 }
 
 /// The view an upgrade ends in names the mips from its first on: those it reads
@@ -118,14 +126,17 @@ pub(super) fn named_proof(owner: &DeviceOwner, key: Key, first: u32, mips: u32) 
 /// image is the copyable footprint of the range, the same in both chains
 /// (a mip keeps its extent), so only the destination index moves.
 pub(super) fn host_load(load: &enginehook_contract::plan::Load, dest: &Dest) -> Result<enginehook_contract::plan::Load, Refusal> {
-    use enginehook_contract::plan::Dst;
-    let Dst::Texture { first, count, top } = load.dst else { return Err(SLOT_MISMATCH) };
+    Ok(Load { dst: host_dst(load.dst, dest)?, ..*load })
+}
+
+pub(super) fn host_dst(dst: Dst, dest: &Dest) -> Result<Dst, Refusal> {
+    let Dst::Texture { first, count, top } = dst else { return Err(SLOT_MISMATCH) };
     let mips = u32::from(dest.plan.shape.mips);
     if dest.host_top != 0 && (mips == 0 || first % mips < dest.host_top || first % mips + count > mips) {
         return Err(SLOT_MISMATCH);
     }
     let first = enginehook_d3d12::texture::chain_subresource(&dest.plan, dest.host_top, first);
-    Ok(enginehook_contract::plan::Load { dst: Dst::Texture { first, count, top }, ..*load })
+    Ok(Dst::Texture { first, count, top })
 }
 
 /// Every stored load of an upgrade was issued: its mips hold content once

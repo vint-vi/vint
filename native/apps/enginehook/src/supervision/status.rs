@@ -13,6 +13,8 @@ use super::{Event, Inputs, play, precompile};
 
 const INITIAL: u64 = 190 << 30;
 const SELECTIVE: u64 = 150 << 30;
+// VINT, 2026-12-31. Room for facts, shader packs and pipeline preparation.
+const DIRECT: u64 = 6 << 30;
 
 // Changing policy keeps existing payloads. A partially populated Full store
 // can contain tens of GiB of CPU data that Selective would not have written.
@@ -53,6 +55,17 @@ impl Status {
         Self { ready, stage, message, stored, remaining }
     }
 
+    fn for_mode(stores: Stores, inspection: Inspection, mode: StorageMode) -> Self {
+        let mut status = Self::of(stores.pieces, stores.textures, inspection, stores.archive_bytes, stores.texture_bytes, mode == StorageMode::Selective);
+        if mode == StorageMode::Direct {
+            status.remaining = if status.ready { 0 } else { DIRECT };
+            if !stores.pieces {
+                status.message = "Prepare Direct for the current game files";
+            }
+        }
+        status
+    }
+
     pub(super) fn event(&self, kind: &'static str) -> Event<'_> {
         Event {
             ready: self.ready, remaining_bytes: self.remaining, stored_bytes: self.stored,
@@ -83,7 +96,7 @@ pub(super) fn inspect(inputs: &Inputs) -> Result<Status> {
         &cache, &precompile::stamp(&title.sources, &title.image_hash), precompile::left_out(&settings.effects),
     ).map_err(|e| anyhow!("{e}"))?;
     let stores = Stores::inspect(&cache, folder, &title.image_hash, settings.storage_mode)?;
-    Ok(Status::of(stores.pieces, stores.textures, inspection, stores.archive_bytes, stores.texture_bytes, settings.storage_mode == StorageMode::Selective))
+    Ok(Status::for_mode(stores, inspection, settings.storage_mode))
 }
 
 // Shared by status and the pipeline-only worker. Recheck under the worker's
@@ -100,12 +113,12 @@ impl Stores {
         if mode == StorageMode::Direct {
             use enginehook_adapter::dstorage::piece_store::direct;
             let catalog = direct::current_stamp(folder, image_hash).map_err(|why| anyhow!("{}", why.name()))?;
-            let textures = enginehook_cache::current_dir(cache, stamp::STORE_KIND, &stored::identity()).map_err(|why| anyhow!("{}", why.name()))?;
             return Ok(Self {
                 pieces: direct::finished(cache, &catalog),
-                textures: textures.is_some() && stamp::finished(cache, &stamp::current_stamp(folder, image_hash)),
-                archive_bytes: payload(Some(&cache.join("direct"))),
-                texture_bytes: payload(textures.as_deref()),
+                // The Direct stamp includes every texture archive identity.
+                textures: true,
+                archive_bytes: payload(Some(&direct::active_dir(cache).map_err(|why| anyhow!("{}", why.name()))?)),
+                texture_bytes: 0,
             });
         }
         let selective = mode == StorageMode::Selective;
@@ -145,6 +158,21 @@ fn payload(dir: Option<&Path>) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn direct_needs_no_texture_store_but_still_requires_current_shaders() {
+        let inspect = |pieces, inspection| Status::for_mode(
+            Stores { pieces, textures: true, archive_bytes: 7 << 20, texture_bytes: 0 },
+            inspection, StorageMode::Direct,
+        );
+        let stale = inspect(false, Inspection::Ready);
+        assert!(!stale.ready);
+        assert_eq!(stale.remaining, 6 << 30);
+        assert_eq!(inspect(true, Inspection::Missing(Unprepared::NoShaders)).remaining, 6 << 30);
+        let ready = inspect(true, Inspection::Optional);
+        assert!(ready.ready);
+        assert_eq!((ready.remaining, ready.stored), (0, 7 << 20));
+    }
 
     #[test]
     fn every_store_must_be_current() {

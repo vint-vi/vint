@@ -386,9 +386,14 @@ pub(super) fn forget_unfit(store: &AssetStore, archive: u64, read: &Read, refusa
 /// The store's read for a zlib piece of `producer` (a fiDevice buffer, a slab
 /// block or a chunk in RAM), or the title's own where the store keeps none.
 fn serve_cpu(read: Read, file: *const File, producer: Producer) -> Result<(Read, *const File), Refusal> {
-    // SAFETY: our file object (checked by the caller).
+    // VINT, 2026-12-31. Refuse a call before installation without inspecting
+    // its file. Once installed, exactly one source owns every CPU read.
+    let direct = super::direct::installed();
+    let pieces = PIECES.get();
+    if !direct && pieces.is_none() { return Err(NOT_INSTALLED); }
+    // SAFETY: the installed source receives a live file checked by the caller.
     let archive = unsafe { &*file }.identity();
-    if super::direct::installed() {
+    if direct {
         // Decode only on the title's existing asynchronous queue. Its
         // inflate_exact checks the precise destination size before retirement.
         if read.codec != Codec::Zlib || read.destination_size == 0 { return Err(ENTRY_SHAPE); }
@@ -397,7 +402,7 @@ fn serve_cpu(read: Read, file: *const File, producer: Producer) -> Result<(Read,
         count!(SOURCE_BYTES, read.destination_size);
         return Ok((read, file));
     }
-    let pieces = PIECES.get().ok_or(NOT_INSTALLED)?;
+    let pieces = pieces.ok_or(NOT_INSTALLED)?;
     let stored = match cpu_read(&pieces.store, pieces.compact, archive, producer, read) {
         // A prebuilt acceleration structure into the caller's buffer.
         Err(refusal) if refusal == PIECE_MISSING && producer == Producer::Device && crate::packed_bvh::holds(archive, read.offset) => None,

@@ -1,9 +1,12 @@
-//! Streamed textures: the title's texture jobs loaded from the converted store
-//! straight into video memory, and what stays resident of them.
+//! VINT, 2026-12-31. Streamed textures from a converted store or the
+//! original archives, and what stays resident in video memory.
 
 pub mod ahead;
 pub mod block;
 pub(super) mod capture;
+pub(super) mod direct;
+#[cfg(test)]
+mod tests_direct_oracle;
 pub mod engine;
 pub mod finalise;
 pub mod given_up;

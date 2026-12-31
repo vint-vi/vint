@@ -196,11 +196,21 @@ impl Store {
         if u32::from_le_bytes([head[0], head[1], head[2], head[3]]) != RDS5 {
             return Err(NOT_RDS5);
         }
+        // VINT, 2026-12-31. A file check may encounter a corrupt count.
+        // Both tables are stored plain and cannot exceed the whole file.
+        let len = file.metadata().map_err(|_| STORE_IO)?.len();
+        if 0x10 + 8 * count as u64 > len {
+            return Err(NOT_RDS5);
+        }
         head.resize(0x10 + 8 * count, 0);
         read_exact_at(&file, 0, &mut head)?;
         let nodes = nodes(&head)?;
         let mut etpf = [0u8; 16];
         read_plain(&file, &nodes, 0, &mut etpf)?;
+        let pairs = u32::from_le_bytes([etpf[8], etpf[9], etpf[10], etpf[11]]);
+        if 0x10 + 16 * u64::from(pairs) > len {
+            return Err(ETPF_HEADER);
+        }
         let pages = pages(&etpf, |at, out| read_plain(&file, &nodes, at, out))?;
         Ok(Store { file, nodes, pages })
     }

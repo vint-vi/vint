@@ -62,23 +62,27 @@ pub(crate) fn boot(logs: PathBuf, cache: &Path, title_dir: &Path, exe: &Path, im
     overlay::saved_model(&open).unwrap_or_else(|r| stop("settings/fsr4-model", r));
     overlay::card_limits(&open);
     let (pieces, _) = crate::pieces::ensure(cache, title_dir, exe, image_hash, &window).unwrap_or_else(|r| stop(crate::pieces::SEAM, r));
-    let (textures, _) = crate::convert::ensure_textures(cache, title_dir, image_hash, &window, &open, None)
-        .unwrap_or_else(|r| stop(crate::convert::TEXTURE_SEAM, r));
+    // VINT, 2026-12-31. Direct has no converted texture store or texture stamp.
+    let direct = enginehook_settings::hub::settings().storage_mode == enginehook_settings::model::StorageMode::Direct;
+    let textures = (!direct).then(|| {
+        crate::convert::ensure_textures(cache, title_dir, image_hash, &window, &open, None)
+            .unwrap_or_else(|r| stop(crate::convert::TEXTURE_SEAM, r)).0
+    });
     let title = Title::with_hash(title_dir, exe, image_hash.to_owned());
     crate::precompile::ensure(&title, cache, None, &window).unwrap_or_else(|e| e.stop_at(crate::precompile::SEAM));
-    stores_told();
+    stores_told(direct);
     pipeline::install_disk_cache(open.device(), cache).unwrap_or_else(|e| e.stop_at(device::SEAM));
     drop(window);
     crate::progress::stop_if_asked();
     // VINT, 2026-12-30. Choose the storage queue once, before handing over the device.
     use enginehook_adapter::dstorage::piece_store;
-    if enginehook_settings::hub::settings().storage_mode == enginehook_settings::model::StorageMode::Direct {
+    if direct {
         piece_store::direct::install(cache, title_dir, &pieces).unwrap_or_else(|r| stop(crate::pieces::SEAM, r));
         enginehook_d3d12::storage::enable_direct();
     } else if let Err(r) = piece_store::pieces::install(cache, &pieces) {
         stop(crate::pieces::SEAM, r);
     }
-    if let Err(r) = stamp::set_expected(textures) {
+    if let Some(textures) = textures && let Err(r) = stamp::set_expected(textures) {
         stop(crate::convert::TEXTURE_SEAM, r);
     }
     device::hand_over(open);
@@ -168,9 +172,13 @@ impl Relay {
 
 /// The versions of what is converted before play, for the log and for every
 /// stop report.
-fn stores_told() {
+fn stores_told(direct: bool) {
     use enginehook_adapter::dstorage::piece_store::pieces;
-    let stores = format!("textures:{} pieces:{} in {} shaders:{}", stamp::version(), pieces::CONVERTER_VERSION, pieces::STORE_VERSION, pipeline::shaders_version());
+    let stores = if direct {
+        format!("direct shaders:{}", pipeline::shaders_version())
+    } else {
+        format!("textures:{} pieces:{} in {} shaders:{}", stamp::version(), pieces::CONVERTER_VERSION, pieces::STORE_VERSION, pipeline::shaders_version())
+    };
     tracing::info!(%stores, "conversion: every store is complete");
     enginehook_contract::sink::add_start_fact("stores", format!("({stores})"));
 }

@@ -131,13 +131,19 @@ fn run(exe: &Path, limit: Option<usize>, dry_run: bool, fresh_driver_cache: bool
     crate::run::known_build(&title.image_hash)?;
     let cache = cfg.cache_subdir(enginehook_host::layout::CONVERTED)?;
     let title_dir = exe.parent().context("prewarm: the title's folder")?;
+    // VINT, 2026-12-31. No converted textures on any Direct path.
+    let mode = enginehook_settings::hub::settings().storage_mode;
+    let direct = mode == enginehook_settings::model::StorageMode::Direct;
     if pipelines_only {
-        // VINT, 2026-12-30. Validate the chosen source before a pipeline-only run.
-        let mode = enginehook_settings::hub::settings().storage_mode;
         crate::supervision::status::Stores::inspect(&cache, title_dir, &title.image_hash, mode)?.require_converted()?;
     }
     if dry_run {
-        dry_run_textures(pool, &cache, &title.image_hash, title_dir)?;
+        if direct {
+            enginehook_adapter::dstorage::piece_store::direct::current_stamp(title_dir, &title.image_hash)
+                .map_err(|r| anyhow::anyhow!("prewarm: direct catalog: {}", r.name()))?;
+        } else {
+            dry_run_textures(pool, &cache, &title.image_hash, title_dir)?;
+        }
         println!("prewarm        dry run done in {:.1} s", begun.elapsed().as_secs_f64());
         return Ok(());
     }
@@ -157,7 +163,7 @@ fn run(exe: &Path, limit: Option<usize>, dry_run: bool, fresh_driver_cache: bool
     }
     let pieces = pieces.elapsed();
     let textures = Instant::now();
-    if convert_stores {
+    if convert_stores && !direct {
         let (_, c) = crate::convert::ensure_textures(&cache, title_dir, &title.image_hash, &window, &open, Some(pool))
             .map_err(|r| anyhow::anyhow!("prewarm: textures: {}", r.name()))?;
         compacted.push(c);

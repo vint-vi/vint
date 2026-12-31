@@ -768,8 +768,13 @@ fn counted(mut read: impl FnMut(u64, &mut [u8]) -> Result<(), rpf9::Error>, mut 
     }
 }
 
-pub(super) fn read_exact_at(file: &std::fs::File, mut at: u64, mut out: &mut [u8]) -> std::io::Result<()> {
+pub(in crate::dstorage) fn read_exact_at(file: &std::fs::File, at: u64, out: &mut [u8]) -> std::io::Result<()> {
     let _disk = DiskWork::enter();
+    read_range(file, at, out)
+}
+
+// VINT, 2026-12-31. A play read must not count as conversion progress.
+pub(in crate::dstorage) fn read_range(file: &std::fs::File, mut at: u64, mut out: &mut [u8]) -> std::io::Result<()> {
     while !out.is_empty() {
         let n = file.seek_read(out, at)?;
         if n == 0 {

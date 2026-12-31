@@ -20,6 +20,10 @@ use super::{convert, facts, pieces};
 use super::convert::{ARCHIVE_IO, CANCELLED, STAMP, STAMP_WRITE};
 use crate::dstorage::texture_store::{stamp, stored};
 
+// VINT, 2026-12-31. Optional validation without a cache or graphics device.
+#[path = "verify.rs"]
+pub mod verify;
+
 pub const KIND: &str = "direct";
 const VERSION: &str = "direct-facts-1";
 const CHANGED: Refusal = Refusal::new("direct-archives-changed");
@@ -110,9 +114,14 @@ pub fn current_stamp(title_dir: &Path, image_hash: &str) -> Result<String, Refus
     Catalog::scan(title_dir, false)?.stamp(image_hash)
 }
 
+/// Directory belonging to this version, including a side generation.
+pub fn active_dir(cache_root: &Path) -> Result<PathBuf, Refusal> {
+    enginehook_cache::kind_dir(cache_root, KIND, &identity())
+}
+
 /// Launcher check. The locked play open also checks every facts checksum and record.
 pub fn finished(cache_root: &Path, stamp: &str) -> bool {
-    let Ok(dir) = enginehook_cache::kind_dir(cache_root, KIND, &identity()) else { return false };
+    let Ok(dir) = active_dir(cache_root) else { return false };
     if fs::read_to_string(dir.join(STAMP)).ok().as_deref() != Some(stamp) { return false; }
     // The facts manifest is tiny. Check its records too: an intact header
     // and a damaged manifest body must not keep a bad store marked ready.
@@ -223,6 +232,13 @@ pub fn archive(id: u64, offset: u64, len: u32) -> Result<&'static Path, Refusal>
 pub(super) fn piece(id: u64, offset: u64, len: u32) -> Result<(), Refusal> {
     if !source(id, offset, len)?.rpf { return Err(CHANGED); }
     Ok(())
+}
+
+// VINT, 2026-12-31. The catalog holds this file for all pending workers.
+pub(in crate::dstorage) fn texture(id: u64, offset: u64, len: u32) -> Result<&'static File, Refusal> {
+    let src = source(id, offset, len)?;
+    if src.rpf { return Err(CHANGED); }
+    src.file.as_ref().ok_or(ARCHIVE_IO)
 }
 
 pub(super) fn gpu_file(id: u64, offset: u64, len: u32, open: impl FnOnce(&Path) -> Result<u32, Refusal>) -> Result<u32, Refusal> {

@@ -1,10 +1,12 @@
 """Synthetic tests for the read-only, final-bytecode ray checker."""
 import struct
+import sys
 import tempfile
 from pathlib import Path
 import unittest
 
-from audit_ray_hits import audit, stages, uses_rays
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from audit_ray_hits import audit, stages, uses_rays  # noqa: E402
 
 TRACE = "call void @dx.op.rayQuery_TraceRayInline(i32 179, i32 %q)"
 TEST = """
@@ -45,6 +47,18 @@ class RayTests(unittest.TestCase):
         for constant, expected in [("false", []), ("true", [210])]:
             phi = f"%ok = phi i1 [ {constant}, %entry ], [ %hit, %asked ]"
             self.assertEqual(misses(*body, phi, *tail), expected)
+
+    def test_dxc_labels_and_unknown_ray_calls(self):
+        text = "\n".join(("define void @main() {", TRACE, TEST, BRANCH,
+                          "; <label>:yes    ; preds = %0", READ, "br label %done",
+                          "; <label>:done   ; preds = %yes, %0", RETURN, "}"))
+        self.assertEqual(audit(text), dict(traces=1, reads=1, misses=[]))
+        with self.assertRaises(ValueError):
+            audit(text.replace("210", "999"))
+
+    def test_back_edge_can_invalidate_the_proof(self):
+        self.assertEqual(misses(TRACE, TEST, BRANCH, "yes:", READ, TRACE,
+                                "br i1 %repeat, label %yes, label %done", "done:"), [210])
 
     def test_switch_is_never_silently_skipped(self):
         with self.assertRaises(ValueError):

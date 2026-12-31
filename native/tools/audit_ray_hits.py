@@ -21,6 +21,7 @@ def require(ok, message):
 
 def stages(index):
     """Last write to a stage wins, as in enginehook-cache/src/sets.rs."""
+    # A structural check, separate from the cache's own checksum validation.
     data = index.read_bytes()
     require(data[:16] == b"EHPSET\0\0\x01" + bytes(7) and len(data) >= 40, "bad set header")
     require(int(index.stem, 16) == int.from_bytes(data[16:32], "little"), "wrong set id")
@@ -68,6 +69,7 @@ def uses_rays(data):
 
 
 # Opcodes from write/dxil/emit/rays.rs. Include RayT as a stricter invariant.
+CANDIDATE = {186, 187, 191, 193, 199, 201, 202, 203, 204, 214}
 PAYLOAD = {188, 189, 192, 194, 200, 207, 208, 209, 210, 215}
 CALL = re.compile(r"@dx\.op\.rayQuery_\w+(?:\.\w+)?\(i32 (\d+), i32 (%[\w.]+)\b")
 LABEL = re.compile(r"(?:; <label>:(\w+)|([\w.]+):)")
@@ -128,8 +130,8 @@ def analyse(cfg):
                     reads[number] = (code, q)
                     if ("hit", q) not in facts:
                         unsafe.add(number)
-                elif "Committed" in line:
-                    raise ValueError(f"unknown committed opcode {code}")
+                elif code not in CANDIDATE:
+                    raise ValueError(f"unknown ray opcode {code} on line {number}")
             elif sep and op.startswith("icmp "):
                 match = re.fullmatch(r"icmp (eq|ne) i32 ([%\w.]+), ([%\w.]+)", op)
                 if match:

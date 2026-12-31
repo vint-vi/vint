@@ -13,6 +13,8 @@ mod can;
 mod desk;
 #[cfg(any(windows, test))]
 mod generic;
+#[cfg(windows)]
+pub mod haptics;
 pub mod motors;
 pub mod orders;
 #[cfg(any(windows, test))]

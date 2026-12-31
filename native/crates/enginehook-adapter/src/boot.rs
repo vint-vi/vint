@@ -23,6 +23,8 @@ use enginehook_seam::sitetable::ImageIdentity;
 /// pre-create list), so the next preparation has what this run asked for. Called
 /// once at the title's end, whether it returns or the host ends it.
 pub fn teardown() {
+    // Stop capture and join the WASAPI player before audio and title teardown.
+    enginehook_pads::haptics::stop();
     crate::pacing::restore_timer_resolution();
     crate::mod_files::log_run();
     enginehook_d3d12::present::late::log_run();
@@ -268,6 +270,8 @@ pub fn install(image_base: usize, observed: &ImageIdentity, cache: &std::path::P
     crate::script_fixes::install(image_base, observed, settings.fixes)?;
     // The mods' data files, when this start has some (`mod_files::plan`).
     crate::mod_files::install(image_base, observed)?;
+    // This optional tap may be absent. Arm it only after the required seams.
+    crate::pad_haptics::install(image_base, observed);
     Ok(())
 }
 

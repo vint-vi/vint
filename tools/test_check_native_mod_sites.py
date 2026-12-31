@@ -13,7 +13,7 @@ from check_native_mod_sites import Region
 class ModSiteReview(unittest.TestCase):
     def test_locked_tables_and_bundled_profiles(self):
         summary = audit.audit()
-        self.assertIn('75 tables, 1060 native sites, 6830 static mod checks', summary[0])
+        self.assertIn('76 tables, 1061 native sites, 6830 static mod checks', summary[0])
         self.assertIn('Profile review only', summary[1])
         self.assertIn('85 profile locators unresolved', summary[2])
 

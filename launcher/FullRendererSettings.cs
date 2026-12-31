@@ -38,7 +38,7 @@ namespace Vint.Launcher
         internal static bool NormalOnly(Option option) =>
             option.Page == Section.Experiments && option.Key != "FullRenderer" ||
             option.Key is "D_exposure" or "D_texture_detail" or "D_grass_lod" or "D_volumetrics_quality"
-                or "DsHaptics" or "DsTouchpad" or "Theme" or "Mods"
+                or "DsTouchpad" or "Theme" or "Mods"
                 or "StreamBudget" or "CrashFix" or "Compile" or "CompileThreads" or "WaveWidth"
                 or "Ultimate" or "CrashData" or "DebugMode";
 
@@ -90,7 +90,8 @@ namespace Vint.Launcher
         // Only explicit overrides for recognized Play features cross the
         // process boundary. VINT_DATA_DIR is handled by shared saves instead.
         static readonly string[] PlaySwitches = {
-            "VINT_DS_TRIGGER_STRENGTH", "VINT_FSR_FG_VERSION"
+            "VINT_DS_TRIGGER_STRENGTH", "VINT_FSR_FG_VERSION",
+            "VINT_DS_HAPTICS", "VINT_HAPTICS_GAIN_DB"
         };
 
         internal static string[] Unsupported(Values s, Hardware hw)
@@ -157,6 +158,8 @@ namespace Vint.Launcher
             env["ENGINEHOOK_MNK"] = controller ? "0" : "1";
             if (s["DsStrength"] is "Weak" or "Medium" or "Off")
                 env["VINT_DS_TRIGGER_STRENGTH"] = s["DsStrength"].ToLowerInvariant();
+            if (s["DsHaptics"] is "On" or "Off")
+                env["VINT_DS_HAPTICS"] = s["DsHaptics"] == "On" ? "1" : "0";
             env["ENGINEHOOK_PROMPTS"] = s["Prompts"] switch {
                 "PlayStation" => "playstation", "Xbox" => "xbox", "Keyboard" => "keys",
                 _ => keyboard ? "keys" : "auto"

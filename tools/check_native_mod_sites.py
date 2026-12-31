@@ -21,7 +21,7 @@ ROOT = package_vint.ROOT
 SITES = ROOT / 'native/crates/enginehook-adapter/sites'
 TITLE = 'e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993'
 # Independent SHA-256 over the same filename, NUL, LF text, NUL stream as native BLAKE3.
-SITE_DIGEST = '80d6012cb2f435afdb54d5ae346c1adabffbc995ae33891f063453b18b6fb646'
+SITE_DIGEST = 'e6aa775d43cce8b3661683d4477c2dd0b41f3bf4ff68d15b6d64351b0c91e1c3'
 BUNDLE = 'addons/VISE-1.2.2.zip'
 PREFIX = 'VISE-Runner-Bundle-1.2.2-windows-x64/'
 VISE_SOURCE = '0369b417ff95de094ed3673ca0db11f9cd2c0f72b61014859f59bab00fe33e84'

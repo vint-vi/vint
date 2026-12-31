@@ -6,7 +6,7 @@ mod watcher;
 #[test]
 fn pinned_sites_are_still_the_reviewed_layout() {
     assert_eq!(SITE_HASH, REVIEWED);
-    assert_eq!(SITES.len(), 1060);
+    assert_eq!(SITES.len(), 1061);
     assert!(SITES.iter().any(|&(at, _, tab)| at == SETTINGS && tab));
     check_sites().unwrap();
 }

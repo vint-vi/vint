@@ -121,6 +121,8 @@ pub mod first_person;
 #[cfg(windows)]
 pub mod pad_effects;
 #[cfg(windows)]
+mod pad_haptics;
+#[cfg(windows)]
 pub mod photo_delete;
 #[cfg(windows)]
 pub mod screen_effects;

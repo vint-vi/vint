@@ -1,6 +1,10 @@
 Third-party notices
 ===================
 
+DualSense USB haptics in enginehook-pads and the pad-haptics adapter
+derive from VINT's port of the community fork's PadHaptics support
+(GPL-3.0). VINT adapted the audio player and mixer integration for
+EngineHook on 2026-12-31. See LICENSE.
 
 crates/enginehook-contract/src/texture/: texture layouts follow AMD's address library (addrlib), as shipped in Mesa.
 

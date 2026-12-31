@@ -18,7 +18,7 @@ use windows_sys::Win32::System::LibraryLoader::{
 
 include!(concat!(env!("OUT_DIR"), "/vise_sites.rs"));
 
-const REVIEWED: &str = "d22a6887258e238743aa30fed1453e8aeda63efddf8790282e13bdfdc0c23c3b";
+const REVIEWED: &str = "be0fd7932e54bb023d9bf5f639eae88ca5e31610eb9b54136a291ee54e8f175b";
 const BUILD: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
 const IMAGE: usize = 184995840;
 const SCRIPT: usize = 0x03de2550;

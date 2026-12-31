@@ -14,6 +14,9 @@ use super::trigger::{encode, motor};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Out {
     pub motors: Motors,
+    /// The DualSense grip actuators are receiving USB audio. Selecting
+    /// ordinary rumble in any HID report switches them away from that stream.
+    pub audio: bool,
     /// The light bar's red, green and blue; `None`: the pad's own light stays.
     pub light: Option<[u8; 3]>,
     /// The effect of each trigger, by [`Side`]; one that is off leaves the
@@ -127,9 +130,12 @@ pub(super) fn report(pad: Sony, bluetooth: bool, length: usize, out: &Out, first
     match pad {
         Sony::DualSense => {
             let b = &mut r[block..];
-            b[0] = dualsense::RUMBLE | dualsense::RIGHT_TRIGGER | dualsense::LEFT_TRIGGER;
-            b[dualsense::MOTORS] = high;
-            b[dualsense::MOTORS + 1] = low;
+            b[0] = dualsense::RIGHT_TRIGGER | dualsense::LEFT_TRIGGER;
+            if !out.audio {
+                b[0] |= dualsense::RUMBLE;
+                b[dualsense::MOTORS] = high;
+                b[dualsense::MOTORS + 1] = low;
+            }
             // Apply strength once, after resolving the fallback. Off must
             // release the triggers even with a nonzero trigger motor request.
             let effect = |side: Side, level| {
@@ -201,6 +207,20 @@ mod tests {
 
     fn grips(low: u16, high: u16) -> Out {
         Out { motors: Motors { low, high, ..Motors::OFF }, ..Out::default() }
+    }
+
+    #[test]
+    fn usb_audio_hands_back_grip_rumble_and_keeps_triggers() {
+        let mut ordinary = grips(0x4000, 0x8000);
+        ordinary.triggers[0] = Trigger::Weapon { start: 2, end: 5, strength: 7 };
+        let audio = Out { audio: true, ..ordinary };
+        assert!(due(&ordinary, &audio, None) && due(&audio, &ordinary, None));
+        let before = report(Sony::DualSense, false, 48, &ordinary, false);
+        let during = report(Sony::DualSense, false, 48, &audio, false);
+        assert_eq!(before[1] & 3, 3);
+        assert_eq!(during[1] & 3, 0);
+        assert_eq!(&during[3..5], &[0, 0]);
+        assert_eq!(&before[11..33], &during[11..33]);
     }
 
     #[test]

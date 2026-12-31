@@ -484,6 +484,11 @@ mod host {
             if crate::scan::resting() {
                 break 'pad "nobody reads the pads";
             }
+            wanted.audio = !bluetooth && kind == Sony::DualSense && crate::haptics::usb_active();
+            if wanted.audio {
+                wanted.motors.low = 0;
+                wanted.motors.high = 0;
+            }
             if wanted != sent
                 && reports.output > 0
                 && !wrote.is_null()

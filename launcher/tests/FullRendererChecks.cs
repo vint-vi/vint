@@ -419,6 +419,14 @@ namespace Vint.Launcher.Tests
             Check(info.EnvironmentVariables["ENGINEHOOK_CONTROLS"] == null &&
                 info.EnvironmentVariables["ENGINEHOOK_MNK"] == null && info.EnvironmentVariables["ENGINEHOOK_PROMPTS"] == null,
                 "Setup and status have no game input overrides");
+            foreach (var mode in Option.ByKey["DsHaptics"].Values)
+            {
+                var config = new Values(Preferences.Defaults(true)) { ["DsHaptics"] = mode, ["Extra"] = "VINT_HAPTICS_GAIN_DB=-6" };
+                var play = FullRenderer.Child("vint-native.exe", "play", "private", null, config).EnvironmentVariables;
+                Check(play["VINT_DS_HAPTICS"] == (mode == "Auto" ? null : mode == "On" ? "1" : "0")
+                    && play["VINT_HAPTICS_GAIN_DB"] == "-6" && FullRenderer.Unsupported(config, hw).Length == 0,
+                    "USB audio haptics preference and gain " + mode);
+            }
             foreach (var strength in Option.ByKey["DsStrength"].Values)
             {
                 var input = new Values(Preferences.Defaults(true)) { ["DsStrength"] = strength };

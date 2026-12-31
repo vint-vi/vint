@@ -204,6 +204,7 @@ pub fn audit_all(image: &[u8], observed: &ImageIdentity) -> Vec<Audit> {
         crate::prompt_icons::audit(image, observed),
         crate::first_person::audit(image, observed),
         crate::pad_effects::audit(image, observed),
+        crate::pad_haptics::audit(image, observed),
         crate::photo_delete::audit(image, observed),
         crate::screen_effects::audit(image, observed),
         crate::title_fixes::audit(image, observed),

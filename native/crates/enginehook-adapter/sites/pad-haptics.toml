@@ -1,0 +1,22 @@
+# VINT, 2026-12-31. Optional DualSense USB mixer tap.
+format = 1
+
+[image]
+blake3 = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+sha256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+size = 120181760
+
+[[site]]
+seam = "input/pad-haptics"
+name = "mix_group_output"
+rva = 0x4e59960
+bytes = "5657534881eca0000000488bb1b0070000"
+blake3 = "6b62d4c0152df4afee444897e2aa614861212e10333ea1c6e4fc10a91df587a0"
+kind = "inline-hook"
+point = "entry"
+injection = "entry"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+manager_rva = 0xa924088
+pad_group_index_rva = 0xaa36944

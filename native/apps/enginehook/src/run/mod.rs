@@ -70,6 +70,22 @@ fn title_executable(given: &Path) -> Result<std::path::PathBuf> {
 pub(crate) const PLAY: &str = "play";
 pub(crate) const BENCHMARK: &str = "benchmark";
 
+// VINT, 2026-12-31. Snapshot the launcher's picture choices once for Play
+// and benchmark. Recreating a device must not change the selected options.
+#[cfg(windows)]
+fn configure_picture() {
+    const VINT_THEME_BG: &str = "VINT_THEME_BG";
+    const VINT_THEME_ACCENT: &str = "VINT_THEME_ACCENT";
+    const VINT_EXPOSURE: &str = "VINT_EXPOSURE";
+    const VINT_FSR_FG_VERSION: &str = "VINT_FSR_FG_VERSION";
+    enginehook_d3d12::picture::configure(enginehook_d3d12::picture::Options {
+        background: std::env::var(VINT_THEME_BG).ok(),
+        accent: std::env::var(VINT_THEME_ACCENT).ok(),
+        exposure: std::env::var(VINT_EXPOSURE).ok(),
+        generation: std::env::var(VINT_FSR_FG_VERSION).ok(),
+    });
+}
+
 #[cfg(windows)]
 pub fn run(
     exe: &Path,
@@ -99,6 +115,7 @@ pub(super) fn with_vise(
     // thread, backtrace) in the log and on stderr first. Installed here, at
     // the top of a run, so no site installed below can fire unrecorded.
     enginehook_seam::panic::install();
+    configure_picture();
     // Before the caches open and register theirs: the save goes first.
     enginehook_hle::modules::xgamesave::flush_at_stop();
     // The stall watchdog: a run that stops making progress stops by name

@@ -91,6 +91,7 @@ pub mod heap;
 /// `E_NOTIMPL` slots behind an unported method.
 pub mod object;
 pub mod overlay;
+pub mod picture;
 pub mod pipeline;
 pub mod present;
 pub mod queue;

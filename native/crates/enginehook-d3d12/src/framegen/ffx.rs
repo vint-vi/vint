@@ -230,8 +230,8 @@ impl Context {
         render: [u32; 2],
         flags: u32,
     ) -> Result<Self, String> {
-        let pin = std::env::var("VINT_FSR_FG_VERSION").ok();
-        Self::make_requested(device, size, format, render, flags, pin.as_deref())
+        let pin = crate::picture::current().generation.as_deref();
+        Self::make_requested(device, size, format, render, flags, pin)
     }
 
     fn make_requested(

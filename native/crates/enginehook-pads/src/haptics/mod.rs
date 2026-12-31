@@ -12,13 +12,15 @@ use std::thread::JoinHandle;
 const RATE: u32 = 48_000;
 const BACKLOG: usize = 2048;
 const DEFAULT_GAIN_DB: f32 = 8.0;
+const VINT_DS_HAPTICS: &str = "VINT_DS_HAPTICS";
+const VINT_HAPTICS_GAIN_DB: &str = "VINT_HAPTICS_GAIN_DB";
 
 static AUDIO: ring::Ring<4096> = ring::Ring::new();
 static CAPTURING: AtomicBool = AtomicBool::new(false);
 static STOPPING: AtomicBool = AtomicBool::new(false);
 static PLAYER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 static SETTING: LazyLock<HapticsSetting> =
-    LazyLock::new(|| parse_haptics_setting(std::env::var("VINT_DS_HAPTICS").ok().as_deref()));
+    LazyLock::new(|| parse_haptics_setting(std::env::var(VINT_DS_HAPTICS).ok().as_deref()));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HapticsSetting {
@@ -159,7 +161,7 @@ fn gain_from_text(text: Option<&str>) -> f32 {
 }
 
 fn gain_from_env() -> f32 {
-    gain_from_text(std::env::var("VINT_HAPTICS_GAIN_DB").ok().as_deref())
+    gain_from_text(std::env::var(VINT_HAPTICS_GAIN_DB).ok().as_deref())
 }
 
 #[cfg(test)]

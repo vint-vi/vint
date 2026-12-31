@@ -180,7 +180,7 @@ impl Composer {
     /// screen's SDR white in nits) both stages map the scene before
     /// blending any UI. Zero exposure keeps the original stage pair.
     pub fn create_for(device: &ID3D12Device, format: DXGI_FORMAT, images: u32, hdr10_white: Option<f32>) -> Result<Self> {
-        let gain = exposure_gain(std::env::var("VINT_EXPOSURE").ok().as_deref());
+        let gain = exposure_gain(crate::picture::current().exposure.as_deref());
         Self::with_exposure(device, format, images, hdr10_white, gain)
     }
 

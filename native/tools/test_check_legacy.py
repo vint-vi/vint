@@ -32,6 +32,18 @@ class RuntimeSwitch(unittest.TestCase):
     def test_scope_refuses_every_read(self):
         self.assertTrue(self.hits("crates/enginehook-d3d12/src/a.rs", 'std::env::var("ENGINEHOOK_LOG_FILE")'))
 
+    def test_launcher_picture_and_pad_names_are_scoped_to_their_owners(self):
+        owners = {
+            "apps/enginehook/src/run/mod.rs": "VINT_THEME_BG VINT_THEME_ACCENT VINT_EXPOSURE VINT_FSR_FG_VERSION",
+            "crates/enginehook-pads/src/settings.rs": "VINT_DS_TRIGGER_STRENGTH",
+            "crates/enginehook-pads/src/haptics/mod.rs": "VINT_DS_HAPTICS VINT_HAPTICS_GAIN_DB",
+        }
+        for owner, names in owners.items():
+            for name in names.split():
+                for path in [*owners, "crates/enginehook-d3d12/src/picture.rs"]:
+                    self.assertEqual(self.hits(path, f"std::env::var({name})"), owner != path)
+                self.assertTrue(self.hits(owner, 'std::env::var(VINT_UNLISTED)'))
+
     def test_a_read_by_a_bare_name_is_refused_at_its_import(self):
         for path in ("crates/enginehook-d3d12/src/a.rs", "crates/enginehook-hle/src/a.rs"):
             self.assertTrue(self.hits(path, "use std::env::var;"))

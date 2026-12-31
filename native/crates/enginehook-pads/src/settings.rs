@@ -19,7 +19,8 @@ pub(crate) enum Strength {
 impl Strength {
     pub(crate) fn configured() -> Self {
         static CHOICE: LazyLock<Strength> = LazyLock::new(|| {
-            Strength::parse(&std::env::var("VINT_DS_TRIGGER_STRENGTH").unwrap_or_default())
+            const VINT_DS_TRIGGER_STRENGTH: &str = "VINT_DS_TRIGGER_STRENGTH";
+            Strength::parse(&std::env::var(VINT_DS_TRIGGER_STRENGTH).unwrap_or_default())
         });
         *CHOICE
     }

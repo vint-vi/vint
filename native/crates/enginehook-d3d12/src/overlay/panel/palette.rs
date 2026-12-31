@@ -7,9 +7,8 @@ use super::{Paint, colour, mocha};
 type Rgb = [u8; 3];
 
 static PALETTE: LazyLock<(Paint, Paint)> = LazyLock::new(|| {
-    let bg = std::env::var("VINT_THEME_BG").ok();
-    let fg = std::env::var("VINT_THEME_ACCENT").ok();
-    let (bg, fg) = resolve(bg.as_deref(), fg.as_deref());
+    let choices = crate::picture::current();
+    let (bg, fg) = resolve(choices.background.as_deref(), choices.accent.as_deref());
     (colour(bg), colour(fg))
 });
 

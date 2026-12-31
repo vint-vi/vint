@@ -91,6 +91,11 @@ ALLOWED_ENV |= frozenset("""
 ALLOWED_ENV_IDENTS = frozenset(
     (path, ident)
     for path, idents in {
+        # Reviewed VINT Play settings. Renderer code receives a snapshot and
+        # retains the blanket prohibition on reading the process environment.
+        "apps/enginehook/src/run/mod.rs": "VINT_THEME_BG VINT_THEME_ACCENT VINT_EXPOSURE VINT_FSR_FG_VERSION",
+        "crates/enginehook-pads/src/settings.rs": "VINT_DS_TRIGGER_STRENGTH",
+        "crates/enginehook-pads/src/haptics/mod.rs": "VINT_DS_HAPTICS VINT_HAPTICS_GAIN_DB",
         "apps/enginehook/src/play.rs": "k",
         "apps/enginehook/src/run/archives.rs": "ARCHIVE_CHECK_ENV SKIP_FILE_CHECK_ENV",
         "crates/enginehook-hle/src/host.rs": "CHILD",

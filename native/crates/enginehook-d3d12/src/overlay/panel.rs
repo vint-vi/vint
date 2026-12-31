@@ -216,7 +216,8 @@ impl Worker {
             self.ink.clear();
         }
         self.minute.now(&mut f.frames, draw::graph_slices(scale));
-        f.frames.generated = self.generated.observe(Instant::now(), crate::framegen::active(), crate::framegen::generated_count());
+        f.frames.generation_provider = crate::framegen::active_provider();
+        f.frames.generated = self.generated.observe(Instant::now(), f.frames.generation_provider.is_some(), crate::framegen::generated_count());
         draw::draw(&mut self.canvas, &mut self.ink, f, VERSION, scale);
         // In the corner the settings name; a picture larger than the output
         // starts at its edge.

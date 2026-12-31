@@ -33,6 +33,8 @@ pub struct Frames {
     /// Successful interpolated presents per second, sampled separately
     /// from render intervals. Never multiply the rendered rate by two.
     pub generated: Option<f32>,
+    /// The generation provider, independent of the upscaler's model.
+    pub generation_provider: Option<std::sync::Arc<str>>,
     /// The mean time of the last second's frames, milliseconds.
     pub mean: Option<f32>,
     /// Population variance in ms squared for that same window.

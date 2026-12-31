@@ -320,11 +320,26 @@ namespace Vint.Launcher.Tests
                 Check(FullRenderer.Unsupported(chosen, hw).Any(x => x.Contains("masks")) == (masks != "Off"),
                     "explain skipped mask selection without FSR");
             }
-            foreach (string mode in Option.ByKey["FrameGen"].Values)
+            var generationChoice = Option.ByKey["FrameGen"];
+            Check(generationChoice.Values.Where(v => v.StartsWith("FSR")).SequenceEqual(new[] { "FSR 2x" }) &&
+                generationChoice.Caption("FSR 2x") == "FSR 2×", "one automatic FSR generation choice");
+            foreach (string legacyGeneration in new[] { "FSR 4 2x", "FSR 3.1 2x" })
+            {
+                var migratedGeneration = Preferences.Load("FrameGen=" + legacyGeneration);
+                var child = FullRenderer.Child("vint-native.exe", "play", "private", null, migratedGeneration);
+                Check(FullRenderer.NativeOptions(migratedGeneration, hw)["frame_generation"] == "fsr-2x" &&
+                    child.EnvironmentVariables["VINT_FSR_FG_VERSION"] == null,
+                    "old generation selection keeps 2× without pinning the provider");
+                migratedGeneration["Extra"] = "VINT_FSR_FG_VERSION=3.1";
+                child = FullRenderer.Child("vint-native.exe", "play", "private", null, migratedGeneration);
+                Check(child.EnvironmentVariables["VINT_FSR_FG_VERSION"] == "3.1" &&
+                    FullRenderer.Unsupported(migratedGeneration, hw).Length == 0, "explicit generation provider reaches native Play");
+            }
+            foreach (string mode in generationChoice.Values)
             {
                 var chosen = new Values(s) { ["FrameGen"] = mode, ["Upscaler"] = "Off", ["UpscaleQuality"] = "Quality" };
                 var mapped = FullRenderer.NativeOptions(chosen, hw);
-                bool supported = mode == "FSR 2x" || mode == "FSR 4 2x";
+                bool supported = mode == "FSR 2x";
                 Check(mapped["frame_generation"] == (supported ? "fsr-2x" : "off") &&
                     mapped["upscaler"] == (supported ? "fsr" : "native") && mapped["render_scale"] == (supported ? "100" : "67") &&
                     chosen["Upscaler"] == "Off", "generation requires FSR without modifying regular VINT");

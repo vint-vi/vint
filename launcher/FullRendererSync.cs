@@ -155,7 +155,7 @@ namespace Vint.Launcher
                 ("Console", "series-s") => "Series S", ("Console", "ps5") => "PS5",
                 ("Console", "none") => "Game (F10)",
                 ("Resolution", "2160p") => "4K", ("Upscaler", "rockstar") => "Game", ("Upscaler", "native") => "Off",
-                ("FrameGen", "fsr-2x") => "FSR 4 2x", ("RayResolution", "on") => "Full", ("RayResolution", "off") => "Half",
+                ("FrameGen", "fsr-2x") => "FSR 2x", ("RayResolution", "on") => "Full", ("RayResolution", "off") => "Half",
                 ("UpscaleQuality", "100") => "Native", ("UpscaleQuality", "77") => "Ultra Quality",
                 ("UpscaleQuality", "67") => "Quality", ("UpscaleQuality", "59") => "Balanced", ("UpscaleQuality", "50") => "Performance",
                 ("Overlay", "compact") => "On", ("Overlay", "full") => "Expanded", ("OverlayOpacity", _) => raw + "%",

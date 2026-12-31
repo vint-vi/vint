@@ -25,7 +25,7 @@ namespace Vint.Launcher
         {
             new GameLink("UpscaleQuality", "upscaler_mode", "Profile=default|Native|Ultra Quality|Quality|Balanced|Performance|Ultra Performance"),
             new GameLink("FsrVersion", "fsr_version", "4.1 (FSR 4)=4.1|3.1 (FSR 3)=3.1"),
-            new GameLink("FrameGen", "frame_gen", "Off|XeSS 2x|FSR 2x|FSR 4 2x|FSR 3.1 2x"),
+            new GameLink("FrameGen", "frame_gen", "Off|XeSS 2x|FSR 2x"),
             new GameLink("FgScheduler", "frame_pacing", "Immediate|Smooth|Smooth+|EngineHook"),
             new GameLink("FgReserve", "fg_reserve", "Off|On"),
             new GameLink("Resolution", "resolution", "4K=3840x2160|1440p=2560x1440|1080p=1920x1080|936p=1664x936|720p=1280x720|Game=default"),
@@ -87,7 +87,7 @@ namespace Vint.Launcher
                     if (value == "default") { Set("FsrVersion", "Auto"); continue; }
                     if (link.Map.ContainsValue(value)) Set("Upscaler", "FSR");
                 }
-                Set(link.Key, link.Key == "FrameRate" ? Option.ByKey[link.Key].Read(value)
+                Set(link.Key, link.Key is "FrameRate" or "FrameGen" ? Option.ByKey[link.Key].Read(value)
                     : link.Map.FirstOrDefault(x => x.Value == value).Key
                         // A tone mapper saved by a build that still had it.
                         ?? (link.Key == "HdrMapper" ? Option.ByKey[link.Key].Read(value) : null));

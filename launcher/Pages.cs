@@ -425,7 +425,7 @@ namespace Vint.Launcher
             if (opt.Key == "FgScheduler" && Current == Section.Overview)
                 help = "Smooth and Smooth+ can add input delay. Smooth+ needs a restart. EngineHook uses the FPS cap before input.";
             if (opt.Key == "FrameGen" && FullSelected)
-                help = "FSR 2× and FSR 4 2× request experimental generation with FSR 4. F9 shows extra frames separately.";
+                help = "FSR 2× prefers FSR 4 and falls back to FSR 3.1. F9 shows the active version and counts extra frames separately.";
             if (opt.Key == "RayRegeneration" && FullSelected)
                 help = missing ? "Missing the denoiser DLL in bin\\native." :
                     "Requires FSR 4 upscaling. Request experimental denoising on supported reflections at launch.";
@@ -473,7 +473,7 @@ namespace Vint.Launcher
         string TimingText(Values values)
         {
             if (!FullSelected) return new LaunchPlan(Files, values, Machine).Timing();
-            if (FullRenderer.Generate(values)) return "FSR 4 2× requested. F9 shows extra frames when active.";
+            if (FullRenderer.Generate(values)) return "FSR 2× requested. F9 shows the active version and extra frames.";
             if (values["FrameGen"] != "Off") return "This generator needs normal VINT. Choose FSR 2× for the full renderer.";
             return "Frame generation off.";
         }

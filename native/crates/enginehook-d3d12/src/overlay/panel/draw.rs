@@ -261,8 +261,16 @@ fn compact(s: &mut Sheet<'_>, f: &Figures) {
         meter(s, x, label, reading, colour);
     }
     s.caption(PAD, 313.0, 17.0, "VINT", ACCENT);
-    if let Some((pad, low)) = f.pad.map(pad_line) {
-        s.right(right, 313.0, SMALL, &pad, if low { WARN } else { DIM });
+    let space = if let Some((pad, low)) = f.pad.map(pad_line) {
+        s.right(right, 313.0, SMALL, &pad, if low { WARN } else { DIM }) - 6.0
+    } else {
+        right
+    };
+    if let Some(label) = &frames.generation_provider {
+        let start = PAD + 48.0;
+        if start + s.width(SMALL, label) <= space {
+            s.left(start, 313.0, SMALL, label, TEXT);
+        }
     }
 }
 

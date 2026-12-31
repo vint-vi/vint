@@ -10,6 +10,7 @@ use windows::Win32::Graphics::Dxgi::{Common::DXGI_FORMAT, IDXGISwapChain3};
 use windows::core::Interface;
 
 use crate::fidelityfx::{self as sdk, Header, OK, Resource};
+use super::provider;
 
 const CREATE: u64 = 0x0002_0001;
 const CONFIGURE: u64 = 0x0002_0002;
@@ -192,6 +193,7 @@ pub(super) struct Frame<'a> {
 pub(super) struct Context {
     api: &'static sdk::Api,
     handle: sdk::Context,
+    pub(super) provider: String,
     next: u64,
     size: [u32; 2],
     format: DXGI_FORMAT,
@@ -220,13 +222,6 @@ fn encoding(hdr10: bool) -> (u32, [f32; 2]) {
     }
 }
 
-fn provider(available: &[(u64, String)]) -> Option<u64> {
-    available
-        .iter()
-        .find(|(_, name)| crate::upscale::ffx::provider_is_4(name))
-        .map(|(id, _)| *id)
-}
-
 impl Context {
     pub(super) fn make(
         device: &ID3D12Device,
@@ -235,13 +230,52 @@ impl Context {
         render: [u32; 2],
         flags: u32,
     ) -> Result<Self, String> {
+        let pin = std::env::var("VINT_FSR_FG_VERSION").ok();
+        Self::make_requested(device, size, format, render, flags, pin.as_deref())
+    }
+
+    fn make_requested(
+        device: &ID3D12Device,
+        size: [u32; 2],
+        format: DXGI_FORMAT,
+        render: [u32; 2],
+        flags: u32,
+        request: Option<&str>,
+    ) -> Result<Self, String> {
         if size.contains(&0) || render.contains(&0) || sdk::surface_format(format) == 0 {
             return Err("unsupported generation texture".into());
         }
         let api = sdk::generation()?;
         let versions = sdk::versions(api, device, CREATE);
-        let id = provider(&versions)
-            .ok_or_else(|| format!("FSR 4 generation unavailable: {versions:?}"))?;
+        let mut last_error = None;
+        for (id, name) in provider::candidates(&versions, request) {
+            match Self::create(api, device, size, format, render, flags, id, name) {
+                Ok(context) => {
+                    tracing::info!(id, provider = %context.provider, ?size, ?render, "FSR frame generation context created");
+                    return Ok(context);
+                }
+                Err(reason) => {
+                    tracing::warn!(id, provider = name, %reason, "FSR generation provider refused");
+                    last_error = Some(reason);
+                }
+            }
+        }
+        Err(last_error.unwrap_or_else(|| {
+            format!("FSR generation unavailable for {request:?}, offered {versions:?}")
+        }))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn create(
+        api: &'static sdk::Api,
+        device: &ID3D12Device,
+        size: [u32; 2],
+        format: DXGI_FORMAT,
+        render: [u32; 2],
+        flags: u32,
+        id: u64,
+        name: &str,
+    ) -> Result<Self, String> {
         let mut backend = sdk::BackendDx12 {
             header: Header::new(crate::upscale::ffx::BACKEND_DX12),
             device: device.as_raw(),
@@ -276,15 +310,38 @@ impl Context {
         if rc != OK || handle.is_null() {
             return Err(format!("FSR generation context creation returned {rc}"));
         }
-        tracing::info!(id, ?size, ?render, "FSR 4 frame generation context created");
-        Ok(Self {
+        let mut context = Self {
             api,
             handle,
+            provider: name.to_owned(),
             next: 0,
             size,
             format,
             render,
-        })
+        };
+        // Some signed effects leave this generic query blank. The pinned
+        // enumeration is authoritative then, but never accept a contrary ID.
+        let mut actual = sdk::ProviderVersion {
+            header: Header::new(sdk::QUERY_GET_PROVIDER_VERSION),
+            id: 0,
+            name: null(),
+        };
+        // SAFETY: a newly created context, queried under exclusive ownership.
+        if unsafe { (api.query)(&mut context.handle, &mut actual.header) } == OK {
+            if actual.id != 0 && actual.id != id {
+                return Err(format!("expected provider {id:#x}, got {:#x}", actual.id));
+            }
+            if !actual.name.is_null() {
+                // SAFETY: the provider supplies a NUL-terminated name valid during the query's lifetime.
+                let reported = unsafe { std::ffi::CStr::from_ptr(actual.name.cast()) }.to_string_lossy();
+                if let Some(version) = provider::version(&reported)
+                    && version != name
+                {
+                    return Err(format!("expected generation {name}, got {version}"));
+                }
+            }
+        }
+        Ok(context)
     }
 
     pub(super) fn generate(
@@ -367,12 +424,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accepts_only_generation_four_and_keeps_the_dispatch_conventions() {
-        assert_eq!(provider(&[(1, "3.1.4".into()), (2, "40.0.2".into())]), None);
-        assert_eq!(
-            provider(&[(1, "4.0.2".into()), (2, "3.1.4".into())]),
-            Some(1)
-        );
+    fn both_generation_providers_keep_the_dispatch_conventions() {
         assert_eq!(flags(false, false, false, false), 0);
         assert_eq!(flags(true, true, true, false), 14);
         assert_eq!(flags(true, true, true, true), 46);
@@ -389,8 +441,8 @@ mod tests {
     }
 
     enginehook_contract::test_card::card_test! {
-        because "The signed FSR 4 providers require a compatible physical GPU";
-        /// Create all three contexts on one real device, with no title or swap chain.
+        because "The signed FidelityFX providers require a compatible physical GPU";
+        /// Exercise every supported generation family on one real device, with no title or swap chain.
         fn signed_fsr_effects() {
             let device = crate::device::open(crate::device::AdapterRequest::Default, crate::device::DeviceRequirements::NATIVE) // card-check: allow(inside the card test)
                 .expect("a device");
@@ -403,13 +455,23 @@ mod tests {
             let (context, upscale) = up.create(device, &plan).expect("FSR 4 upscaler context");
             println!("upscaling {:?}", upscale.name);
             let api = sdk::generation().expect("generation DLL");
-            println!("generation providers {:?}", sdk::versions(api, device, CREATE));
-            let fg = Context::make(device, [1920, 1080], windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM, [1280, 720], flags(true, false, false, false));
+            let versions = sdk::versions(api, device, CREATE);
+            println!("generation providers {versions:?}");
+            let offered = provider::candidates(&versions, None);
+            let mut generations = Vec::new();
+            for (_, name) in &offered {
+                let result = Context::make_requested(device, [1920, 1080], windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM, [1280, 720], flags(true, false, false, false), Some(name));
+                println!("generation {name} {:?}", result.as_ref().map(|c| &c.provider));
+                generations.push(result);
+            }
             let ray = crate::ray_regeneration::verify_provider(device, [1280, 720]);
-            println!("generation {:?}, denoiser {ray:?}", fg.as_ref().map(|_| ()));
+            println!("denoiser {ray:?}");
             // SAFETY: this context has never recorded any command list.
             assert_eq!(unsafe { up.destroy(context) }, OK);
-            fg.expect("FSR 4 generation context");
+            assert!(!generations.is_empty(), "no supported generation provider");
+            for ((_, expected), result) in offered.into_iter().zip(generations) {
+                assert_eq!(result.expect("generation context").provider, expected);
+            }
             ray.expect("FSR Ray Regeneration context");
         }
     }

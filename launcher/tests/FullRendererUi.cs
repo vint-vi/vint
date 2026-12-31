@@ -145,9 +145,9 @@ namespace Vint.Launcher.Tests
             var generator = Find<ComboBox>(shell, "FrameGen");
             int oldPacing = scheduler.SelectedIndex, oldGeneration = generator.SelectedIndex;
             scheduler.SelectedIndex = Array.IndexOf(Option.ByKey["FgScheduler"].Values, "EngineHook");
-            generator.SelectedIndex = Array.IndexOf(Option.ByKey["FrameGen"].Values, "FSR 4 2x");
+            generator.SelectedIndex = Array.IndexOf(Option.ByKey["FrameGen"].Values, "FSR 2x");
             Assert(Find<TextBlock>(shell, "LaunchSummary").Text.Contains("EngineHook pacing") &&
-                Find<TextBlock>(shell, "FrameTiming").Text.Contains("FSR 4 2× requested"),
+                Find<TextBlock>(shell, "FrameTiming").Text.Contains("FSR 2× requested"),
                 "Full renderer Overview follows both pacing and generation.");
             await Shot(shell, "overview-generation", 1110, 1320, 1);
             scheduler.SelectedIndex = oldPacing;

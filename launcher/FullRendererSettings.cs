@@ -19,7 +19,7 @@ namespace Vint.Launcher
             ["D_directional_shadow_quality"] = "sun_cascades"
         };
 
-        internal static bool Generate(Values s) => s["FrameGen"] is "FSR 2x" or "FSR 4 2x";
+        internal static bool Generate(Values s) => s["FrameGen"] == "FSR 2x";
 
         internal static bool UsesFsr(Values s) => Generate(s) || s["Upscaler"] is not ("Game" or "Off");
 
@@ -89,13 +89,15 @@ namespace Vint.Launcher
 
         // Only explicit overrides for recognized Play features cross the
         // process boundary. VINT_DATA_DIR is handled by shared saves instead.
-        static readonly string[] PlaySwitches = { "VINT_DS_TRIGGER_STRENGTH" };
+        static readonly string[] PlaySwitches = {
+            "VINT_DS_TRIGGER_STRENGTH", "VINT_FSR_FG_VERSION"
+        };
 
         internal static string[] Unsupported(Values s, Hardware hw)
         {
             var changes = new List<string>();
             void If(bool show, string note) { if (show) changes.Add(note); }
-            If(s["FrameGen"] != "Off" && !Generate(s), s["FrameGen"] + " is off. Select FSR 2x or FSR 4 2x.");
+            If(s["FrameGen"] != "Off" && !Generate(s), s["FrameGen"] + " is off. Select FSR 2×.");
             If(Generate(s) && s["Upscaler"] is "Off" or "Game", "Frame generation requires FSR 4 upscaling");
             If(s["Hdr"] == "On" && !hw.Hdr, "Enable HDR on the main display in Windows. Otherwise the game uses SDR.");
             If(s["RayRegeneration"] == "On" && !UsesFsr(s), "Ray Regeneration requires FSR 4 upscaling");

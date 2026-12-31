@@ -467,6 +467,25 @@ fn expanded_keeps_every_compact_pixel_and_appends_details() {
 }
 
 #[test]
+fn both_generation_labels_fit_the_compact_footer_beside_the_battery() {
+    use super::figures::{Battery, Charge};
+    let mut ink = canvas::Ink::new().unwrap();
+    for scale in [0.66, 1.0, 1.33, 2.0] {
+        let mut f = samples_tests::normal(draw::graph_slices(scale));
+        f.pad = Some(Battery { percent: 100, charge: Charge::Charging });
+        f.about.compact = true;
+        let mut canvas = canvas::Canvas::default();
+        draw::draw(&mut canvas, &mut ink, &f, "test", scale);
+        let plain = canvas.pixels.clone();
+        for label in ["FSR 3.1.6 FG", "FSR 4.0.2 FG"] {
+            f.frames.generation_provider = Some(label.into());
+            draw::draw(&mut canvas, &mut ink, &f, "test", scale);
+            assert!(canvas.pixels != plain, "missing {label} at {scale}");
+        }
+    }
+}
+
+#[test]
 fn extra_presents_are_counted_independently_and_reset_when_inactive() {
     use std::time::{Duration, Instant};
     let start = Instant::now();

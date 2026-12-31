@@ -212,6 +212,8 @@ impl Generator {
             self.resources = None;
             match Resources::make(device, key) {
                 Ok(r) => {
+                    *super::PROVIDER.write().unwrap_or_else(std::sync::PoisonError::into_inner) =
+                        Some(format!("FSR {} FG", r.sdk.provider).into());
                     tracing::info!(size = ?key.size, render = ?key.render, ?colour, format = key.colour.chain_format().0, "FSR generation: 2x direct queue");
                     self.resources = Some(r);
                 }

@@ -39,6 +39,7 @@ namespace Vint.Launcher
             // Saved choices from builds that still offered these providers.
             if (Key == "Upscaler" && Regex.IsMatch(raw, "^(XeSS|DLSS)$", RegexOptions.IgnoreCase)) return "FSR";
             if (Key == "FrameGen" && Regex.IsMatch(raw, "^(ANR|DLSS)\\b", RegexOptions.IgnoreCase)) return "FSR 2x";
+            if (Key == "FrameGen" && Regex.IsMatch(raw, @"^FSR (?:3\.1 |4 )?2[x×]$", RegexOptions.IgnoreCase)) return "FSR 2x";
             if (Key == "HdrMapper" && Regex.IsMatch(raw, "^(RenoDX|RenoDRT)$", RegexOptions.IgnoreCase)) return "PhotopicDRT";
             // Auto always meant Series X. Keep the picture of an existing setup.
             if (Key == "Console" && raw.Equals("Profile", StringComparison.OrdinalIgnoreCase)) return "Series X";
@@ -72,7 +73,7 @@ namespace Vint.Launcher
             if (value == "Profile") return "Auto";
             if (Key == "FrameRate" && int.TryParse(value, out _)) return value + " FPS";
             if (Key == "UpscaleQuality" && value == "Native") return "Native AA";
-            if (Key == "FrameGen" && value == "FSR 2x") return "FSR 2x (Auto)";
+            if (Key == "FrameGen" && value == "FSR 2x") return "FSR 2×";
             if (Key == "Resolution")
             {
                 if (value == "Game") return "Game default";
@@ -131,7 +132,7 @@ namespace Vint.Launcher
 
             group = "Frame rate and pacing";
             Add("FrameRate", "FPS cap", "Includes generated frames. Type 1–1000 FPS, 0 for uncapped or Auto for 60.", "Profile|60|Uncapped");
-            Add("FrameGen", "Frame generation", "FSR Auto selects FSR 4 on supported RX 9000 cards and FSR 3.1 on older cards. Check F10 for the active version.", "Off|FSR 2x|FSR 4 2x|FSR 3.1 2x|XeSS 2x|XeSS 3x|XeSS 4x|XeSS 3x (OptiScaler)|XeSS 4x (OptiScaler)");
+            Add("FrameGen", "Frame generation", "FSR 2× automatically selects a compatible provider. Check F10 for the active version.", "Off|FSR 2x|XeSS 2x|XeSS 3x|XeSS 4x|XeSS 3x (OptiScaler)|XeSS 4x (OptiScaler)");
             Add("FgScheduler", "Frame pacing", "Immediate presents as soon as possible. Smooth evens out delivery. Smooth+ follows game timing and needs a restart. Both can add input delay. EngineHook applies the FPS cap before input with no presentation buffer.", "Immediate|Smooth|Smooth+|EngineHook");
             Add("AntiLag", "AMD Anti-Lag 2", "Available with frame generation off or set to FSR 2×.");
 

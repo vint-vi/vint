@@ -1,10 +1,10 @@
 // VINT, 2026-12-30. Generate paced FSR 2x pictures on the native direct queue.
-//! FSR 4 frame generation. Associate private motion and depth with *submitted*
+//! FSR 2x frame generation. Associate private motion and depth with *submitted*
 //! direct lists and then with the title token being flipped. Recording order
 //! alone is insufficient when the title builds several lists in parallel.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use windows::Win32::Graphics::Direct3D12::{
     ID3D12CommandList, ID3D12GraphicsCommandList, ID3D12Resource,
@@ -13,6 +13,7 @@ use windows::core::Interface;
 
 mod ffx;
 mod generator;
+mod provider;
 pub(crate) use generator::{Generator, Output};
 
 #[derive(Clone, Copy, Debug)]
@@ -47,6 +48,9 @@ unsafe impl Sync for Inputs {}
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+// Published only on context creation. The HUD reads this on its worker
+// while generated frames are actually being presented.
+static PROVIDER: RwLock<Option<Arc<str>>> = RwLock::new(None);
 static SHOWN: AtomicU64 = AtomicU64::new(0);
 static EPOCH: AtomicU64 = AtomicU64::new(1);
 static CAMERA: OnceLock<fn() -> Option<Camera>> = OnceLock::new();
@@ -79,6 +83,13 @@ pub fn active() -> bool {
 
 pub fn generated_count() -> u64 {
     SHOWN.load(Ordering::Relaxed)
+}
+
+pub(crate) fn active_provider() -> Option<Arc<str>> {
+    if !active() {
+        return None;
+    }
+    PROVIDER.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
 
 pub(crate) fn inactive() {

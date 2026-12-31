@@ -426,7 +426,7 @@ namespace Vint.Launcher.Tests
                 var engineHook = new LaunchPlan(store, selected, Radeon());
                 Assert(engineHook.Env["VINT_FG_SCHEDULER"] == "enginehook" && engineHook.Game["frame_pacing"] == "enginehook",
                     "EngineHook reaches the normal runner and F10.");
-                Assert(plan.Game["frame_gen"] == generation.ToLowerInvariant() && plan.Env["VINT_FSR_FG_VERSION"] == "" &&
+                Assert(plan.Game["frame_gen"] == "fsr 2x" && plan.Env["VINT_FSR_FG_VERSION"] == "" &&
                     plan.Env["VINT_FRAME_GENERATOR"] == "fsr" && plan.Env["VINT_FRAME_GENERATION"] == "2x" &&
                     plan.Game["fsr_version"] == (superResolution.StartsWith("3.") ? "3.1" : "4.1") &&
                     plan.Env["VINT_ANTILAG2"] == "1" && plan.Env["VINT_EVEN_PACING"] == "1",
@@ -508,7 +508,7 @@ namespace Vint.Launcher.Tests
             Assert(imported["FgReserve"] == "On", "Import an F10 pacing experiment change.");
             var originals = new LaunchPlan(store, new Values(imported) { ["FrameGen"] = "Off", ["FgScheduler"] = "Smooth" }, hw);
             Assert(originals.Game["frame_pacing"] == "smooth" && originals.Env["VINT_FG_SCHEDULER"] == "smooth", "Smooth without generation.");
-            Assert(imported["FrameGen"] == "FSR 4 2x" && new LaunchPlan(store, imported, hw).Game["frame_gen"] == "fsr 4 2x", "F10 FSR 4 choice reaches the next launch.");
+            Assert(imported["FrameGen"] == "FSR 2x" && new LaunchPlan(store, imported, hw).Game["frame_gen"] == "fsr 2x", "An old F10 provider selection maps to automatic 2× on the next launch.");
             Assert(imported["Resolution"] == "720p" && imported["UpscaleQuality"] == "Quality" && imported["D_motion_blur"] == "off", "Per-setting launcher precedence.");
             var reverted = new Values(s);
             game.Sync(reverted, runtime.Plan.Game, new HashSet<string> { "UpscaleQuality" });
@@ -612,7 +612,7 @@ namespace Vint.Launcher.Tests
                 && !Option.ByKey["Upscaler"].Values.Contains("XeSS"), "Only AMD and shared choices are offered.");
             foreach (var name in new[] { "VINT_DLSS_PATH", "VINT_DLSS_PRESET", "VINT_REFLEX", "VINT_AFTERMATH", "VINT_FG_LABEL" })
                 Assert(!LaunchPlan.Allowed(name), "Removed runtime variable " + name);
-            foreach (var mode in new[] { "ANR 2x (OptiScaler)", "ANR 3x (OptiScaler)", "ANR 4x (OptiScaler)" })
+            foreach (var mode in new[] { "ANR 2x (OptiScaler)", "ANR 3x (OptiScaler)", "ANR 4x (OptiScaler)", "FSR 3.1 2x", "FSR 4 2x" })
             {
                 string text = "Upscaler=XeSS\nFrameGen=" + mode + "\nResolution=1440p\n" +
                     "Extra=VINT_DLSS_PRESET=k;VINT_REFLEX=on;VINT_UPSCALER=dlss;VINT_FRAME_GENERATOR=dlss;VINT_CORES=6\n";

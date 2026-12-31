@@ -45,7 +45,7 @@ namespace Vint.Launcher
             Upscaler = Pick("Upscaler", "FSR");
             Preset = pro && s["UpscaleQuality"] == "Profile" ? "Balanced" : s["UpscaleQuality"];
             g["frame_rate"] = GameLink.ToGame("FrameRate", Rate);
-            Generation = s["FrameGen"];
+            Generation = Option.ByKey["FrameGen"].Read(s["FrameGen"]) ?? "Off";
             g["ultrawide"] = GameLink.ToGame("Ultrawide", s["Ultrawide"], "off");
             var wide = g["ultrawide"];
             if (wide == "auto") wide = hw.Width > hw.Height * 1.85 ? hw.Width + "x" + hw.Height : "off";
@@ -64,7 +64,7 @@ namespace Vint.Launcher
             e["VINT_UPSCALER"] = Upscaler == "FSR" ? "fsr" : "off";
             UseOpti = Generation.EndsWith("(OptiScaler)");
             if (Generation == "Off" || Generation.StartsWith("XeSS")) g["frame_generation"] = "off";
-            bool fsrGeneration = Generation == "FSR 2x" || Generation == "FSR 4 2x" || Generation == "FSR 3.1 2x";
+            bool fsrGeneration = Generation == "FSR 2x";
             if (fsrGeneration)
             {
                 g["frame_generation"] = e["VINT_FRAME_GENERATION"] = "2x";
@@ -221,12 +221,10 @@ namespace Vint.Launcher
             g["frame_pacing"] = e["VINT_FG_SCHEDULER"] is "immediate" or "smooth+" or "enginehook" ? e["VINT_FG_SCHEDULER"] : "smooth";
             g["fg_reserve"] = e["VINT_FG_RESERVE"] == "1" ? "on" : "off";
             var fg = e["VINT_FRAME_GENERATION"];
-            // The F10 line selects the provider family. Auto follows a specific
-            // advanced override or the AMD runtime, independently of upscaling.
-            string fsrLine = fsrGeneration && !Regex.IsMatch(s["Extra"], @"(?:^|;)\s*VINT_FSR_FG_VERSION\s*=", RegexOptions.IgnoreCase)
-                ? GameLink.ToGame("FrameGen", Generation) : "fsr 2x";
+            // Automatic generation follows the provider override or the AMD
+            // runtime, independently of the upscaling version.
             g["frame_gen"] = UseOpti ? "default" : xe == "2" ? "xess 2x" : xe.Length > 0 ? "default"
-                : fg == "2x" && e["VINT_FRAME_GENERATOR"] == "fsr" ? fsrLine
+                : fg == "2x" && e["VINT_FRAME_GENERATOR"] == "fsr" ? "fsr 2x"
                 : fg == "" || fg == "off" ? "off" : "default";
         }
 

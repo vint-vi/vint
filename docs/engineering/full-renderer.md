@@ -2,7 +2,7 @@
 id: "full-renderer"
 title: "Full renderer in the VINT launcher"
 kind: "source"
-revision: "9aff3433bc5c2e986d036f056c397331499734a70182c1bb5aca2adc5cfebf9e"
+revision: "6e447655137d2c9711b468b30706ebe2243f276186e462c999912efa5bd592d5"
 tags: ["EngineHook","Direct","BCPack","DirectStorage","Windows","WPF","Full renderer","PS5 Pro","AVX2","preparation","saves","F9","F10","FSR 4","temporal masks","sharpening","frame generation","HDR10","tone mapping","pacing","Ray Regeneration","Beer","VISE","Kerosene","texture filtering","texture sharpness","weather","rain","overlay blur"]
 symbols: ["FullRenderer","FullRendererStatus","FullRendererFolder","FullRendererPage","RunFullRenderer","PrepareSharedSaves","RecoverLegacySaves","inspect_preparation","ENGINEHOOK_HOME","ENGINEHOOK_CONFIG","fsr_masks","fsr_sharpness","frame_inputs_supported","Snapshots","texture_filter","texture_bias","dynamic_weather","weather_variance","fix_dry_rain","weather_sites","overlay_blur"]
 ---
@@ -135,6 +135,8 @@ The [launcher checks](../../launcher/tests/FullRendererApplicability.cs) classif
 [Play](../../launcher/FullRenderer.cs) supplies the controls, mouse and keyboard gate and prompt choice after clearing inherited settings. [Input routing](../../native/crates/enginehook-hle/src/modules/gameinput/hub.rs) keeps keyboard, mouse and emulated pad actions out of the game in Controller only mode. Host shortcuts such as F9 and F10 remain usable. Mods may handle their own shortcuts. [Auto prompts](../../native/crates/enginehook-game/src/prompts/live.rs) track the accepted active device. XInput retains priority over duplicate raw HID devices. Select PlayStation explicitly when a remapper reports a Sony pad as Xbox. Fixed prompts change the artwork independently of input filtering. The [native executable](../../native/apps/enginehook/build.rs) and its game window use the same icon as the launcher.
 
 The [controller router](../../native/crates/enginehook-hle/src/modules/gameinput/menu_pad.rs) recognizes View + Y for F9 and View + Menu or LB + RB + View for F10 before merging devices. Shortcuts latch per controller through release. F10 consumes navigation until the closing input passes. [Menu hints](../../native/apps/enginehook/src/run/prompts.rs) use the same fixed or automatic controller layout as the title.
+
+[Run startup](../../native/apps/enginehook/src/run/mod.rs) supplies [one picture snapshot](../../native/crates/enginehook-d3d12/src/picture.rs) before starting the render workers. Device recreation retains exposure, the overlay colours and any frame generation provider pin. The [source audit](../../native/tools/test_check_legacy.py) confines those four inputs to the runner and the three DualSense inputs to the pad settings and player.
 
 ### DualSense over USB and Bluetooth
 

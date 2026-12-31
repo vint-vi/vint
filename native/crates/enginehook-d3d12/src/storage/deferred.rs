@@ -25,7 +25,7 @@ use super::lane::{Lane, Ordered};
 /// One deferred queue entry. A request holds its own references to the file
 /// and the destination until it is enqueued (the queue takes its own then).
 pub(super) enum Op {
-    Request { request: ffi::Request, _file: IDStorageFile, _resource: ID3D12Resource },
+    Request { request: ffi::Request, _file: Option<IDStorageFile>, _resource: ID3D12Resource },
     Close(Close),
 }
 

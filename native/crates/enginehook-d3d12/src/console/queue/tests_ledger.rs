@@ -24,7 +24,7 @@ fn queue(queue: QueueId, issued: u64, completed: u64, still_ms: u64, issues: Vec
 }
 
 fn made(queues: Vec<QueueView>) -> View {
-    View { now_ms: 7_000, queues, storage: [4, 0], held: Some(Vec::new()) }
+    View { now_ms: 7_000, queues, storage: [4, 0, 2], held: Some(Vec::new()) }
 }
 
 fn point(queue: QueueId, value: u64) -> Point {
@@ -85,6 +85,8 @@ fn the_chain_names_what_nobody_handed_in() {
     assert!(end(&[point(QueueId::Copy, 9)]).contains("copy was never handed a Signal of 9"));
     let disk = Point::Storage(LoadLane::Textures, 5);
     assert!(end(&[disk]).contains("waits the disk, DirectStorage textures value 5"));
+    let bc = Point::Storage(LoadLane::TextureBc, 3);
+    assert!(end(&[bc]).contains("waits the disk, DirectStorage textures-bc value 3"));
 }
 
 /// The title's order in labels stands beside the waits it became.

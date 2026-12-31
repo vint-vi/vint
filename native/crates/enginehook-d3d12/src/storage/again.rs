@@ -20,7 +20,7 @@ use windows::Win32::Graphics::Direct3D12::{D3D12_FENCE_FLAG_NONE, ID3D12Device, 
 use windows::core::Interface;
 
 use super::deferred::Close;
-use super::lane::{Lane, Ordered, request};
+use super::lane::{Lane, Ordered};
 use super::ledger::{Failed, Record};
 use super::{FENCE_CREATE, Target, ffi};
 
@@ -69,11 +69,11 @@ impl Lane {
             // it until this lane proved the load's value (the book retires by
             // it), and that value is proven only past this second try.
             let resource = unsafe { ID3D12Resource::from_raw_borrowed(&raw) }.expect("a load names its resource");
-            let file = self.file(record.file).expect("a load names an opened file");
             let Record { file: id, offset, stored_len, raw_len, codec, dst, .. } = record;
             let load = Load { file: id, offset, stored_len, raw_len, codec, dst };
-            let request = request(&load, &file, Target::of(resource, dst));
-            self.request_locked(ordered, &request, &file, resource);
+            // VINT, 2026-12-31. The original batch still owns every recipe.
+            let input = self.input(&load, Target::of(resource, dst)).expect("a load retains its source");
+            self.request_locked(ordered, &input.request, input.file, resource);
         }
         self.end_locked(ordered, Close { slot: self.again.slot, value, again: true });
         self.submit_locked(ordered);

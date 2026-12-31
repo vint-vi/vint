@@ -2,7 +2,9 @@
 //! bound to the device, GDeflate decompressed on the GPU, completion proven by
 //! this module's own fences.
 //!
-//! **Two queues** (`lane.rs`): textures and buffers. A queue signals in order,
+//! VINT, 2026-12-31. Converted content has texture and buffer queues.
+//! Direct uses two texture queues (plain/zlib and BC) from retained
+//! memory recipes and one file queue for geometry. A queue signals in order,
 //! so on a shared one a texture would wait for the buffers ahead of it. Queues
 //! of one factory share its D3D12 queues and staging memory.
 //!
@@ -49,12 +51,15 @@ mod again;
 mod deferred;
 mod direct;
 pub use direct::{enable_direct, inflate_geometry};
+pub(crate) use direct::enabled as direct_enabled;
 mod entries;
 mod ffi;
 #[cfg(feature = "telemetry")]
 mod flow;
 mod lane;
 mod ledger;
+mod memory;
+pub use memory::TextureLoad;
 mod state;
 mod support;
 #[cfg(feature = "telemetry")]
@@ -70,6 +75,8 @@ mod tests;
 mod tests_again;
 #[cfg(test)]
 mod tests_queues;
+#[cfg(test)]
+mod tests_memory;
 
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
@@ -264,7 +271,7 @@ pub struct GpuStorage {
     #[cfg(feature = "telemetry")]
     _watch: Option<flow::Watch>,
     /// At each lane's index.
-    lanes: [LaneOwner; LoadLane::COUNT],
+    lanes: Vec<LaneOwner>,
     common: Arc<Common>,
 }
 
@@ -345,19 +352,25 @@ impl GpuStorage {
         }
         let direct = direct.then(|| direct::Pump::start(&factory, staging)).transpose()?;
         let common = Arc::new(Common {
-            direct,
             factory,
             files: Mutex::new(Vec::new()),
             staging,
             #[cfg(feature = "telemetry")]
-            flow: flow::Flow::new(staging),
+            // Only GPU-compressed file reads fit this disk/GPU estimator.
+            flow: if direct.is_some() { None } else { flow::Flow::new(staging) },
+            direct,
             _modules: modules,
         });
         let lane = |kind| Lane::create(&common, kind, device, capacity).and_then(LaneOwner::start);
-        let lanes = [lane(LoadLane::Textures)?, lane(LoadLane::Buffers)?];
-        support::log(&lanes[0].lane.lock().queue, staging);
+        let mut lanes = vec![lane(LoadLane::Textures)?, lane(LoadLane::Buffers)?];
+        if common.direct.is_some() {
+            lanes.push(lane(LoadLane::TextureBc)?);
+            support::log_direct(staging);
+        } else {
+            support::log(&lanes[0].lane.lock().queue, staging);
+        }
         #[cfg(feature = "telemetry")]
-        let _watch = common.flow.as_ref().map(|flow| flow.watch(lanes.each_ref().map(|owner| owner.lane.fence.clone())));
+        let _watch = common.flow.as_ref().map(|flow| flow.watch(lanes.iter().map(|owner| owner.lane.fence.clone()).collect()));
         Ok(Self {
             #[cfg(feature = "telemetry")]
             _watch,
@@ -381,11 +394,15 @@ impl GpuStorage {
         u32::try_from(files.len() - 1).map_err(|_| OPEN_FAILED)
     }
 
+    fn active(&self, lane: LoadLane) -> Option<&Arc<Lane>> {
+        self.lanes.get(lane.index()).map(|owner| &owner.lane)
+    }
+
     fn lane(&self, lane: LoadLane) -> &Arc<Lane> {
         &self.lanes[lane.index()].lane
     }
 
-    /// The fence `lane` signals; [`GpuStorage::load`] answers values on it.
+    /// The fence of an active lane (BC exists in Direct only); [`GpuStorage::load`] answers values on it.
     pub fn fence(&self, lane: LoadLane) -> &ID3D12Fence {
         &self.lane(lane).fence
     }
@@ -393,20 +410,22 @@ impl GpuStorage {
     /// The queues as the uploads ask them, by [`LoadLane::index`]
     /// (`UploadTimeline::bind_disks`).
     pub fn disks(&self) -> [Disk; LoadLane::COUNT] {
-        LoadLane::ALL.map(|lane| Disk::lane(Arc::clone(self.lane(lane))))
+        LoadLane::ALL.map(|lane| self.active(lane).map_or_else(Disk::absent, |lane| Disk::lane(Arc::clone(lane))))
     }
 
     /// Waits on the CPU until the load `value` of `lane` is proven, as long as
     /// the disk takes.
     pub fn wait(&self, lane: LoadLane, value: u64) -> Result<(), Refusal> {
-        self.lane(lane).wait(value)
+        if value == 0 { return Ok(()) }
+        self.active(lane).ok_or(direct::FORMAT)?.wait(value)
     }
 
     /// The highest value the fence of `lane` completed (GPU decompression
     /// done; not yet a proof of success: [`Self::proven`]).
     pub fn completed(&self, lane: LoadLane) -> Result<u64, Refusal> {
+        let Some(active) = self.active(lane) else { return Ok(0) };
         // SAFETY: a live fence.
-        match unsafe { self.fence(lane).GetCompletedValue() } {
+        match unsafe { active.fence.GetCompletedValue() } {
             u64::MAX => Err(FENCE_FAILED),
             value => Ok(value),
         }
@@ -416,13 +435,13 @@ impl GpuStorage {
     /// to it succeeded. Submits its enqueued requests first. A batch that
     /// failed twice is the STRICT STOP `storage-request-failed`.
     pub fn proven(&self, lane: LoadLane) -> u64 {
-        self.lane(lane).proven()
+        self.active(lane).map_or(0, |lane| lane.proven())
     }
 
     /// [`Self::proven`] as last observed: one atomic load, no submit, no
     /// lock. For a stop or crash report.
     pub fn proven_seen(&self, lane: LoadLane) -> u64 {
-        self.lane(lane).proven_seen()
+        self.active(lane).map_or(0, |lane| lane.proven_seen())
     }
 
     /// Closes the open batches (their status and signal) and submits what was
@@ -435,14 +454,14 @@ impl GpuStorage {
     }
 
     /// Enqueues `load` into `target` in the open batch of its lane
-    /// ([`LoadLane::of`]), or hands it to the worker when the queue has no
+    /// ([`Load::lane`]), or hands it to the worker when the queue has no
     /// room (module doc); does not submit. Answers the value of that lane's
     /// fence that proves the destination written (signalled when the batch
     /// closes). Checks every field before the first DirectStorage call.
     /// Never blocks in an enqueue.
     pub fn load(&self, load: &Load, target: Target<'_>) -> Result<u64, Refusal> {
         count!(STORAGE_REQUESTS);
-        let result = self.lane(LoadLane::of(load.dst)).load(load, target);
+        let result = self.active(load.lane()).ok_or(direct::FORMAT).and_then(|lane| lane.load(load, target));
         if result.is_err() {
             count!(STORAGE_REFUSED);
         }

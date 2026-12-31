@@ -55,6 +55,10 @@ const _: () = {
 
 /// `DSTORAGE_REQUEST_SOURCE_FILE`.
 pub const SOURCE_FILE: u64 = 0;
+// VINT, 2026-12-31. A retained recipe ID in DSTORAGE_SOURCE_MEMORY.
+pub const SOURCE_MEMORY: u64 = 1;
+pub const FORMAT_TEXTURE: u64 = FORMAT_ZLIB + 1;
+pub const FORMAT_BC: u64 = FORMAT_ZLIB + 2;
 /// `DSTORAGE_PRIORITY_NORMAL`.
 pub const PRIORITY_NORMAL: i8 = 0;
 /// `DSTORAGE_MIN_QUEUE_CAPACITY`.

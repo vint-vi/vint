@@ -45,7 +45,8 @@ pub struct View {
     pub now_ms: u64,
     pub queues: Vec<QueueView>,
     /// Last completed values of the DirectStorage fences.
-    pub storage: [u64; 2],
+    // VINT, 2026-12-31. Include Direct's independent BC texture clock.
+    pub storage: [u64; enginehook_contract::plan::LoadLane::COUNT],
     /// The work held on the CPU, per timeline; `None`: one was in use.
     pub held: Option<Vec<HeldNow>>,
 }

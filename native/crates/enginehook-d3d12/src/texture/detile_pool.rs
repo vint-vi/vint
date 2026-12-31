@@ -51,6 +51,11 @@ pub fn pool_started() -> Result<usize, Refusal> {
 /// job finished, with the first refusal a job answered.
 fn run_batch<F: Fn(usize) -> Result<(), Refusal> + Sync>(jobs: usize, run: &F) -> Result<(), Refusal> {
     let pool = crate::workers::shared().map_err(|_| POOL_SPAWN_FAILED)?;
+    // VINT, 2026-12-31. A Direct worker already occupies one bounded
+    // texture slot. Do all its tiles here, without recruiting more cores.
+    if crate::storage::direct_enabled() && crate::workers::worker_index().is_some() {
+        return (0..jobs).try_for_each(run);
+    }
     let _helped = pool.run_batch(jobs, run, JOB_PANICKED)?;
     count!(super::TEXTURE_DETILE_HELPED, _helped);
     Ok(())

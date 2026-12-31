@@ -101,6 +101,7 @@ fn every_constant_is_the_headers() {
     for (name, ours) in [
         ("DSTORAGE_SDK_VERSION", 400),
         ("DSTORAGE_REQUEST_SOURCE_FILE", SOURCE_FILE as i64),
+        ("DSTORAGE_REQUEST_SOURCE_MEMORY", SOURCE_MEMORY as i64),
         ("DSTORAGE_PRIORITY_NORMAL", i64::from(PRIORITY_NORMAL)),
         ("DSTORAGE_MIN_QUEUE_CAPACITY", i64::from(MIN_CAPACITY)),
         ("DSTORAGE_MAX_QUEUE_CAPACITY", i64::from(MAX_CAPACITY)),

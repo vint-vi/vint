@@ -382,7 +382,8 @@ impl D3d12Backend {
             }
             _ => return Err(LOAD_SHAPE),
         };
-        let lane = LoadLane::of(load.dst);
+        // VINT, 2026-12-31. Track the queue that actually owns the load.
+        let lane = load.lane();
         self.uploader.timeline().loading(lane, value, resource, region);
         Ok(Proof::load(lane, value))
     }

@@ -21,6 +21,15 @@ fn record(value: u64, n: u32, ledger: &Ledger) -> Record {
     }
 }
 
+#[test]
+fn memory_recipe_ids_are_never_counted_as_disk_reads() {
+    let file = record(1, 0, &Ledger::new(4));
+    assert_eq!(file.file_bytes(), 100);
+    for codec in [StoredCodec::Texture, StoredCodec::TextureBc] {
+        assert_eq!(Record { stored_len: 8, codec, ..file }.file_bytes(), 0);
+    }
+}
+
 /// Batches `1..=values`, `loads` loads each.
 fn filled(slots: u32, values: u64, loads: u32) -> Ledger {
     let mut ledger = Ledger::new(slots);

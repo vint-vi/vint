@@ -80,7 +80,11 @@ fn target(record: &Record) -> String {
         Dst::Buffer { offset } => format!("buffer {resource:#x} at {offset:#x}"),
         Dst::Texture { first, count, .. } => format!("texture {resource:#x} subresources {first} to {}", first + count.saturating_sub(1)),
     };
-    format!("{raw_len} bytes into {part}, from {stored_len} of file {file} at {offset:#x}")
+    if *file == u32::MAX {
+        format!("{raw_len} bytes into {part}, from texture recipe {offset:#x}")
+    } else {
+        format!("{raw_len} bytes into {part}, from {stored_len} of file {file} at {offset:#x}")
+    }
 }
 
 impl View<'_> {
@@ -105,7 +109,7 @@ impl View<'_> {
 
     fn lines(&self, (unpacker, queue): (&str, &str)) -> Vec<String> {
         let name = self.kind.name();
-        let stored: u64 = self.open.iter().map(|r| u64::from(r.stored_len)).sum();
+        let stored: u64 = self.open.iter().map(Record::file_bytes).sum();
         let raw: u64 = self.open.iter().map(|r| u64::from(r.raw_len)).sum();
         let moved = match self.seen {
             (0, _) => "never moved".to_owned(),

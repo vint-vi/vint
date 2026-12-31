@@ -5,8 +5,8 @@
 //! The converted image of subresources `first..first + count` is exactly the
 //! `GetCopyableFootprints(desc, first, count, 0)` layout: the bytes
 //! `DSTORAGE_REQUEST_DESTINATION_MULTIPLE_SUBRESOURCES_RANGE` expects after
-//! decompression. It is produced once (the cache fill), from the console
-//! image the plan's decode names; a later load never detiles.
+//! decompression. Converted modes produce it once during preparation.
+//! Direct produces the same layout in the worker's upload memory.
 
 use enginehook_contract::plan::{Decode, Purpose, TexturePlan};
 use enginehook_contract::refusal::Refusal;
@@ -24,6 +24,20 @@ use crate::resource::upload::Uploader;
 pub const NOT_COMMON: Refusal = Refusal::new("storage-texture-not-common");
 /// A stored load into a texture that is not GPU-only.
 pub const PURPOSE: Refusal = Refusal::new("storage-texture-purpose");
+
+/// VINT, 2026-12-31. The DirectStorage output span before the worker
+/// receives any source bytes. Volume depth does not add subresources.
+pub fn footprint_len(device: &ID3D12Device, plan: &TexturePlan, first: u32, count: u32) -> Result<u32, Refusal> {
+    let desc = texture_desc(plan)?;
+    let slices = if plan.shape.dimension == enginehook_contract::plan::Dimension::Texture3D { 1 } else { u32::from(desc.DepthOrArraySize) };
+    if count == 0 || first.checked_add(count).is_none_or(|n| n > u32::from(desc.MipLevels) * slices) {
+        return Err(TextureRefusal::Subresources.refusal());
+    }
+    let mut span = 0u64;
+    // SAFETY: only the total is requested; the device writes one u64.
+    unsafe { device.GetCopyableFootprints(&desc, first, count, 0, None, None, None, Some(&mut span)) };
+    u32::try_from(span).ok().filter(|&n| n != 0).ok_or(TextureRefusal::Footprint.refusal())
+}
 
 /// The converted image of `first..first + count` from the console image
 /// `bytes` (the plan's `Decode::Detile` source), in the copyable-footprint
@@ -108,15 +122,30 @@ impl<'a> ChainSource<'a> {
     /// The same admission as an upload ([`Self::upload_at`]): what play
     /// would refuse is never stored either.
     pub fn convert(&self, device: &ID3D12Device, first: u32, count: u32, image: &mut Vec<u8>) -> Result<(), Refusal> {
+        self.convert_with(device, first, count, move |span| {
+            image.clear();
+            enginehook_telemetry::zeroed!(CONVERTED_IMAGE, span, image.resize(span, 0));
+            Ok(image)
+        })
+    }
+
+    /// Detile directly into a DirectStorage output. Preserve the converted
+    /// store's zero padding without reading write-combined upload memory.
+    pub fn convert_into(&self, device: &ID3D12Device, first: u32, count: u32, image: &mut [u8]) -> Result<(), Refusal> {
+        self.convert_with(device, first, count, move |span| {
+            if image.len() != span { return Err(TextureRefusal::Footprint.refusal()); }
+            image.fill(0);
+            Ok(image)
+        })
+    }
+
+    fn convert_with<'b>(&self, device: &ID3D12Device, first: u32, count: u32, destination: impl FnOnce(usize) -> Result<&'b mut [u8], Refusal>) -> Result<(), Refusal> {
         self.admit_upload()?;
         let desc = texture_desc(&self.plan)?;
-        let subresources = u32::from(desc.MipLevels) * u32::from(desc.DepthOrArraySize);
-        self.admit_range(subresources, first, count)?;
+        self.admit_range(self.chain_subresources(), first, count)?;
         let (footprints, rows, row_bytes, span) = copyable(device, &desc, first, count)?;
         let span = usize::try_from(span).map_err(|_| TextureRefusal::Footprint.refusal())?;
-        image.clear();
-        enginehook_telemetry::zeroed!(CONVERTED_IMAGE, span, image.resize(span, 0));
-        self.detile(first, &footprints, &rows, &row_bytes, image)
+        self.detile(first, &footprints, &rows, &row_bytes, destination(span)?)
     }
 
     /// What an upload of this source requires: a GPU-only, single-sample

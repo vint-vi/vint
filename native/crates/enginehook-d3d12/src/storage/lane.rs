@@ -1,5 +1,5 @@
 //! One DirectStorage queue with its own fence, status array, batches and
-//! worker. The product has two, textures and buffers
+//! worker. The queues for textures and buffers are
 //! ([`enginehook_contract::plan::LoadLane`]), of one factory: they share its
 //! D3D12 queues and staging memory, never each other's order.
 
@@ -27,21 +27,35 @@ use super::*;
 /// VINT, 2026-12-30. A queue declares one compression family. Plain
 /// archive spans can share the zlib queue. Never route a converted fallback
 /// onto a Direct geometry queue, or an archive request onto a Full queue.
-fn archive_geometry(direct: bool, lane: LoadLane) -> bool {
-    direct && lane == LoadLane::Buffers
+fn format_allowed(direct: bool, lane: LoadLane, codec: StoredCodec) -> bool {
+    match (direct, lane) {
+        (false, _) => codec == StoredCodec::GDeflate,
+        (true, LoadLane::Textures) => codec == StoredCodec::Texture,
+        (true, LoadLane::TextureBc) => codec == StoredCodec::TextureBc,
+        (true, LoadLane::Buffers) => matches!(codec, StoredCodec::Zlib | StoredCodec::Plain),
+    }
 }
 
-fn format_allowed(direct: bool, lane: LoadLane, codec: StoredCodec) -> bool {
-    archive_geometry(direct, lane) == matches!(codec, StoredCodec::Zlib | StoredCodec::Plain)
+pub(super) struct Input {
+    pub(super) request: ffi::Request,
+    pub(super) file: Option<IDStorageFile>,
+    recipe: Option<Arc<memory::Source>>,
 }
 
 /// The request DirectStorage receives for `load` into `target` (pure: the
 /// layout the tests check).
 pub(super) fn request(load: &Load, file: &IDStorageFile, target: Target<'_>) -> ffi::Request {
+    let span = [file.as_raw() as u64, load.offset, u64::from(load.stored_len)];
+    make_request(load, target, ffi::SOURCE_FILE, span)
+}
+
+fn make_request(load: &Load, target: Target<'_>, source_type: u64, source: [u64; 3]) -> ffi::Request {
     let format = match load.codec {
         StoredCodec::GDeflate => ffi::FORMAT_GDEFLATE,
         StoredCodec::Zlib => ffi::FORMAT_ZLIB,
         StoredCodec::Plain => ffi::FORMAT_NONE,
+        StoredCodec::Texture => ffi::FORMAT_TEXTURE,
+        StoredCodec::TextureBc => ffi::FORMAT_BC,
     };
     let (kind, destination) = match target {
         Target::Buffer { resource, offset } => {
@@ -53,12 +67,14 @@ pub(super) fn request(load: &Load, file: &IDStorageFile, target: Target<'_>) -> 
         ),
     };
     ffi::Request {
-        options: [format, ffi::SOURCE_FILE | (kind << 1)],
-        source: [file.as_raw() as u64, load.offset, u64::from(load.stored_len)],
+        options: [format, source_type | (kind << 1)],
+        source,
         destination,
         uncompressed_size: load.raw_len,
         _pad: 0,
-        cancellation_tag: 0,
+        // A memory source points at an ID. Preserve the same ID in the
+        // error record without ever following a reported source pointer.
+        cancellation_tag: if source_type == ffi::SOURCE_MEMORY { load.offset } else { 0 },
         name: std::ptr::null(),
     }
 }
@@ -69,6 +85,9 @@ pub(super) struct Ordered {
     pub(super) value: u64,
     /// The loads not yet proven, in value order.
     pub(super) ledger: Ledger,
+    /// VINT, 2026-12-31. Retain recipe IDs and callbacks in proof order
+    /// through deferred submission and retries, even if the guard goes.
+    recipes: VecDeque<(u64, Arc<memory::Source>)>,
     /// The batch loads join until it closes.
     pub(super) open: Option<Open>,
     /// A lower bound on the queue's empty slots.
@@ -158,6 +177,25 @@ fn request_failed(lane: LoadLane, failed: Failed, path: &Path, last_path: &Path,
     let shown = path.display();
     let last_shown = last_path.display();
     let word = |of: fn(&ffi::Request) -> u64| named.map_or(0, of);
+    if matches!(r.codec, StoredCodec::Texture | StoredCodec::TextureBc) {
+        stop_with(
+            "d3d12/storage",
+            REQUEST_FAILED,
+            &[
+                ("queue", Value::Name(lane.name())),
+                ("hresult", hresult(failed.hresult)),
+                ("value", Value::U(r.value)),
+                ("batch_loads", Value::U(u64::from(failed.loads))),
+                ("first_recipe", Value::U(r.offset)),
+                ("last_recipe", Value::U(l.offset)),
+                ("failures", Value::U(u64::from(failures))),
+                ("failed_recipe", Value::U(word(|r| r.cancellation_tag))),
+                ("failed_resource", hex(word(|r| r.destination[0]))),
+                ("failed_first", Value::U(word(|r| r.destination[1]) & u64::from(u32::MAX))),
+                ("failed_count", Value::U(word(|r| r.destination[1]) >> 32)),
+            ],
+        );
+    }
     stop_with(
         "d3d12/storage",
         REQUEST_FAILED,
@@ -220,14 +258,21 @@ impl Lane {
         let name = match kind {
             LoadLane::Textures => c"enginehook-textures",
             LoadLane::Buffers => c"enginehook-buffers",
+            LoadLane::TextureBc => c"vint-textures-bc",
+        };
+        let (source_type, format) = match (common.direct.is_some(), kind) {
+            (false, _) => (ffi::SOURCE_FILE, ffi::FORMAT_GDEFLATE),
+            (true, LoadLane::Buffers) => (ffi::SOURCE_FILE, ffi::FORMAT_ZLIB),
+            (true, LoadLane::Textures) => (ffi::SOURCE_MEMORY, ffi::FORMAT_TEXTURE),
+            (true, LoadLane::TextureBc) => (ffi::SOURCE_MEMORY, ffi::FORMAT_BC),
         };
         let desc = ffi::QueueDesc1 {
-            source_type: ffi::SOURCE_FILE,
+            source_type,
             capacity,
             priority: ffi::PRIORITY_NORMAL,
             name: name.as_ptr().cast(),
             device: device.as_raw(),
-            compression_format: if archive_geometry(common.direct.is_some(), kind) { ffi::FORMAT_ZLIB as u8 } else { ffi::FORMAT_GDEFLATE as u8 },
+            compression_format: format as u8,
             uses_gacl_shuffle: 0,
         };
         let mut raw: *mut c_void = std::ptr::null_mut();
@@ -264,6 +309,7 @@ impl Lane {
             queue,
             value: 0,
             ledger: Ledger::new(u32::from(capacity)),
+            recipes: VecDeque::new(),
             open: None,
             room: Room::default(),
             backlog: VecDeque::new(),
@@ -286,11 +332,27 @@ impl Lane {
         })
     }
 
+    pub(super) fn input(&self, load: &Load, target: Target<'_>) -> Result<Input, Refusal> {
+        if matches!(load.codec, StoredCodec::Texture | StoredCodec::TextureBc) {
+            let source = self.common.direct.as_ref().ok_or(direct::FORMAT)?.book.resolve(load)?;
+            let Target::Subresources { first, count, .. } = target else { return Err(LOAD_SIZE) };
+            if load.dst != (Dst::Texture { first, count, top: 0 }) {
+                return Err(LOAD_SIZE);
+            }
+            let request = make_request(load, target, ffi::SOURCE_MEMORY, source.span());
+            Ok(Input { request, file: None, recipe: Some(source) })
+        } else {
+            let file = self.file(load.file).ok_or(UNKNOWN_FILE)?;
+            let request = request(load, &file, target);
+            Ok(Input { request, file: Some(file), recipe: None })
+        }
+    }
+
     pub(super) fn load(&self, load: &Load, target: Target<'_>) -> Result<u64, Refusal> {
         if !format_allowed(self.common.direct.is_some(), self.kind, load.codec) {
             return Err(super::direct::FORMAT);
         }
-        if load.codec != StoredCodec::GDeflate && (load.stored_len > self.common.staging || !matches!(target, Target::Buffer { .. })) {
+        if matches!(load.codec, StoredCodec::Zlib | StoredCodec::Plain) && (load.stored_len > self.common.staging || !matches!(target, Target::Buffer { .. })) {
             return Err(LOAD_SIZE);
         }
         if load.codec == StoredCodec::Plain && load.stored_len != load.raw_len {
@@ -302,8 +364,7 @@ impl Lane {
         if let Target::Subresources { count: 0, .. } = target {
             return Err(LOAD_SIZE);
         }
-        let file = self.file(load.file).ok_or(UNKNOWN_FILE)?;
-        let request = request(load, &file, target);
+        let Input { request, file, recipe } = self.input(load, target)?;
         let resource = match target {
             Target::Buffer { resource, .. } | Target::Subresources { resource, .. } => resource,
         };
@@ -345,7 +406,10 @@ impl Lane {
         if let Some(flow) = &self.common.flow {
             flow.handed(self.kind, value, load);
         }
-        self.request_locked(&mut ordered, &request, &file, resource);
+        if let Some(source) = recipe {
+            ordered.recipes.push_back((value, source));
+        }
+        self.request_locked(&mut ordered, &request, file, resource);
         let full = ordered.open.as_mut().map(|open| {
             open.loads += 1;
             open.full()
@@ -356,8 +420,11 @@ impl Lane {
         drop(ordered);
         count!(STORAGE_SUBMITTED);
         count!(STORAGE_BYTES, u64::from(load.raw_len));
-        count!(STORAGE_STORED, u64::from(load.stored_len));
-        note_repeat(load);
+        if request.options[1] & 1 == ffi::SOURCE_FILE {
+            // An eight-byte recipe is not the archive size.
+            count!(STORAGE_STORED, u64::from(load.stored_len));
+            note_repeat(load);
+        }
         Ok(value)
     }
 
@@ -368,13 +435,13 @@ impl Lane {
 
     /// The request goes to the queue when nothing is deferred and it fits
     /// with its batch's close reserved; else, in order, to the worker.
-    pub(super) fn request_locked(&self, ordered: &mut Ordered, request: &ffi::Request, file: &IDStorageFile, resource: &ID3D12Resource) {
+    pub(super) fn request_locked(&self, ordered: &mut Ordered, request: &ffi::Request, file: Option<IDStorageFile>, resource: &ID3D12Resource) {
         let queue = &ordered.queue;
         if ordered.backlog.is_empty() && ordered.room.take(Need::Request, || deferred::empty_slots(queue)) {
             deferred::enqueue_request(&ordered.queue, request);
             self.unsubmitted.fetch_add(1, Ordering::AcqRel);
         } else {
-            ordered.backlog.push_back(Op::Request { request: *request, _file: file.clone(), _resource: resource.clone() });
+            ordered.backlog.push_back(Op::Request { request: *request, _file: file, _resource: resource.clone() });
             count!(STORAGE_DEFERRED);
             self.wake.notify_one();
         }
@@ -465,6 +532,9 @@ impl Lane {
         let (proven, failed) = ordered.ledger.retire(done, read);
         if let Some(value) = proven {
             self.second_done(ordered, value);
+            while ordered.recipes.front().is_some_and(|(v, _)| *v <= value) {
+                ordered.recipes.pop_front();
+            }
             self.proven.fetch_max(value, Ordering::AcqRel);
         }
         if let Some(failed) = failed {
@@ -476,14 +546,23 @@ impl Lane {
             let record = error_record(&ordered.queue);
             let (path, last_path) = {
                 let files = self.common.files.lock().unwrap_or_else(|p| p.into_inner());
-                let path = |file: u32| files.get(file as usize).map(|(_, p)| p.clone()).unwrap_or_default();
+                let path = |file: u32| {
+                    if file == u32::MAX { "texture-recipe".into() } else { files.get(file as usize).map(|(_, p)| p.clone()).unwrap_or_default() }
+                };
                 (path(failed.first.file), path(failed.last.file))
             };
             let failures = record.as_ref().map_or(0, |r| r.failures);
             if ordered.again == Some(failed.first.value) {
                 let named = record.as_ref().filter(|r| r.command == ffi::COMMAND_REQUEST).map(|r| &r.request);
-                let named = named.filter(|r| ordered.ledger.batch(failed.first.value).any(|l| l.offset == r.source[1] && l.resource as u64 == r.destination[0]));
-                let failed_path = named.and_then(|r| {
+                let named = named.filter(|r| {
+                    let memory = r.options[1] & 1 == ffi::SOURCE_MEMORY;
+                    let key = if memory { r.cancellation_tag } else { r.source[1] };
+                    ordered.ledger.batch(failed.first.value).any(|l| {
+                        matches!(l.codec, StoredCodec::Texture | StoredCodec::TextureBc) == memory
+                            && l.offset == key && l.resource as u64 == r.destination[0]
+                    })
+                });
+                let failed_path = named.filter(|r| r.options[1] & 1 == ffi::SOURCE_FILE).and_then(|r| {
                     let files = self.common.files.lock().unwrap_or_else(|p| p.into_inner());
                     files.iter().find(|(f, _)| f.as_raw() as u64 == r.source[0]).map(|(_, path)| path.clone())
                 }).unwrap_or_default();
@@ -629,17 +708,32 @@ impl Drop for Lane {
     /// [`Common`] (the last field) after them.
     fn drop(&mut self) {
         let ordered = self.ordered.get_mut().unwrap_or_else(|p| p.into_inner());
-        if self.kind == LoadLane::Buffers && let Some(pump) = &self.common.direct {
+        if let Some(pump) = &self.common.direct {
             // Close may cancel unfinished requests. The owner submitted all
             // work before joining the deferred worker. Let its signals pass
             // and end every loan of staging memory before closing the queue.
+            // Every active lane borrows the pump. Normally it joins only
+            // after all of them have closed. A removed device completes
+            // every fence early; drain outstanding loans before any close.
+            let settle = |fence: &ID3D12Fence, value: u64| {
+                if wait_passed(fence, value).is_err() {
+                    // SAFETY: a live fence. Even an event creation failure
+                    // must not release a staging pointer before its signal.
+                    while unsafe { fence.GetCompletedValue() } < value {
+                        std::thread::yield_now();
+                    }
+                    // SAFETY: same fence.
+                    if unsafe { fence.GetCompletedValue() } == u64::MAX {
+                        pump.finish();
+                    }
+                }
+            };
             if ordered.signalled != 0 {
-                let _ = wait_passed(&self.fence, ordered.signalled);
+                settle(&self.fence, ordered.signalled);
             }
             if let Some(value) = ordered.again && ordered.backlog.is_empty() {
-                let _ = wait_passed(&self.again.fence, value);
+                settle(&self.again.fence, value);
             }
-            pump.finish();
         }
         // SAFETY: the queue is closed once, before its implementation unloads.
         unsafe { ordered.queue.Close() };

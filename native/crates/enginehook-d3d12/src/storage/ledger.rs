@@ -34,6 +34,17 @@ pub struct Record {
     pub at_ms: u64,
 }
 
+impl Record {
+    /// VINT, 2026-12-31. A Direct texture job contains a memory recipe ID.
+    /// Its adapter records the archive reads, possibly shared across jobs.
+    pub(super) fn file_bytes(&self) -> u64 {
+        match self.codec {
+            StoredCodec::Texture | StoredCodec::TextureBc => 0,
+            _ => u64::from(self.stored_len),
+        }
+    }
+}
+
 /// The loads proven last that a loss report lists.
 pub const FINISHED: usize = 8;
 
@@ -153,7 +164,7 @@ impl Ledger {
                     since!(super::STORAGE_LATENCY, _record.enqueued);
                     reload::record(Event {
                         what: reload::content(u64::from(_record.file), _record.offset),
-                        a: u64::from(_record.stored_len),
+                        a: _record.file_bytes(),
                         b: u64::from(_record.raw_len),
                         d: _record.enqueued,
                         ..Event::new(Op::Loaded)

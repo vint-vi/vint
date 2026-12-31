@@ -90,6 +90,9 @@ impl Behind {
 pub struct Disk(Source);
 
 enum Source {
+    // VINT, 2026-12-31. Converted content has no independent BC queue.
+    // Never alias another queue's progress onto this clock.
+    Absent,
     Lane(Arc<Lane>),
     /// A test's disk: a fence the test signals.
     #[cfg(any(test, feature = "test-vendor-ags"))]
@@ -97,6 +100,10 @@ enum Source {
 }
 
 impl Disk {
+    pub(crate) fn absent() -> Self {
+        Self(Source::Absent)
+    }
+
     pub(crate) fn lane(lane: Arc<Lane>) -> Self {
         Self(Source::Lane(lane))
     }
@@ -111,6 +118,7 @@ impl Disk {
     /// The newest value proven as last read: no submit, no lock.
     fn seen(&self) -> u64 {
         match &self.0 {
+            Source::Absent => 0,
             Source::Lane(lane) => lane.proven_seen(),
             #[cfg(any(test, feature = "test-vendor-ags"))]
             Source::Fence(fence) => passed(fence),
@@ -121,6 +129,7 @@ impl Disk {
     /// load is its stop.
     fn landed(&self) -> u64 {
         match &self.0 {
+            Source::Absent => 0,
             Source::Lane(lane) => lane.landed(),
             #[cfg(any(test, feature = "test-vendor-ags"))]
             Source::Fence(fence) => passed(fence),
@@ -131,6 +140,7 @@ impl Disk {
     /// queue's open batch first.
     fn proven(&self) -> u64 {
         match &self.0 {
+            Source::Absent => 0,
             Source::Lane(lane) => lane.proven(),
             #[cfg(any(test, feature = "test-vendor-ags"))]
             Source::Fence(fence) => passed(fence),
@@ -140,6 +150,7 @@ impl Disk {
     /// Waits on the CPU until `value` is proven, as long as the disk takes.
     fn wait(&self, value: u64) -> Result<(), Refusal> {
         match &self.0 {
+            Source::Absent => if value == 0 { Ok(()) } else { Err(crate::storage::FENCE_FAILED) },
             Source::Lane(lane) => lane.wait(value),
             #[cfg(any(test, feature = "test-vendor-ags"))]
             Source::Fence(fence) => {

@@ -157,6 +157,18 @@ fn a_gdeflate_file_lands_in_a_default_buffer_behind_the_copy_clock() {
 
 #[test]
 fn a_gdeflate_footprint_image_lands_in_a_texture_mip_range() {
+    footprint(None);
+}
+
+// VINT, 2026-12-31. The same readback on both independent Direct memory
+// queues, behind a failed first try. No device other than WARP.
+#[test]
+fn direct_texture_retries_retained_recipes_in_both_lanes() {
+    footprint(Some(false));
+    footprint(Some(true));
+}
+
+fn footprint(direct: Option<bool>) {
     let _serial = serial();
     use enginehook_cache::{Codec, GDeflate, Level};
     use windows::Win32::Graphics::Direct3D12::*;
@@ -185,20 +197,43 @@ fn a_gdeflate_footprint_image_lands_in_a_texture_mip_range() {
     // SAFETY: two-entry output arrays.
     unsafe { device.GetCopyableFootprints(&desc, first, count, 0, Some(footprints.as_mut_ptr()), None, None, Some(&mut total)) };
     let image: Vec<u8> = (0..total as usize).map(|i| (i * 13 + (i >> 8)) as u8).collect();
-    let codec = GDeflate::load(Path::new(DLL_DIR), 0, Level::Default).unwrap();
-    let mut stored = Vec::new();
-    codec.compress(&image, &mut stored).unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("mips.bin");
-    std::fs::write(&path, &stored).unwrap();
-
-    let storage = GpuStorage::open(Path::new(DLL_DIR), &device, STAGING, 128).unwrap();
-    let file = storage.open_file(&path).unwrap();
+    let storage = GpuStorage::open_mode(Path::new(DLL_DIR), &device, STAGING, 128, direct.is_some()).unwrap();
     let up = crate::resource::tests::bound_uploader(&device);
-    let load = Load { file, offset: 0, stored_len: stored.len() as u32, raw_len: total as u32, codec: StoredCodec::GDeflate, dst: Dst::Texture { first, count, top: 0 } };
-    let value = storage.load(&load, Target::of(&texture, load.dst)).unwrap();
+    let dst = Dst::Texture { first, count, top: 0 };
+    let raw_len = total as u32;
+    let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (load, value) = if let Some(bc) = direct {
+        let bytes = image.clone();
+        let calls = Arc::clone(&attempts);
+        let guard = storage.direct_texture(raw_len, dst, bc, true, move |out| {
+            if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                return Err(memory::INVALID);
+            }
+            out.copy_from_slice(&bytes);
+            Ok(())
+        }).unwrap();
+        let load = *guard.load();
+        assert_eq!(load.lane(), if bc { LoadLane::TextureBc } else { LoadLane::Textures });
+        let target = Target::of(&texture, dst);
+        let forged = Load { raw_len: raw_len - 1, ..load };
+        assert_eq!(storage.load(&forged, target), Err(memory::INVALID));
+        let value = storage.load(&load, target).unwrap();
+        drop(guard);
+        (load, value)
+    } else {
+        let codec = GDeflate::load(Path::new(DLL_DIR), 0, Level::Default).unwrap();
+        let mut stored = Vec::new();
+        codec.compress(&image, &mut stored).unwrap();
+        let path = dir.path().join("mips.bin");
+        std::fs::write(&path, &stored).unwrap();
+        let file = storage.open_file(&path).unwrap();
+        let load = Load { file, offset: 0, stored_len: stored.len() as u32, raw_len, codec: StoredCodec::GDeflate, dst };
+        let value = storage.load(&load, Target::of(&texture, dst)).unwrap();
+        (load, value)
+    };
     up.timeline().bind_disks(storage.disks()).unwrap();
-    up.timeline().loading(LoadLane::Textures, value, &texture, crate::resource::upload::Region::mips(first, count, 1));
+    up.timeline().loading(load.lane(), value, &texture, crate::resource::upload::Region::mips(first, count, 1));
     let readback = crate::resource::buffer::committed_buffer(&device, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, total, D3D12_RESOURCE_FLAG_NONE).unwrap();
     let (src, dst) = (texture.clone(), readback.clone());
     let done = up
@@ -225,7 +260,14 @@ fn a_gdeflate_footprint_image_lands_in_a_texture_mip_range() {
         .unwrap();
     // Held behind the load: the raw fence says nothing of `done`.
     up.wait_copy(done, 20_000).unwrap();
-    assert!(storage.proven(LoadLane::Textures) >= value, "the request's status is a success");
+    assert!(storage.proven(load.lane()) >= value, "the request's status is a success");
+    if direct.is_some() {
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+        assert_eq!(storage.load(&load, Target::of(&texture, load.dst)), Err(memory::INVALID), "recipe released at proof");
+        for other in LoadLane::ALL.into_iter().filter(|l| *l != load.lane()) {
+            assert_eq!(storage.proven(other), 0);
+        }
+    }
     let mut mapped: *mut c_void = std::ptr::null_mut();
     // SAFETY: a readback buffer of `total` bytes.
     unsafe {
@@ -384,7 +426,7 @@ fn a_proof_is_reached_by_its_own_producers_alone() {
 }
 
 /// 128x128 RGBA8, one mip: 64 KiB of rows at the footprint's own pitch.
-fn texture_128(device: &ID3D12Device) -> ID3D12Resource {
+pub(super) fn texture_128(device: &ID3D12Device) -> ID3D12Resource {
     use windows::Win32::Graphics::Direct3D12::*;
     use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC};
     let desc = D3D12_RESOURCE_DESC {

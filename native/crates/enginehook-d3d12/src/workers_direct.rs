@@ -13,7 +13,14 @@ use std::time::{Duration, Instant};
 mod tests;
 
 const MAX_AGE: Duration = Duration::from_millis(2);
-const TEXTURE_BYTES: u64 = 64 << 20;
+pub(crate) const TEXTURE_BYTES: u64 = 64 << 20;
+
+/// Keep the software storage tests independent of tests of the Full pool.
+#[cfg(test)]
+pub(crate) fn archive_test_pool() -> Result<&'static Pool, Refusal> {
+    static TEST: std::sync::OnceLock<Result<Pool, Refusal>> = std::sync::OnceLock::new();
+    TEST.get_or_init(|| Pool::start_placed(4, 2, "direct-test", false, Some(8))).as_ref().map_err(|e| *e)
+}
 
 /// Configure once, before any component asks for the shared play pool. Both
 /// counts come from the host CPU sets available to this process.
@@ -164,6 +171,7 @@ impl Inner {
             if let Priority::Texture(bytes) = priority {
                 schedule.texture_running -= 1;
                 schedule.texture_bytes -= u64::from(bytes);
+                self.space.notify_all();
             }
             if !schedule.empty() || !state.waited.is_empty() || !state.background.is_empty() || state.shutdown {
                 self.ready.notify_one();
@@ -220,14 +228,27 @@ impl Pool {
 
     /// Nonblocking. Return ownership for a deferred retry when full.
     pub fn post_texture<J: Job>(&self, job: J, bytes: u32, coarse: bool) -> Result<(), J> {
+        self.enqueue_texture(job, bytes, coarse, false)
+    }
+
+    /// VINT, 2026-12-31. Only the custom queue pump may wait for room,
+    /// including the gap between a worker sending its result and returning
+    /// its upload charge. A frame or submission thread never calls this.
+    pub(crate) fn enqueue_texture<J: Job>(&self, job: J, bytes: u32, coarse: bool, wait: bool) -> Result<(), J> {
         let mut state = self.inner.lock();
-        if state.shutdown {
-            return Err(job);
-        }
-        let Some(schedule) = &mut state.direct else { return Err(job) };
-        if schedule.textures.len() >= BACKGROUND_ROOM || schedule.texture_bytes + u64::from(bytes) > TEXTURE_BYTES {
-            return Err(job);
-        }
+        let schedule = loop {
+            if state.shutdown || u64::from(bytes) > TEXTURE_BYTES {
+                return Err(job);
+            }
+            let Some(schedule) = &mut state.direct else { return Err(job) };
+            if schedule.textures.len() < BACKGROUND_ROOM && schedule.texture_bytes + u64::from(bytes) <= TEXTURE_BYTES {
+                break schedule;
+            }
+            if !wait {
+                return Err(job);
+            }
+            state = self.inner.space.wait(state).unwrap_or_else(|e| e.into_inner());
+        };
         schedule.texture_bytes += u64::from(bytes);
         schedule.textures.push_back(Read::new(Once::new(job), bytes, coarse));
         drop(state);

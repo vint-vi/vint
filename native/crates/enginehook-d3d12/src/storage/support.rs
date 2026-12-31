@@ -61,7 +61,14 @@ static AT_START: AtomicU32 = AtomicU32::new(0);
 /// Who unpacks and on which D3D12 queue, as read at the start.
 pub(super) fn at_start() -> (&'static str, &'static str) {
     let flags = AT_START.load(Ordering::Relaxed);
-    (unpacker(flags), queue(flags))
+    if flags == u32::MAX { ("Direct workers", "copy") } else { (unpacker(flags), queue(flags)) }
+}
+
+/// VINT, 2026-12-31. Custom queues decompress on our pool, independently
+/// of what the driver's GDeflate query would say.
+pub(super) fn log_direct(staging: u32) {
+    AT_START.store(u32::MAX, Ordering::Relaxed);
+    tracing::info!(staging_mib = staging >> 20, "DirectStorage: custom geometry and texture queues on Direct workers");
 }
 
 /// Logs who unpacks and the staging size.

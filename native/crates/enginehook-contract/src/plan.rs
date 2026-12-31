@@ -468,6 +468,10 @@ pub enum StoredCodec {
     GDeflate,
     Zlib,
     Plain,
+    // VINT, 2026-12-31. A Direct texture load names a retained memory
+    // recipe. Each class has an independent queue and proof clock.
+    Texture,
+    TextureBc,
 }
 
 /// Content the backend reads from a stored file straight into a booked
@@ -476,7 +480,8 @@ pub enum StoredCodec {
 /// subresources `first..first+count` at base offset 0).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Load {
-    /// A source file the backend opened for loads (its own file id).
+    /// A file opened by the backend, or u32::MAX for a Direct texture.
+    /// A texture's offset names its retained recipe, stored_len its ID size.
     pub file: u32,
     /// Byte offset of the stored bytes in `file`.
     pub offset: u64,
@@ -495,12 +500,22 @@ pub struct Load {
 pub enum LoadLane {
     Textures,
     Buffers,
+    TextureBc,
+}
+
+impl Load {
+    pub fn lane(&self) -> LoadLane {
+        match self.codec {
+            StoredCodec::TextureBc => LoadLane::TextureBc,
+            _ => LoadLane::of(self.dst),
+        }
+    }
 }
 
 impl LoadLane {
-    pub const COUNT: usize = 2;
+    pub const COUNT: usize = 3;
     /// Every lane, at its own index.
-    pub const ALL: [LoadLane; Self::COUNT] = [LoadLane::Textures, LoadLane::Buffers];
+    pub const ALL: [LoadLane; Self::COUNT] = [LoadLane::Textures, LoadLane::Buffers, LoadLane::TextureBc];
 
     /// The lane of a load into `dst`.
     pub fn of(dst: Dst) -> Self {
@@ -518,6 +533,7 @@ impl LoadLane {
         match self {
             LoadLane::Textures => "textures",
             LoadLane::Buffers => "buffers",
+            LoadLane::TextureBc => "textures-bc",
         }
     }
 }

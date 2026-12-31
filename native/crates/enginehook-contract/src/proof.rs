@@ -77,6 +77,9 @@ impl fmt::Display for Proof {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "copy {}, direct {}", self.copy, self.direct)?;
         for lane in LoadLane::ALL {
+            if lane == LoadLane::TextureBc && self.loads[lane.index()] == 0 {
+                continue;
+            }
             write!(f, ", {} {}", lane.name(), self.loads[lane.index()])?;
         }
         Ok(())
@@ -127,25 +130,30 @@ mod tests {
     #[test]
     fn a_proof_names_only_the_producers_of_its_content() {
         let texture = Proof::load(LoadLane::Textures, 7);
-        let done = Proof { loads: [7, 0], ..Proof::NONE };
+        let done = Proof { loads: [7, 0, 0], ..Proof::NONE };
         assert!(done.covers(&texture), "neither the copies nor the buffers are asked");
         assert!(!done.covers(&Proof::load(LoadLane::Buffers, 1)));
+        // VINT, 2026-12-31. A BC unit can still be outstanding when the
+        // zlib queue has passed a much higher value.
+        let bc = Proof::load(LoadLane::TextureBc, 1);
+        assert!(!done.covers(&bc));
+        assert!(done.and(bc).covers(&texture.and(bc)));
         assert!(!done.covers(&texture.and(Proof::copy(3))));
         assert!(Proof::NONE.covers(&Proof::NONE) && Proof::NONE.is_none() && !texture.is_none());
     }
 
     #[test]
     fn two_proofs_together_take_the_newer_value_of_each_producer() {
-        let a = Proof { copy: 5, direct: 2, loads: [1, 9] };
-        let b = Proof { copy: 4, direct: 6, loads: [3, 2] };
-        assert_eq!(a.and(b), Proof { copy: 5, direct: 6, loads: [3, 9] });
+        let a = Proof { copy: 5, direct: 2, loads: [1, 9, 5] };
+        let b = Proof { copy: 4, direct: 6, loads: [3, 2, 4] };
+        assert_eq!(a.and(b), Proof { copy: 5, direct: 6, loads: [3, 9, 5] });
         let cell = ProofCell::default();
         cell.raise(a);
         cell.raise(b);
         assert_eq!(cell.read(), a.and(b));
         cell.write(b);
         assert_eq!(cell.read(), b);
-        assert_eq!(b.to_string(), "copy 4, direct 6, textures 3, buffers 2");
+        assert_eq!(b.to_string(), "copy 4, direct 6, textures 3, buffers 2, textures-bc 4");
     }
 
     #[test]

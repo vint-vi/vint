@@ -36,6 +36,9 @@
 #[path = "workers_direct.rs"]
 mod direct;
 pub use direct::configure_direct;
+pub(crate) use direct::TEXTURE_BYTES;
+#[cfg(test)]
+pub(crate) use direct::archive_test_pool;
 
 use std::cell::Cell;
 use std::collections::VecDeque;

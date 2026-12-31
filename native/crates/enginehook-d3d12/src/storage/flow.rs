@@ -176,7 +176,7 @@ pub(super) struct Flow {
 }
 
 /// The fences the thread reads.
-struct Fences([ID3D12Fence; LoadLane::COUNT]);
+struct Fences(Vec<ID3D12Fence>);
 // SAFETY: free-threaded D3D12 interfaces; only their completed value is read.
 unsafe impl Send for Fences {}
 
@@ -215,7 +215,7 @@ impl Flow {
             .then(|| Arc::new(Self { staging: staging.into(), state: Mutex::default(), wake: Condvar::new() }))
     }
 
-    pub(super) fn watch(self: &Arc<Self>, fences: [ID3D12Fence; LoadLane::COUNT]) -> Watch {
+    pub(super) fn watch(self: &Arc<Self>, fences: Vec<ID3D12Fence>) -> Watch {
         let (flow, fences) = (Arc::clone(self), Fences(fences));
         let thread = std::thread::Builder::new().name("storage-flow".into()).spawn(move || flow.run(&fences));
         Watch { flow: Arc::clone(self), thread: Some(thread.expect("a measuring run has its thread")) }
@@ -249,7 +249,7 @@ impl Flow {
                 return;
             }
             // SAFETY: live fences; a removed device's proves nothing here.
-            let done = fences.0.each_ref().map(|fence| unsafe { fence.GetCompletedValue() });
+            let done = std::array::from_fn(|i| fences.0.get(i).map_or(0, |fence| unsafe { fence.GetCompletedValue() }));
             state.look(&Look { at: Instant::now(), ticks: enginehook_telemetry::stamp(), read: read_so_far(), done }, self.staging);
             drop(state);
             std::thread::sleep(Duration::from_millis(1));
@@ -288,7 +288,7 @@ mod tests {
         }
         assert_eq!((state.raw, state.disk), (16 * MIB, 8 * MIB));
         let mut look = |ms: u64, read: u64, done: u64| {
-            state.look(&Look { at: start + Duration::from_millis(ms), ticks: 1, read, done: [done, 0] }, 8 * MIB);
+            state.look(&Look { at: start + Duration::from_millis(ms), ticks: 1, read, done: [done, 0, 0] }, 8 * MIB);
             (state.now.map(|(now, ..)| now), state.time.map(|t| t.as_millis() as u64))
         };
         assert_eq!(look(0, 0, 0).0, Some(Now::Neither), "handed over, nothing read yet");

@@ -262,8 +262,7 @@ namespace Vint.Launcher
             PageHost.Margin = new Thickness(pad, 0, pad, 23);
             if (!changed && tabs[Section.Overview].Content != null) return;
             Brand.Margin = new Thickness(mini ? 24 : 29, shortMenu ? 16 : 26, 0, shortMenu ? 16 : 25);
-            BrandScale.Width = mini ? 92 : shortMenu ? 120 : 155;
-            BrandSubtitle.FontSize = mini ? 12 : shortMenu ? 15 : 17;
+            Wordmark.Width = mini ? 102 : shortMenu ? 165 : 205;
             Build.Visibility = Shown(!mini && !shortRail);
             Nav.Margin = mini ? new Thickness(12, 0, 12, 0) : new Thickness(15, 0, 15, 0);
             RailFoot.Margin = new Thickness(mini ? 12 : 20, 12, mini ? 12 : 20, shortMenu ? 10 : 22);

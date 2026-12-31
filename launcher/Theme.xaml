@@ -30,11 +30,6 @@
   <SolidColorBrush x:Key="MochaBlue" Color="#FFD3FF"/>
   <SolidColorBrush x:Key="MochaGreen" Color="#A6E3A1"/>
   <SolidColorBrush x:Key="MochaRed" Color="#F38BA8"/>
-  <LinearGradientBrush x:Key="WordmarkStroke" StartPoint="0,0" EndPoint="1,0">
-    <GradientStop Color="#FEB5ED" Offset="0"/>
-    <GradientStop Color="#89B4FA" Offset="0.5"/>
-    <GradientStop Color="#89B4FA" Offset="1"/>
-  </LinearGradientBrush>
 
   <Style TargetType="TextBlock">
     <Setter Property="FontFamily" Value="{StaticResource Body}"/>

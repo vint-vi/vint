@@ -1,4 +1,4 @@
-<h1><img src="release/vint-wordmark.svg" width="300" alt="VINT"></h1>
+<h1><img src="assets/vint-wordmark.png" width="300" alt="VINT"></h1>
 
 An Xbox Series compatibility layer for Windows, for AMD Radeon cards only (RX 6000 and newer).
 It offers FSR upscaling, FSR Frame Generation and FSR Ray Regeneration. XeSS Frame Generation is optional.

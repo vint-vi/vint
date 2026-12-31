@@ -50,6 +50,7 @@
     <Compile Include="tests\*.cs" Condition="'$(LauncherTests)' == 'true'" />
     <Page Include="*.xaml" />
     <Resource Include="..\assets\dusk.png"><Link>dusk.png</Link></Resource>
+    <Resource Include="..\assets\vint-wordmark.png"><Link>vint-wordmark.png</Link></Resource>
     <Resource Include="..\assets\fonts\bebas-neue\BebasNeue.ttf;..\assets\fonts\bebas-neue\OFL.txt">
       <Link>Display\%(Filename)%(Extension)</Link>
     </Resource>

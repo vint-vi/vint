@@ -53,11 +53,10 @@
     "surface": { "fill": "#26263D", "opacity": 0.8, "radius": 0, "secondaryText": "#BCBDD3", "attention": "#FFFA94" },
     "launcherSidebar": {
       "units": "DIP", "fill": "#26263D", "opacity": 1, "alignment": "left", "width": 426, "compactWidth": 150,
-      "wordmark": { "text": "VINT", "family": "Bebas Neue", "fill": null, "strokeStops": [[0, "#FEB5ED"], [0.5, "#89B4FA"], [1, "#89B4FA"]], "strokeWidth": 2, "canvas": [155, 55], "capHeight": 49, "heightScale": 0.7 },
-      "subtitle": { "text": "Launcher", "family": "Kumbh Sans", "weight": 500, "fill": "#FFFFFF" },
-      "regular": { "width": 155, "subtitleSize": 17 },
-      "short": { "width": 120, "subtitleSize": 15 },
-      "compact": { "width": 92, "subtitleSize": 12 }
+      "wordmark": { "image": "assets/vint-wordmark.png", "pixels": [1000, 397] },
+      "regular": { "width": 205 },
+      "short": { "width": 165 },
+      "compact": { "width": 102 }
     },
     "sharedSurface": {
       "appliesTo": ["pictureEditor", "compactHud", "expandedHud", "preparation", "notices"],

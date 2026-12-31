@@ -241,15 +241,8 @@ namespace Vint.Launcher.Tests
             Assert(!Tree(shell.ContentStack).OfType<Image>().Any(), "Overview has no backdrop artwork.");
             Assert(shell.Rail.Background is SolidColorBrush rail && rail.Color == Color.FromRgb(0x26,0x26,0x3d)
                 && rail.Opacity == 1, "Opaque navy sidebar.");
-            Assert(shell.Wordmark.Data.Bounds.Size == new Size(148.5, 49),
-                "VINT keeps its full width and 70 percent cap height.");
-            Assert(shell.Wordmark.Fill == null && shell.Wordmark.StrokeThickness == 2
-                && shell.Wordmark.Stroke is LinearGradientBrush stroke && stroke.GradientStops.Count == 3
-                && stroke.StartPoint == new Point(0,0) && stroke.EndPoint == new Point(1,0)
-                && stroke.GradientStops[0].Color == Color.FromRgb(0xfe,0xb5,0xed)
-                && stroke.GradientStops[1].Offset == .5 && stroke.GradientStops[1].Color == Color.FromRgb(0x89,0xb4,0xfa)
-                && stroke.GradientStops[2].Color == stroke.GradientStops[1].Color
-                && AutomationProperties.GetName(shell.Wordmark) == "VINT", "Hollow VINT reaches blue at the midpoint.");
+            Assert(shell.Wordmark.Source is BitmapSource art && art.PixelWidth == 1000 && art.PixelHeight == 397
+                && AutomationProperties.GetName(shell.Wordmark) == "VINT", "The sidebar shows the VINT wordmark.");
             Assert(shell.FindResource("FocusBand") is LinearGradientBrush band &&
                 band.GradientStops.First().Color == Colors.White &&
                 band.GradientStops.Last().Color == Color.FromRgb(0x42,0x42,0x42) &&
@@ -637,29 +630,10 @@ namespace Vint.Launcher.Tests
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
             using var stream = File.Create(Path.Combine(output,name + ".png"));
             encoder.Save(stream);
-            if (name is "overview" or "overview-generation" or "compact" or "small")
-            {
-                // Compare the visible strokes, including the side bearing of
-                // the L and the angled stroke of the V at this display scale.
-                int FirstInk(FrameworkElement part)
-                {
-                    int top = (int)Math.Floor(part.TranslatePoint(new Point(), root).Y * scale);
-                    var crop = new Int32Rect(0, top, (int)(90 * scale), (int)(part.ActualHeight * scale));
-                    int stride = crop.Width * 4;
-                    var pixels = new byte[stride * crop.Height];
-                    bitmap.CopyPixels(crop, pixels, stride, 0);
-                    for (int x = 0; x < crop.Width; x++)
-                        for (int y = 0; y < crop.Height; y++)
-                            if (pixels[y * stride + x * 4 + 2] > 113) return x;
-                    throw new Exception("Missing sidebar ink in " + name);
-                }
-                int mark = FirstInk(shell.BrandScale), caption = FirstInk(shell.BrandSubtitle);
-                Console.WriteLine($"Branding {name} at {scale}x starts at pixels {mark} and {caption}");
-                Assert(mark == caption, $"Aligned sidebar ink in {name}. Wordmark {mark}, Launcher {caption}.");
-            }
-            Assert(shell.BrandScale.ActualWidth > 0 && shell.Brand.ActualWidth <= shell.Rail.ActualWidth
-                && shell.BrandSubtitle.Text == "Launcher" && shell.BrandSubtitle.ActualHeight > 0,
-                "Sidebar branding fits in " + name);
+            // Rounding the height to whole pixels can take a pixel or two off the width.
+            Assert(Math.Abs(shell.Wordmark.ActualWidth - shell.Wordmark.Width) <= 2 && shell.Wordmark.ActualHeight > 0
+                && shell.Wordmark.TranslatePoint(new Point(shell.Wordmark.ActualWidth, 0), shell.Rail).X <= shell.Rail.ActualWidth,
+                $"Sidebar branding fits in {name}: {shell.Wordmark.ActualWidth} x {shell.Wordmark.ActualHeight} of {shell.Wordmark.Width}, rail {shell.Rail.ActualWidth}.");
             Assert(shell.ContentStack.ActualWidth > 420, "Body too narrow in " + name);
             Assert(shell.Scroll.ScrollableWidth < 1, "Horizontal clipping in " + name);
         }

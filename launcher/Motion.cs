@@ -310,7 +310,7 @@ namespace Vint.Launcher
                 if (Search.Text.Length == 0) Place(Pad.Search, SearchPanel);
                 if (Rail.ActualWidth >= 165)
                 {
-                    double top = BrandSubtitle.TranslatePoint(new Point(), Rail).Y;
+                    double top = Wordmark.TranslatePoint(new Point(), Rail).Y + Wordmark.ActualHeight / 2 - 9;
                     Place(Pad.Prev, Rail, Rail.ActualWidth - 82, top);
                     Place(Pad.Next, Rail, Rail.ActualWidth - 50, top);
                 }

@@ -69,7 +69,7 @@ The [input hub](../../crates/vint-hle/src/modules/gameinput.rs) reserves R3 and 
 
 ## Launcher
 
-Keep the [desktop sidebar](../../launcher/Shell.xaml#L24) solid `#26263D` at all opacity settings. Left-align the unfilled Bebas Neue VINT outlines with a 2 DIP stroke from #FEB5ED at the left to #89B4FA from the midpoint onward on a 155 × 55 DIP canvas. Keep the 148.5 DIP outline width and use a 49 DIP cap height, 70% of the original. Scale the whole outline to 120 DIP wide for short windows and 92 DIP for the compact rail. Left-align “Launcher” below in white Kumbh Sans Medium at 17, 15 or 12 DIP respectively. The [render checks](../../launcher/tests/Program.cs) compare the first visible columns of the wordmark and subtitle.
+Keep the [desktop sidebar](../../launcher/Shell.xaml#L24) solid `#26263D` at all opacity settings. Left-align the [wordmark](../../assets/vint-wordmark.png) without a subtitle at 205 DIP wide, 165 DIP in short windows and 102 DIP in the compact rail. The [render checks](../../launcher/tests/Program.cs) confirm that it fits.
 
 Build launcher screens with [Theme.xaml](../../launcher/Theme.xaml) and [Pages.cs](../../launcher/Pages.cs). Keep headings condensed, align editable controls to the value column and invert the focused row with FocusBand. Keep tab order complete in compact mode. The [pad router](../../launcher/PadNavigation.cs) uses the D-pad or left stick to traverse, left/right to adjust and a keyboard or file picker for controller-only input.
 

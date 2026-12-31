@@ -19,8 +19,8 @@ namespace Vint.Launcher.Tests
             Assert(FullRenderer.Unsupported(original, hw).Length == 0,
                 "An untouched full renderer profile needs no unsupported-setting confirmation.");
 
-            var shared = new Values(original) { ["Extra"] = "vint_data_dir=example" };
-            Assert(FullRenderer.Unsupported(shared, hw).Length == 0, "A recognized shared save location works on both renderers.");
+            var shared = new Values(original) { ["Extra"] = "vint_data_dir=example;vint_owned_addons=0" };
+            Assert(FullRenderer.Unsupported(shared, hw).Length == 0, "Both renderers accept the save and add-on overrides.");
             shared["Extra"] += ";VINT_LOG=info";
             Assert(FullRenderer.Unsupported(shared, hw).Single().Contains("VINT_DATA_DIR"),
                 "The shared location does not hide unsupported renderer switches.");
@@ -32,7 +32,7 @@ namespace Vint.Launcher.Tests
             {
                 var key = option.Key;
                 if (key is "FullRenderer" or "MenuGuide" or "Window" or "Intro" or "Controls" or "Prompts"
-                    or "ModMenu" or "FullRendererCustomMods" or "Mods")
+                    or "Ultimate" or "VintageViceCity" or "ModMenu" or "FullRendererCustomMods" or "Mods")
                 {
                     if (key == "Mods") normal++; // The setup page checks the actual files.
                     else external++;
@@ -100,6 +100,8 @@ namespace Vint.Launcher.Tests
                 !Find<ToggleButton>(shell, "HustlerProbe").IsEnabled && shell.Settings["FullRenderer"] == "On",
                 "Inactive group presets cannot switch renderers.");
             shell.Navigate(Section.System);
+            Assert(Find<ToggleButton>(shell, "Ultimate").IsEnabled && Find<ToggleButton>(shell, "VintageViceCity").IsEnabled,
+                "Both content choices are available on the full renderer.");
             Assert(!Find<ComboBox>(shell, "CompileThreads").IsEnabled && Find<Button>(shell, "WarmPipelines").IsEnabled,
                 "Native setup actions remain available alongside normal-only settings.");
             await Shot(shell, "native-system", 700, 520, 1.5);
@@ -108,6 +110,9 @@ namespace Vint.Launcher.Tests
                 AutomationProperties.GetHelpText(Find<ComboBox>(shell, "D_texture_detail")).Contains("distance"),
                 "Texture distance is distinct from the normal renderer's mip limit.");
             await Shot(shell, "native-world", 1110, 768, 1);
+            shell.Search.Text = "Vintage Vice City";
+            await Task.Delay(160);
+            Assert(Find<ToggleButton>(shell, "VintageViceCity").IsEnabled, "Search can edit the pack independently.");
             shell.Search.Text = "Grass detail";
             await Task.Delay(160);
             var grass = Find<ComboBox>(shell, "D_grass_lod");

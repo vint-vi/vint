@@ -101,7 +101,7 @@ namespace Vint.Launcher
                 ["RayResolution"] = "Half", ["RayRough"] = "Off", ["FsrMasks"] = "Off",
                 ["TextureFilter"] = "16x", ["TextureBias"] = "Off",
                 ["Weather"] = "Seasonal", ["WeatherVariance"] = "High", ["RainFix"] = "Off", ["CompileThreads"] = "Auto",
-                ["WaveWidth"] = "Auto", ["DepthOfField"] = "On", ["Ultimate"] = "On",
+                ["WaveWidth"] = "Auto", ["DepthOfField"] = "On", ["Ultimate"] = "On", ["VintageViceCity"] = "On",
                 ["Mods"] = "On", ["ShaderOptSeen"] = "", ["DebugMode"] = "Off",
                 ["RayTracing"] = "Profile", ["AutoUpdate"] = "On",
                 ["FullRenderer"] = nativeInstalled ? "On" : "Off", ["Console"] = "PS5 Pro", ["RuntimeRecording"] = "Lightweight"
@@ -113,14 +113,17 @@ namespace Vint.Launcher
             return result;
         }
 
-        // Builds up to 2026.12.29 kept a switch for each Runtime version, V2 to
-        // V9. Translate those saved choices into the combined ones. Every build
-        // saved all of them, off unless changed, so a file with none on never
-        // had a choice made and gets the current defaults.
-        internal static Values UpgradeRuntime(IDictionary<string,string> source)
+        internal static Values UpgradeOptions(IDictionary<string,string> source)
         {
             var saved = new Values(source);
             var result = new Values();
+            // The original Ultimate switch controlled both packs. Preserve it
+            // in old INIs, imported settings and profile slots until split.
+            if (!saved.ContainsKey("VintageViceCity") && Option.ByKey["Ultimate"].Read(saved["Ultimate"]) is string edition)
+                result["VintageViceCity"] = edition;
+
+            // Builds up to 2026.12.29 saved a switch for each Runtime version,
+            // V2 to V9. All off meant no choice was made, so use today's defaults.
             var combined = Option.All.Where(o => o.Switches != null).ToArray();
             var old = saved.Keys.Where(k => k != "V5Mode" && Regex.IsMatch(k, "^(V[2-9][A-Z]|RuntimeV1$)")).ToArray();
             if (combined.Any(o => saved.ContainsKey(o.Key)) || !old.Any(k => k.StartsWith("V"))) return result;
@@ -209,7 +212,7 @@ namespace Vint.Launcher
                 _ => "Direct"
             };
             if (result["TextureReaders"] is not ("2" or "4" or "8")) result["TextureReaders"] = "1";
-            foreach (var entry in UpgradeRuntime(source)) result[entry.Key] = entry.Value;
+            foreach (var entry in UpgradeOptions(source)) result[entry.Key] = entry.Value;
             result["Language"] = Regex.Replace(result["Language"], @"\s*\([^)]+\)$", "");
             result["Extra"] = CleanExtra(result["Extra"]);
             if (result["Profile"] == "Ultra") result["Profile"] = "Auto";
@@ -242,7 +245,7 @@ namespace Vint.Launcher
                     && opt.Key != "MenuGuide" && opt.Key != "FullRenderer" && opt.Key != "FullRendererCustomMods" && opt.Read(line.Substring(separator + 1)) is string value)
                     result[opt.Key] = value;
             }
-            foreach (var entry in UpgradeRuntime(source)) result[entry.Key] = entry.Value;
+            foreach (var entry in UpgradeOptions(source)) result[entry.Key] = entry.Value;
             return result;
         }
 
@@ -325,7 +328,7 @@ namespace Vint.Launcher
                 if (Option.ByKey.TryGetValue(entry.Key, out var opt) && opt.Portable && opt.Read(entry.Value) is string value)
                     changes[opt.Key] = value;
             }
-            foreach (var entry in Preferences.UpgradeRuntime(Settings)) changes[entry.Key] = entry.Value;
+            foreach (var entry in Preferences.UpgradeOptions(Settings)) changes[entry.Key] = entry.Value;
             if (changes.Count == 0) throw new InvalidDataException("This profile contains no matching VINT settings.");
             if (new[] { "Auto", "RX 9000", "RX 7000", "RX 6000", "Other" }.Contains(Profile)) changes["Profile"] = Profile;
             if (local) changes["Extra"] = Preferences.CleanExtra(Extra);

@@ -28,7 +28,7 @@ The [regular summary](../../crates/vint-gpu/src/overlay/perf.rs#L1099) honours t
 
 The [native panel](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L179) reuses the entire compact image at the top of expanded. It includes controller power when known. Expanded adds render dimensions, upscaler and version, a ten-second graph, an explanation of frame limits, CPU and busiest thread, memory and page file use, pipeline counts and hardware names. The GPU gauge uses the busiest engine on native and the host busy reading on regular VINT. See [F9 timing and readings](osd-typography.md#f9-timing-and-readings) before comparing captures.
 
-The [launcher](../../launcher/FullRendererSettings.cs#L191) maps its three choices to `perf_overlay=off`, `compact` or `full` in `enginehook-settings.ini`. The [native settings hub](../../native/crates/enginehook-settings/src/hub.rs#L436) saves a mode change immediately during play or on closing F10 if the menu is open. An unchanged launcher choice preserves the saved native selection.
+The [launcher](../../launcher/FullRendererSettings.cs#L192) maps its three choices to `perf_overlay=off`, `compact` or `full` in `enginehook-settings.ini`. The [native settings hub](../../native/crates/enginehook-settings/src/hub.rs#L436) saves a mode change immediately during play or on closing F10 if the menu is open. An unchanged launcher choice preserves the saved native selection.
 
 ## F10 settings
 

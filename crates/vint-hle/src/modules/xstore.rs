@@ -1,5 +1,5 @@
 //! XStore as an offline console answers it: the game's own licence is
-//! local and active (a full, owned game); the user owns no add-ons; what
+//! local and active. Selected add-ons answer individual durable requests. What
 //! needs the store service (catalog, consumables, purchase and update
 //! pages, collection ids, update checks) fails with the documented store
 //! network error.
@@ -89,7 +89,7 @@ extern "system" fn associated_products_async(
     offline(block, "associated products")
 }
 
-/// The user owns no add-ons: an empty query.
+/// Offline product enumeration is empty even for selected durables.
 extern "system" fn entitled_products_async(
     _: This,
     _: Handle,
@@ -141,12 +141,6 @@ extern "system" fn license_for_package_async(
     let ours = text(package).is_some_and(|p| p == xpackage::identifier());
     license_for(ours, block)
 }
-/// The user owns no durables: their licences are not valid.
-const OWNED_DURABLES: &[&str] = &[
-    "9PN4LLBR8RCH", // an edition upgrade
-    "9PLVSSH8849X", // an add-on pack
-];
-
 extern "system" fn license_for_durables_async(
     _: This,
     _: Handle,
@@ -154,10 +148,7 @@ extern "system" fn license_for_durables_async(
     block: *mut AsyncBlock,
 ) -> HRESULT {
     let id = text(store_id);
-    // Owned (VINT_OWNED_ADDONS=0 turns it off): saves with the add-ons' items need them (makeup came out black,
-    // ammo and autosave broke without). Taken away in 06.9 for a map/menu hang that stayed without them too.
-    let owned = !std::env::var_os("VINT_OWNED_ADDONS").is_some_and(|v| v == "0")
-        && id.as_deref().is_some_and(|s| OWNED_DURABLES.contains(&s));
+    let owned = vint_game::addons::owns_durable(id.as_deref());
     tracing::info!(
         store_id = id.as_deref().unwrap_or_default(),
         owned,

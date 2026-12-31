@@ -33,6 +33,17 @@ fn a_zero_of_the_driver_is_no_figure() {
 }
 
 #[test]
+fn the_load_is_told_while_it_is_fresh() {
+    assert_eq!(busy_told(0, 0), None, "none read yet");
+    let cell = busy_packed(97, 5_000);
+    assert_eq!(busy_told(cell, 5_000), Some(97.0));
+    assert_eq!(busy_told(cell, 5_000 + BUSY_FRESH_MS), Some(97.0));
+    assert_eq!(busy_told(cell, 5_001 + BUSY_FRESH_MS), None, "the driver no longer answers");
+    assert_eq!(busy_told(busy_packed(0, 0), 1), Some(0.0), "an idle card");
+    assert_eq!(busy_told(busy_packed(100, 7), 7), Some(100.0));
+}
+
+#[test]
 fn the_seconds_have_units_and_a_silent_card_pushes_nothing_out() {
     let ring = Ring::new();
     assert!(!keep(&ring, &[None; COUNT]));
@@ -111,7 +122,7 @@ fn the_driver_answers_for_an_adapter() {
         let kept: Vec<Figures> = ring.kept().into_iter().map(unpacked).collect();
         eprintln!("vendor={:04x} device={:04x} {took:?}", desc.VendorId, desc.DeviceId);
         if let Some(last) = kept.last() {
-            eprintln!("card clocks at the start: {}", words(last));
+            eprintln!("card clocks at the start: {}; graphics engine busy: {:?} %", words(last), busy());
         }
         let start = std::time::Instant::now();
         let tuning = source.tuning();

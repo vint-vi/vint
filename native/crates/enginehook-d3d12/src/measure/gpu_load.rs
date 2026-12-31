@@ -12,7 +12,9 @@
 //! until the PC was restarted (Task Manager reads the same source); copy time
 //! still counts then. A process whose frames are presented ran work on the
 //! direct queue, so 3D and compute both at exactly 0 over such a reading mean
-//! "not counted", and there is no figure: never the copy engine's.
+//! "not counted", and there is no figure: never the copy engine's. The
+//! performance panel then shows the driver's own count where it has one
+//! (`machine/card/card_clocks.rs`).
 //!
 //! Under Wine that counter does not exist. There the kernel's own figure for
 //! the card is read (`gpu_busy_percent`, which the amdgpu driver keeps; other
@@ -172,7 +174,7 @@ impl Counter {
         if answer.is_none() && sum.read && !sum.pending {
             static SAID: Once = Once::new();
             SAID.call_once(|| {
-                tracing::warn!("Windows is not counting GPU time on this card (frames are presented, 3D and compute read 0): no GPU load figure. A restart of the PC has brought it back before");
+                tracing::warn!("Windows is not counting GPU time on this card (frames are presented, 3D and compute read 0): the performance panel shows the driver's own GPU load instead, where the driver tells it. A restart of the PC has brought it back before");
             });
         }
         answer

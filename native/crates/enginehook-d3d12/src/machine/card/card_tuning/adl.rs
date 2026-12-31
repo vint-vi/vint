@@ -1,6 +1,6 @@
 //! What AMD's own library (ADL, `atiadlxx.dll`, installed with the driver)
 //! tells of the card: the tuning and the frame limits set in the driver's
-//! panel and the board's power. Declared after AMD's public headers and used as in AMD's sample
+//! panel, the board's power and how busy its graphics engine is. Declared after AMD's public headers and used as in AMD's sample
 //! (links).
 //!
 //! Only functions that read are looked up here: none that sets, resets or
@@ -38,6 +38,8 @@ const OK: c_int = 0;
 /// `OD8_COUNT` of the public header: how many settings the caller knows. The
 /// library refuses a question that says 0.
 const KNOWN: c_int = 77;
+/// `ADL_PMLOG_MAX_SENSORS`.
+pub(super) const SENSORS: usize = 256;
 /// `ADL_MAX_PATH`.
 const TEXT: usize = 256;
 /// More adapters or settings than any answer has: a larger one is not read.
@@ -79,7 +81,7 @@ pub(super) struct Range {
 #[repr(C)]
 struct Metrics {
     size: c_int,
-    sensors: [[c_int; 2]; 256],
+    sensors: [[c_int; 2]; SENSORS],
 }
 
 /// `ADL_CHILL_SETTINGS`: Radeon Chill for every program.
@@ -108,6 +110,19 @@ pub(super) struct Target {
 
 /// `ADL_PMLOG_BOARD_POWER`, in watts.
 const BOARD_POWER: usize = 73;
+
+/// `ADL_PMLOG_INFO_ACTIVITY_GFX`, in percent: the card's own count, which goes
+/// on where Windows stops counting engine time.
+const GRAPHICS_ACTIVITY: usize = 19;
+
+/// What the library's sensors tell in one answer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::machine::card) struct Sensed {
+    /// The board's power in watts.
+    pub(in crate::machine::card) watts: Option<u64>,
+    /// How busy the graphics engine is, over all programs, in percent.
+    pub(in crate::machine::card) busy: Option<u64>,
+}
 
 /// `ADLOD8SettingId` of the settings told, and the row each goes to: the
 /// plain one, and the one for a range that begins below 0, which is an offset.
@@ -211,14 +226,24 @@ impl Library {
         limits(chilled.then_some(chill), targeted.then_some(target))
     }
 
-    /// The board's power in watts.
-    pub(in crate::machine::card) fn board_watts(&self) -> Option<u64> {
-        let mut metrics = Metrics { size: 0, sensors: [[0; 2]; 256] };
+    /// The board's power and the graphics engine's load.
+    pub(in crate::machine::card) fn sensed(&self) -> Sensed {
+        let Some(sensors) = self.sensors else { return Sensed::default() };
+        let mut metrics = Metrics { size: 0, sensors: [[0; 2]; SENSORS] };
         // SAFETY: the open library's context, and a live structure.
-        let status = unsafe { self.sensors?(self.context, self.adapter, &mut metrics) };
-        let [supported, watts] = metrics.sensors[BOARD_POWER];
-        (status == OK && supported != 0).then(|| u64::try_from(watts).ok().filter(|watts| *watts != 0))?
+        let status = unsafe { sensors(self.context, self.adapter, &mut metrics) };
+        if status == OK { sensed(&metrics.sensors) } else { Sensed::default() }
     }
+}
+
+/// The figures of one answer: each sensor's support flag, then its value. A
+/// power of 0 is no figure; a load of 0 is an idle card.
+pub(super) fn sensed(sensors: &[[c_int; 2]; SENSORS]) -> Sensed {
+    let of = |at: usize| {
+        let [supported, value] = sensors[at];
+        (supported != 0).then(|| u64::try_from(value).ok()).flatten()
+    };
+    Sensed { watts: of(BOARD_POWER).filter(|watts| *watts != 0), busy: of(GRAPHICS_ACTIVITY).filter(|busy| *busy <= 100) }
 }
 
 /// Whether a device path (`PCI\VEN_1002&DEV_744C&..`) has these ids.

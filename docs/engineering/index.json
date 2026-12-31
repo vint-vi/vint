@@ -953,6 +953,8 @@
         "native/crates/enginehook-d3d12/src/framegen/generator.rs": "",
         "native/crates/enginehook-d3d12/src/present/lane/generated.rs": "",
         "native/crates/enginehook-d3d12/src/overlay/panel/draw.rs": "",
+        "native/crates/enginehook-d3d12/src/measure/gpu_load.rs": "",
+        "native/crates/enginehook-d3d12/src/machine/card/card_clocks.rs": "",
         "native/crates/enginehook-d3d12/src/present/monitor.rs": "",
         "native/crates/enginehook-d3d12/src/present/swapchain.rs": "",
         "native/crates/enginehook-d3d12/src/hdr.rs": "",

@@ -15,6 +15,7 @@ use super::figures::{Held, Load, Memory};
 use crate::measure::gpu_load::{GpuLoad, busiest_engine};
 use crate::residency::Budget;
 use crate::resource::alloc::HeapCategory;
+use crate::machine::card::card_clocks;
 use crate::machine::idle_looks;
 use crate::machine::memory::{held, memory_watch};
 
@@ -106,6 +107,14 @@ fn busiest(before: &[(u32, u64)], now: &mut Vec<(u32, u64)>) -> Option<(u64, Str
     Some((ran, name))
 }
 
+/// The GPU's load in percent: the busiest engine, as Task Manager's one figure.
+/// Where Windows does not count this program's GPU time, the driver's own count
+/// for the whole `card`, which the game all but fills. Its 0 is no figure then:
+/// the reading is only refused while frames are presented.
+fn gpu_share(counted: Option<[f64; 3]>, card: Option<f64>) -> Option<f32> {
+    counted.map(busiest_engine).or_else(|| card.filter(|busy| *busy > 0.0)).map(|busy| busy as f32)
+}
+
 /// The reader's memory between two seconds.
 pub struct System {
     budget: Option<Budget>,
@@ -146,8 +155,7 @@ impl System {
         let before = std::mem::replace(&mut self.times, now);
         let Some((program, pc)) = before.zip(now).and_then(|(before, now)| shares(before, now)) else { return out };
         (out.program, out.pc) = (Some(program), Some(pc));
-        // The busiest engine, as Task Manager's one figure.
-        out.gpu = gpu.map(|engines| busiest_engine(engines) as f32);
+        out.gpu = gpu_share(gpu, card_clocks::busy());
         if let Some((ran, name)) = busiest {
             (out.thread, out.thread_name) = (Some((ran as f64 * 100.0 / wall).min(100.0) as f32), name);
         }
@@ -182,5 +190,19 @@ impl System {
             commit: system.private,
             commit_left: system.commit_left,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gpu_share;
+
+    #[test]
+    fn the_drivers_load_stands_in_only_where_windows_counts_none() {
+        assert_eq!(gpu_share(Some([72.0, 5.0, 1.0]), Some(90.0)), Some(72.0));
+        assert_eq!(gpu_share(Some([0.0; 3]), Some(90.0)), Some(0.0), "an idle program is counted");
+        assert_eq!(gpu_share(None, Some(90.0)), Some(90.0));
+        assert_eq!(gpu_share(None, Some(0.0)), None);
+        assert_eq!(gpu_share(None, None), None);
     }
 }

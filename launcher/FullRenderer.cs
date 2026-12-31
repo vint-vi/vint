@@ -190,7 +190,14 @@ namespace Vint.Launcher
                     key.StartsWith("ENGINEHOOK_", StringComparison.OrdinalIgnoreCase)) env.Remove(key);
             env["ENGINEHOOK_HOME"] = data;
             if (config != null) env["ENGINEHOOK_CONFIG"] = config;
-            if (play != null) ControllerOptions(play, env);
+            if (play != null)
+            {
+                ControllerOptions(play, env);
+                var overrides = new Values();
+                LaunchPlan.ApplyPlayOverrides(overrides, play);
+                if (overrides.TryGetValue("VINT_OWNED_ADDONS", out string packs))
+                    env["VINT_OWNED_ADDONS"] = packs;
+            }
             return info;
         }
 

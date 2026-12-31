@@ -221,7 +221,8 @@ namespace Vint.Launcher
             Add("CompileThreads", "Compilation threads", "Control how many workers build shaders at startup.", "Auto|Max|Fewer|Few");
             Add("WaveWidth", "Shader wave width", "Auto lets VINT select the host wave size.", "Auto|32|64");
             group = "Content";
-            Add("Ultimate", "Ultimate edition", "Use the configured edition settings.");
+            Add("Ultimate", "Ultimate Edition", "Enable Ultimate Edition content on the next launch.");
+            Add("VintageViceCity", "Vintage Vice City Pack", "Enable the Vintage Vice City Pack on the next launch.");
             group = "Diagnostics";
             Add("CrashData", "GPU crash details", "Collect D3D12 device removal data locally.");
             Add("DebugMode", "Debug logging", "Collect extra timing and stack data. This can slow down play.");

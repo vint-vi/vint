@@ -40,7 +40,7 @@ namespace Vint.Launcher
             option.Key is "D_exposure" or "D_texture_detail" or "D_grass_lod" or "D_volumetrics_quality"
                 or "DsStrength" or "DsHaptics" or "DsTouchpad" or "Theme" or "Mods"
                 or "StreamBudget" or "CrashFix" or "Compile" or "CompileThreads" or "WaveWidth"
-                or "Ultimate" or "CrashData" or "DebugMode";
+                or "CrashData" or "DebugMode";
 
         static string WideOutput(Values s, Hardware hw)
         {
@@ -119,9 +119,10 @@ namespace Vint.Launcher
             {
                 var overrides = new Values();
                 LaunchPlan.ApplyOverrides(overrides, extra);
-                bool shared = overrides["VINT_DATA_DIR"].Length != 0;
-                If(!shared || extra.Split(';').Any(t => !t.StartsWith("VINT_DATA_DIR=", StringComparison.OrdinalIgnoreCase)),
-                    "Only VINT_DATA_DIR applies to shared saves. Other advanced switches need normal VINT.");
+                If(extra.Split(';').Any(t =>
+                    !(t.StartsWith("VINT_DATA_DIR=", StringComparison.OrdinalIgnoreCase) && overrides["VINT_DATA_DIR"].Length != 0) &&
+                    !t.StartsWith("VINT_OWNED_ADDONS=", StringComparison.OrdinalIgnoreCase)),
+                    "Only VINT_DATA_DIR and VINT_OWNED_ADDONS apply here. Other advanced switches need normal VINT.");
             }
             var defaults = Preferences.Defaults();
             var normal = Option.All.Where(o => NormalOnly(o) && o.Key != "Theme" && o.Key != "Mods" &&

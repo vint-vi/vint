@@ -10,6 +10,10 @@ use super::xgameruntime::{
 use super::xpackage;
 use crate::runtime;
 
+// VINT, 2026-12-31. Keep the same title-specific choices on both save paths.
+#[path = "../../../../../crates/vint-game/src/addons.rs"]
+mod addons;
+
 pub const PROVIDER: Guid = Guid::new(
     0x0dd1_12ac,
     0x7c24,
@@ -146,11 +150,14 @@ extern "system" fn license_for_durables_async(
     store_id: *const c_char,
     block: *mut AsyncBlock,
 ) -> HRESULT {
-    tracing::debug!(
-        store_id = text(store_id).unwrap_or_default(),
-        "durable not owned"
+    let id = text(store_id);
+    let owned = addons::owns_durable(id.as_deref());
+    tracing::info!(
+        store_id = id.as_deref().unwrap_or_default(),
+        owned,
+        "xstore: durable license requested"
     );
-    license_for(false, block)
+    license_for(owned, block)
 }
 extern "system" fn license_result(_: This, block: *mut AsyncBlock, out: *mut Handle) -> HRESULT {
     xasync::result(block, (&raw const LICENSE_CALL).cast(), out)
@@ -741,24 +748,34 @@ mod tests {
             method::<Count>(&OBJECT, 0x1c0)(this, &mut b, &mut 0),
             NETWORK_ERROR
         );
+    }
 
+    #[test]
+    fn durable_queries_follow_the_edition_setting_for_only_the_two_supported_packs() {
+        let this: This = &OBJECT;
+        let selection = std::env::var("VINT_OWNED_ADDONS").unwrap_or_default();
+        let ultimate = !matches!(selection.as_str(), "0" | "vintage");
+        let vintage = !matches!(selection.as_str(), "0" | "ultimate");
         type Durable = extern "system" fn(This, Handle, *const c_char, *mut AsyncBlock) -> HRESULT;
         type License = extern "system" fn(This, *mut AsyncBlock, *mut Handle) -> HRESULT;
-        let mut b = block();
+        type Valid = extern "system" fn(This, Handle) -> bool;
         let durable = method::<Durable>(&OBJECT, 0x238);
-        assert_eq!(
-            durable(this, handle(&CONTEXT), c"9XYZ".as_ptr(), &mut b),
-            S_OK
-        );
-        assert_eq!(xasync::XAsyncGetStatus(&mut b, true), S_OK);
-        let mut l = std::ptr::null();
-        assert_eq!(
-            method::<License>(&OBJECT, 0x240)(this, &mut b, &mut l),
-            S_OK
-        );
-        assert!(!method::<extern "system" fn(This, Handle) -> bool>(
-            &OBJECT, 0xb0
-        )(this, l));
+        let result = method::<License>(&OBJECT, 0x240);
+        let valid = method::<Valid>(&OBJECT, 0xb0);
+        for (id, expected) in [
+            (c"9PN4LLBR8RCH".as_ptr(), ultimate),
+            (c"9PLVSSH8849X".as_ptr(), vintage),
+            (c"9XYZ".as_ptr(), false),
+            (c"9PLVSSH8849X/0010".as_ptr(), false),
+            (std::ptr::null(), false),
+        ] {
+            let mut b = block();
+            assert_eq!(durable(this, handle(&CONTEXT), id, &mut b), S_OK);
+            assert_eq!(xasync::XAsyncGetStatus(&mut b, true), S_OK);
+            let mut license = std::ptr::null();
+            assert_eq!(result(this, &mut b, &mut license), S_OK);
+            assert_eq!(valid(this, license), expected, "{:?}", text(id));
+        }
     }
 
     #[test]

@@ -444,7 +444,6 @@ namespace Vint.Launcher
                     "RayRaw" => "Requires FSR Ray Regeneration on opaque surfaces. Water and glass alone cannot use Beer.",
                     "Overlay" => "On shows the compact panel. Expanded opens the full panel. Cycle with F9.",
                     "D_texture_detail" => "Texture detail scale on the Full renderer page controls distance, not the texture resolution limit.",
-                    "Ultimate" => "The full renderer does not provide add-on licenses.",
                     "Theme" => "The full renderer uses the standard VINT colours.",
                     _ => help
                 };

@@ -737,8 +737,13 @@ fn a_newer_version_missing_a_blob_keeps_the_last_complete_save() {
     let slot = container_dir(root, "Slot");
     assert_eq!(update(root, "one", &[("a", Some("old a")), ("b", Some("old b"))]), S_OK);
     let newer = [("a", Source::Data(b"new a")), ("b", Source::Data(b"new b"))];
-    commit(&slot, 2, "Slot", "two", &newer).unwrap();
-    std::fs::remove_file(slot.join("v2").join("1")).unwrap();
+    {
+        // The first update can start a photo scan. Keep it from cleaning up
+        // v2.new or observing v2 before the fixture removes its second blob.
+        let _saves = saves_lock();
+        commit(&slot, 2, "Slot", "two", &newer).unwrap();
+        std::fs::remove_file(slot.join("v2").join("1")).unwrap();
+    }
 
     assert_eq!(containers(root), [("Slot".into(), slot.clone())]);
     assert!(slot.join("v1").is_dir(), "listing saves removed the last complete version");

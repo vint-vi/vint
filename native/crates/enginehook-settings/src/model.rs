@@ -565,13 +565,13 @@ pub const MAX_CONVERSION_THREADS: u16 = 256;
 /// takes for nothing else (F7 to F11 are its own). The sixth is the default.
 pub const FRAME_LOG_KEYS: [u8; 7] = [1, 2, 3, 4, 5, 6, 12];
 
-/// VINT, 2026-12-30. The source for streamed archive data. This is a
-/// preparation choice, never inferred from whichever files happen to exist.
+/// VINT, 2026-12-31. Direct is the default for a new or unspecified
+/// storage mode. A saved choice wins regardless of which stores exist.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StorageMode {
-    #[default]
     Full,
     Selective,
+    #[default]
     Direct,
 }
 
@@ -717,7 +717,7 @@ impl Default for Settings {
             dynamic_weather: DynamicWeather::Off,
             weather_variance: WeatherVariance::High,
             overlay_blur: false,
-            storage_mode: StorageMode::Full,
+            storage_mode: StorageMode::default(),
             texture_readers: 1,
             fsr_masks: FsrMasks::default(),
             fsr_sharpness: None,

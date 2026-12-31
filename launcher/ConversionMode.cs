@@ -12,7 +12,7 @@ namespace Vint.Launcher
         {
             var choice = conversionChoice = new ComboBox {
                 Width = 144,
-                ItemsSource = new[] { "Full", "Selective", "Direct" },
+                ItemsSource = new[] { "Direct", "Full", "Selective" },
                 SelectedItem = Settings["ConversionMode"],
                 // PageHost handles temporary Busy states, including redraws
                 // between choosing a game folder and finishing validation.

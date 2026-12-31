@@ -175,10 +175,18 @@ pub fn prepare(cache_root: &Path, title_dir: &Path, image: &[u8], image_hash: &s
         walk::walk(&mut read, &keys, src.len, 0, 0, &mut walk::Census::default(), &mut |piece| {
             if facts::facts_only(&piece, &types) { facts::group(&mut packed, piece); }
         }).map_err(|e| if cancel.load(Ordering::Relaxed) { CANCELLED } else { Refusal::new(e.0) })
-            .inspect_err(|r| tracing::error!(archive = %src.relative, refusal = r.name(), "direct: archive index walk failed"))?;
+            .inspect_err(|&r| {
+                if r != CANCELLED {
+                    tracing::error!(archive = %src.relative, refusal = r.name(), "direct: archive index walk failed");
+                }
+            })?;
         if facts::kept(&store, id, &packed).is_none() {
             facts::convert(&store, file, id, &packed, threads.max(1), cancel, &report)
-                .inspect_err(|r| tracing::error!(archive = %src.relative, refusal = r.name(), "direct: failed to extract acceleration structure facts"))?;
+                .inspect_err(|&r| {
+                    if r != CANCELLED {
+                        tracing::error!(archive = %src.relative, refusal = r.name(), "direct: failed to extract acceleration structure facts");
+                    }
+                })?;
         }
         let total = packed.len().max(1) as u64;
         report(total, total);

@@ -87,8 +87,8 @@ namespace Vint.Launcher.Tests
         {
             await VerifyFullRendererSync();
             await VerifyCustomVise();
-            var old = Preferences.Load("Resolution=1440p");
-            Assert(old["FullRenderer"] == "Off" && old["ConversionMode"] == "Full", "Old preferences retain the normal renderer and Full setup mode.");
+            var old = Preferences.Load("Resolution=1440p", true);
+            Assert(old["FullRenderer"] == "Off" && old["ConversionMode"] == "Direct", "Legacy standard installs stay standard and offer Direct on first selection.");
             var directPrefs = Preferences.Load("ConversionMode=Direct");
             Assert(Preferences.Load(directPrefs.Serialize())["ConversionMode"] == "Direct" &&
                 !Preferences.Export(directPrefs).ContainsKey("ConversionMode") &&
@@ -101,20 +101,32 @@ namespace Vint.Launcher.Tests
             var slot = Slot.From(old, true);
             Assert(!slot.Settings.ContainsKey("FullRenderer"), "Profiles leave renderer choice local.");
             slot.Apply(old, true);
-            Assert(old["FullRenderer"] == "Off", "Loading a profile restores the ordinary renderer.");
+            Assert(old["FullRenderer"] == "On" && old["ConversionMode"] == "Direct", "Loading a profile keeps Direct.");
             foreach (var apply in new Action<Values>[] { Preferences.IndoorQuality, Preferences.IndoorNative, s => Preferences.Recommend(s, Radeon()) })
             {
-                old["FullRenderer"] = "On";
-                apply(old);
-                Assert(old["FullRenderer"] == "Off", "Ready-made setups leave the renderer off.");
+                foreach (string choice in new[] { "On", "Off" })
+                {
+                    old["FullRenderer"] = choice;
+                    apply(old);
+                    Assert(old["FullRenderer"] == choice && old["ConversionMode"] == "Direct",
+                        "Ready-made setups preserve local renderer and mode.");
+                }
             }
+
+            var preset = Preferences.Load("FullRenderer=On\nConversionMode=Direct");
+            Preferences.IndoorQuality(preset);
+            string prior = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(FullRenderer.NativeOptions(preset, Radeon()));
+            Preferences.IndoorQuality(preset);
+            string merged = FullRenderer.MergeSettings("render_scale = 100\npresent = tearing\n", prior, FullRenderer.NativeOptions(preset, Radeon()));
+            Assert(merged.Contains("render_scale = 67") && merged.Contains("present = tearing"),
+                "Reapplying a Direct preset replaces the matching F10 override and preserves unrelated settings.");
 
             string binary = Path.Combine(store.Bin, "native", "vint-native.exe");
             Directory.CreateDirectory(Path.GetDirectoryName(binary));
             File.WriteAllText(binary, "Inert offline UI fixture");
             void Click(ButtonBase item) => item.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             var toggle = Find<ToggleButton>(shell, "FullRenderer");
-            Assert(toggle.IsChecked == false, "The full renderer is opt-in.");
+            Assert(toggle.IsChecked == false, "Installing the optional files preserves an existing standard choice.");
             toggle.IsChecked = true;
             Click(toggle);
             Assert(shell.PageTitle.Text == "Full renderer" && !shell.Running && await shell.Flush()
@@ -141,6 +153,10 @@ namespace Vint.Launcher.Tests
             scheduler.SelectedIndex = oldPacing;
             generator.SelectedIndex = oldGeneration;
             shell.Navigate(Section.FullRenderer);
+            var storageMode = Find<ComboBox>(shell, "ConversionMode");
+            Assert((string)storageMode.SelectedItem == "Direct" && !Find<ComboBox>(shell, "TextureReaders").IsEnabled,
+                "First enabling the renderer offers Direct without a legacy conversion.");
+            storageMode.SelectedItem = "Full";
 
             void SetStatus(bool ready, long available)
             {
@@ -162,9 +178,9 @@ namespace Vint.Launcher.Tests
             Assert(shell.Settings["TextureReaders"] == "4" && shell.FullState == checkedStatus,
                 "Reader count does not invalidate readiness or require a rebuild.");
             var mode = Find<ComboBox>(shell, "ConversionMode");
-            Assert(mode.IsEnabled && mode.Items.Cast<string>().SequenceEqual(new[] { "Full", "Selective", "Direct" }),
+            Assert(mode.IsEnabled && mode.Items.Cast<string>().SequenceEqual(new[] { "Direct", "Full", "Selective" }),
                 "The conversion choice offers all three modes after a busy redraw.");
-            mode.SelectedIndex = 1;
+            mode.SelectedItem = "Selective";
             Assert(Find<ComboBox>(shell, "ConversionMode").Width == mode.Width, "Conversion names keep a fixed control width.");
             Assert(shell.FullState == null && !Find<Button>(shell, "FullRendererRebuild").IsEnabled &&
                 !shell.PrepAction.IsEnabled && shell.PrepCheck.IsEnabled, "Changing conversion mode requires a fresh check.");
@@ -213,7 +229,7 @@ namespace Vint.Launcher.Tests
             await Dispatcher.Yield(DispatcherPriority.Background);
             Assert(!shell.Running && shell.FullState == direct && !Directory.Exists(FullRenderer.DefaultFolder(store)),
                 "Cancel leaves both stores and readiness untouched.");
-            Find<ComboBox>(shell, "ConversionMode").SelectedIndex = 0;
+            Find<ComboBox>(shell, "ConversionMode").SelectedItem = "Full";
             Assert(shell.FullState == null && !HasLegacyAction() && Find<ComboBox>(shell, "TextureReaders").IsEnabled &&
                 (string)Find<ComboBox>(shell, "TextureReaders").SelectedItem == "4", "Switching back restores Full settings and invalidates Direct status.");
             SetStatus(false, 100L << 30);

@@ -358,7 +358,7 @@ namespace Vint.Launcher
                 Row("Your unavailable choices", unavailable, unavailable == LooseModWarning
                     ? FullButton("LooseMods", "Mods settings", () => Navigate(Section.Mods), "TextButton")
                     : FullButton("Picture", "Picture settings", () => Navigate(Section.Picture), "TextButton"), true);
-            var evidence = LabelText("At 1440p with Series X settings and FSR 4 Native AA, EngineHook measured 46.3–49.7 FPS in three flights and VINT 35.9–36.1 FPS in two on an RX 9070 XT. Effects differed. Your results may vary.",
+            var evidence = LabelText("On a Ryzen 9 5950X and RX 9070 XT, Direct averaged 47.2 FPS and Full averaged 49.6 FPS across two city flights each at 1440p FSR Quality. Direct used under 1 GiB after play. Driver caches are separate.",
                 13.5, "Muted", wrap: true);
             evidence.Margin = new Thickness(0,12,0,0);
             ContentStack.Children.Add(evidence);

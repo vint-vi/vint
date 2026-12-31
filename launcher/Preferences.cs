@@ -80,7 +80,8 @@ namespace Vint.Launcher
 
     internal static class Preferences
     {
-        internal static Values Defaults()
+        // VINT, 2026-12-31. Only the complete package can start in Direct.
+        internal static Values Defaults(bool nativeInstalled = false)
         {
             var result = new Values
             {
@@ -93,7 +94,7 @@ namespace Vint.Launcher
                 ["DsStrength"] = "Strong", ["DsHaptics"] = "Auto", ["DsTouchpad"] = "Off", ["FirstPerson"] = "Off", ["Hdr"] = "Auto",
                 ["HdrMapper"] = "Game", ["HdrPeak"] = "Auto", ["HdrGame"] = "203", ["HdrUi"] = "203",
                 ["FsrVersion"] = "Auto", ["CrashData"] = "Off", ["Extra"] = "", ["Shortcut"] = "",
-                ["CacheDir"] = "", ["FullRendererFolder"] = "", ["ConversionMode"] = "Full", ["TextureReaders"] = "1",
+                ["CacheDir"] = "", ["FullRendererFolder"] = "", ["ConversionMode"] = "Direct", ["TextureReaders"] = "1",
                 ["SmoothOnce"] = "6", ["Theme"] = "Purple", ["Language"] = "English",
                 ["UiScale"] = "Auto", ["CrashSeen"] = "", ["StreamBudget"] = "Auto", ["Vignette"] = "Off",
                 ["RayRegeneration"] = "Off", ["RayScope"] = "Auto", ["RayRaw"] = "Off",
@@ -103,7 +104,7 @@ namespace Vint.Launcher
                 ["WaveWidth"] = "Auto", ["DepthOfField"] = "On", ["Ultimate"] = "On",
                 ["Mods"] = "On", ["ShaderOptSeen"] = "", ["DebugMode"] = "Off",
                 ["RayTracing"] = "Profile", ["AutoUpdate"] = "On",
-                ["FullRenderer"] = "Off", ["Console"] = "PS5 Pro", ["RuntimeRecording"] = "Lightweight"
+                ["FullRenderer"] = nativeInstalled ? "On" : "Off", ["Console"] = "PS5 Pro", ["RuntimeRecording"] = "Lightweight"
             };
             foreach (var opt in Option.All)
                 if (!result.ContainsKey(opt.Key))
@@ -183,10 +184,12 @@ namespace Vint.Launcher
             return true;
         }
 
-        internal static Values Load(string text)
+        internal static Values Load(string text, bool nativeInstalled = false)
         {
             var source = Values.Parse(text);
-            var result = Defaults();
+            // A populated file from before renderer selection used Standard.
+            // Preserve it, and preserve an early Full install with no mode key.
+            var result = Defaults(nativeInstalled && source.Count == 0);
             foreach (var entry in source)
             {
                 if (entry.Key.StartsWith("Native", StringComparison.OrdinalIgnoreCase)) continue;
@@ -199,7 +202,12 @@ namespace Vint.Launcher
                 }
                 result[entry.Key] = value;
             }
-            if (result["ConversionMode"] is not ("Selective" or "Direct")) result["ConversionMode"] = "Full";
+            result["ConversionMode"] = source["ConversionMode"].ToLowerInvariant() switch {
+                "full" => "Full",
+                "selective" => "Selective",
+                "" when result["FullRenderer"] == "On" && source.ContainsKey("FullRenderer") => "Full",
+                _ => "Direct"
+            };
             if (result["TextureReaders"] is not ("2" or "4" or "8")) result["TextureReaders"] = "1";
             foreach (var entry in UpgradeRuntime(source)) result[entry.Key] = entry.Value;
             result["Language"] = Regex.Replace(result["Language"], @"\s*\([^)]+\)$", "");
@@ -238,6 +246,14 @@ namespace Vint.Launcher
             return result;
         }
 
+        // A preset can explicitly restore a value that F10 changed while
+        // the saved launcher value stayed the same. Only touch its own keys.
+        internal static void RecordPreset(Values target, IEnumerable<string> keys)
+        {
+            if (target["FullRenderer"] != "On") return;
+            foreach (string key in keys) FullRenderer.RecordEdit(target, key);
+        }
+
         internal static void IndoorNative(Values s)
         {
             IndoorQuality(s);
@@ -250,11 +266,11 @@ namespace Vint.Launcher
             s["UpscaleQuality"] = "Native";
             s["FgScheduler"] = "Smooth";
             s["Overlay"] = "Expanded";
+            RecordPreset(s, new[] { "Console", "Resolution", "UpscaleQuality", "FgScheduler", "Overlay" });
         }
 
         internal static void IndoorQuality(Values s)
         {
-            s["FullRenderer"] = "Off";
             s["Resolution"] = "1440p";
             s["Upscaler"] = "FSR";
             s["FsrVersion"] = "4.1 (FSR 4)";
@@ -264,14 +280,16 @@ namespace Vint.Launcher
             s["FrameGen"] = s["RayRegeneration"] = s["Ultrawide"] = s["Vignette"] = "Off";
             s["D_motion_blur"] = "off";
             s["D_upscaler_sharpening"] = "0.2";
+            RecordPreset(s, new[] { "Resolution", "Upscaler", "UpscaleQuality", "FrameRate", "FrameGen",
+                "RayRegeneration", "Vignette", "D_motion_blur", "D_upscaler_sharpening" });
         }
 
         internal static void Recommend(Values s, Hardware hw)
         {
             var defaults = Defaults();
-            foreach (var key in new[] { "FullRenderer", "FrameGen", "FgScheduler", "AntiLag", "Compile", "CrashFix", "CrashData", "Window",
-                "Console", "Resolution", "Upscaler", "UpscaleQuality", "FrameRate", "FsrVersion", "StreamBudget" })
-                s[key] = defaults[key];
+            var keys = new[] { "FrameGen", "FgScheduler", "AntiLag", "Compile", "CrashFix", "CrashData", "Window",
+                "Console", "Resolution", "Upscaler", "UpscaleQuality", "FrameRate", "FsrVersion", "StreamBudget" };
+            foreach (var key in keys) s[key] = defaults[key];
             foreach (var opt in Option.All.Where(o => o.Group == "Runtime")) s[opt.Key] = defaults[opt.Key];
             // Series X keeps the automatic detail reductions for smaller cards.
             if (hw.Low) s["Console"] = "Series X";
@@ -279,6 +297,7 @@ namespace Vint.Launcher
             if (!hw.Low && (hw.Generation == "RDNA2" || hw.Vram < 16)) s["UpscaleQuality"] = "Quality";
             if (hw.Threads < 12) s["FrameRate"] = "40";
             if (hw.Height < 1080) s["Resolution"] = "Monitor";
+            RecordPreset(s, keys);
         }
     }
 
@@ -310,9 +329,9 @@ namespace Vint.Launcher
             if (changes.Count == 0) throw new InvalidDataException("This profile contains no matching VINT settings.");
             if (new[] { "Auto", "RX 9000", "RX 7000", "RX 6000", "Other" }.Contains(Profile)) changes["Profile"] = Profile;
             if (local) changes["Extra"] = Preferences.CleanExtra(Extra);
-            changes["FullRenderer"] = "Off";
             changes.Serialize(); // validate before applying any key
             foreach (var change in changes) target[change.Key] = change.Value;
+            Preferences.RecordPreset(target, changes.Keys);
         }
     }
 
@@ -349,7 +368,7 @@ namespace Vint.Launcher
             lock (gate)
             {
                 original = ReadOptional(Ini);
-                var s = Preferences.Load(original);
+                var s = Preferences.Load(original, FullRenderer.Enabled(this));
                 if (string.IsNullOrEmpty(s["GameDir"]))
                 {
                     var parent = Path.GetDirectoryName(Root.TrimEnd('\\'));

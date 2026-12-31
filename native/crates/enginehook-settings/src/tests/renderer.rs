@@ -88,14 +88,48 @@ fn launch_overrides_preserve_legacy_defaults_and_round_trip() {
 }
 
 #[test]
-fn selective_archive_conversion_is_explicit_and_persistent() {
+fn direct_is_the_default_before_and_after_display_detection() {
+    // VINT, 2026-12-31. First launch and an omitted key must agree.
+    use crate::first_start::Found;
+    use crate::model::{Settings, StorageMode};
+    assert_eq!(StorageMode::default(), StorageMode::Direct);
+    for settings in [
+        Settings::default(),
+        Settings::before_first_start(),
+        Settings::first_start(Some((2560, 1440)), Found::Nothing),
+        file::parse("").unwrap(),
+        file::parse("defaults = 2\nvint_profile = ps5-pro").unwrap(),
+    ] {
+        assert_eq!(settings.storage_mode, StorageMode::Direct);
+        let saved = file::render(&settings);
+        assert!(saved.lines().any(|line| line == "storage_mode = direct"));
+        assert_eq!(file::parse(&saved).unwrap().storage_mode, StorageMode::Direct);
+    }
+}
+
+#[test]
+fn explicit_and_legacy_storage_choices_survive_profiles_and_f10_saves() {
     use crate::model::StorageMode::{Direct, Full, Selective};
-    assert_eq!(file::parse("").unwrap().storage_mode, Full);
-    assert_eq!(file::parse("compact_cache = on").unwrap().storage_mode, Selective);
-    assert_eq!(file::parse("compact_cache = off").unwrap().storage_mode, Full);
+    for (legacy, mode) in [("on", Selective), ("off", Full)] {
+        let old = format!("compact_cache = {legacy}");
+        for text in [old.clone(), format!("{old}\nvint_profile = ps5-pro"), format!("vint_profile = ps5-pro\n{old}")] {
+            let settings = file::parse(&text).unwrap();
+            assert_eq!(settings.storage_mode, mode);
+            let saved = file::render(&settings);
+            assert!(!saved.contains("compact_cache"));
+            assert_eq!(file::parse(&saved).unwrap().storage_mode, mode);
+        }
+    }
     for mode in [Direct, Selective, Full] {
         let key = format!("storage_mode = {}", mode.key());
-        for text in [key.clone(), format!("compact_cache = off\n{key}"), format!("{key}\ncompact_cache = on")] {
+        for text in [
+            key.clone(),
+            format!("compact_cache = off\n{key}"),
+            format!("compact_cache = on\n{key}"),
+            format!("{key}\ncompact_cache = off"),
+            format!("{key}\ncompact_cache = on"),
+            format!("{key}\nvint_profile = ps5-pro\nvint_inherit = ps5-pro"),
+        ] {
             let settings = file::parse(&text).unwrap();
             assert_eq!(settings.storage_mode, mode);
             let saved = file::render(&settings);

@@ -227,7 +227,7 @@ namespace Vint.Launcher
             Add("DebugMode", "Debug logging", "Collect extra timing and stack data. This can slow down play.");
             page = Section.FullRenderer;
             group = "Setup";
-            Add("FullRenderer", "Use the full renderer", "Based on EngineHook. Shares your VINT saves and uses a separate cache. Keep the original game installed.");
+            Add("FullRenderer", "Use the full renderer", "Direct reads the installed game files. Turn this off to use the standard renderer. Both share your VINT saves.");
 
             page = Section.Experiments;
             group = "Runtime";

@@ -84,7 +84,9 @@ namespace Vint.Launcher
             if (Game == null) return "Choose the game folder first.";
             if (FullSelected && !FullRenderer.Enabled(Files)) return "Install the full renderer package first.";
             if (!FullSelected && !EnginePresent) return "Install the normal renderer first.";
-            if (FullSelected && FullState?.CanWarm == false) return "Prepare the archive pieces and textures in Full renderer setup first.";
+            if (FullSelected && FullState?.CanWarm == false) return DirectMode
+                ? "Prepare the Direct index in Full renderer setup first."
+                : "Prepare the archive pieces and textures in Full renderer setup first.";
             return null;
         }
 

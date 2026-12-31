@@ -189,14 +189,14 @@ namespace Vint.Launcher.Tests
                 FullRenderer.NativeOptions(Preferences.Defaults(), new Hardware())["texture_readers"] == "1", "bounded local texture read concurrency");
             var compact = Preferences.Load("ConversionMode=Selective");
             Check(Preferences.Load(compact.Serialize())["ConversionMode"] == "Selective" &&
-                Preferences.Load("ConversionMode=unknown")["ConversionMode"] == "Full", "conversion policy persistence");
+                Preferences.Load("ConversionMode=unknown")["ConversionMode"] == "Direct", "conversion policy persistence");
             Check(FullRenderer.NativeOptions(compact, new Hardware())["storage_mode"] == "selective" &&
-                FullRenderer.NativeOptions(Preferences.Defaults(), new Hardware())["storage_mode"] == "full", "conversion policy bridge");
+                FullRenderer.NativeOptions(Preferences.Defaults(), new Hardware())["storage_mode"] == "direct", "conversion policy bridge");
             // VINT, 2026-12-31. Neither an F10 save nor a stale conversion key can override the launcher.
             var sourceMode = Preferences.Load("ConversionMode=Direct");
             var directOptions = FullRenderer.NativeOptions(sourceMode, new Hardware());
             string directIni = FullRenderer.MergeSettings("storage_mode = selective\ncompact_cache = off\n", "", directOptions);
-            string fullIni = FullRenderer.MergeSettings(directIni, "", FullRenderer.NativeOptions(Preferences.Defaults(), new Hardware()));
+            string fullIni = FullRenderer.MergeSettings(directIni, "", FullRenderer.NativeOptions(Preferences.Load("ConversionMode=Full"), new Hardware()));
             Check(directIni.Contains("storage_mode = direct") && !directIni.Contains("storage_mode = selective") &&
                 !directIni.Contains("compact_cache") && !fullIni.Contains("storage_mode = direct") &&
                 fullIni.Contains("storage_mode = full"), "storage selection always wins");
@@ -256,7 +256,26 @@ namespace Vint.Launcher.Tests
             s["GameDir"] = game;
             var hw = new Hardware { Gpu = "AMD", Height = 1440, Ram = 32, Vram = 16 };
             var title = Title.Read(game);
-            Check(s["FullRenderer"] == "Off" && Preferences.Load("Console=Series X")["FullRenderer"] == "Off", "default off");
+            // New complete and standard-only packages exercise the real loader.
+            var fresh = new Store(Path.Combine(root, "fresh"));
+            Check(fresh.Load()["FullRenderer"] == "Off", "standard-only package starts on Standard");
+            var bin = Directory.CreateDirectory(Path.Combine(fresh.Bin, "native"));
+            File.WriteAllText(Path.Combine(bin.FullName, "vint-native.exe"), "offline package fixture");
+            var first = fresh.Load();
+            Check(first["FullRenderer"] == "On" && first["ConversionMode"] == "Direct" &&
+                FullRenderer.NativeOptions(first, hw)["storage_mode"] == "direct" && !File.Exists(fresh.Ini)
+                && !Directory.Exists(FullRenderer.DefaultFolder(fresh)), "fresh full package selects Direct without preparing");
+            foreach (string selected in new[] { "Off", "On" })
+            foreach (string mode in new[] { "Direct", "Full", "Selective" })
+            {
+                fresh.Save(new Values(first) { ["FullRenderer"] = selected, ["ConversionMode"] = mode });
+                var loaded = fresh.Load();
+                Check(loaded["FullRenderer"] == selected && loaded["ConversionMode"] == mode, "preserve saved renderer and mode");
+            }
+            Check(Preferences.Load("FullRenderer=On", true)["ConversionMode"] == "Full" &&
+                Preferences.Load("Console=Series X", true)["FullRenderer"] == "Off", "preserve pre-mode installs");
+            Check(Preferences.Load("FullRenderer=Off\nConversionMode=Full", true)["FullRenderer"] == "Off",
+                "a complete package must not override an explicit standard preference");
             var normal = new Runtime(store, s, hw, false);
             var command = normal.Command(false);
             var block = ChildProcess.EnvironmentBlock(normal.EnvironmentForRun(false));
@@ -405,6 +424,7 @@ namespace Vint.Launcher.Tests
             Refuses(() => FullRenderer.CheckCompletion("play", 0, null));
             Refuses(() => new FullRenderer(store, Path.Combine(game, "data")).ValidateFolders(s, title));
             Refuses(() => new FullRenderer(store, store.Data).ValidateFolders(s, title));
+            s["ConversionMode"] = "Full"; // The deletion tests below target converted stores.
             var folder = FullRenderer.DefaultFolder(store);
             var native = new FullRenderer(store, folder);
             native.ValidateFolders(s, title);

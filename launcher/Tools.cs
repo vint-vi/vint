@@ -129,11 +129,11 @@ namespace Vint.Launcher
                 ? "Restore the full renderer’s PS5 Pro profile, its graphics choices and this page’s shared settings. Normal VINT keeps its profile and detail choices." :
                 onlyFull ? "Reset this page's full renderer settings. Normal-only choices stay unchanged." :
                 page.HasValue ? "Restore the original choices for this page." :
-                "Restore all gameplay settings and clear advanced switches. Keep your profiles, colour, folders and local preferences.";
+                "Restore all gameplay settings and clear advanced switches. Keep your renderer, storage mode, profiles, colour, folders and local preferences.";
             if (!await Ask("Reset " + scope + "?", message, "Reset")) return;
             var defaults = Preferences.Defaults();
             foreach (var opt in Option.All.Where(x => page.HasValue
-                ? x.Page == page.Value && (!onlyFull || !FullRenderer.NormalOnly(x)) : x.Portable))
+                ? x.Page == page.Value && x.Key != "FullRenderer" && (!onlyFull || !FullRenderer.NormalOnly(x)) : x.Portable))
             {
                 if (onlyFull && (opt.Key == "Console" || FullRenderer.Graphics.ContainsKey(opt.Key)))
                 {
@@ -146,7 +146,7 @@ namespace Vint.Launcher
             if (!page.HasValue)
             {
                 foreach (var opt in NativeGraphics.Options) FullRenderer.RecordEdit(Settings, opt.Key, opt.Values[0]);
-                Settings["FullRenderer"] = "Off"; Settings["Extra"] = ""; Settings["Profile"] = defaults["Profile"];
+                Settings["Extra"] = ""; Settings["Profile"] = defaults["Profile"];
             }
             Changed(); Draw(true);
             Notify("Restored defaults.");
@@ -191,7 +191,7 @@ namespace Vint.Launcher
                 if (changes.Count == 0) throw new InvalidDataException("No matching settings in this file.");
                 if (!await Ask("Import " + changes.Count + " settings?", "Replace matching choices from this file. Game and cache folders, crash preferences and advanced switches stay unchanged.", "Import")) return;
                 foreach (var change in changes) Settings[change.Key] = change.Value;
-                Settings["FullRenderer"] = "Off";
+                Preferences.RecordPreset(Settings, changes.Keys);
                 Changed(); Draw(true); Notify("Imported " + changes.Count + " settings.");
             }
             catch (Exception e) { Notify(e.Message, true); }

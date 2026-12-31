@@ -184,7 +184,7 @@ namespace Vint.Launcher
                 ["fix_dry_rain"] = On("RainFix"),
                 ["overlay_blur"] = On("OverlayBlur"),
                 ["texture_readers"] = s["TextureReaders"] is "2" or "4" or "8" ? s["TextureReaders"] : "1",
-                ["storage_mode"] = s["ConversionMode"] switch { "Direct" => "direct", "Selective" => "selective", _ => "full" },
+                ["storage_mode"] = s["ConversionMode"] switch { "Full" => "full", "Selective" => "selective", _ => "direct" },
                 ["fsr_masks"] = s["FsrMasks"].ToLowerInvariant(),
                 ["render_scale"] = output.scale,
                 ["anti_lag"] = On("AntiLag"), ["first_person"] = On("FirstPerson"),

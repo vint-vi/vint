@@ -2,7 +2,7 @@
 id: "frame-generation"
 title: "FSR presets and frame generation"
 kind: "source"
-revision: "41fedff7ee28ec9906cee262ccefb0b41e8d48d75f93f8c0b9e53b060dae3d46"
+revision: "9aff3433bc5c2e986d036f056c397331499734a70182c1bb5aca2adc5cfebf9e"
 tags: ["FSR 4","frame generation","F10","AMD","presets","resolution","Native AA","Quality","interpolation"]
 symbols: ["GameLink","LaunchPlan","UpscalePreset","preset_size","ask_preset","ask_line","Preference","pinned_version","Made","FSR_RUNS","fsr_version","swap_chain_size","startup_area","smooth_fsr_launch","tick_begins","VINT_PACE_TRACE","VINT_SWAPCHAIN_OUTPUT","VINT_FSR_SWAPCHAIN","hdr_generation_can_pause_resize_and_resume"]
 ---
@@ -54,6 +54,8 @@ On one RX 9070 XT and AW2726DM with an auto-hidden taskbar, the original framed 
 
 [AMD’s sample](https://gpuopen.com/manuals/fsr_sdk/samples/super-resolution/) documents distinct upscaler and interpolation versions. VINT leaves generation off by default. The 2× option adds a displayed picture between rendered frames. A [play profile](gameplay.md) counts game frames and swaps separately. Use generation off for the [indoor benchmark](walking.md).
 
+The launcher offers one FSR 2× choice. It imports either older version-specific name as automatic selection. [Direct](full-renderer.md#fsr-4-inputs-and-presentation) tries FSR 4.x then 3.1.x and shows the active version in F9. The following table describes the standard runtime and its legacy INI values.
+
 | Frame generation | `frame_gen` in settings.ini | Requested provider |
 |---|---|---|
 | Off | `off` | Disabled |
@@ -61,7 +63,7 @@ On one RX 9070 XT and AW2726DM with an auto-hidden taskbar, the original framed 
 | FSR 4 2x | `fsr 4 2x` | 4.x |
 | FSR 3.1 2x | `fsr 3.1 2x` | 3.1.x |
 
-The [launch plan](../../launcher/LaunchPlan.cs) sets `VINT_FRAME_GENERATOR=fsr` and `VINT_FRAME_GENERATION=2x` for the three FSR choices. Auto on older GPUs retains a 3.1 preference. An explicit `VINT_FSR_FG_VERSION` in advanced settings supplies the launch preference for Auto. The upscaler's `VINT_FSR_VERSION` and `fsr_version` setting remain independent. The launcher can select FSR to supply the inputs needed by generation. XeSS generation requires enabling it at launch.
+The [launch plan](../../launcher/LaunchPlan.cs) sets `VINT_FRAME_GENERATOR=fsr` and `VINT_FRAME_GENERATION=2x` for FSR 2×. Auto on older GPUs retains a 3.1 preference. An explicit `VINT_FSR_FG_VERSION` in advanced settings supplies the launch preference for Auto. The upscaler's `VINT_FSR_VERSION` and `fsr_version` setting remain independent. The launcher can select FSR to supply the inputs needed by generation. XeSS generation requires enabling it at launch.
 
 The [live choice](../../crates/vint-gpu/src/framegen.rs#L176) enters the [feature key](../../crates/vint-gpu/src/framegen.rs#L794). Changing between FSR families replaces the generation context and resets the interpolation history even at the same resolution. [Provider selection](../../crates/vint-gpu/src/fsrfg.rs#L121) matches whole version components. A missing or rejected pin falls back to AMD's selection. Read the active provider from the newly created context in the [HUD](../../crates/vint-gpu/src/overlay/perf.rs#L1504) or `FSR frame generation: context made` in the log. An offered version alone proves only availability. An unsuccessful creation leaves original frames available.
 

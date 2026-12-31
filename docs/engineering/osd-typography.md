@@ -2,7 +2,7 @@
 id: "osd-typography"
 title: "VINT overlay typography"
 kind: "source"
-revision: "9a873c73453df9d078851f4ccb3692621911f78b1dcd728311b88efcf178f1cd"
+revision: "9aff3433bc5c2e986d036f056c397331499734a70182c1bb5aca2adc5cfebf9e"
 tags: ["OSD","HUD","Kumbh Sans","font","DPI","localisation","themes","Mocha","startup"]
 symbols: ["Grid","Text","Cache","text_grid","raster","pick_palette","rasterize","gauge","VINT_THEME","VINT_THEME_ACCENT","VINT_THEME_BG","overlay_blur","VINT_OVERLAY_BLUR"]
 ---
@@ -29,7 +29,7 @@ The [shared motion curve](../../crates/vint-osd/src/lib.rs) uses 185 ms to open 
 
 ## F9 timing and readings
 
-Both renderers cycle through compact, expanded and hidden. Each draws game FPS, frame time, frame-time variance, a graph, lows, stutters and utilisation gauges. Expanded adds detail below those rows. Switching between visible modes preserves the frame history. Hiding the panel resets the sample window. The [regular sampler](../../crates/vint-gpu/src/overlay/perf.rs#L1099) supports independent groups in F10. The [native panel](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L179) draws the same compact image at the top of both modes.
+Both renderers cycle through compact, expanded and hidden. Each draws game FPS, frame time, frame-time variance, a graph, lows, stutters and utilisation gauges. Expanded adds detail below those rows. Switching between visible modes preserves the frame history. Hiding the panel resets the sample window. The [regular sampler](../../crates/vint-gpu/src/overlay/perf.rs#L1099) supports independent groups in F10. The [native panel](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L180) draws the same compact image at the top of both modes.
 
 | Reading | Regular VINT | Native renderer |
 |---|---|---|
@@ -68,7 +68,7 @@ The [regular HUD](../../crates/vint-gpu/src/overlay.rs#L619) uses Bebas Neue for
 
 The regular [per-thread cache](../../crates/vint-osd/src/lib.rs#L284) reuses greyscale masks by character, size, weight and fallback choice. It clears when the next insertion would exceed 2,048 entries or 4 MiB of masks. Oversized masks bypass the cache. The Windows fallback uses the metrics of the replacement glyph (`?`) when the requested glyph is missing.
 
-The native [glyph cache](../../native/crates/enginehook-d3d12/src/overlay/panel/canvas.rs) calls [`vint_osd::rasterize`](../../crates/vint-osd/src/lib.rs#L197) for a mask, baseline-relative origin and advance. A missing character falls through to the existing GDI fonts in [interface language order](../../native/crates/enginehook-adapter/src/title_settings/menu_picture.rs). The same advances drive measurement and drawing. Pipeline captions and right-aligned counts share the title font and baseline. [Pixel tests](../../native/crates/enginehook-adapter/src/title_settings/tests/hud_picture.rs) compare their visible bounds across output sizes. The menu fits long labels before adding an ellipsis. Keep the [notice placement](../../native/crates/enginehook-settings/src/hud.rs#L380) and the [panel dimensions](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L60) in agreement.
+The native [glyph cache](../../native/crates/enginehook-d3d12/src/overlay/panel/canvas.rs) calls [`vint_osd::rasterize`](../../crates/vint-osd/src/lib.rs#L197) for a mask, baseline-relative origin and advance. A missing character falls through to the existing GDI fonts in [interface language order](../../native/crates/enginehook-adapter/src/title_settings/menu_picture.rs). The same advances drive measurement and drawing. Pipeline captions and right-aligned counts share the title font and baseline. [Pixel tests](../../native/crates/enginehook-adapter/src/title_settings/tests/hud_picture.rs) compare their visible bounds across output sizes. The menu fits long labels before adding an ellipsis. Keep the [notice placement](../../native/crates/enginehook-settings/src/hud.rs#L380) and the [panel dimensions](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L61) in agreement.
 
 ## Dusk palette
 

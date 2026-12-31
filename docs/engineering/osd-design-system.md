@@ -2,7 +2,7 @@
 id: "osd-design-system"
 title: "VINT on-screen display design system"
 kind: "source"
-revision: "afcb5b4db905fcce0652b49a525138d7b3adfd5e95f38e92db21f5fe2bd2a90c"
+revision: "9aff3433bc5c2e986d036f056c397331499734a70182c1bb5aca2adc5cfebf9e"
 tags: ["OSD","design system","UI","moodboard","typography","HUD","F9","F10","settings","notifications","Bebas Neue","Kumbh Sans"]
 symbols: ["Panel","Band","Grid","show_controls","show_hud","show_pad","summary","gauge","PerfOverlay","progress_panel","show_at_top_numbered"]
 ---
@@ -11,7 +11,7 @@ symbols: ["Panel","Band","Grid","show_controls","show_hud","show_pad","summary",
 
 Reviewed 30 December 2026 against the full-renderer worktree based on the revision above. The [design tokens](osd-design-tokens.json) record reference geometry. For the running panels, see [typography, sampling and composition](osd-typography.md).
 
-The regular and native renderers share the Dusk palette, embedded fonts and [gauge painter](../../crates/vint-osd/src/lib.rs#L468). Both default to 80% background opacity. Keep text, focus, graphs and warning stripes independent of the backing. The regular renderer can blur the scene behind translucent panels.
+The regular and native renderers share the Dusk palette, embedded fonts and [gauge painter](../../crates/vint-osd/src/lib.rs#L468). Both default to 80% background opacity. Keep text, focus, graphs and warning stripes independent of the backing. Both renderers can blur the scene behind translucent panels. Direct reads [the launcher palette](../../native/crates/enginehook-d3d12/src/overlay/panel/palette.rs) once for F9 and F10. All seven palettes keep accent and status text at 4.5∶1 or higher on the opaque panel. The accent lifts toward white when necessary. Warnings and the focus band keep their fixed colours. Opacity and the underlying scene affect actual contrast.
 
 ## F9 performance
 
@@ -26,9 +26,9 @@ Press F9 to cycle from hidden to compact to expanded and back to hidden. Expande
 
 The [regular summary](../../crates/vint-gpu/src/overlay/perf.rs#L1099) honours the groups enabled in the F10 HUD tab. It can also show temperature, memory amounts, the video memory budget bar, errors and recording status. The PC RAM gauge covers the whole machine. The RAM amount below it covers the process. Expanded adds CPU, GPU, memory pools, render and presentation settings, pipelines, controller and version details. The [HUD menu](../../crates/vint-hle/src/settings/menu.rs#L1785) saves group switches in `hud.ini`. Its F9 mode lasts for the session.
 
-The [native panel](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L179) reuses the entire compact image at the top of expanded. It includes controller power when known. Expanded adds render dimensions, upscaler and version, a ten-second graph, an explanation of frame limits, CPU and busiest thread, memory and page file use, pipeline counts and hardware names. The GPU gauge uses the busiest engine on native and the host busy reading on regular VINT. See [F9 timing and readings](osd-typography.md#f9-timing-and-readings) before comparing captures.
+The [native panel](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L180) reuses the entire compact image at the top of expanded. It includes controller power when known. Expanded adds render dimensions, upscaler and version, a ten-second graph, an explanation of frame limits, CPU and busiest thread, memory and page file use, pipeline counts and hardware names. The GPU gauge uses the busiest engine on native and the host busy reading on regular VINT. See [F9 timing and readings](osd-typography.md#f9-timing-and-readings) before comparing captures.
 
-The [launcher](../../launcher/FullRendererSettings.cs#L191) maps its three choices to `perf_overlay=off`, `compact` or `full` in `enginehook-settings.ini`. The [native settings hub](../../native/crates/enginehook-settings/src/hub.rs#L436) saves a mode change immediately during play or on closing F10 if the menu is open. An unchanged launcher choice preserves the saved native selection.
+The [launcher](../../launcher/FullRendererSettings.cs#L208) maps its three choices to `perf_overlay=off`, `compact` or `full` in `enginehook-settings.ini`. The [native settings hub](../../native/crates/enginehook-settings/src/hub.rs#L436) saves a mode change immediately during play or on closing F10 if the menu is open. An unchanged launcher choice preserves the saved native selection.
 
 ## F10 settings
 
@@ -125,7 +125,7 @@ The reference word SETTINGS measures about 149 × 35 px and AIM & LOOK SENSITIVI
 
 At 1440p the [regular renderer](../../crates/vint-gpu/src/overlay.rs) starts compact and expanded F9 at 1.16 and 1.02 scale before fitting them to the available space. The gauges occupy four rows. Preparation and notices use 1.20, the Picture editor uses 1.18 and full-screen settings use 85% of their initial type sizes.
 
-The [native scale](../../native/crates/enginehook-settings/src/hud.rs#L248) accounts for output height, Windows scaling and the selected size. Both F9 modes fit using the expanded bounds, so the width stays constant. The [native layout](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L60) uses 348 × 327 logical units for compact and 348 × 938 for expanded. It leaves 27 units between the lows and stutter baselines and uses 62-unit dials.
+The [native scale](../../native/crates/enginehook-settings/src/hud.rs#L248) accounts for output height, Windows scaling and the selected size. Both F9 modes fit using the expanded bounds, so the width stays constant. The [native layout](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L61) uses 348 × 327 logical units for compact and 348 × 938 for expanded. It leaves 27 units between the lows and stutter baselines and uses 62-unit dials.
 
 ## Component recipes
 

@@ -162,7 +162,8 @@ and [Ray Regeneration checks](docs/engineering/ray-regeneration.md).
 The first launch builds shaders and pipelines. See [runtime setup](docs/engineering/runtime.md).
 On this Radeon test machine, changing the executable name triggered a [cold driver cache](docs/engineering/lighting.md)
 even though the previous pipeline files were available. Allow for a warmup before comparing performance.
-The optional [benchmark](docs/engineering/capture.md) needs a separate save copy in `bench/save`.
+The [standard benchmark](docs/engineering/capture.md) needs a separate save copy in `bench/save`.
+Direct runs its own city route without a player save. Compare results only within the same benchmark.
 See the [indoor frame budget](docs/engineering/indoor.md) for the RX 9070 XT results and optional upload and CPU placement settings for the launcher.
 
 Use `vint.ini` for launcher choices, `VINT_*` for switches and `vint-*` for the internal crates.

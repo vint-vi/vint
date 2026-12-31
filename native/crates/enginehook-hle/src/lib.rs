@@ -23,6 +23,9 @@ mod host;
 mod image_watch;
 
 pub mod awake;
+// VINT, 2026-12-30. Main-thread job wait diagnostics.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod joinwake;
 pub mod modules;
 #[cfg(windows)]
 pub mod mousehook;

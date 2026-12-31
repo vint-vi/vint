@@ -184,6 +184,24 @@ impl Queue {
     fn run_batch(&self, batch: Batch) {
         let Batch { mut commands, entries, submitted: _submitted } = batch;
         since!(super::trace::BATCH_QUEUED, _submitted);
+        // VINT, 2026-12-30. Associate each CPU read with the following
+        // status without changing the batch's ownership or ordering.
+        #[cfg(feature = "telemetry")]
+        {
+            let mut start = 0;
+            for (at, command) in commands.iter().enumerate() {
+                if let Command::Status { status, index } = *command {
+                    if index == 0 {
+                        // SAFETY: the batch holds the status until release below.
+                        let trace = unsafe { &(*status).trace };
+                        for entry in &commands[start..at] {
+                            if let Command::Read { read, .. } = entry { trace.batch_read(read); }
+                        }
+                    }
+                    start = at + 1;
+                }
+            }
+        }
         self.running_ms.store(enginehook_contract::progress::now_ms(), Ordering::Relaxed);
         self.running.store(commands.len() as u64, Ordering::Relaxed);
         {

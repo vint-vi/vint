@@ -92,6 +92,20 @@ pub enum Op {
     /// Flight phase boundary: records lost so far, 0, 0, 0, elapsed
     /// microseconds on the flight clock. `extra` is the FlightMark.
     Flight = 16,
+    /// VINT, 2026-12-30. Status pointer, enqueue ticks, submitting and
+    /// polling thread ids, first unfinished poll ticks (zero if never seen).
+    Poll = 17,
+    /// Same status pointer/enqueue ticks, packed/raw bytes, CPU destination.
+    /// The event's clock is when the worker began the submitted batch.
+    BatchRead = 18,
+    /// Duration of a title read wrapper, including any internal waits.
+    /// Extra 1 device or 2 page list, original offset, bytes, elapsed ticks.
+    ReadScope = 20,
+    /// Main-thread TaskGraph blocking wait. Pool 0 and 1 snapshots in who
+    /// and what (queued << 32 | workers << 24 | busy << 16 | asleep << 8 |
+    /// idle and asleep, zero if unknown), wait result, probe ticks, wait
+    /// ticks. VINT, 2026-12-30. Observational, no worker is signalled.
+    Join = 19,
 }
 
 /// One record.

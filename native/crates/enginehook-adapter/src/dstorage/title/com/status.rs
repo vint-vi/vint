@@ -24,8 +24,8 @@ pub struct Status {
     /// loads wait for ([`super::status_word`]). `S_OK` = complete, `E_PENDING` = enqueued
     /// and not complete.
     pub(in crate::dstorage::title) slots: Box<[SlotWord]>,
-    /// Telemetry only ([`crate::dstorage::title::trace`]).
-    trace: crate::dstorage::title::trace::Trace,
+    /// VINT, 2026-12-30. Queue wait hint and diagnostic timings ([`crate::dstorage::title::trace`]).
+    pub(in crate::dstorage::title) trace: crate::dstorage::title::trace::Trace,
 }
 
 /// How the backend answers for a [`Proof`], registered once by the

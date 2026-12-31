@@ -37,6 +37,11 @@ counters! {
 /// Stamps of the batch a status array stands for; 0 = not reached or booked.
 #[derive(Default)]
 pub struct Trace {
+    // VINT, 2026-12-30. A polling hint changes scheduling only. Completion
+    // always follows the generation in SlotWord and the real upload proof.
+    waiting: AtomicU64,
+    #[cfg(feature = "telemetry")]
+    submitter: AtomicU64,
     submitted: AtomicU64,
     landed: AtomicU64,
     polled: AtomicU64,
@@ -46,9 +51,29 @@ pub struct Trace {
 }
 
 impl Trace {
+    pub fn waiting(&self) -> bool {
+        self.waiting.load(Relaxed) != 0
+    }
+
+    #[cfg(feature = "telemetry")]
+    pub fn batch_read(&self, read: &super::request::Read) {
+        use enginehook_telemetry::reload::{self, Event, Op};
+        reload::record(Event {
+            who: std::ptr::from_ref(self) as u64, what: self.submitted.load(Relaxed),
+            a: read.source_size.into(), b: read.destination_size.into(), d: read.destination as u64,
+            ..Event::new(Op::BatchRead)
+        });
+    }
+
     /// `EnqueueStatus`, which the title follows with `Submit`.
     #[inline]
     pub fn enqueued(&self, index: u32) {
+        if index == 0 {
+            self.waiting.store(0, Relaxed);
+            #[cfg(feature = "telemetry")]
+            // SAFETY: reading the calling thread id has no preconditions.
+            self.submitter.store(unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }.into(), Relaxed);
+        }
         if enginehook_telemetry::enabled() && index == 0 {
             self.landed.store(0, Relaxed);
             self.polled.store(0, Relaxed);
@@ -70,6 +95,9 @@ impl Trace {
     /// One poll by the title, which answered `complete`.
     #[inline]
     pub fn polled(&self, index: u32, complete: bool) {
+        if index == 0 && !complete && !self.waiting() {
+            let _ = self.waiting.compare_exchange(0, stamp().max(1), Relaxed, Relaxed);
+        }
         if !enginehook_telemetry::enabled() || index != 0 {
             return;
         }
@@ -91,6 +119,19 @@ impl Trace {
             since!(BATCH_SEEN_GAP, _pending);
             let _submitted = self.submitted.swap(0, Relaxed);
             since!(BATCH_TOTAL, _submitted);
+            #[cfg(feature = "telemetry")]
+            if _submitted != 0 {
+                use enginehook_telemetry::reload::{self, Event, Op};
+                reload::record(Event {
+                    who: std::ptr::from_ref(self) as u64,
+                    what: _submitted,
+                    a: self.submitter.load(Relaxed),
+                    // SAFETY: reading the calling thread id has no preconditions.
+                    b: unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }.into(),
+                    d: self.waiting.load(Relaxed),
+                    ..Event::new(Op::Poll)
+                });
+            }
         }
     }
 }
@@ -107,7 +148,9 @@ mod tests {
         let before = events();
         let booked = |now: [u64; 4]| std::array::from_fn::<u64, 4, _>(|i| now[i] - before[i]);
         trace.enqueued(0);
+        assert!(!trace.waiting());
         trace.polled(0, false);
+        assert!(trace.waiting());
         assert_eq!(booked(events()), [0; 4], "nothing landed");
         trace.landed(0);
         trace.polled(0, false);
@@ -117,6 +160,8 @@ mod tests {
         trace.polled(0, true);
         assert_eq!(booked(events()), [1, 1, 1, 1]);
         assert_eq!(BATCH_SEEN_GAP.totals().events - gaps.events, 1, "one gap per batch");
+        trace.enqueued(0);
+        assert!(!trace.waiting());
         trace.enqueued(1);
         trace.landed(1);
         assert_eq!(booked(events()), [1, 1, 1, 1], "only index 0");

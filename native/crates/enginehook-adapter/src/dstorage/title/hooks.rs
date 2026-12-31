@@ -109,6 +109,25 @@ pub(super) fn set_device_read(address: usize) {
 /// The arguments pass through whole (8-byte slots).
 type DeviceRead = extern "system" fn(usize, usize, usize, usize, usize, usize) -> usize;
 
+// VINT, 2026-12-30. This measures the entire wrapped call. The lock
+// acquisition inside the game is not visible at this interface.
+#[inline]
+fn measured_read(_site: u8, _offset: usize, _size: usize, body: impl FnOnce() -> usize) -> usize {
+    #[cfg(feature = "telemetry")]
+    let entered = enginehook_telemetry::stamp();
+    let value = body();
+    #[cfg(feature = "telemetry")]
+    {
+        use enginehook_telemetry::reload::{self, Event, Op};
+        reload::record(Event {
+            extra: _site, what: _offset as u64, a: _size as u64,
+            d: enginehook_telemetry::stamp().saturating_sub(entered),
+            ..Event::new(Op::ReadScope)
+        });
+    }
+    value
+}
+
 pub extern "system" fn read_cpu_device(file: usize, offset: usize, buffer: usize, size: usize, ranges: usize, flag: usize) -> usize {
     count!(super::CPU_SITE_CALLS);
     let read = DEVICE_READ.load(Ordering::Acquire);
@@ -118,7 +137,7 @@ pub extern "system" fn read_cpu_device(file: usize, offset: usize, buffer: usize
     // SAFETY: the engine function inside the mapped image, decoded from the
     // verified call; its six-argument ABI.
     let original = unsafe { std::mem::transmute::<usize, DeviceRead>(read) };
-    as_cpu_site(|| pieces::at_site(pieces::Site::Device, || original(file, offset, buffer, size, ranges, flag)))
+    measured_read(1, offset, size, || as_cpu_site(|| pieces::at_site(pieces::Site::Device, || original(file, offset, buffer, size, ranges, flag))))
 }
 
 static HEADER_READ: AtomicUsize = AtomicUsize::new(0);
@@ -161,7 +180,7 @@ pub extern "system" fn read_cpu_pages(file: usize, offset: usize, size: usize, p
     // SAFETY: the engine function inside the mapped image, decoded from the
     // verified call; its six-argument ABI.
     let original = unsafe { std::mem::transmute::<usize, DeviceRead>(read) };
-    as_cpu_site(|| pieces::at_site(pieces::Site::Pages, || original(file, offset, size, pages, ranges, kind)))
+    measured_read(2, offset, size, || as_cpu_site(|| pieces::at_site(pieces::Site::Pages, || original(file, offset, size, pages, ranges, kind))))
 }
 
 /// A `texture` call site. The texture-stream seam replaces that block completion whole

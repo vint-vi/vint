@@ -379,6 +379,14 @@ pub(super) fn with_vise(
         if let Err(refusal) = enginehook_adapter::boot::install(image.base(), &observed, &cache, vise.is_some()) {
             enginehook_contract::refusal::stop("boot/install", refusal);
         }
+        // VINT, 2026-12-30. Observe the verified title's joins after the
+        // worker sleep protocol has been installed. No change to its wakes.
+        #[cfg(all(feature = "telemetry", windows, target_arch = "x86_64"))]
+        if observed.blake3 == enginehook_hle::joinwake::BUILD {
+            enginehook_telemetry::hitch::observe_join(|| {
+                enginehook_hle::joinwake::sample(enginehook_adapter::job_wake::sleep_mask)
+            });
+        }
         title_controls();
         // A photo the player deletes in the phone's gallery: its picture file follows.
         enginehook_adapter::photo_delete::tell(enginehook_saves::photos::player_deleted);

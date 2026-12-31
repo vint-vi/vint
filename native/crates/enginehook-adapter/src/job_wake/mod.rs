@@ -77,6 +77,16 @@ struct Mark(AtomicU32);
 
 static MARKS: [Mark; QUEUES * WORKERS] = [const { Mark(AtomicU32::new(0)) }; QUEUES * WORKERS];
 
+/// VINT, 2026-12-30. Read-only snapshot for the main-thread join report.
+/// A worker may be entering or leaving its wait. The observer never clears its mark.
+#[cfg(feature = "telemetry")]
+pub fn sleep_mask(queue: usize) -> u8 {
+    let Some(marks) = MARKS.chunks_exact(WORKERS).nth(queue) else { return 0 };
+    marks.iter().enumerate().fold(0, |bits, (i, mark)| {
+        bits | (u8::from(mark.0.load(Ordering::Acquire) != 0) << i)
+    })
+}
+
 /// The title's thunks (`WaitForSingleObject(h, INFINITE)`, `SetEvent(h)`),
 /// set by `install` before any byte is patched.
 static WAIT: AtomicUsize = AtomicUsize::new(0);

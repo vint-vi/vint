@@ -85,15 +85,46 @@ fn waited_many(name: &'static str, count: u32, handles: *const Handle, all: i32,
     }
 }
 
+// VINT, 2026-12-30. Observe a blocking task graph join without a new seam.
+// The adapter owns the sleep marks. HLE recognises the caller and pools.
+type JoinProbe = fn() -> Option<[u64; 2]>;
+static JOIN: std::sync::OnceLock<JoinProbe> = std::sync::OnceLock::new();
+
+/// Register before the title starts. Only called on the main thread with an open trace.
+pub fn observe_join(probe: JoinProbe) {
+    let _ = JOIN.set(probe);
+}
+
+fn join_snapshot() -> Option<([u64; 2], u64)> {
+    use windows_sys::Win32::Foundation::{GetLastError, SetLastError};
+    if !crate::reload::on() || crate::roles::current() != crate::roles::Role::Main {
+        return None;
+    }
+    let probe = JOIN.get()?;
+    let before = clock::ticks();
+    // SAFETY: preserve this thread's last error across the checked reads.
+    let saved = unsafe { GetLastError() };
+    let pools = probe();
+    // SAFETY: restore the value saved above, before Windows sees the wait.
+    unsafe { SetLastError(saved) };
+    pools.map(|p| (p, clock::elapsed(before, clock::ticks())))
+}
+
 unsafe extern "system" fn wait_one(object: Handle, ms: u32) -> u32 {
+    let join = join_snapshot();
     let start = clock::ticks();
     crate::phase::enter("WaitForSingleObject", start);
     // SAFETY: the caller's own call.
     let answer = unsafe { real!(WAIT_ONE: unsafe extern "system" fn(Handle, u32) -> u32)(object, ms) };
-    crate::phase::leave("WaitForSingleObject", clock::ticks());
+    let end = clock::ticks();
+    crate::phase::leave("WaitForSingleObject", end);
     waited("WaitForSingleObject", object, answer, start);
     if answer == WAIT_OBJECT_0 {
         who::sample(object as u64, start);
+    }
+    if let Some(([who, what], probe)) = join {
+        use crate::reload::{Event, Op, record};
+        record(Event { who, what, a: answer.into(), b: probe, d: clock::elapsed(start, end), ..Event::new(Op::Join) });
     }
     answer
 }

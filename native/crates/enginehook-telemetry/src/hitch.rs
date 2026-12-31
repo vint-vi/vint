@@ -25,6 +25,9 @@
 pub mod chain;
 #[cfg(all(feature = "enabled", windows, target_arch = "x86_64"))]
 mod imports;
+// VINT, 2026-12-30. Optional main-thread join observer.
+#[cfg(all(feature = "enabled", windows, target_arch = "x86_64"))]
+pub use imports::observe_join;
 #[cfg(feature = "enabled")]
 mod ring;
 #[cfg(all(feature = "enabled", windows))]

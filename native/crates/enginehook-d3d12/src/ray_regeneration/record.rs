@@ -1,4 +1,4 @@
-// VINT, 2026-12-30. Adapted from the VINT renderer for EngineHook.
+// VINT, 2026-12-31. Adapted from the VINT renderer for EngineHook.
 use super::retirement::{self, Published};
 use super::views::{Input, Tables};
 use super::*;
@@ -334,6 +334,7 @@ pub(crate) fn after(
     if !channel.active() {
         return false;
     }
+    super::views::arm();
     let heap = crate::descriptor::identity::get().filter(|h| h.private_slots() != 0);
     if pass == Trace::Spatial {
         let stage = if heap.is_some() {

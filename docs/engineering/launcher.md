@@ -2,7 +2,7 @@
 id: "launcher"
 title: "VINT desktop launcher"
 kind: "source"
-revision: "63c48330d337db2af4db4aa6a43d9b1ebe07ec9a03f843d768e9f17fb0cefeba"
+revision: "dee92579ec0ac89e14b7d6088a7a54002fe9fbbf1b3b044179aa2c0906a59722"
 tags: ["launcher","Windows","WPF","Kumbh Sans","profiles","F10","graphics","save isolation","VISE","No Filter","ASI","Luau","window frame","controller","motion","full renderer"]
 symbols: ["Vint.Launcher.Shell","LaunchPlan","GameSettings","Runtime","ChildProcess","RateEditor","FrameRate","Benchmark.Prepare","VINT_RAY_REGENERATION","VINT_RAY_SCOPE","Vise.Configure","ModMenu","IndoorQuality","TryLightingTrial","TrySeparateMemory","VINT_ALIAS_SHARE","FullRenderer","UpdateSetupHeader","ClearForRebuild","MotionEffects","PadPrompts","WheelGoal"]
 ---

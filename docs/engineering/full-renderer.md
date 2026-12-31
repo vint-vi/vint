@@ -2,7 +2,7 @@
 id: "full-renderer"
 title: "Full renderer in the VINT launcher"
 kind: "source"
-revision: "63c48330d337db2af4db4aa6a43d9b1ebe07ec9a03f843d768e9f17fb0cefeba"
+revision: "dee92579ec0ac89e14b7d6088a7a54002fe9fbbf1b3b044179aa2c0906a59722"
 tags: ["EngineHook","Direct","BCPack","DirectStorage","Windows","WPF","Full renderer","PS5 Pro","AVX2","preparation","saves","F9","F10","FSR 4","temporal masks","sharpening","frame generation","HDR10","tone mapping","pacing","Ray Regeneration","Beer","VISE","Kerosene","texture filtering","texture sharpness","weather","rain","overlay blur"]
 symbols: ["FullRenderer","FullRendererStatus","FullRendererFolder","FullRendererPage","RunFullRenderer","PrepareSharedSaves","RecoverLegacySaves","inspect_preparation","ENGINEHOOK_HOME","ENGINEHOOK_CONFIG","fsr_masks","fsr_sharpness","frame_inputs_supported","Snapshots","texture_filter","texture_bias","dynamic_weather","weather_variance","fix_dry_rain","weather_sites","overlay_blur"]
 ---

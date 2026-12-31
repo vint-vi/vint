@@ -2,12 +2,18 @@
 id: "releases"
 title: "Windows releases"
 kind: "runbook"
-revision: "560364bcfd7ed428e71d450dd30eb8097fa71b63f7b2303503e0de82a7dbc736"
+revision: "dee92579ec0ac89e14b7d6088a7a54002fe9fbbf1b3b044179aa2c0906a59722"
 tags: ["Windows","releases","packaging","SHA-256","automatic updates","launcher","rollback"]
 symbols: ["VINT_BUILD_VERSION","release_date","release_assets","version_resource","RUNTIME","VENDORED","RunnerAsset","RunnerUpdate","ReleaseFeed","AutoUpdate","CheckRunnerAsync"]
 ---
 
 # Windows releases
+
+## Check edition support
+
+Both [Windows jobs](../../.github/workflows/windows.yml) run the [edition checks](../../tools/check_editions.py) before uploading packages. After fetching each workspace's locked dependencies, run `python -B tools/check_editions.py regular` and `python -B tools/check_editions.py native` from the repository root. Each runs the matching offline store test in a fresh process for both packs by default, each pack alone, neither and the legacy explicit setting for both. A missing or skipped test fails the job.
+
+The [launcher tests](../../launcher/tests/FullRendererChecks.cs) cover independent switches, older profiles and the environment sent to each renderer. The [regular](../../crates/vint-hle/src/modules/xstore.rs) and [native](../../native/crates/enginehook-hle/src/modules/xstore.rs) tests check the individual requests and reject unrelated or incomplete IDs. In-game item visibility still needs a separate play check.
 
 ## Reproduce a package
 

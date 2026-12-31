@@ -753,7 +753,8 @@ mod tests {
     #[test]
     fn durable_queries_follow_the_edition_setting_for_only_the_two_supported_packs() {
         let this: This = &OBJECT;
-        let selection = std::env::var("VINT_OWNED_ADDONS").unwrap_or_default();
+        let selection = std::env::var("VINT_OWNED_ADDONS") // legacy-check: allow(test fixture)
+            .unwrap_or_default();
         let ultimate = !matches!(selection.as_str(), "0" | "vintage");
         let vintage = !matches!(selection.as_str(), "0" | "ultimate");
         type Durable = extern "system" fn(This, Handle, *const c_char, *mut AsyncBlock) -> HRESULT;

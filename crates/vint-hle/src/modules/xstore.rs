@@ -414,3 +414,46 @@ static VTABLE: Methods<77> = Methods([
     product_page_ui_async as *const (),      // 0x258
     status as *const (),                     // 0x260
 ]);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn durable_queries_follow_the_edition_setting_for_only_the_two_supported_packs() {
+        // Check the public slots before calling their typed functions directly.
+        assert_eq!(VTABLE.0[0x238 / 8], license_for_durables_async as *const ());
+        assert_eq!(VTABLE.0[0x240 / 8], license_result as *const ());
+        assert_eq!(VTABLE.0[0xb0 / 8], is_license_valid as *const ());
+        let selection = std::env::var("VINT_OWNED_ADDONS").unwrap_or_default();
+        let ultimate = !matches!(selection.as_str(), "0" | "vintage");
+        let vintage = !matches!(selection.as_str(), "0" | "ultimate");
+        for (id, expected) in [
+            (c"9PN4LLBR8RCH".as_ptr(), ultimate),
+            (c"9PLVSSH8849X".as_ptr(), vintage),
+            (c"9XYZ".as_ptr(), false),
+            (c"9PLVSSH8849X/0010".as_ptr(), false),
+            (std::ptr::null(), false),
+        ] {
+            let mut block = AsyncBlock {
+                queue: std::ptr::null(),
+                context: std::ptr::null_mut(),
+                callback: None,
+                internal: [0; 4],
+            };
+            assert_eq!(
+                license_for_durables_async(&OBJECT, handle(&CONTEXT), id, &mut block),
+                S_OK
+            );
+            assert_eq!(xasync::XAsyncGetStatus(&mut block, true), S_OK);
+            let mut license = std::ptr::null();
+            assert_eq!(license_result(&OBJECT, &mut block, &mut license), S_OK);
+            assert_eq!(
+                is_license_valid(&OBJECT, license),
+                expected,
+                "{:?}",
+                text(id)
+            );
+        }
+    }
+}

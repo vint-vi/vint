@@ -795,7 +795,7 @@
       "id": "full-renderer",
       "title": "Full renderer in the VINT launcher",
       "kind": "source",
-      "revision": "63c48330d337db2af4db4aa6a43d9b1ebe07ec9a03f843d768e9f17fb0cefeba",
+      "revision": "dee92579ec0ac89e14b7d6088a7a54002fe9fbbf1b3b044179aa2c0906a59722",
       "tags": [
         "EngineHook",
         "Direct",
@@ -2004,7 +2004,7 @@
       "id": "launcher",
       "title": "VINT desktop launcher",
       "kind": "source",
-      "revision": "63c48330d337db2af4db4aa6a43d9b1ebe07ec9a03f843d768e9f17fb0cefeba",
+      "revision": "dee92579ec0ac89e14b7d6088a7a54002fe9fbbf1b3b044179aa2c0906a59722",
       "tags": [
         "launcher",
         "Windows",
@@ -3503,7 +3503,7 @@
       "id": "releases",
       "title": "Windows releases",
       "kind": "runbook",
-      "revision": "560364bcfd7ed428e71d450dd30eb8097fa71b63f7b2303503e0de82a7dbc736",
+      "revision": "dee92579ec0ac89e14b7d6088a7a54002fe9fbbf1b3b044179aa2c0906a59722",
       "tags": [
         "Windows",
         "releases",
@@ -3528,6 +3528,7 @@
       ],
       "path": "docs/engineering/releases.md",
       "sections": [
+        "Check edition support",
         "Reproduce a package",
         "Check and publish",
         "Local release checks",
@@ -3543,6 +3544,11 @@
         "quality"
       ],
       "sources": {
+        ".github/workflows/windows.yml": "",
+        "tools/check_editions.py": "",
+        "launcher/tests/FullRendererChecks.cs": "",
+        "crates/vint-hle/src/modules/xstore.rs": "",
+        "native/crates/enginehook-hle/src/modules/xstore.rs": "",
         "tools/fetch_runtime.py": "",
         "tools/package_vint.py": "",
         "apps/vint/build.rs": "",
@@ -3551,7 +3557,6 @@
         "crates/vint-hle/src/modules/lifecycle.rs": "",
         "launcher/VintLauncher.csproj": "",
         "tools/package_full.py": "",
-        ".github/workflows/windows.yml": "",
         "tools/release.py": "",
         "tools/mirror_release.py": "",
         "tools/kb.py": "",

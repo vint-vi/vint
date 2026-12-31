@@ -17,6 +17,9 @@
 //! ends the wait too.
 
 mod install;
+// VINT, 2026-12-31. Optional join-wake trial on the existing sleep seam.
+#[cfg(feature = "telemetry")]
+pub mod join;
 #[cfg(test)]
 mod tests;
 
@@ -199,11 +202,13 @@ impl Worker<'_> {
     }
 
     /// After the title set the flag.
-    fn wake(self, signal: impl Fn(usize)) {
-        if self.mark.swap(0, Ordering::SeqCst) != 0 {
-            count!(SIGNALLED);
-            signal(self.event);
+    fn wake(self, signal: impl Fn(usize)) -> bool {
+        if self.mark.swap(0, Ordering::SeqCst) == 0 {
+            return false;
         }
+        count!(SIGNALLED);
+        signal(self.event);
+        true
     }
 }
 
@@ -215,6 +220,9 @@ extern "system" fn sleep(record: *const u8) {
     // SAFETY: the title's thunk, set before the call was redirected.
     let wait = unsafe { std::mem::transmute::<usize, extern "system" fn(usize) -> u32>(WAIT.load(Ordering::Relaxed)) };
     worker.sleep(worker.look(), |event| {
+        #[cfg(feature = "telemetry")]
+        join::sleeping(&worker, || { wait(event); });
+        #[cfg(not(feature = "telemetry"))]
         wait(event);
     });
 }
@@ -224,9 +232,11 @@ extern "system" fn sleep(record: *const u8) {
 extern "system" fn wake(flag: *const u8) {
     // SAFETY: the waker passes the flag of a live record of its queue.
     let worker = unsafe { Worker::of(flag.sub(off::FLAG)) };
+    worker.wake(signal_event);
+}
+
+fn signal_event(event: usize) {
     // SAFETY: the title's thunk, set before the call was redirected.
     let signal = unsafe { std::mem::transmute::<usize, extern "system" fn(usize) -> i32>(SIGNAL.load(Ordering::Relaxed)) };
-    worker.wake(|event| {
-        signal(event);
-    });
+    signal(event);
 }

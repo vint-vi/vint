@@ -87,7 +87,9 @@ fn waited_many(name: &'static str, count: u32, handles: *const Handle, all: i32,
 
 // VINT, 2026-12-30. Observe a blocking task graph join without a new seam.
 // The adapter owns the sleep marks. HLE recognises the caller and pools.
-type JoinProbe = fn() -> Option<[u64; 2]>;
+// VINT, 2026-12-31. Pool samples, signals sent on this join and the A/B switch.
+type Join = ([u64; 2], [u8; 2], bool);
+type JoinProbe = fn() -> Option<Join>;
 static JOIN: std::sync::OnceLock<JoinProbe> = std::sync::OnceLock::new();
 
 /// Register before the title starts. Only called on the main thread with an open trace.
@@ -95,7 +97,7 @@ pub fn observe_join(probe: JoinProbe) {
     let _ = JOIN.set(probe);
 }
 
-fn join_snapshot() -> Option<([u64; 2], u64)> {
+fn join_snapshot() -> Option<(Join, u64)> {
     use windows_sys::Win32::Foundation::{GetLastError, SetLastError};
     if !crate::reload::on() || crate::roles::current() != crate::roles::Role::Main {
         return None;
@@ -111,7 +113,7 @@ fn join_snapshot() -> Option<([u64; 2], u64)> {
 }
 
 unsafe extern "system" fn wait_one(object: Handle, ms: u32) -> u32 {
-    let join = join_snapshot();
+    let join = if object.is_null() || object as usize == usize::MAX || ms == 0 { None } else { join_snapshot() };
     let start = clock::ticks();
     crate::phase::enter("WaitForSingleObject", start);
     // SAFETY: the caller's own call.
@@ -122,9 +124,12 @@ unsafe extern "system" fn wait_one(object: Handle, ms: u32) -> u32 {
     if answer == WAIT_OBJECT_0 {
         who::sample(object as u64, start);
     }
-    if let Some(([who, what], probe)) = join {
+    if let Some((([who, what], [from, to], enabled), probe)) = join {
         use crate::reload::{Event, Op, record};
-        record(Event { who, what, a: answer.into(), b: probe, d: clock::elapsed(start, end), ..Event::new(Op::Join) });
+        record(Event {
+            op: Op::Join, from, to, extra: u8::from(enabled), who, what,
+            a: answer.into(), b: probe, d: clock::elapsed(start, end),
+        });
     }
     answer
 }

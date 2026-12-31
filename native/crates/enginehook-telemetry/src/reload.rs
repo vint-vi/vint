@@ -104,7 +104,8 @@ pub enum Op {
     /// Main-thread TaskGraph blocking wait. Pool 0 and 1 snapshots in who
     /// and what (queued << 32 | workers << 24 | busy << 16 | asleep << 8 |
     /// idle and asleep, zero if unknown), wait result, probe ticks, wait
-    /// ticks. VINT, 2026-12-30. Observational, no worker is signalled.
+    /// ticks. VINT, 2026-12-31. The optional join-wake trial records its
+    /// switch in extra and signals sent per pool in from and to.
     Join = 19,
 }
 

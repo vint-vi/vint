@@ -380,11 +380,14 @@ pub(super) fn with_vise(
             enginehook_contract::refusal::stop("boot/install", refusal);
         }
         // VINT, 2026-12-30. Observe the verified title's joins after the
-        // worker sleep protocol has been installed. No change to its wakes.
+        // worker sleep protocol has been installed. Only a named A/B trial can assist.
         #[cfg(all(feature = "telemetry", windows, target_arch = "x86_64"))]
         if observed.blake3 == enginehook_hle::joinwake::BUILD {
+            use enginehook_adapter::job_wake;
+            job_wake::join::start();
             enginehook_telemetry::hitch::observe_join(|| {
-                enginehook_hle::joinwake::sample(enginehook_adapter::job_wake::sleep_mask)
+                let wake = enginehook_telemetry::ab_on!("join-wake", false);
+                enginehook_hle::joinwake::sample(job_wake::sleep_mask, wake.then_some(job_wake::join::assist))
             });
         }
         title_controls();

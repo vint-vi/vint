@@ -2,7 +2,7 @@
 id: "runtime"
 title: "From title startup to a presented frame"
 kind: "source"
-revision: "560364bcfd7ed428e71d450dd30eb8097fa71b63f7b2303503e0de82a7dbc736"
+revision: "9a873c73453df9d078851f4ccb3692621911f78b1dcd728311b88efcf178f1cd"
 tags: ["architecture","build","windows","rust","d3d12x","loader","hle","shader","recording","audio","opus","xma"]
 symbols: ["run","identify","HleResolver","with_state","State::bind","submit_cut","Host::submit","relay_land","XApuEnqueueCommand","Xma::round","pacer"]
 ---
@@ -134,7 +134,7 @@ Run `cargo test --workspace --lib --bins --locked` before publishing. The [loade
 
 ## Separate EngineHook build
 
-The optional [EngineHook 3.2.0 source](../../native/UPSTREAM.md) is a [separate Cargo workspace](../../native/Cargo.toml). The root workspace excludes it. Building `vint` does not build or launch the second executable. The launcher defaults to the standard renderer. [Full renderer setup](full-renderer.md) uses the optional executable in `bin/native/`. The native lockfile includes path dependencies on [VINT's OSD painter](../../crates/vint-osd/src/lib.rs) and [shared pacing clocks](../../crates/vint-pacing/src/lib.rs). The settings crate reads the [PS5 Pro table](../../crates/vint-game/src/ps5_pro.rs) by source path. DXC also needs the VINT replacement and RenoDX shader directories. Keep both workspaces in the same checkout.
+The optional [EngineHook 3.2.0 source](../../native/UPSTREAM.md) is a [separate Cargo workspace](../../native/Cargo.toml). The root workspace excludes it. Building `vint` does not build or launch the second executable. The launcher selects Direct on new installations that include the native executable. The standard-only package starts with the standard renderer. A saved choice takes precedence. [Full renderer setup](full-renderer.md) uses the optional executable in `bin/native/`. The native lockfile includes path dependencies on [VINT's OSD painter](../../crates/vint-osd/src/lib.rs) and [shared pacing clocks](../../crates/vint-pacing/src/lib.rs). The settings crate reads the [PS5 Pro table](../../crates/vint-game/src/ps5_pro.rs) by source path. DXC also needs the VINT replacement and RenoDX shader directories. Keep both workspaces in the same checkout.
 
 On Windows x64 install the Rust version in [the native toolchain file](../../native/rust-toolchain.toml), MSVC and the Windows SDK. Use a populated offline Cargo cache and place the verified SDK files listed in [the vendor manifest](../../native/crates/enginehook-d3d12/build_vendor.rs) under `native/vendor/`. Keep this folder local. From the VINT root run `python -B tools/build_native.py` with Python 3.11 or newer.
 

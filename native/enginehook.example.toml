@@ -12,6 +12,9 @@ game_dir = 'D:\Games\Game'
 # Default: `data` beside the program.
 # data_dir = 'E:\EngineHook-data'
 
+# VINT archive storage is configured in enginehook-settings.ini in data_dir.
+# Its default is storage_mode = direct. Use full or selective there to convert archives.
+
 # Only the cache, for example on a faster disk. Default: `cache` in the data folder.
 # cache_dir = 'F:\EngineHook-cache'
 

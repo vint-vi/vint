@@ -3,17 +3,17 @@
 An Xbox Series compatibility layer for Windows, for AMD Radeon cards only (RX 6000 and newer).
 It offers FSR upscaling, FSR Frame Generation and FSR Ray Regeneration. XeSS Frame Generation is optional.
 
-**Full renderer → Use the full renderer** opens setup for the optional [EngineHook 3.2.0 renderer](docs/engineering/full-renderer.md). It starts off and uses a separate runtime and converted files. Both renderers share saves. Keep the original game installed. The full renderer offers experimental FSR 4 upscaling with 2× frame generation, temporal masks, Ray Regeneration and Beer. HDR10 uses the same tone mapper and brightness controls for original and generated frames. Enable HDR in Windows before starting. The bundled VISE and Kerosene menus are experimental on this renderer.
+New installations from the [full ZIP](https://github.com/vint-vi/vint/releases/latest) start with the [full renderer](docs/engineering/full-renderer.md) in **Direct** mode. It reads the original game archives as you play. Keep the game installed. The standard ZIP starts with the standard renderer. Both renderers share your saves.
 
-See the [engineering guide](docs/engineering/README.md) for the source map, profiling counters and five-step performance investigation.
+The full renderer offers experimental FSR 4 upscaling with 2× frame generation, temporal masks, Ray Regeneration and Beer. HDR10 uses the same tone mapper and brightness controls for original and generated frames. Enable HDR in Windows before starting. The bundled VISE and Kerosene menus are experimental on this renderer.
 
-Releases are checked, built and published from a Windows PC with [release.py](tools/release.py).
+The [engineering guide](docs/engineering/README.md) covers the source map, profiling counters and five-step performance investigation.
 See [release instructions](docs/engineering/releases.md) for pinned dependencies and release tags.
-The [EngineHook add-on](docs/engineering/runtime.md#package-the-full-renderer-separately) has a separate build and ZIP.
+The full ZIP includes the [separately built EngineHook runtime](docs/engineering/runtime.md#package-the-full-renderer-separately).
 
 ## Performance
 
-Average results over [VIrage](https://github.com/VIrage-bench/VIrage)'s full reference track, about 10 minutes
+Standard renderer results over [VIrage](https://github.com/VIrage-bench/VIrage)'s full reference track, about 10 minutes
 of measured flight. One complete run for each configuration, on the build named under its table.
 
 ### 1440p, FSR Quality
@@ -99,12 +99,12 @@ not know the cause. Starting the game again worked.
 
 ## Playing a packaged build
 
-For both renderers and CPU training in one download, extract [the full ZIP](https://github.com/vint-vi/vint/releases/latest) ending in `-full.zip` into a new writable folder.
+Extract `vint-v<version>-full.zip` from [VINT releases](https://github.com/vint-vi/vint/releases/latest)
+into a new writable folder outside the source tree. It includes both renderers and CPU training.
 
-For a smaller install, extract the standard `vint-v<version>.zip` from [VINT releases](https://github.com/vint-vi/vint/releases/latest)
-into a new writable folder outside the source tree. For the full renderer, extract
-the matching `vint-v<version>-native.zip` into **that same folder**, beside the launcher.
-The add-on puts `vint-native.exe` and its DLLs in `bin/native/`. Leave those files together.
+For a smaller install, extract `vint-v<version>.zip` instead. To add the full renderer later,
+extract the matching `vint-v<version>-native.zip` into **the same folder** as the launcher.
+Leave `vint-native.exe` and its DLLs together in `bin/native/`.
 
 Run `vint-launcher.exe` or `Vint Launcher.cmd` and select the game folder containing
 `MicrosoftGame.Config`. Keep the launcher beside `bin`. A fresh extraction has its own
@@ -115,10 +115,22 @@ updates the package from public GitHub releases, including any installed
 EngineHook runtime and training sources. Reopen VINT after an update.
 You can play offline. See [how updates are verified](docs/engineering/releases.md#package-updates).
 
-**Full** conversion caches CPU data and needs 190 GiB free for a fresh setup.
-**Selective** reads CPU pieces from the original archives and needs 150 GiB.
-Switching modes keeps existing data. **Clear & rebuild** permanently removes
-converted files before starting over. Keep the original game installed.
+For the full renderer, open **Full renderer** and make sure **Use the full renderer** is on.
+Under **Preparation and storage**, choose a cache folder and **Conversion mode**.
+Select **Check**, then **Prepare** or **Resume** if needed. Select **Play game** when ready.
+Turn off **Use the full renderer** to play with the standard renderer. Updates keep your
+renderer and storage choices, even if you stay on the standard renderer.
+
+| Conversion mode | Free space for setup | What it does |
+|---|---:|---|
+| **Direct** | 6 GiB | Builds a small index and reads the original archives during play. |
+| **Full** | 190 GiB | Converts textures, geometry and CPU data before play. |
+| **Selective** | 150 GiB | Converts textures and geometry, then reads CPU data from the game archives during play. |
+
+Our Direct setup used about 0.84 GiB, plus a separate graphics driver cache. Direct can use more CPU
+time and run at lower frame rates than Full conversion. Switching modes keeps earlier conversions.
+In Direct mode, **Clear & rebuild** only rebuilds Direct data. After a successful Direct session,
+the launcher may offer **Remove old files**. Removing converted data requires confirmation.
 
 For the experimental full renderer menus, turn on **Mods → VISE loader**. **Insert**
 opens VISE 1.2.2. Enable **Kerosene menu** for **F7** to open Kerosene 0.15.0-alpha.
@@ -164,6 +176,6 @@ Use **F10 → HUD** or **Shift+F9** to start and stop. Press **Ctrl+F9** after a
 for markers, partial captures and analysis.
 
 No game files are included. VINT is licensed under the GNU General Public License v3.0 or later
-(see [LICENSE](LICENSE)). The optional [EngineHook build](native/UPSTREAM.md) includes GPL v3-only
+(see [LICENSE](LICENSE)). The [EngineHook 3.2.0 build](native/UPSTREAM.md) includes GPL v3-only
 files and is distributed under GPL v3. Bundled third-party components keep their own licences.
 See `bin/fsr`, `bin/licenses` and `bin/native/licenses` for component notices.

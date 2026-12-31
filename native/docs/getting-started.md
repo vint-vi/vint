@@ -15,7 +15,8 @@ state of the project is new to you, read
   ray tracing, shader model 6.7 and Resizable BAR. Windows 10, and Windows 11 before
   24H2, also need Developer Mode on. Without one of these, EngineHook
   stops and names what is missing.
-- About 190 GB of free disk space for the converted game data.
+- Space for the shader and pipeline caches. VINT defaults to [Direct storage](building.md#archive-storage).
+  Full conversion also needs space for converted game data.
 - A processor with AVX2 (Intel Haswell, AMD Zen or newer). This is required: without it
   EngineHook shows a message that says so and ends, before anything else. In a virtual
   machine AVX2 may have to be turned on in the machine's settings.
@@ -59,7 +60,7 @@ EngineHook-play/
   data/                      made at the first start
     enginehook-settings.ini
     saves/                   only saves
-    cache/                   the converted game data
+    cache/                   preparation data, shaders and pipelines
     logs/                    logs and crash reports
   enginehook.toml            the folders you chose in the launcher
 ```
@@ -101,15 +102,12 @@ the controller's buttons do where you are.
 
 To update EngineHook, get the new source code and build again.
 
-**The first start takes a long time.** Before the game opens, the launcher shows the
-progress of these steps:
+**First start.** Direct prepares an archive index and acceleration structure
+data, then reads streamed content from the game files during play. If you
+choose Full or Selective, preparation converts archives and textures first.
+Every mode prepares shaders and available pipelines for your graphics card.
 
-1. the game's archives and textures are converted for the PC;
-2. the shaders are translated;
-3. the shaders are compiled for your graphics card, in a process of its own.
-
-The first two can take 45 minutes or more. You can press **Stop** or close the launcher:
-the item in hand is finished, and the next start continues from there. Later starts skip what is done. In the last step **Skip** starts the
+You can press **Stop** or close the launcher. Later starts skip completed work. In the last step **Skip** starts the
 game at once and leaves the rest for later. After an update of EngineHook or of the
 graphics driver, part of the work can be needed again. The update from 3.0 or 3.1 translates all
 shaders again and compiles the pipelines that changed; the converted game data stays. The

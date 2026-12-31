@@ -201,18 +201,18 @@ target\release\enginehook.exe prewarm <game folder>\game_scarlett_master.exe
 target\release\enginehook.exe prewarm <game exe> --limit 200   # a quick test
 ```
 
-`prewarm` does the same work as the first start and shows the same progress, in the
-same order (the launcher's **Prepare now** runs it too):
-archives, textures, shaders, then the pipelines that the game asked for in earlier sessions. It
-loads no game code. At the end it prints what was compiled, what was already
-there and what was skipped, with the reason.
+`prewarm` follows the [archive storage mode](#archive-storage) used for play.
+Direct prepares an archive index and acceleration structure data. Full and
+Selective convert the selected archive data and textures. All modes then prepare
+shaders and available pipeline recipes. The command loads no game code.
 
 - It needs the game closed: only one of the two runs at a time on the same data.
 - Use the same `enginehook.exe` that you play with: the driver keeps a separate
   cache for each program.
 - `--limit N` takes only the first `N` pipelines and their shaders. The next start
   still does the rest.
-- `--dry-run` only counts the textures that are missing.
+- `--dry-run` checks the archive catalog in Direct mode and counts missing
+  converted textures in Full and Selective modes.
 - `--fresh-driver-cache` starts an empty driver cache and compiles every pipeline
   again (this can take 15 minutes or more). This frees the space taken by old
   builds.
@@ -271,6 +271,25 @@ For a program in cargo's `target`, "beside the program" is the folder
 `EngineHook-play` beside the source code, because `cargo clean` deletes `target`.
 A program anywhere else uses its own folder. To play from another folder, copy
 `enginehook.exe`, the DLLs, `D3D12/` and `licenses/` there from `target/release/`.
+
+### Archive storage
+
+VINT reads this setting from `enginehook-settings.ini` in the data folder.
+A new profile and a profile with neither storage key use Direct.
+
+```ini
+storage_mode = direct
+```
+
+- `direct` reads the original game archives during play. This saves disk space
+  and adds CPU work while streaming.
+- `full` converts CPU data, geometry and textures in advance.
+- `selective` reads CPU data from the originals and converts geometry and textures.
+
+Keep the original game files for every mode. Existing `storage_mode` choices
+take precedence regardless of line order. Older files with only `compact_cache`
+keep their selection, with `off` mapped to Full and `on` mapped to Selective.
+The next settings save writes the equivalent `storage_mode`.
 
 ### The list of pipelines of a release
 

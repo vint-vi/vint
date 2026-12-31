@@ -14,9 +14,8 @@
 - **Asynchronous pipeline compilation.** Most pipelines are compiled before the game starts.
   When the game asks for one that is missing, it does not stop and stutter: the pipeline is
   compiled in the background, and its object appears as soon as it is ready.
-- **DirectStorage, redone.** Textures and models go from the disk straight into video
-  memory, and the graphics card unpacks them. Less is read twice, and less memory is used:
-  see [From the disk to video memory](#from-the-disk-to-video-memory).
+- **DirectStorage.** VINT can stream the original archives or prepare converted
+  data. See [From the disk to video memory](#from-the-disk-to-video-memory).
 - **The game's own scripts, repaired.** Mistakes in missions, minigames and encounters are
   corrected in memory when the game loads them: 155 functions in 88 scripts so far, in 21
   fixes with a switch each. Seven fixes are on, and you can turn on the others. No
@@ -44,10 +43,10 @@ console's own code. Parts of the decompiler come from the VIctory projects
 
 ## From the disk to video memory
 
-Textures and models go through **DirectStorage** straight into video memory, where the
-graphics card unpacks them. What the game drops is kept for a while, because it often asks
-for it again moments later, and texture levels it no longer uses are given back. This saves
-copies, repeated reads and memory.
+VINT defaults to [Direct storage](docs/building.md#archive-storage). CPU workers
+unpack streamed geometry and textures from the original game archives. DirectStorage
+copies them to video memory. This saves disk space at the cost of CPU time.
+Full and Selective prepare converted geometry and textures for GPU decompression.
 
 ## Frames on the screen
 
@@ -168,8 +167,8 @@ Our test PC. All results in this section come from it:
   EngineHook then uses wider instructions for finding hidden objects and for gathering the
   ray tracing scene. Without AVX-512 the same work is done with AVX2, and the picture is the
   same.
-- About 190 GB of free disk space for the converted game data, on top of the
-  game. An SSD is strongly recommended.
+- Free space for shaders, pipelines and the selected preparation mode. Full
+  conversion has the largest disk requirement. An SSD is strongly recommended.
 - 32 GB of RAM.
 - A controller, or keyboard and mouse.
 - The build tools listed in [Getting started](docs/getting-started.md#1-what-you-need).
@@ -177,9 +176,8 @@ Our test PC. All results in this section come from it:
 A plain build uses Direct3D 12 alone. It can also be built with AMD's AGS library
 ([Build flavours](docs/building.md#build-flavours)).
 
-The first start converts the game data before the game opens. This took about 45
-minutes with version 2.1. After an update from 3.0 or 3.1 the converted game data stays, and
-only the shaders are prepared again. After one from 2.1, part of the game data is too.
+The first start prepares the selected storage mode, shaders and available
+pipeline recipes. Existing Full and Selective settings remain in effect.
 
 ## How it works
 

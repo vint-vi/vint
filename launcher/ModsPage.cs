@@ -58,6 +58,8 @@ namespace Vint.Launcher
         {
             if (customViseStatus != null && (FullPage || Current == Section.Mods))
                 customViseStatus.Text = CustomViseStatus();
+            if (directModsStatus != null && Current == Section.Mods)
+                directModsStatus.Text = DirectModsStatus();
         }
 
         string ModStamp()
@@ -84,6 +86,7 @@ namespace Vint.Launcher
                 modStamp = ModStamp();
                 var mods = ModFiles;
                 Loaders(mods);
+                DirectModsSection();
                 ModList(mods, true);
                 ModList(mods, false);
             }
@@ -91,7 +94,7 @@ namespace Vint.Launcher
             Heading("Other mod files");
             Line();
             OptionSwitch("Mods", "Mods folder loader", FullSelected
-                ? "Normal renderer only. This controls loose DLL and ASI files. Use the VISE loader above for the full renderer."
+                ? "Direct ignores loose DLL and ASI files. Use trusted ASI plugins with Custom VISE plugins and scripts above."
                 : @"VINT's own loader for .dll and .asi files in the mods folder. It works without VISE. Install each plugin in one place only.");
             Row("File overrides", FullSelected ? @"Normal renderer only. VISE file overrides use bin\mods."
                 : @"VISE replaces game files with the ones in bin\mods.",
@@ -137,7 +140,7 @@ namespace Vint.Launcher
             string LoaderHelp() => Settings["ModMenu"] == "On" ? Settings["FullRenderer"] == "On"
                 ? "Loads the selected menus and any custom files you allow below. Loose files need the normal renderer."
                 : "Loads the plugins and scripts below the next time you play."
-                : "Off. No menus, plugins or scripts load until you turn this on.";
+                : "Off. No VISE menus, plugins or scripts load until you turn this on.";
             TextBlock help = null;
             help = OptionSwitch("ModMenu", "VISE loader", LoaderHelp(), () => help.Text = LoaderHelp());
 

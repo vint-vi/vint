@@ -203,6 +203,9 @@ enum Command {
     CheckMod {
         path: PathBuf,
     },
+    /// VINT, 2026-12-31. Preview Direct data mods or edit the player's order offline.
+    #[cfg(windows)]
+    DirectMods(mods::desktop::Options),
     Run {
         exe: PathBuf,
         #[arg(long)]
@@ -405,6 +408,10 @@ fn run_command() -> Result<()> {
         return result;
     }
     #[cfg(windows)]
+    if let Command::DirectMods(options) = &cli.command {
+        return mods::desktop::run(options);
+    }
+    #[cfg(windows)]
     if let Command::Play(options) = &cli.command {
         let own_console = play::console_is_ours();
         // A start that fails says why in a log: the launcher shows it.
@@ -432,7 +439,15 @@ fn run_command() -> Result<()> {
         say_data_folder(&config);
         let vise = options.vint_vise;
         anyhow::ensure!(vise.is_none() || options.launcher.vint_launcher, "VISE requires the VINT launcher");
-        mods::at_start(&config.data_dir, options.no_mods || vise.is_some());
+        if options.vint_data_mods {
+            anyhow::ensure!(options.launcher.vint_launcher && vise.is_none() && !options.no_mods, "Data mods require Direct Play without VISE");
+            let settings = enginehook_settings::file::load(&config.data_dir.join(enginehook_settings::file::FILE_NAME))
+                .map_err(|e| anyhow::anyhow!("Invalid full renderer settings: {e}"))?;
+            anyhow::ensure!(settings.storage_mode == enginehook_settings::model::StorageMode::Direct, "Data mods require Direct storage");
+        }
+        if !options.no_mods && vise.is_none() && (!options.launcher.vint_launcher || options.vint_data_mods) {
+            mods::at_start(&config.data_dir);
+        }
         play::minimise_console(own_console);
         enginehook_hle::runtime::set_title_args(options.title_args.clone());
         return run::with_vise(&ready.exe, false, true, None, vise, options.vint_saves.as_deref())
@@ -474,7 +489,7 @@ fn run_command() -> Result<()> {
         Command::LibExports { lib, list } => inspect::lib_exports(&lib, list),
         Command::ShaderInfo { paths, verbose } => shader::run(paths, verbose),
         #[cfg(windows)]
-        Command::Play(_) | Command::Benchmark(_) => unreachable!("handled above"),
+        Command::Play(_) | Command::Benchmark(_) | Command::DirectMods(_) => unreachable!("handled above"),
         #[cfg(windows)]
         Command::Pads { seconds } => {
             play::pad_settings();

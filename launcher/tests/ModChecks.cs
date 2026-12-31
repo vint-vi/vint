@@ -74,7 +74,8 @@ namespace Vint.Launcher.Tests
 
             shell.Navigate(Section.Mods);
             await Shot(shell, "mods-empty", 1110, 768, 1);
-            Assert(Tree(shell.ContentStack).OfType<ToggleButton>().Select(x => AutomationProperties.GetAutomationId(x)).SequenceEqual(new[] { "ModMenu", "FullRendererCustomMods", "Kerosene", "Mods" })
+            Assert(Tree(shell.ContentStack).OfType<ToggleButton>().Select(x => AutomationProperties.GetAutomationId(x)).SequenceEqual(new[] { "ModMenu", "FullRendererCustomMods", "Kerosene", "DirectDataMods", "Mods" })
+                && !Find<ToggleButton>(shell, "DirectDataMods").IsEnabled && Find<ToggleButton>(shell, "DirectDataMods").IsChecked == false
                 && Find<ToggleButton>(shell, "FullRendererCustomMods").IsChecked == false
                 && Find<ToggleButton>(shell, "Kerosene").IsChecked == false
                 && Find<Button>(shell, "KeroseneAdd") != null, "Custom plugins and Kerosene start off, and an absent VISE menu has no switch.");

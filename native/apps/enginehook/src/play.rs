@@ -19,6 +19,10 @@ pub(crate) struct Play {
     /// Only the VINT desktop launcher supplies an explicit plugin selection.
     #[arg(long, hide = true, conflicts_with = "no_mods")]
     pub(crate) vint_vise: Option<crate::vise::Mode>,
+    /// VINT, 2026-12-31. Data files only. VISE coexistence needs separate live verification.
+    #[cfg(windows)]
+    #[arg(long, hide = true, conflicts_with_all = ["no_mods", "vint_vise"])]
+    pub(crate) vint_data_mods: bool,
     /// VINT Play only. Connected storage, never the native data or cache folder.
     #[cfg(windows)]
     #[arg(long, hide = true)]

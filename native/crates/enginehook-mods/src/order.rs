@@ -29,15 +29,19 @@ pub struct LoadOrder {
 impl LoadOrder {
     pub fn parse(text: &str) -> Result<Self, json::Fault> {
         let root = json::parse(text)?;
+        let invalid = || json::Fault { line: 1, what: "expected an openrage-load-order/1 order list" };
+        if root.get("schema").is_some_and(|v| v.as_str() != Some(SCHEMA)) {
+            return Err(invalid());
+        }
         let mut entries: Vec<Entry> = Vec::new();
-        for item in root.get("order").and_then(Value::as_array).unwrap_or(&[]) {
+        for item in root.get("order").and_then(Value::as_array).ok_or_else(invalid)? {
             let entry = match item {
                 Value::String(id) => Entry { id: crate::manifest::normalize_id(id), enabled: None },
                 Value::Object(_) => match item.get("id").and_then(Value::as_str) {
-                    Some(id) => Entry { id: crate::manifest::normalize_id(id), enabled: item.get("enabled").and_then(Value::as_bool) },
-                    None => continue,
+                    Some(id) => Entry { id: crate::manifest::normalize_id(id), enabled: item.get("enabled").map(|v| v.as_bool().ok_or_else(invalid)).transpose()? },
+                    None => return Err(invalid()),
                 },
-                _ => continue,
+                _ => return Err(invalid()),
             };
             if !entries.iter().any(|e| e.id == entry.id) {
                 entries.push(entry);

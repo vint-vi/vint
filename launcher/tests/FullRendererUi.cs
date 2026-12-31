@@ -48,7 +48,18 @@ namespace Vint.Launcher.Tests
             Find<Button>(shell, "FullRendererMods").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert(shell.Current == Section.Mods && !Find<ToggleButton>(shell, custom).IsChecked.Value,
                 "Setup opens Mods without changing the switch.");
+            Assert(!Find<ToggleButton>(shell, "DirectDataMods").IsChecked.Value &&
+                Find<Button>(shell, "DirectModsReview").IsEnabled, "Preview is available without opting into Direct data mods.");
+            Flip("DirectDataMods");
+            Assert(await shell.Flush() && store.Load()["DirectDataMods"] == "On" &&
+                FullRenderer.NativeMenuArguments(shell.Settings, _ => throw new InvalidOperationException("Unexpected VISE staging")) == " --vint-data-mods",
+                "Only explicit local consent enables Direct data files.");
             Flip("ModMenu");
+            Assert(Find<TextBlock>(shell, "DirectModsStatus").Text.Contains("Paused") &&
+                FullRenderer.NativeMenuArguments(shell.Settings, _ => "menu") == " --vint-vise menu" &&
+                FullRenderer.NativeMenuArguments(shell.Settings, _ => "off") == " --no-mods",
+                "VISE gates data files even with no menu selected.");
+            Flip("DirectDataMods");
             Assert(Status().Contains("No files selected") && shell.Settings[custom] == "Off", "Menus alone need no custom code.");
             Placeholder(@"bin\plugins\one.asi");
             Placeholder(@"bin\plugins\vise-menu.asi");
@@ -83,8 +94,32 @@ namespace Vint.Launcher.Tests
             await shell.Flush();
         }
 
+        static void VerifyDirectDataMods()
+        {
+            var settings = Preferences.Load("FullRenderer=On\nConversionMode=Full\nDirectDataMods=On");
+            Assert(!Preferences.Export(settings).ContainsKey("DirectDataMods") &&
+                !Preferences.Import(settings.Serialize()).ContainsKey("DirectDataMods") &&
+                !Slot.From(settings, true).Settings.ContainsKey("DirectDataMods"), "Data mod consent is local only.");
+            Assert(FullRenderer.NativeMenuArguments(settings, _ => "menu") == " --no-mods",
+                "The Direct data switch never affects legacy conversions.");
+            Assert(FullRenderer.ModCommand("earlier", "rain-1") == "direct-mods earlier rain-1", "Move the native ID only.");
+            Fails<InvalidDataException>(() => FullRenderer.ModCommand("enable", "rain --vint-vise menu"), "invalid ID");
+            Fails<InvalidDataException>(() => FullRenderer.ModCommand("delete", "rain"), "unknown mod action");
+            Fails<InvalidDataException>(() => DirectModReport.Read("{}"), "wrong report schema");
+            var report = DirectModReport.Read(@"{
+                ""schema"":""openrage-loader-report/1"",""loader"":""enginehook"",""held_off"":false,""diagnostics"":[],
+                ""mods"":[{""id"":""a"",""rank"":2,""status"":""active"",""enabled"":true,""switchable"":true,""notes"":[]},
+                        {""id"":""b"",""rank"":0,""status"":""missing_dependency"",""notes"":[""requires x""]},
+                        {""id"":""c"",""rank"":1,""status"":""active"",""notes"":[]}],
+                ""conflicts"":[{""virtual"":""data/common/rain.xml"",""winner"":""a"",""overridden"":[""c""]}]}");
+            Assert(report.mods.Select(m => m.id).SequenceEqual(new[] { "c", "a", "b" }) &&
+                report.mods[1].switchable && report.mods[2].notes.Single() == "requires x" &&
+                report.conflicts.Single().@virtual == "data/common/rain.xml", "Display native order, conflicts and omissions.");
+        }
+
         static async Task VerifyFullRendererPage(Shell shell, Store store)
         {
+            VerifyDirectDataMods();
             await VerifyFullRendererSync();
             await VerifyCustomVise();
             var old = Preferences.Load("Resolution=1440p", true);

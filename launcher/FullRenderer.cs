@@ -235,7 +235,9 @@ namespace Vint.Launcher
         }
 
         internal static string NativeMenuArguments(Values settings, Func<bool, string> prepare) =>
-            MenuArguments(settings["ModMenu"] == "On" ? prepare(settings["FullRendererCustomMods"] == "On") : "off");
+            settings["ModMenu"] == "On" ? MenuArguments(prepare(settings["FullRendererCustomMods"] == "On"))
+            : settings["ModMenu"] == "Off" && settings["FullRenderer"] == "On" && settings["ConversionMode"] == "Direct" &&
+                settings["DirectDataMods"] == "On" ? " --vint-data-mods" : MenuArguments("off");
 
         internal static string MenuArguments(string mode) => mode switch {
             "off" => " --no-mods",

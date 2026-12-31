@@ -137,6 +137,11 @@ impl Archive {
             if size > MAX_ENTRY {
                 return refused(format!("\"{name}\" is larger than 1 GiB"));
             }
+            // A tiny mod.json must not request a multi-gigabyte input
+            // allocation when the desktop launcher previews a ZIP.
+            if packed > size + (1 << 20) || header_at + 30 + packed > len {
+                return refused(format!("\"{name}\" has an invalid compressed size"));
+            }
             if (method == 0 && size != packed) || (size > (1 << 20) && size / packed.max(1) > MAX_RATIO) {
                 return refused(format!("\"{name}\" unpacks to far more than it holds"));
             }
@@ -198,6 +203,9 @@ impl Archive {
     /// made anew.
     pub fn unpack(&self, dest: &Path) -> Result<(), Refused> {
         let io = |e: std::io::Error| Refused(format!("its files cannot be written: {e}"));
+        if dest.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink() || crate::layout::is_reparse_point(&m)) {
+            return refused("its unpacking folder is a link or junction");
+        }
         if dest.exists() {
             std::fs::remove_dir_all(dest).map_err(io)?;
         }

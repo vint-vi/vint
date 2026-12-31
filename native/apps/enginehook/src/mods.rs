@@ -8,6 +8,9 @@ use anyhow::Result;
 use enginehook_mods::manifest::Target;
 use enginehook_mods::Layer;
 
+#[cfg(windows)]
+pub(crate) mod desktop;
+
 /// `enginehook --check-mod <path>` is the command `check-mod <path>`.
 pub(crate) const CHECK_OPTION: &str = "--check-mod";
 pub(crate) const CHECK_COMMAND: &str = "check-mod";
@@ -31,18 +34,27 @@ static IN_USE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::ne
 /// folder's own report. The data files of the mods in use are handed to their
 /// seam. No mods folder: nothing is read, written or installed.
 #[cfg(windows)]
-pub(crate) fn at_start(data_dir: &Path, no_mods: bool) {
+pub(crate) fn at_start(data_dir: &Path) {
     use enginehook_mods::{Mode, held, report};
     let dir = data_dir.join(enginehook_mods::DIR);
     if !dir.is_dir() {
         return;
     }
-    if let Err(e) = held::settle(&dir) {
-        tracing::warn!("mods: the folder's own notes could not be written ({e}); mods stay off for this start");
+    if let Err(e) = desktop::check_folder(&dir).and_then(|_| held::settle(&dir).map_err(Into::into)) {
+        tracing::warn!("mods: the folder or load order could not be checked ({e}); mods stay off for this start");
         return;
     }
     let target = Target::this_program();
-    let mut scan = enginehook_mods::scan(&dir, &target, &Mode { unpack: true, no_mods, served: SERVED });
+    let mut scan = enginehook_mods::scan(&dir, &target, &Mode { unpack: true, no_mods: false, served: SERVED });
+    // Do not arm a hook unless the next launch can detect an interrupted run.
+    if !scan.index.data.is_empty() {
+        let ids: Vec<String> = scan.active().map(|m| m.manifest.id.clone()).collect();
+        if let Err(e) = held::starting(&dir, &ids) {
+            tracing::warn!("mods: could not write the crash marker ({e}); mods stay off for this start");
+            return;
+        }
+        drop(IN_USE.set(dir.clone()));
+    }
     let installed = !scan.index.data.is_empty() && data::hand_over(&dir, &mut scan);
     for line in report::log_lines(&scan) {
         tracing::info!("{line}");
@@ -56,12 +68,8 @@ pub(crate) fn at_start(data_dir: &Path, no_mods: bool) {
     if let Err(e) = report::write(&dir, &scan, &target, if installed { SEAMS } else { &[] }) {
         tracing::warn!("mods: the report could not be written ({e})");
     }
-    if installed {
-        let ids: Vec<String> = scan.active().map(|m| m.manifest.id.clone()).collect();
-        match held::starting(&dir, &ids) {
-            Ok(()) => drop(IN_USE.set(dir)),
-            Err(e) => tracing::warn!("mods: the mark of this start could not be written ({e})"),
-        }
+    if !installed {
+        at_end();
     }
 }
 
@@ -128,6 +136,13 @@ mod data {
         };
         if folder.len() + 1 + rest.len() > MAX_PATH {
             return Taken::Not(Said::new(texts::DATA_PATH_LONG).with("mod", shown).with("file", format!("data/{key}")));
+        }
+        // Cached ZIP contents can be changed after unpacking. Refuse a link
+        // or junction anywhere between this file and the checked mods root.
+        for entry in path.ancestors().take_while(|&p| p != mods_dir) {
+            if entry.symlink_metadata().is_ok_and(|m| m.file_attributes() & 0x400 != 0) {
+                return Taken::Not(named().with("what", "the path contains a link or junction"));
+            }
         }
         let mut head = [0u8; 4];
         let read = std::fs::File::open(path).and_then(|mut f| {

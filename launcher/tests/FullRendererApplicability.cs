@@ -33,7 +33,7 @@ namespace Vint.Launcher.Tests
                 var key = option.Key;
                 if (key is "FullRenderer" or "MenuGuide" or "Window" or "Intro" or "Controls" or "Prompts" or "DsStrength" or "DsHaptics"
                     or "Theme" or "D_exposure"
-                    or "ModMenu" or "FullRendererCustomMods" or "Mods")
+                    or "ModMenu" or "FullRendererCustomMods" or "DirectDataMods" or "Mods")
                 {
                     if (key == "Mods") normal++; // The setup page checks the actual files.
                     else external++;

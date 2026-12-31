@@ -246,7 +246,7 @@ impl Scan {
     }
 }
 
-pub(crate) fn read_mod(mods_dir: &Path, folder: &str, path: &Path, is_zip: bool, unpack: bool) -> Mod {
+pub(crate) fn read_mod(mods_dir: &Path, folder: &str, path: &Path, is_zip: bool) -> Mod {
     let parked = folder.to_ascii_lowercase().ends_with(PARKED);
     let mut m = Mod {
         folder: folder.to_owned(),
@@ -279,16 +279,7 @@ pub(crate) fn read_mod(mods_dir: &Path, folder: &str, path: &Path, is_zip: bool,
                 return m;
             }
         };
-        if !zip::unpacked(&dest) {
-            if unpack && !parked {
-                if let Err(zip::Refused(what)) = archive.unpack(&dest) {
-                    m.leave_out(Status::Unreadable, Said::new(texts::ZIP_NOT_READ).with("mod", shown).with("what", what));
-                    return m;
-                }
-            } else {
-                m.unpack_pending = true;
-            }
-        }
+        m.unpack_pending = !zip::unpacked(&dest);
         m.root = dest;
         let tree = archive.tree();
         // `mod.json` at the top, or inside the one folder that wraps everything.
@@ -356,7 +347,7 @@ pub fn scan(mods_dir: &Path, target: &Target, mode: &Mode) -> Scan {
             let path = entry.path();
             let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
             let lower = name.to_ascii_lowercase();
-            if meta.file_type().is_symlink() {
+            if meta.file_type().is_symlink() || layout::is_reparse_point(&meta) {
                 continue;
             } else if meta.is_dir() {
                 names.push((name, path, false));
@@ -368,8 +359,6 @@ pub fn scan(mods_dir: &Path, target: &Target, mode: &Mode) -> Scan {
         }
     }
     names.sort_by_key(|(name, _, _)| (name.to_ascii_lowercase(), name.clone()));
-    out.mods = names.iter().map(|(name, path, is_zip)| read_mod(mods_dir, name, path, *is_zip, mode.unpack && !mode.no_mods && !out.held)).collect();
-
     let order = match LoadOrder::read(mods_dir) {
         Ok(Some(order)) => {
             out.used_load_order_file = true;
@@ -381,7 +370,37 @@ pub fn scan(mods_dir: &Path, target: &Target, mode: &Mode) -> Scan {
             LoadOrder::default()
         }
     };
-    let chosen = order::resolve(&mut out.mods, &order, target, &mut out.notes);
+    // VINT, 2026-12-31. Resolve before unpacking. A parked ZIP can be
+    // explicitly enabled, while a normal ZIP can be disabled, incompatible
+    // or contain only unserved files. A failed extraction also changes
+    // dependency resolution. Revisit it only when another ZIP was refused.
+    let mut failed = HashMap::<usize, String>::new();
+    let keep = out.notes.len();
+    let chosen = loop {
+        out.notes.truncate(keep);
+        out.mods = names.iter().map(|(name, path, is_zip)| read_mod(mods_dir, name, path, *is_zip)).collect();
+        for (&i, reason) in &failed {
+            let m = &mut out.mods[i];
+            m.leave_out(Status::Unreadable, Said::new(texts::ZIP_NOT_READ).with("mod", m.shown()).with("what", reason.clone()));
+        }
+        let chosen = order::resolve(&mut out.mods, &order, target, &mut out.notes);
+        if !mode.unpack || out.held || mode.no_mods {
+            break chosen;
+        }
+        let before = failed.len();
+        for &i in &chosen {
+            let m = &mut out.mods[i];
+            if m.unpack_pending && m.files.iter().any(|f| mode.served.contains(&f.layer)) {
+                match zip::Archive::open(&names[i].1).and_then(|archive| archive.unpack(&m.root)) {
+                    Ok(()) => m.unpack_pending = false,
+                    Err(zip::Refused(reason)) => { failed.insert(i, reason); }
+                }
+            }
+        }
+        if failed.len() == before {
+            break chosen;
+        }
+    };
 
     if out.held || mode.no_mods {
         if !chosen.is_empty() {

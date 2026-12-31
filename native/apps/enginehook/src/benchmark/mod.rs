@@ -97,7 +97,7 @@ pub(crate) fn start(options: &Benchmark) -> Result<()> {
     let config = crate::progress::link::connect(options.launcher.channel.as_deref())
         .and_then(|_| ready(&player, &folders))
         .inspect_err(record)?;
-    let play = play::Play { exe: options.exe.clone(), no_mods: true, title_args: Vec::new(), launcher: play::Launcher { channel: None, progress_json: false, vint_launcher: false }, vint_vise: None, vint_saves: None };
+    let play = play::Play { exe: options.exe.clone(), no_mods: true, title_args: Vec::new(), launcher: play::Launcher { channel: None, progress_json: false, vint_launcher: false }, vint_vise: None, vint_data_mods: false, vint_saves: None };
     let ready = play::prepare(&play, &config, crate::run::BENCHMARK).inspect_err(record)?;
     if options.launcher.vint_launcher && crate::progress::link::connected() {
         desktop::enable();

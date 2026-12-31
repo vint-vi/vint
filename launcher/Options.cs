@@ -19,7 +19,7 @@ namespace Vint.Launcher
         internal readonly string[] Switches;
         internal bool IsToggle => Values.Length == 2 && Values.Contains("Off") && Values.Contains("On");
         internal bool IsSlider => Key == "FrameRate" || Key == "D_upscaler_sharpening" || Key == "D_exposure";
-        internal bool Exportable => Key != "MenuGuide" && Key != "FullRenderer" && Key != "FullRendererCustomMods";
+        internal bool Exportable => Key != "MenuGuide" && Key != "FullRenderer" && Key != "FullRendererCustomMods" && Key != "DirectDataMods";
         internal bool Portable => Exportable && Key != "Theme" && Key != "Language";
 
         internal Option(Section page, string group, string key, string label, string help, string choices, string switches)
@@ -222,11 +222,12 @@ namespace Vint.Launcher
             Add("MenuGuide", "Show menu shortcuts before play", "Wait for confirmation before launching the game.");
             Add("Intro", "Intro videos", "Choose whether to show the opening videos.", "Skip|Play");
 
-            // The Mods page draws these two itself. They are listed here for Search.
+            // The Mods page draws these itself. They are listed here for Search.
             page = Section.Mods;
             group = "Mods";
             Add("ModMenu", "VISE loader", "Load ASI plugins, Luau scripts, the VISE menu and No Filter offline on Play.");
             Add("FullRendererCustomMods", "Custom VISE plugins and scripts", "Run enabled ASI plugins and Luau scripts with the full renderer. Use only code you trust.");
+            Add("DirectDataMods", "Direct data mods", "Experimental. Use trusted data file replacements on Direct Play while the VISE loader is off.");
             Add("Mods", "Mods folder loader", "VINT's own loader for .dll and .asi files in the mods folder.");
 
             page = Section.System;

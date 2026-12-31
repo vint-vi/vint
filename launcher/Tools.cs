@@ -312,6 +312,11 @@ namespace Vint.Launcher
                 {
                     string folder;
                     if (kind == "logs") folder = Files.Logs;
+                    else if (kind == "direct-mods")
+                    {
+                        folder = FullRenderer.ModFolder(Files, copy);
+                        Directory.CreateDirectory(folder);
+                    }
                     else if (kind == "profiles")
                     {
                         folder = Path.Combine(Files.Logs, "profiles");

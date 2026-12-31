@@ -54,13 +54,18 @@ pub fn json_text(scan: &Scan, target: &Target, seams: &[&str]) -> String {
     let mods = scan
         .mods
         .iter()
-        .map(|m| {
+        .enumerate()
+        .map(|(i, m)| {
             Value::Object(vec![
                 ("id".into(), text(&m.manifest.id)),
                 ("name".into(), text(&m.shown())),
                 ("version".into(), text(&m.manifest.version)),
                 ("folder".into(), text(&m.folder)),
                 ("status".into(), text(m.status.name())),
+                // VINT, 2026-12-31. Enumeration is by folder, not resolved load order.
+                ("rank".into(), number(scan.order.iter().position(|&n| n == i).map_or(0, |r| r + 1))),
+                ("switchable".into(), Value::Bool(m.status.can_switch() && m.count(Layer::Data) > 0)),
+                ("enabled".into(), Value::Bool(!matches!(m.status, Status::Off | Status::Parked))),
                 ("manifest_origin".into(), text(if m.manifest.origin == Origin::ModJson { "mod_json_v1" } else { "implicit_folder" })),
                 ("counts".into(), counts(m.count(Layer::Data), m.count(Layer::Stream), m.count(Layer::Files))),
                 ("notes".into(), Value::Array(m.said.iter().map(|s| text(&s.sentence())).collect())),
@@ -84,6 +89,7 @@ pub fn json_text(scan: &Scan, target: &Target, seams: &[&str]) -> String {
         ("loader_version".into(), text(&target.program)),
         ("target".into(), Value::Object(vec![("title".into(), text(&target.title)), ("platform".into(), text(&target.platform)), ("build".into(), text(&target.build))])),
         ("used_load_order_file".into(), Value::Bool(scan.used_load_order_file)),
+        ("held_off".into(), Value::Bool(scan.held)),
         ("totals".into(), counts(scan.index.data.len(), scan.index.stream.len(), scan.index.files.len())),
         ("hooks".into(), Value::Array(seams.iter().map(|s| Value::Object(vec![("name".into(), text(s)), ("active".into(), Value::Bool(true))])).collect())),
         ("mods".into(), Value::Array(mods)),

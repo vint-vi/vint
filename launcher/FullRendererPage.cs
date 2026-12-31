@@ -62,11 +62,13 @@ namespace Vint.Launcher
             : bytes > 0 && bytes < (1L << 30) ? (bytes / 1048576.0).ToString("0.#") + " MiB"
             : (bytes / 1073741824.0).ToString("0.#") + " GiB";
 
-        const string LooseModWarning = @"Loose DLL or ASI files in bin\mods require the normal renderer";
+        const string LooseModWarning = @"Loose DLL or ASI files in bin\mods are ignored. Use compatible custom VISE plugins in Mods";
 
         string[] FullLimitations()
         {
             var names = new List<string>(FullRenderer.Unsupported(DisplaySettings, Machine));
+            if (Settings["DirectDataMods"] == "On" && Settings["ConversionMode"] == "Direct" && Settings["ModMenu"] == "On")
+                names.Add("Direct data mods are paused while the VISE loader is on");
             bool Installed(string effect) => File.Exists(Path.Combine(Files.Bin, "native", "amd_fidelityfx_" + effect + "_dx12.dll"));
             if (FullRenderer.Generate(DisplaySettings) && !Installed("framegeneration"))
                 names.Add("Missing the full renderer frame generation DLL");

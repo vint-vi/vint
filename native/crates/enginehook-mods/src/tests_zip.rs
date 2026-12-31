@@ -111,6 +111,21 @@ fn a_zip_is_a_mod_and_is_unpacked_once_into_our_own_folder() {
 }
 
 #[test]
+fn data_only_unpacks_the_enabled_zips_after_order_resolution() {
+    let root = tempfile::tempdir().unwrap();
+    let mods = root.path().join("mods");
+    make_zip(&mods.join("a.zip"), &[entry("data/common/a.xml", b"off", true)]);
+    make_zip(&mods.join("b.zip.disabled"), &[entry("data/common/b.xml", b"on", true)]);
+    make_zip(&mods.join("c.zip"), &[entry("stream/c.zft", b"model", true)]);
+    crate::set_enabled(&mods, "a", false).unwrap();
+    crate::set_enabled(&mods, "b", true).unwrap();
+    let s = scan(&mods, &target(), &Mode { unpack: true, no_mods: false, served: &[Layer::Data] });
+    assert_eq!(s.order, vec![1]);
+    assert_eq!(std::fs::read(&s.index.data_for("common:/b.xml").unwrap().path).unwrap(), b"on");
+    assert!(!s.mods[0].root.exists() && !s.mods[2].root.exists());
+}
+
+#[test]
 fn a_zip_outside_the_limits_is_refused_in_plain_words() {
     let dir = tempfile::tempdir().unwrap();
     let refused = |name: &str, entries: &[Made]| -> String {

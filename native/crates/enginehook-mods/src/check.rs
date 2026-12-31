@@ -27,7 +27,7 @@ pub fn check(path: &Path, target: &Target) -> Checked {
     }
     // A zip is checked from its list of files; it is not unpacked.
     let mods_dir = path.parent().unwrap_or(Path::new("."));
-    let mut m = crate::read_mod(mods_dir, name, path, is_zip, false);
+    let mut m = crate::read_mod(mods_dir, name, path, is_zip);
     m.parked = false;
     let mut mods = vec![m];
     let mut notes = Vec::new();

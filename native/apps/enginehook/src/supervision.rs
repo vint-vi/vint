@@ -31,10 +31,10 @@ pub(crate) fn run(command: &Command) -> Option<Result<()>> {
         Command::CheckGameFiles { exe, progress_json } => Some(check_game_files(exe, *progress_json)),
         Command::Status { exe, progress_json } => Some(status::show(exe, *progress_json)),
         Command::Play(options) if options.launcher.progress_json => {
-            Some(supervise(Kind::Play, options.exe.as_deref(), &options.title_args, options.no_mods, options.vint_vise, options.vint_saves.as_deref()))
+            Some(supervise(Kind::Play, options.exe.as_deref(), &options.title_args, options.vint_data_mods, options.vint_vise, options.vint_saves.as_deref()))
         }
         Command::Benchmark(options) if options.launcher.progress_json => {
-            Some(supervise(Kind::Benchmark, options.exe.as_deref(), &[], true, None, None))
+            Some(supervise(Kind::Benchmark, options.exe.as_deref(), &[], false, None, None))
         }
         Command::Prewarm { launcher, exe, limit, dry_run, for_game, fresh_driver_cache, pipelines_only } if launcher.progress_json => {
             if limit.is_some() || *dry_run || *for_game {
@@ -125,7 +125,7 @@ fn check_game_files(exe: &Path, json: bool) -> Result<()> {
     Ok(())
 }
 
-fn supervise(kind: Kind, given: Option<&Path>, title_args: &[String], no_mods: bool, vise: Option<crate::vise::Mode>, saves: Option<&Path>) -> Result<()> {
+fn supervise(kind: Kind, given: Option<&Path>, title_args: &[String], data_mods: bool, vise: Option<crate::vise::Mode>, saves: Option<&Path>) -> Result<()> {
     let inputs = Inputs::checked(given)?;
     let data = &inputs.config.data_dir;
     let direct = matches!(kind, Kind::Prepare | Kind::Clean)
@@ -143,7 +143,9 @@ fn supervise(kind: Kind, given: Option<&Path>, title_args: &[String], no_mods: b
             if let Some(mode) = vise {
                 crate::vise::validate(data, mode)?;
                 command.arg("--vint-vise").arg(mode.key());
-            } else if no_mods {
+            } else if data_mods {
+                command.arg("--vint-data-mods");
+            } else {
                 command.arg("--no-mods");
             }
         }

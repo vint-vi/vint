@@ -71,6 +71,20 @@ fn the_standard_manifest_is_read_and_a_path_out_of_the_mod_is_refused() {
 }
 
 #[test]
+fn data_remaps_cannot_reintroduce_code_or_whole_archives() {
+    let dir = tempfile::tempdir().unwrap();
+    let mods = dir.path().join("mods");
+    put(&mods, "sample/mod.json", r#"{"replacements":[
+        {"virtual":"data/common/a.xml","source":"payload/tool.asi"},
+        {"virtual":"data/common/b.xml","source":"payload/full.rpf"},
+        {"virtual":"data/common/tool.dll","source":"payload/a.xml"}]}"#);
+    for path in ["sample/payload/tool.asi", "sample/payload/full.rpf", "sample/payload/a.xml"] {
+        put(&mods, path, "test");
+    }
+    assert!(scan(&mods, &target(), &ALL).index.is_empty());
+}
+
+#[test]
 fn three_layouts_give_the_same_names() {
     let dir = tempfile::tempdir().unwrap();
     let mods = dir.path().join("mods");

@@ -407,6 +407,7 @@ pub const SETTINGS: &[Setting] = &[
         target: Target::UpscalePreset,
         choices: &[
             c("native", 1.0),
+            c("ultra quality", 1.0 / 1.3),
             c("quality", 1.0 / 1.5),
             c("balanced", 1.0 / 1.7),
             c("performance", 1.0 / 2.0),

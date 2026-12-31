@@ -161,7 +161,26 @@ impl Emit<'_> {
             }
         };
         let args: Vec<V> = [object].into_iter().chain(more).collect();
-        Ok(self.state(name, codes[usize::from(near)], &args))
+        if !near || self.proven_hit == Some(q) {
+            return Ok(self.state(name, codes[usize::from(near)], &args));
+        }
+        // VINT, 2026-12-31. A select evaluates both operands. Keep the
+        // committed state call itself off the miss path, even when its
+        // result is later converted or used by several different selects.
+        // The outer select still supplies each walk's original start value.
+        let any = self.hit(q, Which::Committed, Hit::Any, place)?;
+        let from = self.o.m.current();
+        let (yes, join) = (self.o.m.new_block(), self.o.m.new_block());
+        self.o.m.end(Term::CondBr(any, yes, join));
+        self.o.m.begin(yes);
+        let answer = self.state(name, codes[1], &args);
+        self.o.m.end(Term::Br(join));
+        self.o.m.begin(join);
+        let zero = super::value::zero(&mut self.o.m, hit.scalar());
+        let ty = self.o.m.type_of(answer);
+        let phi = self.o.m.phi(ty);
+        self.o.m.set_phi(phi, &[(zero, from), (answer, yes)]);
+        Ok(phi)
     }
 
     fn state(&mut self, name: &'static str, code: u32, args: &[V]) -> V {

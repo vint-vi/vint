@@ -135,7 +135,7 @@ Keep older VISE installers separate. If a manual installer reports a missing che
 
 Press **F10** in game and choose **Picture**. Press Enter to edit, use the arrow keys to choose a value, then Enter to apply or Esc to cancel. Default follows the startup choice.
 
-- **FSR preset** controls the input resolution. Choose Native AA, Quality, Balanced, Performance or Ultra Performance. Auto uses Native AA at 1080p, Quality at 1440p and Performance at 4K. At 1440p, Quality uses 1712 × 960 and Native AA uses 2560 × 1440.
+- **FSR preset** controls the input resolution. Choose Native AA, Ultra Quality, Quality, Balanced, Performance or Ultra Performance. Auto uses Native AA at 1080p, Quality at 1440p and Performance at 4K. At 1440p, Ultra Quality uses 1968 × 1104, Quality uses 1712 × 960 and Native AA uses 2560 × 1440.
 - **Frame-rate cap** uses the same displayed FPS as the launcher. While editing, use Left and Right for presets or Up and Down for one FPS at a time.
 - **Frame generation** on the full renderer requires FSR 4 upscaling. Select FSR 2x or FSR 4 2x. On the standard renderer frame generation is separate from upscaling. FSR 2x (Auto) uses AMD's selection on supported RX 9000 cards. Choose FSR 4 2x or FSR 3.1 2x to request a specific family. An unavailable choice falls back to AMD's selection. Check the status in F10 for the active version. Extra displayed frames are counted separately in recordings.
 - Ray Regeneration is experimental and starts off. The launcher’s Auto scope covers eligible opaque and glass reflections. The first live enable can pause briefly. The menu shows the bound surfaces or the game denoiser.

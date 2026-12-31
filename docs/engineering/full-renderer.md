@@ -2,7 +2,7 @@
 id: "full-renderer"
 title: "Full renderer in the VINT launcher"
 kind: "source"
-revision: "9a873c73453df9d078851f4ccb3692621911f78b1dcd728311b88efcf178f1cd"
+revision: "63c48330d337db2af4db4aa6a43d9b1ebe07ec9a03f843d768e9f17fb0cefeba"
 tags: ["EngineHook","Direct","BCPack","DirectStorage","Windows","WPF","Full renderer","PS5 Pro","AVX2","preparation","saves","F9","F10","FSR 4","temporal masks","sharpening","frame generation","HDR10","tone mapping","pacing","Ray Regeneration","Beer","VISE","Kerosene","texture filtering","texture sharpness","weather","rain","overlay blur"]
 symbols: ["FullRenderer","FullRendererStatus","FullRendererFolder","FullRendererPage","RunFullRenderer","PrepareSharedSaves","RecoverLegacySaves","inspect_preparation","ENGINEHOOK_HOME","ENGINEHOOK_CONFIG","fsr_masks","fsr_sharpness","frame_inputs_supported","Snapshots","texture_filter","texture_bias","dynamic_weather","weather_variance","fix_dry_rain","weather_sites","overlay_blur"]
 ---
@@ -236,6 +236,12 @@ Overview and Display select Immediate, Smooth, Smooth+ or EngineHook. Smooth rem
 ### Ray Regeneration and Beer
 
 [Ray Regeneration](../../native/crates/enginehook-d3d12/src/ray_regeneration.rs) requires FSR 4 on the full renderer. Auto targets opaque reflections and glass. Water is opt-in through Water or All. Beer requests raw opaque reflections and supports half or full resolution and rough surfaces. The launcher disables Beer for glass-only or water-only operation. All these controls start off. Unsupported layouts keep the original lighting. The native path holds private descriptors and resources through submission. Look for `Ray Regeneration lighting bound` by surface and check actual imagery separately.
+
+Following descriptor tables costs recording time on every thread. The [view registry](../../native/crates/enginehook-d3d12/src/ray_regeneration/views.rs) now starts only at the first directly dispatched reflection pass. At `63c4833` four 1440p city flights on a Ryzen 9 5950X and RX 9070 XT averaged 47.9 and 46.7 FPS with Ray Regeneration off against 37.5 and 36.9 with it on, while no lighting was replaced. The game dispatches these passes indirectly, so the option still replaces nothing here.
+
+### Ray hits
+
+The [shader writers](../../native/crates/enginehook-decompiler/src/write/dxil/emit/rays.rs) read a committed hit's data only after checking that there is a hit. Reading it after a miss is undefined. This is a likely cause of start-up hangs, but no capture identified the failing instruction. Run the [audit](../../native/tools/audit_ray_hits.py) on prepared shaders to find unguarded reads.
 
 The .6 sessions at 2560 × 1440 Balanced reported 1505 × 847, outside the 16-pixel requirement, with no logged denoiser dispatch or lighting replacement. The fixed bright right edge is consistent with incomplete tile coverage. The dark streaks on moving surfaces remain unexplained. Check the [eligibility diagnostics](../../native/crates/enginehook-d3d12/src/ray_regeneration.rs) and lighting binding on a new run before attributing either symptom to denoising. The CPU tests verify dimensions and decisions only.
 

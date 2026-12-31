@@ -19,13 +19,14 @@ Look for `FSR temporal inputs` on bench resets and every 600 evaluations. A 1440
 
 ## Find the effective resolution
 
-Output resolution, the preset and the generation provider are separate choices. [Overview and Display](../../launcher/Options.cs) edit the same `UpscaleQuality` entry. The [launcher mapping](../../launcher/GameSettings.cs) sends it to `upscaler_mode` in the [Picture menu](picture-menu.md). The desktop launcher imports a subsequent menu change on return unless the player made a newer launcher edit. The stored tokens `Profile` and `native` display as Auto and Native AA. A legacy custom Ultra Quality entry in the launcher becomes Native AA to preserve detail.
+Output resolution, the preset and the generation provider are separate choices. [Overview and Display](../../launcher/Options.cs) edit the same `UpscaleQuality` entry. The [launcher mapping](../../launcher/GameSettings.cs) sends it to `upscaler_mode` in the [Picture menu](picture-menu.md). The desktop launcher imports a subsequent menu change on return unless the player made a newer launcher edit. The stored tokens `Profile` and `native` display as Auto and Native AA. On the full renderer Ultra Quality is `render_scale = 77`.
 
-The [settings table](../../crates/vint-game/src/settings.rs#L403) uses [AMD's five ratios](https://gpuopen.com/manuals/fsr_sdk/techniques/super-resolution-ml/). The [renderer](../../crates/vint-gpu/src/upscale.rs#L363) takes the new preset at a frame reset and rounds each axis to the nearest multiple of 16 without exceeding the output. Auto follows the output height. Through 1080 it uses Native AA, from 2160 it uses Performance and in between it uses Quality. The game renderer uses its own path.
+The [settings table](../../crates/vint-game/src/settings.rs#L403) uses named ratios. Five are [AMD's published presets](https://gpuopen.com/manuals/fsr_sdk/techniques/super-resolution-ml/) and Ultra Quality keeps the 1.3 ratio from earlier FSR versions. The [renderer](../../crates/vint-gpu/src/upscale.rs#L363) takes the new preset at a frame reset and rounds each axis to the nearest multiple of 16 without exceeding the output. Auto follows the output height. Through 1080 it uses Native AA, from 2160 it uses Performance and in between it uses Quality. The game renderer uses its own path.
 
 | FSR preset | Output divided by | Actual input for 2560 × 1440 |
 |---|---:|---:|
 | Native AA | 1.0 | 2560 × 1440 |
+| Ultra Quality | 1.3 | 1968 × 1104 |
 | Quality | 1.5 | 1712 × 960 |
 | Balanced | 1.7 | 1504 × 848 |
 | Performance | 2.0 | 1280 × 720 |

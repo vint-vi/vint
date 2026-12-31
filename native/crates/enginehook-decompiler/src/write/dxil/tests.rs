@@ -543,6 +543,41 @@ fn a_scene_of_a_computed_slot_is_asked_for_first() {
     assert!(word.iter().any(|w| chosen.contains(w)), "{chosen}");
 }
 
+// VINT. A miss must jump around the state call. The walk's original
+// nonzero fallback survives even when the answer is selected as raw bits.
+#[test]
+fn committed_payload_is_branched_before_selecting_the_miss_value() {
+    let mut b = Build::new([1; 3]);
+    let scene = b.resource(Class::Read, Shape::Scene, entry(0));
+    let out = b.resource(Class::Write, Shape::Bytes, entry(1));
+    let (zero, one, far, mask) = (b.f32(0.0), b.f32(1.0), b.f32(35.0), b.u32(255));
+    let query = Query(0);
+    let ray = [zero, zero, zero, zero, zero, zero, one, far];
+    let what = What::Trace(Trace { query, flags: 0x204, more: None, mask, ray, limit: None });
+    let trace = b.access(whole(scene).into(), Address::Whole, what, Ty::U32);
+    b.line(Stmt::Do(trace));
+    b.turns(|b, l| {
+        let more = b.make(Op::Proceed(query), Ty::BOOL, &[]);
+        b.choose(more, |_| {}, |b| b.line(Stmt::Break(l)));
+    });
+    let question = |hit| Op::Hit { query, which: Which::Committed, hit };
+    let id = b.make(question(Hit::InstanceId), Ty::U32, &[]);
+    let any = b.make(question(Hit::Any), Ty::BOOL, &[]);
+    let miss = b.u32(923);
+    let answer = b.make(Op::Select, Ty::U32, &[any, id, miss]);
+    b.store(whole(out), bytes(None, 0), answer);
+    let t = listing(&b.finish(), &Engine::default());
+    let lines: Vec<_> = t.lines().map(str::trim).collect();
+    let n = lines.iter().position(|l| l.contains("rayQuery_StateScalar.i32 208,")).unwrap();
+    let branch: Vec<_> = lines[n-2].split_whitespace().collect();
+    assert!(lines[n-4].contains("rayQuery_StateScalar.i32 184,"), "{t}");
+    assert!(lines[n-3].contains("Cmp Ne"), "{t}");
+    assert_eq!(branch[0], "if", "{t}");
+    assert_eq!(format!("{}:", branch[2]), lines[n-1], "{t}");
+    assert_eq!(format!("{}:", branch[4]), lines[n+2], "{t}");
+    assert!(lines[n+3].contains("Phi") && t.contains("923"), "{t}");
+}
+
 #[test]
 fn a_ray_in_one_branch_and_its_walk_behind_it_is_refused() {
     let mut p = crate::queries::program(false, None, false);

@@ -176,6 +176,7 @@ namespace Vint.Launcher.Tests
             s["Console"] = "Series S";
             s["D_motion_blur"] = "on";
             s["D_reflection_quality"] = "low";
+            s["D_volumetrics_quality"] = "high";
             var shell = new Shell();
             await shell.LoadState(store, s, Radeon());
             async Task Reset(Section section)
@@ -193,6 +194,11 @@ namespace Vint.Launcher.Tests
                 "Reset Picture removes a native detail override without changing normal motion blur.");
             await Reset(Section.World);
             var persisted = store.Load();
+            var native = FullRenderer.NativeOptions(persisted, Radeon());
+            Assert(shell.DisplaySettings["D_volumetrics_quality"] == "Profile" &&
+                !native.ContainsKey("title.volumetrics_lighting") && !native.ContainsKey("title.volumetrics_raymarch") &&
+                persisted["D_volumetrics_quality"] == "high",
+                "Reset World restores both native fog controls without replacing the normal renderer's fog level.");
             Assert(shell.DisplaySettings["Console"] == "PS5 Pro" && shell.DisplaySettings["D_reflection_quality"] == "Profile" &&
                 persisted["Console"] == "Series S" && persisted["D_reflection_quality"] == "low" && persisted["D_motion_blur"] == "on",
                 "Reset World restores only the full renderer's profile and native graphics choices.");

@@ -65,6 +65,7 @@ namespace Vint.Launcher
         // Keep independent edit tokens so a later F10 tweak to either row wins.
         const string Fog = "D_volumetrics_quality";
         static readonly string[] FogFields = { "title.volumetrics_lighting", "title.volumetrics_raymarch" };
+        internal static bool LocalTitleOption(string key) => key == Fog || Graphics.ContainsKey(key);
         internal static void ClearExtraLevel(Values s, string key)
         {
             if (key == Fog) RecordEdit(s, key);

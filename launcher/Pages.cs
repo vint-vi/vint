@@ -636,7 +636,7 @@ namespace Vint.Launcher
                 else refreshQuality?.Invoke();
                 return;
             }
-            bool local = FullSelected && (FullRenderer.TitleField(option.Key) != null || option.Key == "D_volumetrics_quality");
+            bool local = FullSelected && FullRenderer.LocalTitleOption(option.Key);
             if (!local) Settings[option.Key] = next;
             if (FullSelected)
             {

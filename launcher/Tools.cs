@@ -135,7 +135,7 @@ namespace Vint.Launcher
             foreach (var opt in Option.All.Where(x => page.HasValue
                 ? x.Page == page.Value && x.Key != "FullRenderer" && (!onlyFull || !FullRenderer.NormalOnly(x)) : x.Portable))
             {
-                if (onlyFull && (opt.Key == "Console" || FullRenderer.Graphics.ContainsKey(opt.Key)))
+                if (onlyFull && (opt.Key == "Console" || FullRenderer.LocalTitleOption(opt.Key)))
                 {
                     FullRenderer.RecordEdit(Settings, opt.Key, defaults[opt.Key]);
                     continue;

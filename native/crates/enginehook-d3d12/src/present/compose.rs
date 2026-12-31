@@ -92,7 +92,8 @@ static EXPOSED_HDR10: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/compose_
 /// neutral values all keep the original root signature and pixel stages.
 fn exposure_gain(value: Option<&str>) -> Option<f32> {
     let ev = value?.trim().parse::<f32>().ok()?;
-    if !(-1.0..=1.0).contains(&ev) {
+    // The slider covers one stop. Advanced overrides match Standard's wider range.
+    if !(-2.0..=2.0).contains(&ev) {
         return None;
     }
     let gain = ev.exp2();

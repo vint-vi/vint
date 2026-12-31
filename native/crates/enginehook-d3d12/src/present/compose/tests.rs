@@ -291,11 +291,13 @@ fn assert_base_scaled([left, mid, right, _]: [[u8; 4]; 4]) {
 #[test]
 fn exposure_accepts_finite_stops_only_and_keeps_neutral_stages_at_zero() {
     assert_eq!(exposure_gain(None), None);
-    for ev in ["", "0", "-0.0", "NaN", "inf", "-inf", "1.01", "-1.01", "text", "0,25"] {
+    for ev in ["", "0", "-0.0", "NaN", "inf", "-inf", "2.01", "-2.01", "text", "0,25"] {
         assert_eq!(exposure_gain(Some(ev)), None, "{ev}");
     }
     assert_eq!(exposure_gain(Some("-1.0")), Some(0.5));
     assert_eq!(exposure_gain(Some("+1")), Some(2.0));
+    assert_eq!(exposure_gain(Some("-2")), Some(0.25));
+    assert_eq!(exposure_gain(Some("+2")), Some(4.0));
     assert!((exposure_gain(Some(" 0.5 ")).unwrap() - std::f32::consts::SQRT_2).abs() < 1e-6);
 }
 

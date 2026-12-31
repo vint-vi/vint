@@ -2,7 +2,7 @@
 id: "osd-typography"
 title: "VINT overlay typography"
 kind: "source"
-revision: "9aff3433bc5c2e986d036f056c397331499734a70182c1bb5aca2adc5cfebf9e"
+revision: "e204d0662922db57e4f315346dc7d2698c7cbcf5b3cbd98e6da7372e223d0fef"
 tags: ["OSD","HUD","Kumbh Sans","font","DPI","localisation","themes","Mocha","startup"]
 symbols: ["Grid","Text","Cache","text_grid","raster","pick_palette","rasterize","gauge","VINT_THEME","VINT_THEME_ACCENT","VINT_THEME_BG","overlay_blur","VINT_OVERLAY_BLUR"]
 ---

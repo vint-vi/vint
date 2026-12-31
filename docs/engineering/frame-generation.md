@@ -2,7 +2,7 @@
 id: "frame-generation"
 title: "FSR presets and frame generation"
 kind: "source"
-revision: "9aff3433bc5c2e986d036f056c397331499734a70182c1bb5aca2adc5cfebf9e"
+revision: "e204d0662922db57e4f315346dc7d2698c7cbcf5b3cbd98e6da7372e223d0fef"
 tags: ["FSR 4","frame generation","F10","AMD","presets","resolution","Native AA","Quality","interpolation"]
 symbols: ["GameLink","LaunchPlan","UpscalePreset","preset_size","ask_preset","ask_line","Preference","pinned_version","Made","FSR_RUNS","fsr_version","swap_chain_size","startup_area","smooth_fsr_launch","tick_begins","VINT_PACE_TRACE","VINT_SWAPCHAIN_OUTPUT","VINT_FSR_SWAPCHAIN","hdr_generation_can_pause_resize_and_resume"]
 ---

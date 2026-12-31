@@ -649,7 +649,7 @@
       "id": "frame-generation",
       "title": "FSR presets and frame generation",
       "kind": "source",
-      "revision": "9aff3433bc5c2e986d036f056c397331499734a70182c1bb5aca2adc5cfebf9e",
+      "revision": "e204d0662922db57e4f315346dc7d2698c7cbcf5b3cbd98e6da7372e223d0fef",
       "tags": [
         "FSR 4",
         "frame generation",
@@ -795,7 +795,7 @@
       "id": "full-renderer",
       "title": "Full renderer in the VINT launcher",
       "kind": "source",
-      "revision": "6e447655137d2c9711b468b30706ebe2243f276186e462c999912efa5bd592d5",
+      "revision": "e204d0662922db57e4f315346dc7d2698c7cbcf5b3cbd98e6da7372e223d0fef",
       "tags": [
         "EngineHook",
         "Direct",
@@ -925,6 +925,7 @@
         "native/crates/enginehook-adapter/src/dstorage/texture_store/tests_prewarm.rs": "",
         "native/crates/enginehook-cache/src/store/tests.rs": "",
         "launcher/FullRendererSync.cs": "",
+        "launcher/tests/FullRendererChecks.cs": "",
         "launcher/tests/FullRendererApplicability.cs": "",
         "native/crates/enginehook-hle/src/modules/gameinput/hub.rs": "",
         "native/crates/enginehook-game/src/prompts/live.rs": "",
@@ -939,6 +940,8 @@
         "native/crates/enginehook-adapter/src/pad_haptics.rs": "",
         "native/crates/enginehook-pads/src/haptics/ring.rs": "",
         "native/crates/enginehook-pads/src/haptics/player.rs": "",
+        "native/crates/enginehook-pads/src/wireless.rs": "",
+        "native/crates/enginehook-pads/src/playstation/stream.rs": "",
         "native/tools/test_dualsense_bt.py": "",
         "native/crates/enginehook-settings/src/knobs.rs": "",
         "launcher/NativeGraphics.g.cs": "",
@@ -1007,7 +1010,6 @@
         "launcher/Runtime.cs": "",
         "native/crates/enginehook-saves/src/store.rs": "",
         "native/crates/enginehook-saves/src/title_rules.rs": "",
-        "launcher/tests/FullRendererChecks.cs": "",
         "native/crates/enginehook-saves/src/import.rs": "",
         "launcher/tests/FullRendererUi.cs": "",
         "native/crates/enginehook-d3d12/src/descriptor/tests_sampler.rs": "",
@@ -1021,8 +1023,7 @@
         "https://github.com/vint-vi/vint/releases",
         "https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nf-wdm-zwcreatefile",
         "https://www.playstation.com/en-us/support/hardware/pair-dualsense-controller-bluetooth/",
-        "https://github.com/yyusvf/ds5-bt-haptics",
-        "https://github.com/boykopovar/AnyPS5/issues/2056"
+        "https://github.com/yyusvf/ds5-bt-haptics/blob/3b07d4e0978dcf6924ea3d6c9b89f78dd03b3dac/DS5BtHaptics/Protocol.cs"
       ]
     },
     {
@@ -2023,7 +2024,7 @@
       "id": "launcher",
       "title": "VINT desktop launcher",
       "kind": "source",
-      "revision": "9aff3433bc5c2e986d036f056c397331499734a70182c1bb5aca2adc5cfebf9e",
+      "revision": "e204d0662922db57e4f315346dc7d2698c7cbcf5b3cbd98e6da7372e223d0fef",
       "tags": [
         "launcher",
         "Windows",
@@ -2176,7 +2177,7 @@
         "crates/vint-shader/src/emit/by_hash/tree_edges.rs": "",
         "crates/vint-shader/src/emit/by_hash/code.rs": "",
         "crates/vint-shader/src/emit/by_hash/tree_hold.rs": "",
-        "launcher/Options.cs#L287": "group = \"Foliage\";",
+        "launcher/Options.cs#L286": "Add(\"FgReserve\", \"FSR pacing reserve\", \"Hold early frames for up to 4 ms to reduce jitter. May add input delay. Requires an FPS cap, Smooth pacing and FSR 2x on the AMD swap chain. Switch live in F10.\");",
         "crates/vint-hle/src/settings/menu.rs#L187": "TAB_EXPERIMENTS => Page::Experiments,",
         "launcher/LaunchPlan.cs#L93": "if (On(\"FgReserve\")) e[\"VINT_FG_RESERVE\"] = \"1\";",
         "launcher/GameSettings.cs#L31": "new GameLink(\"FgReserve\", \"fg_reserve\", \"Off|On\"),",
@@ -2247,6 +2248,7 @@
         "launcher/Benchmark.cs": "",
         "release/bench-watch.ps1": "",
         "launcher/NativeBenchmark.cs": "",
+        "launcher/tests/NativeBenchmarkChecks.cs": "",
         "crates/vint-hle/src/modules/lifecycle.rs": "",
         "tools/test-launcher.ps1": "",
         "launcher/tests/Checks.cs": "",
@@ -2591,7 +2593,7 @@
       "id": "osd-design-system",
       "title": "VINT on-screen display design system",
       "kind": "source",
-      "revision": "9aff3433bc5c2e986d036f056c397331499734a70182c1bb5aca2adc5cfebf9e",
+      "revision": "e204d0662922db57e4f315346dc7d2698c7cbcf5b3cbd98e6da7372e223d0fef",
       "tags": [
         "OSD",
         "design system",
@@ -2648,7 +2650,7 @@
         "crates/vint-gpu/src/overlay/perf.rs#L1099": "fn summary(",
         "crates/vint-hle/src/settings/menu.rs#L1785": "/// Reads which of the F9 panel's parts show from hud.ini beside the settings file at `settings`: every part",
         "native/crates/enginehook-d3d12/src/overlay/panel/draw.rs#L180": "pub fn draw(canvas: &mut Canvas, ink: &mut Ink, f: &Figures, version: &str, scale: f32) {",
-        "launcher/FullRendererSettings.cs#L208": "[\"perf_overlay\"] = s[\"Overlay\"] switch { \"Expanded\" => \"full\", \"On\" => \"compact\", _ => \"off\" },",
+        "launcher/FullRendererSettings.cs#L222": "[\"perf_overlay\"] = s[\"Overlay\"] switch { \"Expanded\" => \"full\", \"On\" => \"compact\", _ => \"off\" },",
         "native/crates/enginehook-settings/src/hub.rs#L436": "pub fn key(code: u32, shift: bool, repeat: bool) -> bool {",
         "crates/vint-gpu/src/overlay/settings.rs#L144": "pub(super) fn full(panel: &Panel, page: usize, sony: bool, width: u32, height: u32) -> Picture {",
         "native/crates/enginehook-settings/src/menu_view.rs#L364": "pub fn build(view: &MenuView<'_>, s: &mut Scene) {",
@@ -2696,7 +2698,7 @@
       "id": "osd-typography",
       "title": "VINT overlay typography",
       "kind": "source",
-      "revision": "9aff3433bc5c2e986d036f056c397331499734a70182c1bb5aca2adc5cfebf9e",
+      "revision": "e204d0662922db57e4f315346dc7d2698c7cbcf5b3cbd98e6da7372e223d0fef",
       "tags": [
         "OSD",
         "HUD",

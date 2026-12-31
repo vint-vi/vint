@@ -6,6 +6,12 @@ derive from VINT's port of the community fork's PadHaptics support
 (GPL-3.0). VINT adapted the audio player and mixer integration for
 EngineHook on 2026-12-31. See LICENSE.
 
+The independent DualSense Bluetooth encoder follows the packet formats
+documented by ds5-bt-haptics (Windows) and DS5Dongle. No bridge executable,
+virtual USB driver or third-party controller firmware is included.
+https://github.com/yyusvf/ds5-bt-haptics/tree/3b07d4e0978dcf6924ea3d6c9b89f78dd03b3dac
+https://github.com/awalol/DS5Dongle
+
 crates/enginehook-contract/src/texture/: texture layouts follow AMD's address library (addrlib), as shipped in Mesa.
 
 MIT License

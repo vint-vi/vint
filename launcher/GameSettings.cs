@@ -23,7 +23,7 @@ namespace Vint.Launcher
 
         internal static readonly GameLink[] All =
         {
-            new GameLink("UpscaleQuality", "upscaler_mode", "Profile=default|Native|Quality|Balanced|Performance|Ultra Performance"),
+            new GameLink("UpscaleQuality", "upscaler_mode", "Profile=default|Native|Ultra Quality|Quality|Balanced|Performance|Ultra Performance"),
             new GameLink("FsrVersion", "fsr_version", "4.1 (FSR 4)=4.1|3.1 (FSR 3)=3.1"),
             new GameLink("FrameGen", "frame_gen", "Off|XeSS 2x|FSR 2x|FSR 4 2x|FSR 3.1 2x"),
             new GameLink("FgScheduler", "frame_pacing", "Immediate|Smooth|Smooth+|EngineHook"),

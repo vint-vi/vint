@@ -391,6 +391,8 @@ namespace Vint.Launcher.Tests
             Check(FullRenderer.Unsupported(alternate, hw).Length == FullRenderer.Unsupported(s, hw).Length + 3,
                 "explain native language, scaling and palette choices");
             Check(wanted["render_scale"] == "67" && wanted["perf_overlay"] == "full", "quality and HUD mapping");
+            Check(FullRenderer.NativeOptions(new Values(s) { ["UpscaleQuality"] = "Ultra Quality" }, hw)["render_scale"] == "77",
+                "Ultra Quality reaches the full renderer at AMD's 1.3 ratio");
             var hdrMonitor = new Hardware { Gpu = "AMD", Height = 1440, Hdr = true };
             foreach (string mapper in Option.ByKey["HdrMapper"].Values)
             {

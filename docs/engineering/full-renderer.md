@@ -219,6 +219,8 @@ The [size query](../../native/crates/enginehook-adapter/src/fsr4/hooks.rs) compu
 
 F9 shows the real frame rate and [a separate generated rate](../../native/crates/enginehook-d3d12/src/overlay/panel/draw.rs) as `+N FG`. Only successful extra presentations count. Check the log for `FSR generation: first generated picture presented`. Use generation off for performance comparisons.
 
+The [GPU load reader](../../native/crates/enginehook-d3d12/src/measure/gpu_load.rs) sums the Windows engine counters for this process. Windows can stop counting 3D and compute time for every program until the PC restarts. The log then warns that `Windows is not counting GPU time on this card`. F9 falls back to [the AMD driver's graphics activity](../../native/crates/enginehook-d3d12/src/machine/card/card_clocks.rs), which covers the whole card and all programs. Other vendors show no figure in this case. Benchmark and telemetry columns stay on the Windows counters, so discard their GPU load when the warning appears.
+
 ### HDR and tone mapping
 
 Choose HDR and the tone mapper in Display before launch. [Boot](../../native/crates/enginehook-adapter/src/boot.rs) checks whether Windows HDR is active on the primary display. Auto follows Windows. On falls back to SDR when the display cannot enable HDR. A launch in SDR requires a restart to enter HDR. On an HDR launch the [monitor poll](../../native/crates/enginehook-d3d12/src/present/monitor.rs) checks for changes every 500 ms. If PQ output is unavailable the [swap chain](../../native/crates/enginehook-d3d12/src/present/swapchain.rs) can use SDR on its existing ten-bit images. Display primaries and automatic peak calibration stay fixed until restart.
@@ -236,6 +238,12 @@ Overview and Display select Immediate, Smooth, Smooth+ or EngineHook. Smooth rem
 ### Ray Regeneration and Beer
 
 [Ray Regeneration](../../native/crates/enginehook-d3d12/src/ray_regeneration.rs) requires FSR 4 on the full renderer. Auto targets opaque reflections and glass. Water is opt-in through Water or All. Beer requests raw opaque reflections and supports half or full resolution and rough surfaces. The launcher disables Beer for glass-only or water-only operation. All these controls start off. Unsupported layouts keep the original lighting. The native path holds private descriptors and resources through submission. Look for `Ray Regeneration lighting bound` by surface and check actual imagery separately.
+
+Following descriptor tables costs recording time on every thread. The [view registry](../../native/crates/enginehook-d3d12/src/ray_regeneration/views.rs) now starts only at the first directly dispatched reflection pass. At `63c4833` four 1440p city flights on a Ryzen 9 5950X and RX 9070 XT averaged 47.9 and 46.7 FPS with Ray Regeneration off against 37.5 and 36.9 with it on, while no lighting was replaced. The game dispatches these passes indirectly, so the option still replaces nothing here.
+
+### Ray hits
+
+The [shader writers](../../native/crates/enginehook-decompiler/src/write/dxil/emit/rays.rs) read a committed hit's data only after checking that there is a hit. Reading it after a miss is undefined. This is a likely cause of start-up hangs, but no capture identified the failing instruction. Run the [audit](../../native/tools/audit_ray_hits.py) on prepared shaders to find unguarded reads.
 
 The .6 sessions at 2560 × 1440 Balanced reported 1505 × 847, outside the 16-pixel requirement, with no logged denoiser dispatch or lighting replacement. The fixed bright right edge is consistent with incomplete tile coverage. The dark streaks on moving surfaces remain unexplained. Check the [eligibility diagnostics](../../native/crates/enginehook-d3d12/src/ray_regeneration.rs) and lighting binding on a new run before attributing either symptom to denoising. The CPU tests verify dimensions and decisions only.
 

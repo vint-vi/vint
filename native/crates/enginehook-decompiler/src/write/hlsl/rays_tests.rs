@@ -65,6 +65,20 @@ fn an_answer_does_not_move_past_the_hit_that_changes_it() {
 }
 
 #[test]
+fn committed_miss_skips_the_instance_read_and_preserves_the_initial_word() {
+    let t = text(0, false, |_| {}, |b| {
+        let id = hit(b, Which::Committed, Hit::InstanceId);
+        let any = hit(b, Which::Committed, Hit::Any);
+        let start = b.u32(923);
+        b.make(Op::Select, Ty::U32, &[any, id, start])
+    }).unwrap();
+    let guard = t.find("[branch] if (q0.CommittedStatus() != COMMITTED_NOTHING)").unwrap();
+    let read = t.find("= q0.CommittedInstanceID();").unwrap();
+    assert!(guard < read && t[guard..read].contains('{') && !t[guard..read].contains('}'), "{t}");
+    assert!(t[read..].contains("923") || t[read..].contains("0x39b"), "{t}");
+}
+
+#[test]
 fn a_corner_is_a_point_of_the_hit_triangle() {
     let corner = |b: &mut Build| hit(b, Which::Committed, Hit::Corner { corner: 2, axis: 1 });
     assert!(text(0, false, |_| {}, corner).unwrap().contains("q0.CommittedTriangleObjectPositions().p2.y"));

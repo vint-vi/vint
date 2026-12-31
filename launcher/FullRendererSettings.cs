@@ -78,7 +78,7 @@ namespace Vint.Launcher
                 preset = s["Console"] == "PS5 Pro" ? "Balanced" :
                     height == "2160p" ? "Performance" : height == "1080p" ? "Native" : "Quality";
             }
-            string scale = preset switch { "Quality" => "67", "Balanced" => "59", "Native" => "100", _ => "50" };
+            string scale = preset switch { "Ultra Quality" => "77", "Quality" => "67", "Balanced" => "59", "Native" => "100", _ => "50" };
             if (large && UsesFsr(s) && scale == "100")
             {
                 scale = "77";

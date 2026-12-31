@@ -14,7 +14,9 @@
 //! One reading a second on a thread of its own: the driver is inside the call,
 //! and one that hangs with the card must hold up neither the heap reserve nor
 //! the other figures of a removal report. The thread ends when the device is
-//! lost. What it read stays in atomics; a report asks nobody.
+//! lost. What it read stays in atomics; a report asks nobody. AMD's library
+//! also tells the load of the graphics engine, kept for the performance panel
+//! ([`busy`]) when Windows does not count it.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -30,7 +32,7 @@ use windows::Wdk::Graphics::Direct3D::{
 };
 use windows::Win32::Foundation::LUID;
 
-use super::card_tuning::adl::Library;
+use super::card_tuning::adl::{Library, Sensed};
 use super::card_tuning::{self, Tuning};
 use crate::machine::memory::last_seconds::Ring;
 use crate::measure::gpu_load::{LINUX_CARDS, linux_cards};
@@ -70,6 +72,31 @@ static READ_AT: AtomicU64 = AtomicU64::new(0);
 /// The longest a reading took since the last line a minute, in microseconds:
 /// the driver is inside the call, and on some cards the sensors answer slowly.
 static SLOWEST_US: AtomicU64 = AtomicU64::new(0);
+
+/// The newest load of the graphics engine that AMD's library told: when it was
+/// read in the high bits, the percent in the low [`BUSY_BITS`]. One cell, so
+/// a value never goes with another's time. 0: none yet.
+static BUSY: AtomicU64 = AtomicU64::new(0);
+const BUSY_BITS: u32 = 8;
+/// The oldest load still told: a driver that no longer answers leaves none.
+const BUSY_FRESH_MS: u64 = 3_000;
+
+fn busy_packed(percent: u64, at_ms: u64) -> u64 {
+    // From 1 on: a reading in the first millisecond is one too.
+    (at_ms + 1) << BUSY_BITS | percent
+}
+
+fn busy_told(cell: u64, now_ms: u64) -> Option<f64> {
+    let at_ms = (cell >> BUSY_BITS).checked_sub(1)?;
+    let percent = cell & ((1 << BUSY_BITS) - 1);
+    (now_ms.saturating_sub(at_ms) <= BUSY_FRESH_MS).then_some(percent as f64)
+}
+
+/// How busy the card's graphics engine is with every program, in percent, by
+/// the driver's own count; `None` without a fresh one. Asks nobody.
+pub(crate) fn busy() -> Option<f64> {
+    busy_told(BUSY.load(Ordering::Relaxed), now_ms())
+}
 
 fn packed(figures: &Figures) -> [u64; COUNT] {
     figures.map(|figure| figure.unwrap_or(MISSING))
@@ -118,7 +145,11 @@ impl Source {
         match self {
             Source::Kernel(adapter, library) => {
                 let (node, card) = kernel(*adapter);
-                kernel_figures(&node, &card, library.as_ref().and_then(Library::board_watts))
+                let Sensed { watts, busy } = library.as_ref().map(Library::sensed).unwrap_or_default();
+                if let Some(busy) = busy {
+                    BUSY.store(busy_packed(busy, now_ms()), Ordering::Relaxed);
+                }
+                kernel_figures(&node, &card, watts)
             }
             Source::Linux(folder) => linux_figures(folder),
         }

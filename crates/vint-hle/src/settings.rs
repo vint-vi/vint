@@ -511,6 +511,7 @@ fn display_choice(target: Target, text: &str) -> String {
         "quality" => Some("menu.choice.quality"),
         "balanced" => Some("menu.choice.balanced"),
         "performance" => Some("menu.choice.performance"),
+        "ultra quality" => Some("menu.choice.ultra_quality"),
         "ultra performance" => Some("menu.choice.ultra_performance"),
         "native" => Some("menu.choice.native"),
         "windowed" => Some("menu.choice.windowed"),

@@ -1,4 +1,4 @@
-// VINT, 2026-12-30. Adapted from the VINT renderer for EngineHook.
+// VINT, 2026-12-31. Adapted from the VINT renderer for EngineHook.
 //! Remember only the native views that the reviewed reflection passes use.
 //! Descriptor metadata does not retain title resources or heap allocations.
 use super::*;
@@ -31,6 +31,13 @@ struct Registry {
 }
 
 static REGISTRY: LazyLock<Mutex<Registry>> = LazyLock::new(Mutex::default);
+
+/// Whether table fills are followed. Every recording thread fills tables, tens
+/// of thousands a frame, so following them all behind one lock serializes the
+/// frame's recording. Nothing reads a table until a reviewed reflection pass is
+/// dispatched directly, so none is followed before the first.
+static ARMED: AtomicBool = AtomicBool::new(false);
+
 fn registry() -> std::sync::MutexGuard<'static, Registry> {
     REGISTRY.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -79,6 +86,15 @@ impl Registry {
 
     fn propagate(&mut self, dst: usize, src: usize) {
         self.write(dst, self.views.get(&src).copied());
+    }
+
+    /// Fills that went by unfollowed left whatever these slots named before.
+    /// That texture can still be alive, so its serial alone would vouch for it.
+    /// Forget the slots: each is known again from its next fill or copy.
+    fn forget(&mut self, heaps: &[std::ops::Range<usize>]) {
+        self.views
+            .retain(|at, _| !heaps.iter().any(|heap| heap.contains(at)));
+        self.shared.clear();
     }
 
     fn object(&self, address: usize, writes: bool, expected: DXGI_FORMAT) -> Option<usize> {
@@ -166,13 +182,31 @@ pub(crate) fn copy(dst: usize, src: usize, count: u32) {
     }
 }
 
+/// Follow table fills from here on. The pass that calls this first is still
+/// refused, since its own tables were filled unfollowed.
+pub(super) fn arm() {
+    if ARMED.load(Ordering::Acquire) {
+        return;
+    }
+    let Some(heap) = identity::get() else { return };
+    let bytes = heap.plan().slots() as usize * 32;
+    let heaps = [heap.visible_cpu(0).ptr, heap.staging_cpu(0).ptr].map(|at| at..at + bytes);
+    let mut reg = registry();
+    // Under the lock, so a second caller cannot forget fills already followed.
+    if !ARMED.load(Ordering::Relaxed) {
+        reg.forget(&heaps);
+        ARMED.store(true, Ordering::Release);
+        tracing::info!("Ray Regeneration: reflection pass seen, following descriptor tables");
+    }
+}
+
 pub(crate) fn filled(
     table: u32,
     words: &[(u32, u32)],
     sources: &[D3D12_CPU_DESCRIPTOR_HANDLE],
     shared: bool,
 ) {
-    if !enabled() {
+    if !ARMED.load(Ordering::Acquire) {
         return;
     }
     let Some(heap) = identity::get() else { return };
@@ -472,5 +506,36 @@ mod tests {
         assert_eq!(reg.object(96, true, format), None);
         reg.propagate(96, 64);
         assert!(!reg.views.contains_key(&96));
+    }
+
+    #[test]
+    fn arming_forgets_the_heap_slots_but_not_the_views_they_were_copied_from() {
+        let format = DXGI_FORMAT_R32_UINT;
+        let view = |object| {
+            Some(View::Texture {
+                object,
+                serial: 1,
+                write: false,
+                format,
+            })
+        };
+        let (visible, staging, source) = (0x1000..0x2000, 0x3000..0x4000, 0x9000);
+        let mut reg = Registry::default();
+        reg.live.insert(7, 1);
+        reg.live.insert(8, 1);
+        // The slots still name texture 7, alive, after a fill that went by.
+        for slot in [0x1000, 0x1fe0, 0x3000, 0x3fe0] {
+            reg.write(slot, view(7));
+        }
+        reg.write(source, view(8));
+        reg.shared.insert(0, vec![0, 1]);
+        reg.forget(&[visible, staging]);
+        for slot in [0x1000, 0x1fe0, 0x3000, 0x3fe0] {
+            assert_eq!(reg.object(slot, false, format), None);
+        }
+        assert!(reg.shared.is_empty());
+        // Views made before arming still reach the slots of later fills.
+        reg.propagate(0x1000, source);
+        assert_eq!(reg.object(0x1000, false, format), Some(8));
     }
 }

@@ -90,10 +90,15 @@ namespace Vint.Launcher
         [DllImport("kernel32.dll")]
         static extern bool IsProcessorFeaturePresent(uint feature);
 
+        internal const string ProcessorHelp = "Direct requires AVX2. Use a processor with AVX2 or enable it in the virtual machine settings.";
+        internal const string UploadHelp = "Direct requires GPU upload heaps. Enable Above 4G Decoding and Resizable BAR in firmware, then update the AMD driver. On Windows versions before Windows 11 24H2, also enable Developer Mode.";
+
         internal static void CheckProcessor()
         {
+            // Same Windows feature flag as the runner's CRT guard. Do not
+            // attempt to launch an x86-64-v3 binary without this instruction set.
             const uint Avx2 = 40;
-            if (!IsProcessorFeaturePresent(Avx2)) throw new IOException("Full renderer requires an AVX2 processor.");
+            if (!IsProcessorFeaturePresent(Avx2)) throw new IOException(ProcessorHelp);
         }
 
         internal Task<FullRendererStatus> Status(Values settings, Hardware hw) =>
@@ -218,6 +223,10 @@ namespace Vint.Launcher
                 "benchmark" => final.Type == "result" || final.Type == "stopped",
                 _ => false
             })) return;
+            // The native status call probes the actual D3D12 device before
+            // any preparation. Never infer BAR support from adapter names.
+            if (final?.Type == "error" && final.Message?.Contains("gpu-upload-required") == true)
+                throw new IOException(UploadHelp);
             throw new IOException(final?.Type == "error" && !string.IsNullOrWhiteSpace(final.Message)
                 ? final.Message : "Full renderer stopped (" + operation + ", code " + exit + "). Check the log.");
         }

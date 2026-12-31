@@ -458,6 +458,19 @@ namespace Vint.Launcher.Tests
             Check(!stop.Ready, "stopped is resumable");
             Refuses(() => FullRenderer.CheckCompletion("prewarm", 0, status));
             Refuses(() => FullRenderer.CheckCompletion("status", 1, FullRendererStatus.Read("{\"type\":\"error\",\"message\":\"unknown title\"}")));
+            foreach (string reason in new[] { "gpu-upload-required: check Resizable BAR", "device-binding-tier", "damaged archive" })
+            {
+                try
+                {
+                    FullRenderer.CheckCompletion("status", 1, new FullRendererStatus { Type = "error", Message = reason });
+                    throw new InvalidOperationException("A failed preflight allowed preparation.");
+                }
+                catch (IOException e)
+                {
+                    Check(e.Message == (reason.StartsWith("gpu-upload-required") ? FullRenderer.UploadHelp : reason),
+                        "show firmware steps only for the native upload capability refusal");
+                }
+            }
             Refuses(() => FullRenderer.CheckCompletion("play", 0, null));
             Refuses(() => new FullRenderer(store, Path.Combine(game, "data")).ValidateFolders(s, title));
             Refuses(() => new FullRenderer(store, store.Data).ValidateFolders(s, title));

@@ -305,6 +305,16 @@ namespace Vint.Launcher
                 var log = FullButton("Log", "Open log", OpenFullLog);
                 log.Visibility = Shown(File.Exists(fullLog));
                 Row("Full renderer stopped", fullError, log, true);
+                if (fullError == FullRenderer.UploadHelp || fullError == FullRenderer.ProcessorHelp)
+                    Row("Hardware compatibility", "You can switch to the standard renderer in this version. Keep a release with both renderers if this PC cannot run Direct.",
+                        FullButton("CompatibleReleases", "View releases", () =>
+                        {
+                            try
+                            {
+                                using var opened = Process.Start(new ProcessStartInfo("https://github.com/vint-vi/vint/releases") { UseShellExecute = true });
+                            }
+                            catch (Exception error) { Notify(error.Message, true); }
+                        }, "TextButton"));
             }
             RendererHeading("Preparation and storage");
             DrawConversionMode();

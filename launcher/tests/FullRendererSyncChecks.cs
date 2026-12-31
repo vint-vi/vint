@@ -245,7 +245,7 @@ namespace Vint.Launcher.Tests
                 !Choice("D_rt_directional_shadows").Items.Contains("Ultra"), "F10 profile and supported Ultra rows appear on shared pages.");
             Assert(shell.DisplaySettings["FrameRate"] == "59.94" && shell.DisplaySettings["Overlay"] == "Expanded" &&
                 shell.DisplaySettings["FgScheduler"] == "Immediate" && shell.DisplaySettings["D_motion_blur"] == "title" &&
-                shell.DisplaySettings["UpscaleQuality"] == "77% (F10)" && shell.DisplaySettings["D_upscaler_sharpening"] == "0.7",
+                shell.DisplaySettings["UpscaleQuality"] == "Ultra Quality" && shell.DisplaySettings["D_upscaler_sharpening"] == "0.7",
                 "F10 display, profile resets, overlay and sharpness project without rounding a missing scale.");
             await Shot(shell, "native-f10-world", 1110, 768, 1);
             shell.Navigate(Section.FullRenderer);

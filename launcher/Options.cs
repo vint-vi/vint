@@ -35,8 +35,7 @@ namespace Vint.Launcher
         internal string Read(string value)
         {
             var raw = (value ?? "").Trim().TrimStart('★').TrimStart();
-            if (Key == "UpscaleQuality" && (raw.Equals("Ultra Quality", StringComparison.OrdinalIgnoreCase)
-                || raw.Equals("Native AA", StringComparison.OrdinalIgnoreCase))) return "Native";
+            if (Key == "UpscaleQuality" && raw.Equals("Native AA", StringComparison.OrdinalIgnoreCase)) return "Native";
             // Saved choices from builds that still offered these providers.
             if (Key == "Upscaler" && Regex.IsMatch(raw, "^(XeSS|DLSS)$", RegexOptions.IgnoreCase)) return "FSR";
             if (Key == "FrameGen" && Regex.IsMatch(raw, "^(ANR|DLSS)\\b", RegexOptions.IgnoreCase)) return "FSR 2x";
@@ -127,7 +126,7 @@ namespace Vint.Launcher
             group = "Upscaling";
             Add("Upscaler", "Upscaler", "Game uses the title’s renderer. With frame generation on, Game and Off use FSR.", "Profile|Game|FSR|Off");
             Add("FsrVersion", "FSR upscaling", "Auto requests FSR 4.1. Frame generation has its own version.", "Auto|4.1 (FSR 4)|3.1 (FSR 3)");
-            Add("UpscaleQuality", "FSR preset", "Auto picks Balanced on PS5 Pro. Other consoles use Native AA at 1080p, Quality at 1440p and Performance at 4K.", "Profile|Native|Quality|Balanced|Performance|Ultra Performance");
+            Add("UpscaleQuality", "FSR preset", "Auto picks Balanced on PS5 Pro. Other consoles use Native AA at 1080p, Quality at 1440p and Performance at 4K.", "Profile|Native|Ultra Quality|Quality|Balanced|Performance|Ultra Performance");
             Add("FsrMasks", "FSR temporal masks", "Estimate unstable shading and mixed motion. Uses extra VRAM.", "Off|Reactive|Composition|Both");
 
             group = "Frame rate and pacing";

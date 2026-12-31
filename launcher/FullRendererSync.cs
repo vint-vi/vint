@@ -156,7 +156,7 @@ namespace Vint.Launcher
                 ("Console", "none") => "Game (F10)",
                 ("Resolution", "2160p") => "4K", ("Upscaler", "rockstar") => "Game", ("Upscaler", "native") => "Off",
                 ("FrameGen", "fsr-2x") => "FSR 4 2x", ("RayResolution", "on") => "Full", ("RayResolution", "off") => "Half",
-                ("UpscaleQuality", "100") => "Native", ("UpscaleQuality", "77") => "77% (F10)",
+                ("UpscaleQuality", "100") => "Native", ("UpscaleQuality", "77") => "Ultra Quality",
                 ("UpscaleQuality", "67") => "Quality", ("UpscaleQuality", "59") => "Balanced", ("UpscaleQuality", "50") => "Performance",
                 ("Overlay", "compact") => "On", ("Overlay", "full") => "Expanded", ("OverlayOpacity", _) => raw + "%",
                 ("TextureFilter", _) when raw != "game" => raw + "x", ("TextureBias", "match") => "Match output",
@@ -166,7 +166,7 @@ namespace Vint.Launcher
                 ("HdrMapper", _) => GameLink.For(option.Key).Map.FirstOrDefault(p => p.Value == raw).Key,
                 _ => raw
             };
-            if (value != raw && value is "PS5" or "Game (F10)" or "77% (F10)") return value;
+            if (value != raw && value is "PS5" or "Game (F10)") return value;
             return option.Read(value);
         }
 

@@ -395,9 +395,9 @@ namespace Vint.Launcher.Tests
             Assert(new LaunchPlan(store, compileSettings, hw).Env["VINT_PREWARM_SEEN_QUADS"] == "0",
                 "Recorded-variant prewarming respects an explicit override.");
             Assert(preset.Label == "FSR preset" && preset.Values.Select(preset.Caption).SequenceEqual(
-                new[] { "Auto", "Native AA", "Quality", "Balanced", "Performance", "Ultra Performance" }),
+                new[] { "Auto", "Native AA", "Ultra Quality", "Quality", "Balanced", "Performance", "Ultra Performance" }),
                 "Only the named FSR presets and Auto are offered.");
-            Assert(preset.Read("Ultra Quality") == "Native", "Retired custom ratio upgrades to Native AA.");
+            Assert(preset.Read("Ultra Quality") == "Ultra Quality" && preset.Read("Native AA") == "Native", "Named presets read back.");
             foreach (var choice in preset.Values)
             {
                 var settings = new Values(defaults) { ["UpscaleQuality"] = choice, ["Upscaler"] = "FSR",

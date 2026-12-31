@@ -2553,9 +2553,10 @@ mod picture_tests {
         let preset = presets.next().unwrap();
         assert!(presets.next().is_none());
         assert_eq!(preset.env, None);
-        assert_eq!(preset.choices.len(), 5);
+        assert_eq!(preset.choices.len(), 6);
         let expected = [
             ("native", 1.0),
+            ("ultra quality", 1.3),
             ("quality", 1.5),
             ("balanced", 1.7),
             ("performance", 2.0),
@@ -2566,7 +2567,7 @@ mod picture_tests {
             assert_eq!(preset.choices[i].value, 1.0 / factor);
         }
         assert_eq!(parse(preset, "default"), Some(None));
-        for unsupported in ["0.75", "0.5", "3/4", "ultra quality"] {
+        for unsupported in ["0.75", "0.5", "3/4", "1.3"] {
             assert_eq!(parse(preset, unsupported), None);
         }
     }

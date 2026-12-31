@@ -480,6 +480,7 @@ mod preset_tests {
     fn fsr_presets_resolve_on_the_title_grid() {
         for (factor, extent) in [
             (1.0, (2560, 1440)),
+            (1.3, (1968, 1104)),
             (1.5, (1712, 960)),
             (1.7, (1504, 848)),
             (2.0, (1280, 720)),

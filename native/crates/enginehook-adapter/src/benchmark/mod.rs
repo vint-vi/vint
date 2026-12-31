@@ -44,12 +44,25 @@ pub type Ended = fn(Flown) -> !;
 static ENDED: OnceLock<Ended> = OnceLock::new();
 static RUN: Mutex<Option<Run>> = Mutex::new(None);
 
+// VINT, 2026-12-31. Only VINT's desktop flight stays connected after boot.
+// Poll Stop on the title thread. Report on stage or whole-second changes
+// without doing any pipe I/O in the frame loop.
+type Progress = (&'static str, u64, u64);
+static WATCH: OnceLock<fn(Option<Progress>)> = OnceLock::new();
+
+/// Observe the flight before the title starts. Called with None for a tick
+/// where only cancellation needs checking.
+pub fn observe(observer: fn(Option<(&'static str, u64, u64)>)) {
+    let _ = WATCH.set(observer);
+}
+
 struct Run {
     since: Instant,
     flight: flight::Flight,
     world: title::Title,
     cursor: Cursor,
     flown: Flown,
+    last_progress: Option<Progress>,
 }
 
 impl Run {
@@ -60,6 +73,7 @@ impl Run {
             world: title::Title::new(engine),
             cursor: Cursor::here(),
             flown: Flown { frames: Vec::with_capacity(1 << 16), ..Flown::default() },
+            last_progress: None,
         }
     }
 
@@ -68,7 +82,13 @@ impl Run {
         let kept = self.flown.frames.len();
         let lost = self.cursor.take(|frame| self.flown.frames.push(frame));
         let presented = self.flown.frames.len() - kept + usize::try_from(lost).unwrap_or(usize::MAX - kept);
-        let tick = self.flight.tick(self.since.elapsed(), presented, &mut self.world)?;
+        let now = self.since.elapsed();
+        let tick = self.flight.tick(now, presented, &mut self.world)?;
+        if let Some(report) = WATCH.get() {
+            let progress = self.flight.progress(now);
+            report((self.last_progress != Some(progress)).then_some(progress));
+            self.last_progress = Some(progress);
+        }
         if !tick.measured {
             self.flown.frames.truncate(kept);
         }

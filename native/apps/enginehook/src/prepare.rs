@@ -86,7 +86,9 @@ pub(crate) fn boot(logs: PathBuf, cache: &Path, title_dir: &Path, exe: &Path, im
         stop(crate::convert::TEXTURE_SEAM, r);
     }
     device::hand_over(open);
-    crate::progress::link::finish(false);
+    if !crate::benchmark::desktop::begin_flight() {
+        crate::progress::link::finish(false);
+    }
 }
 
 /// Prepares in a child when the pipelines are not prepared for this build,

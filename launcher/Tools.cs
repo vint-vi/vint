@@ -250,6 +250,14 @@ namespace Vint.Launcher
         void DiagnosticRows()
         {
             Row("Logs", "Inspect local launch logs and settings summaries.", ButtonFor("Open folder", () => Open("logs"), icon:"Open", trail:true));
+            if (FullSelected)
+            {
+                Row("Frame logs", FullRenderer.FrameLogHelp(nativeValues["frame_log_key"]),
+                    FullButton("Frames", "List recordings", ShowFrameLogs));
+                Row("City benchmark", "Run a warm-up and a measured flight with your current picture settings. Results cannot be compared with the standard benchmark.",
+                    FullButton("Benchmark", "Run benchmark", () => Run(ActionKind.Benchmark)));
+                return;
+            }
             Row("Performance captures", "Use F10 → HUD or Shift+F9 to record. Press Ctrl+F9 to mark a hitch.", ButtonFor("Open folder", () => Open("profiles"), icon:"Open", trail:true));
             Row("Isolated benchmark", @"Use a new copy of bench\save with the 1440p benchmark preset. Your normal saves stay separate.",
                 ButtonFor("Run benchmark", () => Run(ActionKind.Benchmark)));

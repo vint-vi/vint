@@ -84,7 +84,7 @@ fn at(line: &str) -> Option<Snapshot> {
     let mut parts = line.splitn(10, '\t');
     (parts.next()? == "at").then_some(())?;
     let id = parts.next()?;
-    let stage = STEPS.into_iter().chain([COMPACT, CHECK]).find(|s| s.id == id)?;
+    let stage = STEPS.into_iter().chain([COMPACT, CHECK, super::FLIGHT, super::REPORT]).find(|s| s.id == id)?;
     let step = parts.next()?.parse().ok().filter(|s| *s < STEPS.len())?;
     let skip = match parts.next()? {
         "0" => false,

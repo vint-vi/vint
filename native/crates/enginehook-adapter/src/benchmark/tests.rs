@@ -227,6 +227,7 @@ impl Sky {
 #[test]
 fn a_run_warms_up_goes_back_and_measures_sixty_seconds() {
     let mut sky = Sky::new(Made { opening: 3, ..Made::default() });
+    assert_eq!(sky.flight.progress(Duration::from_secs(100)), ("Loading the city", 0, 0));
     for _ in 0..100 {
         assert_eq!(sky.tick(1).unwrap(), flight::Tick::default(), "nothing before the world");
     }
@@ -235,11 +236,13 @@ fn a_run_warms_up_goes_back_and_measures_sixty_seconds() {
     assert_eq!((sky.world.scenes, sky.world.opening), (1, 0));
     assert!(sky.world.followed.unwrap().cut);
     sky.until(Phase::WarmUp);
+    assert_eq!(sky.flight.progress(Duration::from_millis(sky.ms + 3500)), ("Warm-up flight", 3, 60));
     let start = sky.world.followed.unwrap().position;
     sky.until(Phase::Back);
     assert!(sky.world.followed.unwrap().cut && sky.world.followed.unwrap().position == start);
     assert!(!sky.tick(1).unwrap().view.unwrap().cut, "one cut");
     sky.until(Phase::Measured);
+    assert_eq!(sky.flight.progress(Duration::from_millis(sky.ms)), ("Measured flight", 0, 60));
     let from = sky.ms;
     let mut measured = 0;
     loop {

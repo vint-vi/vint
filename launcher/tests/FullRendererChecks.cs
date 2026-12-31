@@ -6,7 +6,7 @@ using System.Web.Script.Serialization;
 
 namespace Vint.Launcher.Tests
 {
-    static class FullRendererChecks
+    static partial class FullRendererChecks
     {
         static void Check(bool condition, string name)
         {
@@ -46,6 +46,7 @@ namespace Vint.Launcher.Tests
             if (Environment.GetEnvironmentVariable("ENGINEHOOK_CACHE_DIR") != Path.Combine(Path.GetDirectoryName(home), "resumable") ||
                 Environment.GetEnvironmentVariable("ENGINEHOOK_GAME_DIR") != Path.GetDirectoryName(args[1])) return 14;
             string partial = Path.Combine(home, "partial"), complete = Path.Combine(home, "complete");
+            if (args[0] == "benchmark") return BenchmarkFixture(home, args);
             if (args[0] == "play")
             {
                 if (Environment.GetEnvironmentVariable("ENGINEHOOK_CONTROLS") != "gamepad" ||
@@ -166,6 +167,7 @@ namespace Vint.Launcher.Tests
             // different launcher window has changed the shared TOML paths.
             string home = Path.Combine(store.Root, "native-data");
             var direct = new Values(s) { ["ConversionMode"] = "Direct", ["FullRendererFolder"] = folder };
+            VerifyCityBenchmark(resume, direct, hw, home, backups, dest);
             string source = Directory.CreateDirectory(Path.Combine(folder, "enginehook", "direct")).FullName;
             File.WriteAllText(Path.Combine(source, "cache.toml"), "image_hash = \"\"\nproducer = \"vint-direct\"\nproducer_version = \"direct-facts-1\"\n");
             string stamp = Path.Combine(source, "complete.stamp");

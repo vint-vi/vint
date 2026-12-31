@@ -45,6 +45,8 @@ pub(crate) const COMPACT: Stage = Stage { id: "compact", name: "Reclaiming disk 
 /// step of the archive pieces). Only the check after an interrupted conversion
 /// counts something, in MiB.
 pub(crate) const CHECK: Stage = Stage { id: "check", name: "Checking the archive pieces", group: "Archive", groups: "Archives", unit: "MiB read", skip: false };
+pub(crate) const FLIGHT: Stage = Stage { id: "flight", name: "City benchmark", group: "", groups: "", unit: "Seconds", skip: false };
+pub(crate) const REPORT: Stage = Stage { id: "report", name: "Benchmark report", ..FLIGHT };
 /// The steps, in order.
 pub(crate) const STEPS: [Stage; 4] = [PIECES, TEXTURES, SHADERS, PIPELINES];
 
@@ -81,6 +83,9 @@ fn stage_now() -> Option<(Stage, usize)> {
 
 /// What to show; `None` before the first stage with work.
 pub(crate) fn snapshot() -> Option<Snapshot> {
+    if let Some(flight) = crate::benchmark::desktop::snapshot() {
+        return Some(flight);
+    }
     let (stage, step) = stage_now()?;
     let begun = *BEGUN.lock().unwrap_or_else(PoisonError::into_inner);
     Some(Snapshot {
@@ -99,6 +104,10 @@ pub(crate) fn snapshot() -> Option<Snapshot> {
 /// item in hand is finished and the process ends.
 pub(crate) fn ask_stop() {
     CANCEL.store(true, Relaxed);
+}
+
+pub(crate) fn cancelled() -> bool {
+    CANCEL.load(Relaxed)
 }
 
 /// The player skips the rest of the stage; nothing in one that must end.

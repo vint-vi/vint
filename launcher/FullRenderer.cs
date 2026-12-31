@@ -104,6 +104,8 @@ namespace Vint.Launcher
             Start("prewarm", settings, hw, progress);
         internal Task<FullRendererStatus> WarmPipelines(Values settings, Hardware hw, IProgress<FullRendererStatus> progress) =>
             Start("prewarm", settings, hw, progress, pipelinesOnly: true);
+        internal Task<FullRendererStatus> Benchmark(Values settings, Hardware hw, IProgress<FullRendererStatus> progress) =>
+            Start("benchmark", settings, hw, progress);
         internal async Task<int> Play(Values settings, Hardware hw, IProgress<FullRendererStatus> progress = null)
         {
             var final = await Start("play", settings, hw, progress);
@@ -146,6 +148,7 @@ namespace Vint.Launcher
                     if (!Enabled(store)) throw new FileNotFoundException(@"Full renderer needs bin\native\vint-native.exe.");
                     var title = Title.Read(copy["GameDir"]);
                     ValidateFolders(copy, title);
+                    if (action == "benchmark") CheckBenchmarkFolders(copy);
                     if (action == "check-game-files") return Supervise(action, title, copy, progress);
                     bool direct = copy["ConversionMode"] == "Direct";
                     Stores(preparing: action != "status", direct: direct);
@@ -163,11 +166,15 @@ namespace Vint.Launcher
                     if (action == "status" || action == "prewarm" && SkipWarmup(check, pipelinesOnly)) return check;
                     if (action == "play" && !check.Ready)
                         throw new IOException("Prepare the Full renderer files before playing.");
+                    if (action == "benchmark" && !check.Ready)
+                        throw new IOException("Complete full renderer setup before running the city benchmark.");
                     if (action == "prewarm" && !pipelinesOnly && !check.CanPrepare) throw new IOException(check.Message);
                     lock (gate)
                         if (stopping) return new FullRendererStatus { Type = "stopped", Message = "Preparation stopped." };
                     string started = direct && action == "play" ? StartMarker() : null;
                     var result = Supervise(action, title, copy, progress, pipelinesOnly);
+                    if (action == "benchmark" && result.Type == "result")
+                        result.Message = BenchmarkSummary(result.Log);
                     if (started != null && result.Type == "started") RememberStart(started);
                     if (action != "prewarm" || result.Type == "stopped") return result;
                     return CheckedPreparation(Check(), result, pipelinesOnly);
@@ -208,6 +215,7 @@ namespace Vint.Launcher
                 "check-game-files" => final.Type == "stopped" || final.Type == "verified",
                 "prewarm" => final.Type == "stopped" || final.Type == "ready" && final.Ready,
                 "play" => final.Type == "started" || final.Type == "stopped",
+                "benchmark" => final.Type == "result" || final.Type == "stopped",
                 _ => false
             })) return;
             throw new IOException(final?.Type == "error" && !string.IsNullOrWhiteSpace(final.Message)
@@ -298,9 +306,9 @@ namespace Vint.Launcher
                     FullRendererStatus update;
                     try { update = FullRendererStatus.Read(line); }
                     catch (ArgumentException) { continue; }
-                    if (update.Type == "started") lock (gate) preparing = null;
+                    if (update.Type == "started" && operation == "play") lock (gate) preparing = null;
                     if (update.Type == "status" || update.Type == "verified" || update.Type == "ready" || update.Type == "stopped" ||
-                        update.Type == "started" || update.Type == "error") final = update;
+                        update.Type == "started" || update.Type == "error" || update.Type == "result") final = update;
                     if (operation == "prewarm" && update.Type == "progress")
                     {
                         if (used < 0 || sample.ElapsedMilliseconds >= 1000)
@@ -317,7 +325,7 @@ namespace Vint.Launcher
                 process.WaitForExit();
                 if (final?.Type == "error" && System.Text.RegularExpressions.Regex.IsMatch(final.Log, @"\A[\w.-]+\.log\z"))
                 {
-                    string childLog = Path.Combine(home, "logs", final.Log);
+                    string childLog = Path.Combine(operation == "benchmark" ? Path.Combine(home, "benchmark", "run") : home, "logs", final.Log);
                     Plain(childLog);
                     if (File.Exists(childLog)) LogPath = childLog;
                 }

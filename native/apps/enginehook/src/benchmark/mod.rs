@@ -6,6 +6,7 @@
 //! nothing of it.
 
 mod figures;
+pub(crate) mod desktop;
 mod folder;
 pub(crate) mod report;
 #[cfg(feature = "telemetry")]
@@ -98,6 +99,9 @@ pub(crate) fn start(options: &Benchmark) -> Result<()> {
         .inspect_err(record)?;
     let play = play::Play { exe: options.exe.clone(), no_mods: true, title_args: Vec::new(), launcher: play::Launcher { channel: None, progress_json: false, vint_launcher: false }, vint_vise: None, vint_saves: None };
     let ready = play::prepare(&play, &config, crate::run::BENCHMARK).inspect_err(record)?;
+    if options.launcher.vint_launcher && crate::progress::link::connected() {
+        desktop::enable();
+    }
     crate::launcher::controls_from_file(&config);
     crate::init_logging();
     crate::say_data_folder(&config);
@@ -136,7 +140,10 @@ fn finished(flown: Flown) -> ! {
         enginehook_hle::modules::lifecycle::end_run()
     }
     match write(&flown) {
-        Ok(file) => tracing::info!(file = %file.display(), "benchmark: the result is written"),
+        Ok(file) => {
+            tracing::info!(file = %file.display(), "benchmark: the result is written");
+            desktop::written(&file);
+        }
         Err(e) => {
             enginehook_contract::sink::urgent(&format!("Error: the benchmark's result was not written: {e:#}\n"));
             enginehook_hle::modules::lifecycle::run_before_end();

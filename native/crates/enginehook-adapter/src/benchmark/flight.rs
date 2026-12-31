@@ -103,6 +103,21 @@ impl Flight {
         }
     }
 
+    // VINT, 2026-12-31. Only the benchmark's own clock knows when the city
+    // became playable. Waiting for it has no meaningful progress fraction.
+    pub(super) fn progress(&self, now: Duration) -> (&'static str, u64, u64) {
+        let (name, length) = match self.phase {
+            Phase::World | Phase::Scripts { .. } => ("Loading the city", Duration::ZERO),
+            Phase::Settle => ("Settling the camera", SETTLE),
+            Phase::WarmUp => ("Warm-up flight", WARM_UP),
+            Phase::Back => ("Returning to the start", BACK),
+            Phase::Measured => ("Measured flight", MEASURED),
+            #[cfg(any(test, feature = "telemetry"))]
+            Phase::Held => ("Diagnostic trial", Duration::ZERO),
+        };
+        (name, now.saturating_sub(self.since).min(length).as_secs(), length.as_secs())
+    }
+
     /// A flight that ends in a standing camera instead of the measured part.
     #[cfg(any(test, feature = "telemetry"))]
     pub fn held(held: Held) -> Flight {

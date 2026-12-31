@@ -132,7 +132,7 @@ namespace Vint.Launcher
                 if (kind == ActionKind.Play && !FullReady) OpenFullRenderer();
                 else if (kind == ActionKind.Play) await RunFullRenderer(FullAction.Play);
                 else if (kind == ActionKind.Precompile) await RunFullRenderer(FullAction.WarmPipelines);
-                else Notify("The isolated benchmark uses the normal renderer. Turn off Full renderer first.", true);
+                else await RunFullRenderer(FullAction.Benchmark);
                 return;
             }
             bool benchmark = kind == ActionKind.Benchmark;

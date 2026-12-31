@@ -50,6 +50,23 @@ fn stop_and_lost_input_end_preparation() {
 }
 
 #[test]
+fn desktop_benchmark_progress_and_report_keep_their_own_meaning() {
+    let at = Snapshot {
+        stage: crate::progress::FLIGHT, step: 0, name: "Warm-up flight".into(),
+        index: 0, count: 0, done: 15, total: 60, seconds: 0,
+    };
+    let event = Event::progress(&at, 42, Kind::Benchmark, false);
+    assert_eq!((event.stage_count, event.stage_index), (0, 0));
+    assert_eq!((event.message, event.done, event.total), ("Warm-up flight", 15, 60));
+    assert!(Event::result(&at).is_err());
+    let mut report = Snapshot { stage: crate::progress::REPORT, name: "../other.txt".into(), ..at };
+    assert!(Event::result(&report).is_err());
+    report.name = "enginehook-benchmark-20261231-120000.txt".into();
+    let line = Event::result(&report).unwrap().line();
+    assert!(line.contains(r#""type":"result""#) && line.contains(&report.name));
+}
+
+#[test]
 fn pipeline_only_is_an_unlimited_non_destructive_preparation() {
     let args = ["vint-native", "prewarm", "game.exe", "--pipelines-only"];
     for flag in ["--progress-json", "--launcher-channel=2:3:4"] {

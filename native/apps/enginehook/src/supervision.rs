@@ -148,7 +148,7 @@ fn supervise(kind: Kind, given: Option<&Path>, title_args: &[String], no_mods: b
             }
         }
         Kind::Benchmark => {
-            command.arg("benchmark").arg(&inputs.exe);
+            command.arg("benchmark").arg(&inputs.exe).arg("--vint-launcher");
         }
         Kind::Prepare | Kind::Pipelines | Kind::Clean => {
             command.arg("prewarm").arg(&inputs.exe);
@@ -179,7 +179,12 @@ fn supervise(kind: Kind, given: Option<&Path>, title_args: &[String], no_mods: b
         if let Some(at) = session.at()
             && previous.as_ref() != Some(&at)
         {
-            if !output_lost && Event::progress(&at, session.pid(), kind, direct).send().is_err() {
+            let event = if kind == Kind::Benchmark && at.stage == crate::progress::FLIGHT && previous.as_ref().is_none_or(|p: &Snapshot| p.stage != at.stage) {
+                Event { pid: session.pid(), ..Event::new("started", "flight", &at.name) }
+            } else {
+                Event::progress(&at, session.pid(), kind, direct)
+            };
+            if !output_lost && at.stage != crate::progress::REPORT && event.send().is_err() {
                 output_lost = true;
                 session.stop();
             }
@@ -188,7 +193,8 @@ fn supervise(kind: Kind, given: Option<&Path>, title_args: &[String], no_mods: b
         match session.take_outcome() {
             None => std::thread::park(),
             Some(Outcome::Stopped) => {
-                Event::new("stopped", "stopped", "Preparation stopped. Completed work was kept.").send()?;
+                let message = if kind == Kind::Benchmark { "Benchmark stopped." } else { "Preparation stopped. Completed work was kept." };
+                Event::new("stopped", "stopped", message).send()?;
                 return Ok(());
             }
             Some(Outcome::Failed(failure)) => return Err(failure.into()),
@@ -198,6 +204,17 @@ fn supervise(kind: Kind, given: Option<&Path>, title_args: &[String], no_mods: b
                 let status = status::inspect(&inputs)?;
                 ensure!(status.ready, "Preparation is incomplete: {}", status.message);
                 return status.event("ready").send().map_err(Into::into);
+            }
+            Some(Outcome::Playing(game)) if kind == Kind::Benchmark => {
+                // The desktop benchmark sends Done only after the report.
+                // Read the session again in case the last two messages arrived
+                // together, then wait for a clean process exit.
+                if let Ended::Failed(failure) = game.wait() {
+                    return Err(failure.into());
+                }
+                let at = session.at().context("The benchmark ended without a report")?;
+                Event::result(&at)?.send()?;
+                return Ok(());
             }
             Some(Outcome::Playing(game)) => {
                 let sent = Event { pid: game.pid(), ..Event::new("started", "game", "Game started") }.send();
@@ -265,7 +282,16 @@ impl<'a> Event<'a> {
         Self { kind, stage, message, ..Self::default() }
     }
 
+    fn result(at: &'a Snapshot) -> Result<Self> {
+        ensure!(at.stage == crate::progress::REPORT && !at.name.is_empty() &&
+            Path::new(&at.name).file_name() == Some(at.name.as_ref()), "The benchmark ended without a report");
+        Ok(Self { log: &at.name, ..Self::new("result", "report", "Benchmark finished") })
+    }
+
     fn progress(at: &'a Snapshot, pid: u32, kind: Kind, direct: bool) -> Self {
+        if kind == Kind::Benchmark && at.stage == crate::progress::FLIGHT {
+            return Self { pid, done: at.done, total: at.total, ..Self::new("progress", at.stage.id, &at.name) };
+        }
         let (stage_index, stage_count) = if kind == Kind::Pipelines {
             // The child retains boot's original step numbers for its own view.
             (if at.stage.id == crate::progress::PIPELINES.id { 2 } else { 1 }, 2)

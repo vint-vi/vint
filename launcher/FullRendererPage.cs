@@ -15,8 +15,9 @@ namespace Vint.Launcher
     // Only an explicit Check, Prepare, Play or file action can start a child.
     internal partial class Shell
     {
-        enum FullAction { Check, Verify, Prepare, WarmPipelines, Play, Recover, Remove, RemoveLegacy, Rebuild }
+        enum FullAction { Check, Verify, Prepare, WarmPipelines, Play, Benchmark, Recover, Remove, RemoveLegacy, Rebuild }
         const string VerifyTask = "Checking game files";
+        const string BenchmarkTask = "City benchmark";
 
         bool fullStarted, fullStoppable, fullStopping, closeAfterFull;
         bool legacySaves;
@@ -436,6 +437,7 @@ namespace Vint.Launcher
                 detail = $"Group {step.GroupIndex} of {step.GroupCount}  ·  " + detail;
             if (step?.UsedBytes > 0) detail += "  ·  " + Space(step.UsedBytes) + " used";
             PrepStep.Text = !fullStopping ? detail : fullTask == VerifyTask ? "Stopping the game file check…"
+                : fullTask == BenchmarkTask ? "Stopping the city benchmark…"
                 : "Finishing the current item. Progress will be saved.";
             PrepStep.ToolTip = PrepStep.Text;
             PrepBar.IsIndeterminate = !(step?.Total > 0);
@@ -488,7 +490,21 @@ namespace Vint.Launcher
             if (Busy || Running || answer != null || !FullSelected) return;
             if (RestartForUpdate()) return;
             if (Game == null) { PickGame(); return; }
-            if (!FullPage) OpenFullRenderer();
+            if (action == FullAction.Benchmark)
+            {
+                if (!FullReady)
+                {
+                    OpenFullRenderer();
+                    Notify("Check setup and finish preparation before running the city benchmark.");
+                    return;
+                }
+                if (!await Ask("Run the city benchmark?",
+                    "Fly the same city route twice with your picture settings, first to warm up, then to measure 60 seconds. " +
+                    "The benchmark uses private data, disables mods and lifts the frame cap and V-sync. It leaves your saves alone.\n\n" +
+                    "Keep the game in focus and leave menus closed. Use Stop in the launcher to cancel. Results cannot be compared with the standard benchmark.",
+                    "Run benchmark")) return;
+            }
+            else if (!FullPage) OpenFullRenderer();
             if (action == FullAction.Prepare)
             {
                 if (FullState?.CanPrepare != true) return;
@@ -577,6 +593,7 @@ namespace Vint.Launcher
                     FullAction.Prepare => "Preparing files",
                     FullAction.WarmPipelines => "Warming up pipelines",
                     FullAction.Play => "Preparing to play",
+                    FullAction.Benchmark => BenchmarkTask,
                     FullAction.Remove => "Removing " + PreparedFiles,
                     _ => "Checking saves"
                 };
@@ -665,6 +682,17 @@ namespace Vint.Launcher
                 });
                 fullStoppable = true;
                 UpdateSetupHeader();
+                if (action == FullAction.Benchmark)
+                {
+                    var result = await renderer.Benchmark(snapshot, Machine, progress);
+                    if (closeAfterFull || closed) return;
+                    fullStoppable = false;
+                    UpdateSetupHeader();
+                    if (result.Type == "stopped") Notify("Benchmark stopped.");
+                    else if (await Ask("City benchmark report", result.Message + "\n\n" + result.Log, "Open report"))
+                        OpenRecording(renderer.BenchmarkFile(result.Log));
+                    return;
+                }
                 if (action == FullAction.Verify)
                 {
                     fileCheck = null;
@@ -707,7 +735,7 @@ namespace Vint.Launcher
             {
                 fullError = e.Message;
                 fullLog = fullJob?.LogPath;
-                FullState = null;
+                if (action != FullAction.Benchmark) FullState = null;
             }
             finally
             {

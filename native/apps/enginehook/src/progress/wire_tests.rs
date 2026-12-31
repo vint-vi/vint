@@ -18,6 +18,8 @@ fn every_message_comes_back_as_it_was() {
         Message::At(snapshot(PIECES, 0, "pack/story000/levels.rpf")),
         Message::At(snapshot(COMPACT, 1, "textures")),
         Message::At(snapshot(CHECK, 0, "pack/story000/levels.rpf")),
+        Message::At(snapshot(super::super::FLIGHT, 0, "Measured flight")),
+        Message::At(snapshot(super::super::REPORT, 0, "enginehook-benchmark-20261231-120000.txt")),
         Message::At(snapshot(PIPELINES, 3, "")),
         Message::At(snapshot(unskippable, 3, "Pipelines used so far")),
     ] {

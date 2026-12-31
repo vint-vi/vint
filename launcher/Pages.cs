@@ -445,7 +445,10 @@ namespace Vint.Launcher
                     "Overlay" => "On shows the compact panel. Expanded opens the full panel. Cycle with F9.",
                     "D_texture_detail" => "Texture detail scale on the Full renderer page controls distance, not the texture resolution limit.",
                     "Ultimate" => "The full renderer does not provide add-on licenses.",
-                    "Theme" => "The full renderer uses the standard VINT colours.",
+                    "D_grass_lod" => "The game ignores grass distance in Direct.",
+                    "D_volumetrics_quality" => "Set both fog lighting and raymarch quality. Reset graphics settings in the game to apply. F10 can adjust them separately.",
+                    "D_exposure" => "Adjust scene exposure in stops. Menus and HUD keep their original brightness.",
+                    "Theme" => "Choose the background and accent colours for F9 and F10. Warning colours stay the same.",
                     _ => help
                 };
                 if (FullRenderer.NormalOnly(opt))
@@ -633,7 +636,7 @@ namespace Vint.Launcher
                 else refreshQuality?.Invoke();
                 return;
             }
-            bool local = FullSelected && FullRenderer.TitleField(option.Key) != null;
+            bool local = FullSelected && (FullRenderer.TitleField(option.Key) != null || option.Key == "D_volumetrics_quality");
             if (!local) Settings[option.Key] = next;
             if (FullSelected)
             {

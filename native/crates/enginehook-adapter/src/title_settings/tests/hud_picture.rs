@@ -1,5 +1,5 @@
 // VINT, 2026-12-30. Map the native renderer to VINT's on-screen display.
-//! The counter and the notices with the real font: every text fits in the six
+//! The counter and the notices with the real font: every text fits in the tested
 //! languages, a picture is drawn again only when it changed, and the pictures
 //! over a light and a dark scene, written as PNG files to be looked at.
 
@@ -12,7 +12,7 @@ use enginehook_text::Lang;
 use super::super::menu_picture::{face, fitted};
 use super::{State, panel_size, picture};
 
-const LANGUAGES: [Lang; 6] = [Lang::En, Lang::It, Lang::Fr, Lang::De, Lang::Es, Lang::PtBr];
+const LANGUAGES: [Lang; 7] = [Lang::En, Lang::It, Lang::Fr, Lang::De, Lang::Es, Lang::PtBr, Lang::Tr];
 
 fn every_notice() -> Vec<Notice> {
     vec![
@@ -25,7 +25,7 @@ fn every_notice() -> Vec<Notice> {
 }
 
 #[test]
-fn every_text_fits_in_the_six_languages() {
+fn every_notice_fits_in_the_tested_languages() {
     let (mut canvas, mut ink) = (Canvas::default(), Ink::new().expect("a drawing context"));
     let notices = every_notice();
     let mut wrong = Vec::new();

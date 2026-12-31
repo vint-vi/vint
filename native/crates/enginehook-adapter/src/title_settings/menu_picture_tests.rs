@@ -241,7 +241,7 @@ fn vint_focus_inverts_ink_without_changing_the_row_or_tab_hit_areas() {
         _ => None,
     }).unwrap();
     assert_eq!(scene.at((active.x + active.w / 2.0, active.y + active.h / 2.0)), Some(Hit::Tab(Tab::Display)));
-    assert_eq!(super::paint(Tone::Text, true), super::GROUND);
+    assert_eq!(super::paint(Tone::Text, true), super::ground());
     assert_eq!(super::paint(Tone::Focus, false), super::TEXT);
     assert_ne!(super::paint(Tone::Warn, true), super::paint(Tone::Text, true));
 }

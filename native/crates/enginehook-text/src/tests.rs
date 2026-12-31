@@ -145,6 +145,21 @@ fn every_language_builds_and_falls_back_to_english() {
 }
 
 #[test]
+fn turkish_has_a_complete_menu_and_its_own_number_format() {
+    let lang = Lang::from_code("TR").unwrap();
+    assert_eq!((lang, lang.name()), (Lang::Tr, "Türkçe"));
+    let (problems, missing) = check_file(built_in(lang), lang);
+    assert!(problems.is_empty() && missing.is_empty(), "{problems:?} {missing:?}");
+    crate::in_language(lang, || {
+        assert_eq!(crate::t::F10_CLOSE.get(), "Kapat");
+        assert_eq!(crate::m::f10_now_is("Açık"), "Şimdi: Açık");
+    });
+    let mut value = String::new();
+    lang.decimals(12345.5, 1, &mut value);
+    assert_eq!(value, "12.345,5");
+}
+
+#[test]
 fn a_text_with_values_is_made_in_the_language_asked() {
     use crate::{m, t};
     assert_eq!(t::F10_CLOSE.english(), "Close");

@@ -210,7 +210,6 @@ namespace Vint.Launcher
             };
             if (result["TextureReaders"] is not ("2" or "4" or "8")) result["TextureReaders"] = "1";
             foreach (var entry in UpgradeRuntime(source)) result[entry.Key] = entry.Value;
-            result["Language"] = Regex.Replace(result["Language"], @"\s*\([^)]+\)$", "");
             result["Extra"] = CleanExtra(result["Extra"]);
             if (result["Profile"] == "Ultra") result["Profile"] = "Auto";
             result["ShowUltraPill"] = "Off";
@@ -224,7 +223,7 @@ namespace Vint.Launcher
         internal static Values Export(Values source)
         {
             var result = new Values();
-            foreach (var opt in Option.All.Where(x => x.Key != "MenuGuide" && x.Key != "FullRenderer" && x.Key != "FullRendererCustomMods")) result[opt.Key] = source[opt.Key];
+            foreach (var opt in Option.All.Where(x => x.Exportable)) result[opt.Key] = source[opt.Key];
             return result;
         }
 
@@ -239,7 +238,7 @@ namespace Vint.Launcher
                 int separator = line.IndexOf('=');
                 if (separator > 0) source[line.Substring(0, separator).Trim()] = line.Substring(separator + 1).Trim();
                 if (separator > 0 && Option.ByKey.TryGetValue(line.Substring(0, separator).Trim(), out var opt)
-                    && opt.Key != "MenuGuide" && opt.Key != "FullRenderer" && opt.Key != "FullRendererCustomMods" && opt.Read(line.Substring(separator + 1)) is string value)
+                    && opt.Exportable && opt.Read(line.Substring(separator + 1)) is string value)
                     result[opt.Key] = value;
             }
             foreach (var entry in UpgradeRuntime(source)) result[entry.Key] = entry.Value;

@@ -206,6 +206,9 @@ namespace Vint.Launcher
             {
                 ControllerOptions(play, env);
                 var overrides = new Values();
+                if (play["Theme"] is not ("" or "Purple")) LaunchPlan.ApplyPalette(overrides, play["Theme"]);
+                string ev = Option.ByKey["D_exposure"].Read(play["D_exposure"]);
+                if (ev is not (null or "Profile" or "0.0")) overrides["VINT_EXPOSURE"] = ev;
                 LaunchPlan.ApplyOverrides(overrides, play["Extra"]);
                 foreach (string name in PlaySwitches)
                     if (overrides.TryGetValue(name, out string value)) env[name] = value;

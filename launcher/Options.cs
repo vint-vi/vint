@@ -19,7 +19,8 @@ namespace Vint.Launcher
         internal readonly string[] Switches;
         internal bool IsToggle => Values.Length == 2 && Values.Contains("Off") && Values.Contains("On");
         internal bool IsSlider => Key == "FrameRate" || Key == "D_upscaler_sharpening" || Key == "D_exposure";
-        internal bool Portable => Key != "MenuGuide" && Key != "Theme" && Key != "FullRenderer" && Key != "FullRendererCustomMods";
+        internal bool Exportable => Key != "MenuGuide" && Key != "FullRenderer" && Key != "FullRendererCustomMods";
+        internal bool Portable => Exportable && Key != "Theme" && Key != "Language";
 
         internal Option(Section page, string group, string key, string label, string help, string choices, string switches)
         {
@@ -35,6 +36,21 @@ namespace Vint.Launcher
         internal string Read(string value)
         {
             var raw = (value ?? "").Trim().TrimStart('★').TrimStart();
+            if (Key == "Language")
+            {
+                // Older preferences include captions such as "Deutsch (German)".
+                raw = raw.ToLowerInvariant() switch {
+                    "default" => "English",
+                    "german" => "Deutsch", "french" => "Français", "polish" => "Polski", "turkish" => "Türkçe",
+                    "chinese (simplified)" or "simplified chinese" => "简体中文",
+                    "chinese (traditional)" or "traditional chinese" => "繁體中文",
+                    _ => Regex.Replace(raw, @"\s*\([^)]+\)$", "")
+                };
+                string tag = raw.Replace('_', '-');
+                return GameLink.For(Key).Map.FirstOrDefault(pair =>
+                    pair.Key.Equals(raw, StringComparison.OrdinalIgnoreCase) ||
+                    pair.Value.Equals(tag, StringComparison.OrdinalIgnoreCase)).Key;
+            }
             if (Key == "UpscaleQuality" && raw.Equals("Native AA", StringComparison.OrdinalIgnoreCase)) return "Native";
             // Saved choices from builds that still offered these providers.
             if (Key == "Upscaler" && Regex.IsMatch(raw, "^(XeSS|DLSS)$", RegexOptions.IgnoreCase)) return "FSR";
@@ -196,6 +212,8 @@ namespace Vint.Launcher
             Add("DsHaptics", "DualSense haptics", "Send game audio haptics to a supported DualSense over USB.", "Auto|Off|On");
             Add("DsTouchpad", "DualSense touchpad", "Map enables one-finger pan and two-finger pinch zoom. On adds D-pad swipes outside the map. Split adds right-side clicks for Options.", "Off|Map|On|Split");
             group = "In-game panels";
+            Add("Language", "Menu language", "Choose the language of VINT’s in-game menus. The game's own language is unchanged.",
+                string.Join("|", GameLink.For("Language").Map.Keys));
             Add("Overlay", "Performance overlay", "On shows the compact panel. Expanded opens the full panel. Cycle with F9 or View + Y.", "Off|On|Expanded");
             Add("OverlayOpacity", "Background opacity", "F9, F10 and status panels. Text stays sharp.", "100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|0%");
             Add("OverlayBlur", "Background blur", "Soften the game behind translucent panels. Choose less than 100% opacity to see the effect.");

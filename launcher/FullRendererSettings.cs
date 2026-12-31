@@ -37,8 +37,8 @@ namespace Vint.Launcher
         // is not enough to treat the two as the same setting.
         internal static bool NormalOnly(Option option) =>
             option.Page == Section.Experiments && option.Key != "FullRenderer" ||
-            option.Key is "D_exposure" or "D_texture_detail" or "D_grass_lod" or "D_volumetrics_quality"
-                or "DsTouchpad" or "Theme" or "Mods"
+            option.Key is "D_texture_detail" or "D_grass_lod"
+                or "DsTouchpad" or "Mods"
                 or "StreamBudget" or "CrashFix" or "Compile" or "CompileThreads" or "WaveWidth"
                 or "Ultimate" or "CrashData" or "DebugMode";
 
@@ -91,7 +91,7 @@ namespace Vint.Launcher
         // process boundary. VINT_DATA_DIR is handled by shared saves instead.
         static readonly string[] PlaySwitches = {
             "VINT_DS_TRIGGER_STRENGTH", "VINT_FSR_FG_VERSION",
-            "VINT_DS_HAPTICS", "VINT_HAPTICS_GAIN_DB"
+            "VINT_DS_HAPTICS", "VINT_HAPTICS_GAIN_DB", "VINT_EXPOSURE", "VINT_THEME_ACCENT", "VINT_THEME_BG"
         };
 
         internal static string[] Unsupported(Values s, Hardware hw)
@@ -118,8 +118,6 @@ namespace Vint.Launcher
             If(output.warning != null, output.warning);
             If(s["Window"] is "Fullscreen" or "Borderless (No Signal fix)", "Borderless window");
             If(int.TryParse(s["FrameRate"], out int fps) && fps < 20, "20 FPS minimum cap");
-            If(s["Theme"] != "Purple", "The overlay uses the standard VINT colours");
-            If(s["Language"] != "English", "Choose the interface language in the full renderer’s F10 menu");
             If(s["UiScale"] != "Auto", "Choose panel and text sizes in the full renderer’s F10 menu");
             string extra = Preferences.CleanExtra(s["Extra"]);
             if (extra.Length > 0)
@@ -138,7 +136,7 @@ namespace Vint.Launcher
                     string.Join(", ", PlaySwitches) + ". Other advanced switches need normal VINT.");
             }
             var defaults = Preferences.Defaults();
-            var normal = Option.All.Where(o => NormalOnly(o) && o.Key != "Theme" && o.Key != "Mods" &&
+            var normal = Option.All.Where(o => NormalOnly(o) && o.Key != "Mods" &&
                 s.ContainsKey(o.Key) && s[o.Key] != defaults[o.Key]);
             // The setup page separately checks whether loose DLL/ASI files
             // actually exist. Do not warn merely because that loader is enabled.
@@ -181,6 +179,7 @@ namespace Vint.Launcher
                 ["defaults"] = "2",
                 ["profile_revision"] = "1", // Launcher snapshot only.
                 ["vint_profile"] = ProfileId(s["Console"]),
+                ["interface_language"] = GameLink.InterfaceCode(s["Language"]).ToLowerInvariant(),
                 ["internal_resolution"] = output.size,
                 ["fps_cap"] = int.TryParse(s["FrameRate"], out int fps) ? Math.Max(20, Math.Min(fps, 1000)).ToString() :
                     s["FrameRate"] == "Uncapped" ? "uncapped" : "60",
@@ -233,8 +232,11 @@ namespace Vint.Launcher
             if (last == null) throw new InvalidDataException("Unreadable full renderer settings snapshot.");
             bool Edited(string key) => wanted.TryGetValue(EditPrefix + key, out string token) &&
                 (!last.TryGetValue(EditPrefix + key, out string old) || old != token);
+            // Older snapshots omit the interface language. Preserve an F10
+            // choice unless the launcher already had a non-default language
+            // or the player explicitly chose English.
             bool Changed(string key) => Edited(key) || (last.TryGetValue(key, out var old)
-                ? old != wanted[key] : last.Count != 0);
+                ? old != wanted[key] : key == "interface_language" ? wanted[key] != "en" : last.Count != 0);
             var saved = ReadNative(current);
             bool known = last.TryGetValue("vint_profile", out string prior);
             bool reset = current.Length == 0 || Edited("vint_profile") || (known && prior != wanted["vint_profile"]);

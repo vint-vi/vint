@@ -548,6 +548,7 @@ impl PresentLane {
             state.composer.colours(input_pq, output_pq);
             path = hdr_path(path, input_pq, output_pq, crate::hdr::requires_compose());
         }
+        state.composer.begin_frame(input, super::pacer::held_at_start());
         // The first present of each plane count, once (the UI plane's size
         // proves the legacy-UI layout).
         match overlay.as_ref() {

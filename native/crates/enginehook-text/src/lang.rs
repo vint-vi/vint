@@ -19,10 +19,11 @@ pub enum Lang {
     Ko,
     ZhCn,
     ZhTw,
+    Tr,
 }
 
 impl Lang {
-    pub const ALL: [Lang; 12] = [
+    pub const ALL: [Lang; 13] = [
         Lang::En,
         Lang::It,
         Lang::Fr,
@@ -35,6 +36,7 @@ impl Lang {
         Lang::Ko,
         Lang::ZhCn,
         Lang::ZhTw,
+        Lang::Tr,
     ];
 
     /// The value in the settings file and the name of the language's file.
@@ -52,6 +54,7 @@ impl Lang {
             Lang::Ko => "ko",
             Lang::ZhCn => "zh-cn",
             Lang::ZhTw => "zh-tw",
+            Lang::Tr => "tr",
         }
     }
 
@@ -70,6 +73,7 @@ impl Lang {
             Lang::Ko => "한국어",
             Lang::ZhCn => "简体中文",
             Lang::ZhTw => "繁體中文",
+            Lang::Tr => "Türkçe",
         }
     }
 
@@ -85,7 +89,7 @@ impl Lang {
     /// one every choice must have.
     pub const fn forms(self) -> &'static [&'static str] {
         match self {
-            Lang::En | Lang::De => &["one", "other"],
+            Lang::En | Lang::De | Lang::Tr => &["one", "other"],
             Lang::It | Lang::Es | Lang::Fr | Lang::PtBr => &["one", "many", "other"],
             Lang::Pl | Lang::Ru => &["one", "few", "many", "other"],
             Lang::Ja | Lang::Ko | Lang::ZhCn | Lang::ZhTw => &["other"],
@@ -97,7 +101,7 @@ impl Lang {
         let (ones, tens) = (n % 10, n % 100);
         let teens = tens >= 12 && tens <= 14;
         match self {
-            Lang::En | Lang::De => {
+            Lang::En | Lang::De | Lang::Tr => {
                 if n == 1 { "one" } else { "other" }
             }
             Lang::It | Lang::Es => match n {
@@ -136,7 +140,7 @@ impl Lang {
     pub const fn decimal(self) -> char {
         match self {
             Lang::En | Lang::Ja | Lang::Ko | Lang::ZhCn | Lang::ZhTw => '.',
-            Lang::It | Lang::Fr | Lang::De | Lang::Es | Lang::PtBr | Lang::Pl | Lang::Ru => ',',
+            Lang::It | Lang::Fr | Lang::De | Lang::Es | Lang::PtBr | Lang::Pl | Lang::Ru | Lang::Tr => ',',
         }
     }
 
@@ -145,7 +149,7 @@ impl Lang {
     pub const fn thousands(self) -> char {
         match self {
             Lang::En | Lang::Ja | Lang::Ko | Lang::ZhCn | Lang::ZhTw => ',',
-            Lang::It | Lang::De | Lang::Es | Lang::PtBr => '.',
+            Lang::It | Lang::De | Lang::Es | Lang::PtBr | Lang::Tr => '.',
             // A narrow space that does not break the line, and one that does not.
             Lang::Fr => '\u{202F}',
             Lang::Pl | Lang::Ru => '\u{A0}',

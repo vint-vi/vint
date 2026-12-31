@@ -491,6 +491,7 @@ namespace Vint.Launcher.Tests
             Assert(contents.Contains("unknown = keep") && contents.Contains("heat_haze = off") && contents.Contains("temporal_aa = on")
                 && contents.Contains("ray_regeneration = default"), "Preserve unrelated settings.");
             File.WriteAllText(settingsFile, contents.Replace("resolution = 2560x1440","resolution = 1920x1080")
+                .Replace("language = en", "language = tr")
                 .Replace("frame_rate = 60", "frame_rate = 117")
                 .Replace("frame_gen = off", "frame_gen = fsr 4 2x")
                 .Replace("hdr_tonemap = game", "hdr_tonemap = psychov")
@@ -501,6 +502,8 @@ namespace Vint.Launcher.Tests
             game = new GameSettings(store.Data, title);
             var imported = new Values(s) { ["Resolution"]="720p" };
             Assert(game.Sync(imported, new LaunchPlan(store, imported, hw).Game), "Import F10 changes.");
+            Assert(imported["Language"] == "Türkçe" && new LaunchPlan(store, imported, hw).Game["language"] == "tr",
+                "The Standard F10 language remains editable and survives a relaunch.");
             Assert(imported["FrameRate"] == "117" && new LaunchPlan(store, imported, hw).Game["frame_rate"] == "117",
                 "Preserve a custom output cap with a simultaneous generation change.");
             Assert(imported["HdrMapper"] == "PsychoV" && imported["HdrPeak"] == "800", "Import live HDR preferences.");

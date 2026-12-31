@@ -31,13 +31,14 @@ pub fn focus_band(position: f32) -> Paint {
     colour(mocha::focus_band(position))
 }
 
-pub const GROUND: Paint = colour(mocha::INK);
+#[path = "palette.rs"]
+mod palette;
+pub use palette::{accent, ground};
 pub const EDGE: Paint = colour(mocha::RULE);
 pub const RULE: Paint = Paint(EDGE.0, 0.85);
 pub const TRACK: Paint = Paint(TEXT.0, 0.13);
 pub const TEXT: Paint = colour(mocha::PAPER);
 pub const DIM: Paint = colour(mocha::DIM);
-pub const ACCENT: Paint = colour(mocha::ACCENT);
 pub const NOW: Paint = colour(mocha::NOW);
 pub const WARN: Paint = colour(mocha::LATER);
 pub const BAD: Paint = colour(mocha::RED);
@@ -180,7 +181,7 @@ pub fn draw(canvas: &mut Canvas, ink: &mut Ink, f: &Figures, version: &str, scal
     let (width, height) = if f.about.compact { compact_extent(scale) } else { extent(scale) };
     canvas.start(width, height);
     let mut s = Sheet { canvas, ink, k: scale, text: String::new() };
-    s.canvas.fill(Area { x: 0.0, y: 0.0, w: width as f32, h: height as f32 }, 0.0, Paint(GROUND.0, f.about.opacity));
+    s.canvas.fill(Area { x: 0.0, y: 0.0, w: width as f32, h: height as f32 }, 0.0, Paint(ground().0, f.about.opacity));
     // The entire compact image is also the top of expanded, pixel for pixel.
     compact(&mut s, f);
     if f.about.compact {
@@ -218,7 +219,7 @@ fn compact(s: &mut Sheet<'_>, f: &Figures) {
     let frames = &f.frames;
     let rate = frames.mean.filter(|ms| *ms > 0.0).map(|ms| format!("{:.0}", 1000.0 / ms)).unwrap_or_else(|| "-".into());
     let end = s.left(PAD, 40.0, (38.0, true), &rate, TEXT);
-    s.caption(end + 7.0, 40.0, 22.0, "FPS", ACCENT);
+    s.caption(end + 7.0, 40.0, 22.0, "FPS", accent());
     if let (Some(ms), Some(extra)) = (frames.mean, frames.generated) {
         s.value(right, 40.0, TITLE, format_args!("+{extra:.0} FG   {ms:.1} ms"), TEXT);
     } else if let Some(ms) = frames.mean {
@@ -260,7 +261,7 @@ fn compact(s: &mut Sheet<'_>, f: &Figures) {
         let x = PAD + inner * (index as f32 + 0.5) / 4.0;
         meter(s, x, label, reading, colour);
     }
-    s.caption(PAD, 313.0, 17.0, "VINT", ACCENT);
+    s.caption(PAD, 313.0, 17.0, "VINT", accent());
     let space = if let Some((pad, low)) = f.pad.map(pad_line) {
         s.right(right, 313.0, SMALL, &pad, if low { WARN } else { DIM }) - 6.0
     } else {
@@ -322,7 +323,7 @@ fn frame_time(s: &mut Sheet<'_>, f: &Figures) {
     let heights: Vec<f32> = f.frames.graph.iter().map(|ms| ms / most).collect();
     let area = Area { x: (x * s.k).round(), ..s.area(x, TOP, w, TALL) };
     let thick = (1.4 * s.k).max(1.4);
-    s.canvas.curve(area, &heights, thick, ACCENT, Paint(ACCENT.0, 0.30));
+    s.canvas.curve(area, &heights, thick, accent(), Paint(accent().0, 0.30));
     let y = TOP + TALL * (1.0 - guide / most);
     s.rule(x, y, w, Paint(0xFF_FF_FF, 0.45));
     s.value(x - 6.0, y + 4.0, SMALL, format_args!("{}", Guide(guide)), TEXT);
@@ -343,7 +344,7 @@ fn limits(s: &mut Sheet<'_>, f: &Figures) {
     let paint = if limit.problem { WARN } else { TEXT };
     s.left(PAD + 12.0, 485.0, TITLE, limit.what, paint);
     let rows = s.lines(PAD + 12.0, 505.0, INNER - 12.0, 17.0, &limit.why, DIM);
-    s.fill(PAD, 473.0, 3.0, 17.0 + 17.0 * rows as f32, 0.0, if limit.problem { WARN } else { ACCENT });
+    s.fill(PAD, 473.0, 3.0, 17.0 + 17.0 * rows as f32, 0.0, if limit.problem { WARN } else { accent() });
 }
 
 fn loads(s: &mut Sheet<'_>, f: &Figures) {
@@ -455,7 +456,7 @@ fn pipelines(s: &mut Sheet<'_>, f: &Figures) {
     let from = s.right(RIGHT, 830.0, BODY, " ready", DIM);
     s.value(from, 830.0, VALUE, format_args!("{}", Thousands(p.ready)), TEXT);
     s.caption(PAD, 851.0, 16.0, "COMPILING NOW", NAME);
-    s.value(RIGHT, 851.0, VALUE, format_args!("{}", p.compiling), if p.compiling > 0 { ACCENT } else { TEXT });
+    s.value(RIGHT, 851.0, VALUE, format_args!("{}", p.compiling), if p.compiling > 0 { accent() } else { TEXT });
 }
 
 /// As many whole words of `name` as `room` holds, one at least.

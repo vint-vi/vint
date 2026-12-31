@@ -221,6 +221,8 @@ fn own_shaders(dxc: &Path, manifest: &Path, out_dir: &Path) -> Result<(), String
         ("shaders/compose.hlsl", "ps_6_0", "ps_base", "compose_base"),
         ("shaders/compose.hlsl", "ps_6_0", "ps_hdr10", "compose_hdr10"),
         ("shaders/compose.hlsl", "ps_6_0", "ps_hdr10_base", "compose_hdr10_base"),
+        ("shaders/compose.hlsl", "ps_6_0", "ps_exposed", "compose_exposed"),
+        ("shaders/compose.hlsl", "ps_6_0", "ps_hdr10_exposed", "compose_hdr10_exposed"),
         ("shaders/overlay_panel.hlsl", "vs_6_0", "vs_main", "overlay_panel_vertex"),
         ("shaders/overlay_panel.hlsl", "ps_6_0", "ps_main", "overlay_panel_pixel"),
         ("shaders/overlay_panel.hlsl", "ps_6_0", "ps_hdr10", "overlay_panel_hdr10"),

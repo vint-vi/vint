@@ -23,6 +23,7 @@ namespace Vint.Launcher
 
         internal static readonly GameLink[] All =
         {
+            new GameLink("Language", "language", "English=en|Deutsch=de|Français=fr|Polski=pl|Türkçe=tr|简体中文=zh-CN|繁體中文=zh-TW"),
             new GameLink("UpscaleQuality", "upscaler_mode", "Profile=default|Native|Ultra Quality|Quality|Balanced|Performance|Ultra Performance"),
             new GameLink("FsrVersion", "fsr_version", "4.1 (FSR 4)=4.1|3.1 (FSR 3)=3.1"),
             new GameLink("FrameGen", "frame_gen", "Off|XeSS 2x|FSR 2x"),
@@ -41,6 +42,7 @@ namespace Vint.Launcher
         };
 
         internal static GameLink For(string key) => All.First(x => x.Key == key);
+        internal static string InterfaceCode(string value) => ToGame("Language", Option.ByKey["Language"].Read(value) ?? "English");
         internal static string ToGame(string key, string value, string fallback = "default")
         {
             if (key == "FrameRate" && Option.ByKey[key].Read(value) is string rate)
@@ -78,6 +80,10 @@ namespace Vint.Launcher
                 settings[key] = value;
                 changed = true;
             }
+            // Before the launcher exposed this control, Standard F10 alone
+            // owned the language row. Retain that choice on the first sync.
+            if (!previous.ContainsKey("language") && game["language"] == "en")
+                Set("Language", Option.ByKey["Language"].Read(current["language"]));
             foreach (var link in GameLink.All.Where(x => FromGame(x.Field)))
             {
                 var value = current[link.Field];
@@ -87,7 +93,7 @@ namespace Vint.Launcher
                     if (value == "default") { Set("FsrVersion", "Auto"); continue; }
                     if (link.Map.ContainsValue(value)) Set("Upscaler", "FSR");
                 }
-                Set(link.Key, link.Key is "FrameRate" or "FrameGen" ? Option.ByKey[link.Key].Read(value)
+                Set(link.Key, link.Key is "FrameRate" or "FrameGen" or "Language" ? Option.ByKey[link.Key].Read(value)
                     : link.Map.FirstOrDefault(x => x.Value == value).Key
                         // A tone mapper saved by a build that still had it.
                         ?? (link.Key == "HdrMapper" ? Option.ByKey[link.Key].Read(value) : null));

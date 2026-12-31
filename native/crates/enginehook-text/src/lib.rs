@@ -166,6 +166,7 @@ pub const fn built_in(lang: Lang) -> &'static str {
         Lang::Ko => include_str!("../lang/ko.ftl"),
         Lang::ZhCn => include_str!("../lang/zh-cn.ftl"),
         Lang::ZhTw => include_str!("../lang/zh-tw.ftl"),
+        Lang::Tr => include_str!("../lang/tr.ftl"),
     }
 }
 

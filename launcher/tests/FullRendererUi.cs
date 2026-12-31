@@ -250,7 +250,11 @@ namespace Vint.Launcher.Tests
             Assert(Find<Button>(shell, "FullRendererPlay").IsEnabled && !shell.Running &&
                 !Directory.Exists(FullRenderer.DefaultFolder(store)), "Only checked stores show Play. Cancel made no files.");
             // Many overrides can make the disclosure taller than the smallest launcher window.
-            var extra = new Values { ["Language"] = "French", ["UiScale"] = "150%", ["Theme"] = "Slate",
+            var extra = new Values { ["DsTouchpad"] = "Split", ["CrashFix"] = "Off", ["DebugMode"] = "On",
+                ["CompileThreads"] = "Few", ["WaveWidth"] = "32",
+                ["RayRegeneration"] = "Off", ["RayScope"] = "Water",
+                ["RayRaw"] = "Off", ["RayResolution"] = "Full", ["UpscaleQuality"] = "Ultra Performance",
+                ["CrashData"] = "On",
                 ["OverlayBlur"] = "On", ["Ultrawide"] = "Auto (this monitor)", ["Window"] = "Fullscreen",
                 ["Hdr"] = "On", ["FrameGen"] = "XeSS 2x", ["Resolution"] = "720p", ["FsrVersion"] = "3.1 (FSR 3)" };
             var overrides = Option.All.Where(o => o.Key.StartsWith("D_") || extra.ContainsKey(o.Key))

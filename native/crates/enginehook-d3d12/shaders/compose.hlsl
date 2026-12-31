@@ -9,7 +9,7 @@
 Texture2D<float4> base_plane : register(t0);
 Texture2D<float4> ui_plane : register(t1);
 SamplerState linear_clamp : register(s0);
-// Exact order of hdr::constants. The SDR entries read no root constants.
+// Exact order of hdr::constants.
 cbuffer Output : register(b0) {
     float paper_white_nits;
     uint mapper;
@@ -17,6 +17,10 @@ cbuffer Output : register(b0) {
     float game_nits;
     uint input_pq;
     uint output_pq;
+};
+// Only the opt-in two-plane stages bind b1. Neutral uses the original stages.
+cbuffer Exposure : register(b1) {
+    float scene_gain;
 };
 
 struct V { float4 at : SV_Position; float2 uv : TEXCOORD0; };
@@ -31,6 +35,14 @@ V vs_main(uint id : SV_VertexID) {
 // The premultiplied-alpha composite.
 float4 ps_main(V v) : SV_Target {
     float3 base = base_plane.SampleLevel(linear_clamp, v.uv, 0).rgb;
+    float4 ui = ui_plane.SampleLevel(linear_clamp, v.uv, 0);
+    return float4(ui.rgb + base * (1 - ui.a), 1);
+}
+
+float4 ps_exposed(V v) : SV_Target {
+    float3 base = base_plane.SampleLevel(linear_clamp, v.uv, 0).rgb;
+    float3 exposed = pow(max(base, 0.0), 2.2) * scene_gain;
+    base = pow(saturate(exposed), 1.0 / 2.2);
     float4 ui = ui_plane.SampleLevel(linear_clamp, v.uv, 0);
     return float4(ui.rgb + base * (1 - ui.a), 1);
 }
@@ -76,8 +88,10 @@ float3 decode_plane(float3 c, uint space) {
 // in Rec.2020 nits. For SDR the same light goes back to Rec.709 with 1.0 =
 // paper white; only a plane decoded from HDR light gets the shoulder, so an
 // SDR interface keeps its exact colours.
-float3 light(float3 c, uint space) {
-    float3 nits = decode_plane(c, space);
+float3 light(float3 c, uint space, float gain) {
+    // Apply EV in absolute light before the SDR fallback shoulder or HDR
+    // scene mapper. The UI and neutral stages pass a compile-time 1.
+    float3 nits = decode_plane(c, space) * gain;
     float3 x = nits;
     if (output_pq == 0u) {
         bool hdr = space == 1u || space == 2u || space == 4u;
@@ -93,11 +107,11 @@ float3 light(float3 c, uint space) {
 
 // Scene LUTs have already applied their display mapping before the title's
 // output shader. Only Game brightness and Neutral work on the PQ signal.
-float4 hdr_colour(V v, bool two_planes) {
+float4 hdr_colour(V v, bool two_planes, float gain) {
     float4 base = base_plane.SampleLevel(linear_clamp, v.uv, 0);
     if (!two_planes && input_pq != 0 && output_pq != 0 && peak_nits == 0) return base;
     uint space = input_pq != 0 ? 2u : 0u;
-    float3 scene = light(base.rgb, space);
+    float3 scene = light(base.rgb, space, gain);
     if (output_pq != 0 && input_pq != 0 && peak_nits > 0) scene = map_scene(scene);
     float3 sum = scene;
     if (two_planes) {
@@ -107,10 +121,11 @@ float4 hdr_colour(V v, bool two_planes) {
         // RGB first, keeping additive light outside the covered area.
         float3 covered = saturate(ui.rgb / max(alpha, 1e-4));
         float3 extra = max(ui.rgb - covered * alpha, 0.0);
-        sum = light(covered, 0u) * alpha + light(extra, 0u) + scene * (1.0 - alpha);
+        sum = light(covered, 0u, 1.0) * alpha + light(extra, 0u, 1.0) + scene * (1.0 - alpha);
     }
     if (output_pq == 0) return float4(pow(saturate(sum), 1.0 / 2.2), 1);
     return float4(linear_to_pq(peak_nits > 0 ? min(sum, peak_nits) : sum), 1);
 }
-float4 ps_hdr10(V v) : SV_Target { return hdr_colour(v, true); }
-float4 ps_hdr10_base(V v) : SV_Target { return hdr_colour(v, false); }
+float4 ps_hdr10(V v) : SV_Target { return hdr_colour(v, true, 1.0); }
+float4 ps_hdr10_base(V v) : SV_Target { return hdr_colour(v, false, 1.0); }
+float4 ps_hdr10_exposed(V v) : SV_Target { return hdr_colour(v, true, scene_gain); }

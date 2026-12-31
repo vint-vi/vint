@@ -155,7 +155,7 @@ pub fn set_in_game(in_game: bool) {
 }
 
 /// Whether the start of the frame holds it, and not its present.
-fn held_at_start() -> bool {
+pub(super) fn held_at_start() -> bool {
     IN_GAME.load(Ordering::Acquire) && !LOADING.load(Ordering::Acquire)
 }
 

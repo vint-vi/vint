@@ -127,6 +127,16 @@ fn compose_at(ui_case: UiCase, picture: Picture) -> [[u8; 4]; 4] {
 // HDR tests exercise real ten-bit targets on WARP, with no dependency
 // on Windows HDR being enabled or on the process-wide boot decision.
 fn compose_for(ui_case: UiCase, picture: Picture, transform: Option<[u32; crate::hdr::WORDS]>) -> [[u8; 4]; 4] {
+    compose_frame(ui_case, picture, transform, None, true)
+}
+
+fn compose_frame(
+    ui_case: UiCase,
+    picture: Picture,
+    transform: Option<[u32; crate::hdr::WORDS]>,
+    ev: Option<&str>,
+    gameplay: bool,
+) -> [[u8; 4]; 4] {
     let pq_base = transform.is_some_and(|words| words[4] != 0);
     let output_format = if transform.is_some() { DXGI_FORMAT_R10G10B10A2_UNORM } else { DXGI_FORMAT_R8G8B8A8_UNORM };
     let device = open(AdapterRequest::Software, DeviceRequirements::NATIVE).expect("the software adapter");
@@ -168,8 +178,9 @@ fn compose_for(ui_case: UiCase, picture: Picture, transform: Option<[u32; crate:
     );
 
     let white = transform.map(|words| f32::from_bits(words[0]));
-    let mut composer = Composer::create_for(dev, output_format, 1, white).expect("a composer");
+    let mut composer = Composer::with_exposure(dev, output_format, 1, white, exposure_gain(ev)).expect("a composer");
     composer.transform = transform;
+    composer.begin_frame(if pq_base { HostColour::Hdr10 } else { HostColour::Sdr709 }, gameplay);
     composer.write_target(0, &output).unwrap();
     assert_eq!(shape(composer.write_target(1, &output).unwrap_err()), "present-back-buffer");
 
@@ -275,6 +286,67 @@ fn assert_base_scaled([left, mid, right, _]: [[u8; 4]; 4]) {
     assert!(near(left, [255, 0, 0, 255]), "left {left:?}");
     assert!(near(right, [0, 0, 255, 255]), "right {right:?}");
     assert!(near(mid, [159, 0, 96, 255]), "mid {mid:?}");
+}
+
+#[test]
+fn exposure_accepts_finite_stops_only_and_keeps_neutral_stages_at_zero() {
+    assert_eq!(exposure_gain(None), None);
+    for ev in ["", "0", "-0.0", "NaN", "inf", "-inf", "1.01", "-1.01", "text", "0,25"] {
+        assert_eq!(exposure_gain(Some(ev)), None, "{ev}");
+    }
+    assert_eq!(exposure_gain(Some("-1.0")), Some(0.5));
+    assert_eq!(exposure_gain(Some("+1")), Some(2.0));
+    assert!((exposure_gain(Some(" 0.5 ")).unwrap() - std::f32::consts::SQRT_2).abs() < 1e-6);
+}
+
+#[test]
+fn exposure_is_linear_and_leaves_the_sdr_interface_and_single_plane_untouched() {
+    let whole = Picture::whole((OUT_W, OUT_H));
+    let ui = Some((8, 4));
+    let original = compose_case(ui);
+    assert_eq!(compose_frame(ui, whole, None, Some("0"), true), original);
+    assert_eq!(compose_frame(ui, whole, None, Some("-1"), false), original);
+    assert_eq!(compose_frame(None, whole, None, Some("-1"), true), compose_case(None));
+    let dark = compose_frame(ui, whole, None, Some("-1"), true);
+    // Half the linear light is 186 in gamma 2.2. Half-covered red falls
+    // to 93, while the premultiplied UI green stays 128.
+    assert!(near(dark[0], [186, 0, 0, 255]), "{dark:?}");
+    assert!(near(dark[3], [93, 128, 0, 255]), "{dark:?}");
+    let bright = compose_frame(ui, whole, None, Some("1"), true);
+    assert!(near(bright[1], [218, 0, 131, 255]), "{bright:?}");
+}
+
+#[test]
+fn exposure_precedes_hdr_mapping_and_preserves_ui_white_and_sdr_loading_frames() {
+    use enginehook_contract::hdr::{P709_TO_P2020, pq_encode};
+    let whole = Picture::whole((OUT_W, OUT_H));
+    let ui = Some((8, 4));
+    let render = |words, ev| compose_frame(ui, whole, Some(words), ev, true);
+    let loading = crate::hdr::constants(203.0, false, true);
+    assert_eq!(render(loading, Some("-1")), render(loading, None));
+    let mut words = crate::hdr::constants(203.0, true, true);
+    assert_eq!(render(words, Some("0.0")), render(words, None));
+    let dark = render(words, Some("-1"));
+    let code = |nits| (pq_encode(nits) * 255.0).round() as u8;
+    assert!(near(dark[0], [code(5000.0), 0, 0, 255]), "{dark:?}");
+    let alpha = 128.0 / 255.0;
+    let expected = |c: usize| {
+        let scene = if c == 0 { 5000.0 } else { 0.0 };
+        code(P709_TO_P2020[c][1] * 203.0 * alpha + scene * (1.0 - alpha))
+    };
+    assert!(near(dark[3], [expected(0), expected(1), expected(2), 255]), "{dark:?}");
+    // Half of 10,000 nits still reaches the mapper ceiling. Multiplying
+    // after mapping instead would incorrectly reduce it to 300 nits.
+    words[1] = 0;
+    words[2] = 600.0f32.to_bits();
+    words[3] = 203.0f32.to_bits();
+    let limited = render(words, Some("-1"));
+    assert!(near(limited[0], [code(600.0), 0, 0, 255]), "{limited:?}");
+    // On SDR fallback the 0.625/0.375 PQ texel becomes ~309/25 nits.
+    // After Rec.709 conversion, half the light and the SDR shoulder,
+    // red stays near white while blue drops to 68.
+    let fallback = render(crate::hdr::constants(203.0, true, false), Some("-1"));
+    assert!(near(fallback[1], [251, 0, 68, 255]), "{fallback:?}");
 }
 
 #[test]

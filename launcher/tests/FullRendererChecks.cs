@@ -292,8 +292,37 @@ namespace Vint.Launcher.Tests
             var wanted = FullRenderer.NativeOptions(s, hw);
             var custom = new Values(s) { ["D_exposure"] = "+0.5", ["RayRegeneration"] = "On", ["RayRaw"] = "Off" };
             var skipped = FullRenderer.Unsupported(custom, hw);
-            Check(skipped.Contains("Exposure override stays in normal VINT") && !skipped.Any(x => x.Contains("Beer")),
-                "identify individual exceptions to the chosen profile");
+            Check(!skipped.Any(x => x.Contains("Exposure") || x.Contains("Beer")) &&
+                FullRenderer.Child("vint-native.exe", "play", "private", null, custom).EnvironmentVariables["VINT_EXPOSURE"] == "+0.5",
+                "exposure reaches Direct in stops");
+            foreach (string theme in Option.ByKey["Theme"].Values)
+            {
+                var selected = new Values(s) { ["Theme"] = theme };
+                var play = FullRenderer.Child("vint-native.exe", "play", "private", null, selected).EnvironmentVariables;
+                var colours = new Values();
+                if (theme != "Purple") LaunchPlan.ApplyPalette(colours, theme);
+                Check(play["VINT_EXPOSURE"] == null && (play["VINT_THEME_BG"] ?? "") == colours["VINT_THEME_BG"] &&
+                    (play["VINT_THEME_ACCENT"] ?? "") == colours["VINT_THEME_ACCENT"] &&
+                    FullRenderer.Unsupported(selected, hw).Length == FullRenderer.Unsupported(s, hw).Length,
+                    "Direct palette and absent neutral exposure " + theme);
+            }
+            {
+                const string group = "D_volumetrics_quality", lighting = "title.volumetrics_lighting", march = "title.volumetrics_raymarch";
+                var settings = new Values(s) { [group] = "high" };
+                var fog = FullRenderer.NativeOptions(settings, hw);
+                Check(fog[lighting] == "high" && fog[march] == "high", "legacy fog choice controls both working rows");
+                string edited = "console_profile = ps5-pro\ntitle.volumetrics_lighting = low\ntitle.volumetrics_raymarch = high\n";
+                var view = FullRenderer.Project(settings, hw, edited, Encode(fog), out var rows);
+                Check(view[group] == "Custom" && rows[lighting] == "low" && rows[march] == "high", "preserve a split F10 fog edit");
+                FullRenderer.RecordEdit(settings, group, "high");
+                view = FullRenderer.Project(settings, hw, edited, Encode(fog), out rows);
+                Check(view[group] == "high" && rows[lighting] == "high" && rows[march] == "high", "reapply a matching launcher choice");
+                FullRenderer.RecordEdit(settings, march, "ultra");
+                Check(FullRenderer.NativeOptions(settings, hw)[march] == "ultra", "per-field fog edit takes priority");
+                FullRenderer.RecordEdit(settings, group, "Profile");
+                var resetFog = FullRenderer.NativeOptions(settings, hw);
+                Check(!resetFog.ContainsKey(lighting) && !resetFog.ContainsKey(march), "Direct profile masks a standard fog override");
+            }
             foreach (string filter in new[] { "Game", "2x", "4x", "8x", "16x" })
             foreach (string bias in new[] { "Off", "Match output", "Full" })
             foreach (string weather in new[] { "Off", "Seasonal", "Varied" })
@@ -369,8 +398,33 @@ namespace Vint.Launcher.Tests
                 FullRenderer.Unsupported(picture, hw).Any(x => x.Contains("Ray Regeneration requires FSR")),
                 "non-FSR paths retain title lighting");
             var alternate = new Values(s) { ["Theme"] = "Slate", ["Language"] = "French", ["UiScale"] = "150%" };
-            Check(FullRenderer.Unsupported(alternate, hw).Length == FullRenderer.Unsupported(s, hw).Length + 3,
-                "explain native language, scaling and palette choices");
+            Check(FullRenderer.Unsupported(alternate, hw).Length == FullRenderer.Unsupported(s, hw).Length + 1 &&
+                FullRenderer.NativeOptions(alternate, hw)["interface_language"] == "fr",
+                "only the scale needs a warning, and legacy language names reach F10");
+            foreach (var (language, tag) in new[] {
+                ("English", "en"), ("Deutsch", "de"), ("Français", "fr"), ("Polski", "pl"),
+                ("Türkçe", "tr"), ("简体中文", "zh-cn"), ("繁體中文", "zh-tw")
+            })
+            {
+                var selection = new Values(s) { ["Language"] = language };
+                var mapped = FullRenderer.NativeOptions(selection, hw);
+                var standard = new LaunchPlan(store, selection, hw);
+                Check(mapped["interface_language"] == tag && !mapped.ContainsKey("language") &&
+                    standard.Game["language"].ToLowerInvariant() == tag && !standard.Env.ContainsKey("VINT_LANGUAGE"),
+                    "both renderers select the interface independently of the title language: " + language);
+                var shown = FullRenderer.Project(s, hw, "interface_language = " + tag + "\n", Encode(wanted), out _);
+                Check(shown["Language"] == language, "native F10 change reaches the language picker: " + language);
+            }
+            var beforeLanguage = new Values(wanted);
+            beforeLanguage.Remove("interface_language");
+            var fromMenu = FullRenderer.Project(s, hw, "interface_language = ja\nlanguage = fr\n",
+                Encode(beforeLanguage), out var inherited);
+            Check(fromMenu["Language"] == "日本語 (F10)" && inherited["interface_language"] == "ja" &&
+                inherited["language"] == "fr", "preserve an existing Direct-only F10 choice on upgrade");
+            var explicitEnglish = new Values(s) { ["Language"] = "English" };
+            FullRenderer.RecordEdit(explicitEnglish, "Language");
+            FullRenderer.Project(explicitEnglish, hw, "interface_language = ja\n", Encode(wanted), out var editedLanguage);
+            Check(editedLanguage["interface_language"] == "en", "explicit return to English wins over F10");
             Check(wanted["render_scale"] == "67" && wanted["perf_overlay"] == "full", "quality and HUD mapping");
             Check(FullRenderer.NativeOptions(new Values(s) { ["UpscaleQuality"] = "Ultra Quality" }, hw)["render_scale"] == "77",
                 "Ultra Quality reaches the full renderer at AMD's 1.3 ratio");

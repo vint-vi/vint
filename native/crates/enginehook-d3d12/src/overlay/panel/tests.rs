@@ -10,6 +10,18 @@ use super::figures::{Figures, Frames, Memory, Pipelines, limit};
 use super::times::{Minute, Ring};
 use super::{canvas, draw, parts, samples_tests, show, system};
 
+// Ink::lacks assumes Latin coverage. Check the actual embedded glyphs instead,
+// including the uppercase and lowercase forms used by the display face.
+#[test]
+fn turkish_uses_the_bundled_faces_without_system_fallbacks() {
+    for c in "ÇĞİÖŞÜçğıöşüâ".chars() {
+        for (bold, display) in [(false, false), (true, false), (false, true)] {
+            let ink = vint_osd::rasterize(c, 24, bold, display).expect("a Turkish glyph");
+            assert!(ink.mask.iter().any(|&v| v > 0), "{c} bold={bold} display={display}");
+        }
+    }
+}
+
 #[test]
 fn the_sentence_names_one_measured_limit() {
     let normal = || samples_tests::normal(10);

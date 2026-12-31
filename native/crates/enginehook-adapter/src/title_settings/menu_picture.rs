@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 
 use enginehook_d3d12::overlay::panel::canvas::{Area, Canvas, Face, Ink, Paint};
-use enginehook_d3d12::overlay::panel::draw::{ACCENT, BAD, BODY, DIM, FOCUS_EDGE, GROUND, NOW, RULE, SMALL, TEXT, TITLE, VALUE, WARN, focus_band};
+use enginehook_d3d12::overlay::panel::draw::{BAD, BODY, DIM, FOCUS_EDGE, NOW, RULE, SMALL, TEXT, TITLE, VALUE, WARN, accent, focus_band, ground};
 use enginehook_settings::hub;
 use enginehook_settings::menu_view::{Align, Font, Scene, Shape, Tone};
 
@@ -18,27 +18,27 @@ fn paint(tone: Tone, focused: bool) -> Paint {
             Tone::Off | Tone::Dim => Paint(0x51_50_68, 1.0),
             Tone::Now => Paint(0x14_65_4B, 1.0),
             Tone::Pause => Paint(0x83_4A_23, 1.0),
-            Tone::Chosen => ACCENT,
-            Tone::SwitchOn => GROUND,
+            Tone::Chosen => accent(),
+            Tone::SwitchOn => ground(),
             Tone::OnPaper | Tone::Knob => TEXT,
             Tone::SwitchOff => Paint(0x75_70_88, 1.0),
             Tone::Field => Paint(0xE9_E9_E9, 1.0),
-            Tone::Over => share(GROUND, 0.16),
+            Tone::Over => share(ground(), 0.16),
             Tone::Raised => Paint(0xCF_CF_CF, 1.0),
             Tone::WarnGround => share(BAD, 0.23),
-            _ => GROUND,
+            _ => ground(),
         };
     }
     match tone {
         Tone::Tab => share(TEXT, 0.10),
         Tone::ActiveTab | Tone::Focus => TEXT,
-        Tone::OnPaper => GROUND,
-        Tone::Ground | Tone::Plate => share(GROUND, hub::overlay_opacity()),
+        Tone::OnPaper => ground(),
+        Tone::Ground | Tone::Plate => share(ground(), hub::overlay_opacity()),
         Tone::Rule => RULE,
         Tone::Raised => share(TEXT, 0.09),
-        Tone::Field => share(GROUND, 0.84),
-        Tone::Rail => share(GROUND, 0.68),
-        Tone::SwitchOn => ACCENT,
+        Tone::Field => share(ground(), 0.84),
+        Tone::Rail => share(ground(), 0.68),
+        Tone::SwitchOn => accent(),
         Tone::SwitchOff => Paint(0x68_66_7C, 1.0),
         Tone::Knob => TEXT,
         Tone::Over => share(TEXT, 0.15),
@@ -46,8 +46,8 @@ fn paint(tone: Tone, focused: bool) -> Paint {
         Tone::Text => TEXT,
         Tone::Dim => DIM,
         Tone::Off => Paint(0x8C_95_A4, 1.0),
-        Tone::Accent => ACCENT,
-        Tone::Chosen => share(ACCENT, 0.20),
+        Tone::Accent => accent(),
+        Tone::Chosen => share(accent(), 0.20),
         Tone::Warn => WARN,
         Tone::WarnGround => share(WARN, 0.12),
         Tone::Now => NOW,

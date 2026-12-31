@@ -193,6 +193,9 @@ namespace Vint.Launcher
             }
             if (s["WaveWidth"] != "Auto") e["VINT_HOST_MAX_WAVE"] = s["WaveWidth"];
             ApplyOverrides(e, s["Extra"]);
+            // Standard treats an environment override as locked. Leave the
+            // menu editable by writing the regular language setting instead.
+            g["language"] = e.ContainsKey("VINT_LANGUAGE") ? "default" : GameLink.InterfaceCode(s["Language"]);
             // Preserve advanced overrides as live, resettable launch values.
             // Resolve Auto in DXGI on the game window, not on the launcher monitor.
             void HdrSetting(string key, string field, string variable)
@@ -243,7 +246,7 @@ namespace Vint.Launcher
             return prefix + $"{fps} FPS{split} · {1000.0 / fps:0.00} ms per frame";
         }
 
-        static void ApplyPalette(Values e, string name)
+        internal static void ApplyPalette(Values e, string name)
         {
             // Purple is the historic default INI token. Do not change it on disk.
             string pair = name switch

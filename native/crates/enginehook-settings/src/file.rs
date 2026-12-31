@@ -411,7 +411,8 @@ pub fn render(settings: &Settings) -> String {
     out.push_str(&format!("overlay_scale = {}\n", settings.overlay_scale));
     out.push_str("# Title language: auto (Windows) or en/fr/de/it/es/es-mx/pt/pt-br/pl/ru/ja/ko/zh-cn/zh-tw\n");
     out.push_str(&format!("language = {}\n", settings.language.key()));
-    out.push_str("# Language of the F10 menu and the launcher: en/it/fr/de/es/pt-br/pl/ru/ja/ko/zh-cn/zh-tw (never taken from Windows)\n");
+    let codes = enginehook_text::Lang::ALL.map(enginehook_text::Lang::code).join("/");
+    out.push_str(&format!("# Language of the F10 menu: {codes} (independent of the title)\n"));
     out.push_str(&format!("interface_language = {}\n", settings.interface_language.code()));
     out.push_str("# Title subtitles: on/off. Language and subtitles prevail over a save's own profile\n");
     out.push_str(&format!("subtitles = {}\n", if settings.subtitles { "on" } else { "off" }));

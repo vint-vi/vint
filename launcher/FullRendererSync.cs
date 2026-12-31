@@ -12,6 +12,7 @@ namespace Vint.Launcher
         // Use the same merge to preview the next run as we do to launch it.
         // Keep this projection out of normal VINT settings, exports and slots.
         static readonly Dictionary<string, string> SharedFields = new Dictionary<string, string> {
+            ["Language"] = "interface_language",
             ["Console"] = "vint_profile", ["Resolution"] = "internal_resolution", ["FrameRate"] = "fps_cap",
             ["Upscaler"] = "upscaler", ["FrameGen"] = "frame_generation", ["UpscaleQuality"] = "render_scale",
             ["D_upscaler_sharpening"] = "fsr_sharpness", ["FsrMasks"] = "fsr_masks", ["FgScheduler"] = "frame_pacing",
@@ -60,13 +61,23 @@ namespace Vint.Launcher
         // A full-only level (e.g. Ultra) belongs to the shared selection on
         // which it was made. A later slot, preset or regular edit supersedes it.
         static string Basis(Values s, string key) => "|" + s[key] + "|" + s["Console"];
+        // The game uses the overall level only when it creates defaults.
+        // Keep independent edit tokens so a later F10 tweak to either row wins.
+        const string Fog = "D_volumetrics_quality";
+        static readonly string[] FogFields = { "title.volumetrics_lighting", "title.volumetrics_raymarch" };
         internal static void ClearExtraLevel(Values s, string key)
         {
+            if (key == Fog) RecordEdit(s, key);
             if (TitleField(key) is string field && s.ContainsKey(Local(field))) RecordEdit(s, key);
         }
 
         internal static void RecordEdit(Values s, string key, string local = null)
         {
+            if (key == Fog)
+            {
+                foreach (string row in FogFields) RecordEdit(s, row, local);
+                return;
+            }
             string field = NativeOnly(key) ? key : TitleField(key);
             if (field == null && !SharedFields.TryGetValue(key, out field)) return;
             if (field == "vint_profile")
@@ -78,10 +89,12 @@ namespace Vint.Launcher
                     // F10 set_profile replaces every title row. Mask normal
                     // VINT's pinned D_ choices here without overwriting them.
                     foreach (string shared in Graphics.Keys) RecordEdit(s, shared, "Profile");
+                    RecordEdit(s, Fog, "Profile");
                     local += "|" + s["Console"];
                 }
             }
-            if (local != null && Graphics.ContainsKey(key)) s[Local(field)] = local + Basis(s, key);
+            if (local != null && FogFields.Contains(field)) s[Local(field)] = local + Basis(s, Fog);
+            else if (local != null && Graphics.ContainsKey(key)) s[Local(field)] = local + Basis(s, key);
             else if (local == null || local == "Profile") s.Remove(Local(field));
             else s[Local(field)] = local;
             s[Token(field)] = Guid.NewGuid().ToString("N");
@@ -118,6 +131,15 @@ namespace Vint.Launcher
             {
                 string field = option.Key;
                 Revision(field);
+                if (FogFields.Contains(field))
+                {
+                    string basis = Basis(s, Fog), edit = s[Local(field)];
+                    string level = edit.EndsWith(basis, StringComparison.Ordinal)
+                        ? option.Read(edit.Substring(0, edit.Length - basis.Length))
+                        : option.Read(edit) ?? Option.ByKey[Fog].Read(s[Fog]);
+                    if (level != null && level != "Profile") wanted[field] = level;
+                    continue;
+                }
                 if (!s.ContainsKey(Local(field))) continue;
                 string value = option.Read(s[Local(field)]);
                 if (value != null && value != "Profile") wanted[field] = value.ToLowerInvariant();
@@ -142,6 +164,13 @@ namespace Vint.Launcher
 
         static string FromNative(Option option, string raw)
         {
+            // F10 offers additional languages. Show those as display-only
+            // choices and leave the saved native value alone until edited.
+            if (option.Key == "Language")
+                return option.Read(raw) ?? (raw.ToLowerInvariant() switch {
+                    "it" => "Italiano (F10)", "es" => "Español (F10)", "pt-br" => "Português (Brasil, F10)",
+                    "ru" => "Русский (F10)", "ja" => "日本語 (F10)", "ko" => "한국어 (F10)", _ => null
+                });
             // Native Auto follows the display. Launcher Auto has always meant
             // 60 in full mode. Keep exact F10 caps visible until edited.
             if (option.Key == "FrameRate")
@@ -191,6 +220,12 @@ namespace Vint.Launcher
                     view[p.Key] = "Profile";
                 else if (NativeGraphics.Choices(field).Contains(value)) view[p.Key] = value;
             }
+            string lighting = native[FogFields[0]], march = native[FogFields[1]];
+            string profile = Profile(native);
+            bool Auto(string key, string value) => !wanted.ContainsKey(key) &&
+                (value.Length == 0 || value == NativeGraphics.ProfileValue(key, profile));
+            view[Fog] = Auto(FogFields[0], lighting) && Auto(FogFields[1], march) ? "Profile"
+                : lighting == march && lighting.Length > 0 ? lighting : "Custom";
             return view;
         }
     }

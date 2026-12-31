@@ -35,6 +35,8 @@
 //!
 //! The HDR10 path reads a PQ BT.2020 scene through R10G10B10A2_UNORM.
 //! Both generated and original pictures use the same output transform.
+//! An optional exposure offset scales the linear scene before display mapping
+//! and blending. Only two-plane game frames have an isolated scene.
 //! SDR planes are viewed as `R8G8B8A8_UNORM` (a `TYPELESS` plane is
 //! cast to it); an sRGB plane would need the encode in the shader and is
 //! `present-compose-srgb-unported` (display mode 3, not the default).
@@ -83,6 +85,24 @@ static PLANES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/compose_planes.
 static BASE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/compose_base.dxil"));
 static BASE_HDR10: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/compose_hdr10_base.dxil"));
 static PLANES_HDR10: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/compose_hdr10.dxil"));
+static EXPOSED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/compose_exposed.dxil"));
+static EXPOSED_HDR10: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/compose_hdr10_exposed.dxil"));
+
+/// Read the launcher's EV once at lane creation. Invalid, out-of-range and
+/// neutral values all keep the original root signature and pixel stages.
+fn exposure_gain(value: Option<&str>) -> Option<f32> {
+    let ev = value?.trim().parse::<f32>().ok()?;
+    if !(-1.0..=1.0).contains(&ev) {
+        return None;
+    }
+    let gain = ev.exp2();
+    (gain != 1.0).then_some(gain)
+}
+
+struct Exposure {
+    pso: ID3D12PipelineState,
+    gain: f32,
+}
 
 fn refuse(shape: &'static str) -> Error {
     Error::Unsupported { step: Step::Present, shape }
@@ -121,6 +141,8 @@ pub struct Composer {
     pso: ID3D12PipelineState,
     /// The plane-0-only stage (one plane of another size).
     pso_base: ID3D12PipelineState,
+    exposure: Option<Exposure>,
+    expose_frame: bool,
     /// SDR white of an HDR10 output, in nits, for the HDR10 stage.
     hdr10_white: Option<f32>,
     /// Frozen for a title frame, including both flips of a generated pair.
@@ -155,14 +177,31 @@ impl Composer {
 
     /// [`Composer::create`] for the run's output: with `hdr10_white` (the
     /// screen's SDR white in nits) both stages map the scene before
-    /// blending any UI. An SDR run keeps the original stage pair.
+    /// blending any UI. Zero exposure keeps the original stage pair.
     pub fn create_for(device: &ID3D12Device, format: DXGI_FORMAT, images: u32, hdr10_white: Option<f32>) -> Result<Self> {
+        let gain = exposure_gain(std::env::var("VINT_EXPOSURE").ok().as_deref());
+        Self::with_exposure(device, format, images, hdr10_white, gain)
+    }
+
+    fn with_exposure(
+        device: &ID3D12Device,
+        format: DXGI_FORMAT,
+        images: u32,
+        hdr10_white: Option<f32>,
+        gain: Option<f32>,
+    ) -> Result<Self> {
         if images == 0 {
             return Err(refuse("present-compose-images"));
         }
-        let root = root_signature(device)?;
+        let root = root_signature(device, gain.is_some())?;
         let two_planes = if hdr10_white.is_some() { PLANES_HDR10 } else { PLANES };
         let pso = pipeline(device, &root, VERTEX, two_planes, format)?;
+        let exposure = if let Some(gain) = gain {
+            let shader = if hdr10_white.is_some() { EXPOSED_HDR10 } else { EXPOSED };
+            Some(Exposure { pso: pipeline(device, &root, VERTEX, shader, format)?, gain })
+        } else {
+            None
+        };
         let one_plane = if hdr10_white.is_some() { BASE_HDR10 } else { BASE };
         let pso_base = pipeline(device, &root, VERTEX, one_plane, format)?;
         let srv = heap(device, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, images * 2, true)?;
@@ -188,6 +227,8 @@ impl Composer {
             root,
             pso,
             pso_base,
+            exposure,
+            expose_frame: false,
             hdr10_white,
             transform: hdr10_white.map(|white| crate::hdr::constants(white, true, true)),
             heaps: [Some(srv.clone())],
@@ -206,6 +247,13 @@ impl Composer {
     /// destination can also change while the title keeps rendering PQ.
     pub(super) fn colours(&mut self, input_pq: bool, output_pq: bool) {
         self.transform = self.hdr10_white.map(|white| crate::hdr::constants(white, input_pq, output_pq));
+    }
+
+    /// Freeze once per title frame, before any generated flip. A temporary
+    /// SDR picture on an HDR run is a loading or menu image. A single plane
+    /// can contain a baked-in HUD, so it always keeps the base-only stage.
+    pub(super) fn begin_frame(&mut self, input: HostColour, gameplay: bool) {
+        self.expose_frame = gameplay && (self.hdr10_white.is_none() || input == HostColour::Hdr10);
     }
 
     pub(super) fn rtv_at(&self, image: u32) -> D3D12_CPU_DESCRIPTOR_HANDLE {
@@ -264,7 +312,12 @@ impl Composer {
         }
         let open = [transition(target, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET)];
         let close = [transition(target, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT)];
-        let pso = if overlay.is_some() { &self.pso } else { &self.pso_base };
+        let exposed = self.exposure.as_ref().filter(|_| self.expose_frame && overlay.is_some());
+        let pso = match (overlay, exposed) {
+            (None, _) => &self.pso_base,
+            (_, Some(scene)) => &scene.pso,
+            _ => &self.pso,
+        };
         let rtv = self.rtv_at(image);
         let rect = |(left, top, right, bottom): Bar| RECT {
             left: left as i32,
@@ -287,6 +340,9 @@ impl Composer {
             list.SetGraphicsRootDescriptorTable(0, self.srv_table(image));
             if let Some(words) = &self.transform {
                 list.SetGraphicsRoot32BitConstants(1, crate::hdr::WORDS as u32, words.as_ptr().cast(), 0);
+            }
+            if let Some(scene) = exposed {
+                list.SetGraphicsRoot32BitConstant(2, scene.gain.to_bits(), 0);
             }
             list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             list.RSSetViewports(&[D3D12_VIEWPORT {
@@ -349,7 +405,7 @@ pub(super) fn write_srv(
 }
 
 /// One SRV table `t0..t1` and a static linear clamp sampler `s0`, pixel stage.
-fn root_signature(device: &ID3D12Device) -> Result<ID3D12RootSignature> {
+fn root_signature(device: &ID3D12Device, exposure: bool) -> Result<ID3D12RootSignature> {
     let ranges = [D3D12_DESCRIPTOR_RANGE {
         RangeType: D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
         NumDescriptors: 2,
@@ -376,6 +432,14 @@ fn root_signature(device: &ID3D12Device) -> Result<ID3D12RootSignature> {
             },
             ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
         },
+        // Optional scene gain, b1 in the exposed two-plane stage only.
+        D3D12_ROOT_PARAMETER {
+            ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+            Anonymous: D3D12_ROOT_PARAMETER_0 {
+                Constants: D3D12_ROOT_CONSTANTS { ShaderRegister: 1, RegisterSpace: 0, Num32BitValues: 1 },
+            },
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
+        },
     ];
     let sampler = D3D12_STATIC_SAMPLER_DESC {
         Filter: D3D12_FILTER_MIN_MAG_MIP_LINEAR,
@@ -393,7 +457,7 @@ fn root_signature(device: &ID3D12Device) -> Result<ID3D12RootSignature> {
         ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
     };
     let desc = D3D12_ROOT_SIGNATURE_DESC {
-        NumParameters: parameters.len() as u32,
+        NumParameters: if exposure { 3 } else { 2 },
         pParameters: parameters.as_ptr(),
         NumStaticSamplers: 1,
         pStaticSamplers: &sampler,

@@ -72,6 +72,8 @@ struct Emit<'a> {
     tables: Vec<(ResourceId, V, Scalar)>,
     /// The ray queries of the program.
     queries: Vec<rays::Asked>,
+    // VINT. Valid only along the straight-line prefix of a hit arm.
+    proven_hit: Option<crate::clean::Query>,
     /// Which parts of the interface are read and written.
     signatures: Signatures,
     says: Says,
@@ -110,6 +112,7 @@ pub(super) fn program<'a>(
         group: None,
         tables: Vec::new(),
         queries: Vec::new(),
+        proven_hit: None,
         signatures,
         says: *says,
         per_sample: false,
@@ -185,12 +188,33 @@ impl Emit<'_> {
         let p = self.p;
         let (scope, rows, traced) = (self.views.open(), self.o.rows.len(), self.traces_known());
         let mut goes_on = true;
+        let mut previous = None;
         for &s in p.body(b) {
+            // Never carry a proof across another trace, a turn or a merge.
+            // An adjacent status test can cover many payload words at once.
+            let checked = previous.take();
             match s {
-                Stmt::Let(v) | Stmt::Do(v) => self.define(v)?,
+                Stmt::Let(v) | Stmt::Do(v) => {
+                    match p.def(v).op {
+                        Op::Hit { query, which: crate::clean::Which::Committed, hit: crate::clean::Hit::Any } => {
+                            previous = Some((v, query));
+                        }
+                        Op::Proceed(_) | Op::Commit(_) | Op::Abort(_) => self.proven_hit = None,
+                        Op::Access(a) if matches!(p.access(a).what, crate::clean::What::Trace(_)) => self.proven_hit = None,
+                        _ => {}
+                    }
+                    self.define(v)?;
+                }
                 Stmt::Set(j, v) => self.set(j, v),
-                Stmt::If { when, then, other } => goes_on = self.choice(when, [then, other])?,
-                Stmt::Loop { name, body } => goes_on = self.turns(name, body)?,
+                Stmt::If { when, then, other } => {
+                    self.proven_hit = None;
+                    let guard = checked.filter(|(v, _)| *v == when).map(|(_, q)| q);
+                    goes_on = self.choice(when, [then, other], guard)?;
+                }
+                Stmt::Loop { name, body } => {
+                    self.proven_hit = None;
+                    goes_on = self.turns(name, body)?;
+                }
                 Stmt::Break(l) => goes_on = self.leave(l, true),
                 Stmt::Continue(l) => goes_on = self.leave(l, false),
                 Stmt::Return => {
@@ -203,6 +227,7 @@ impl Emit<'_> {
                 break;
             }
         }
+        self.proven_hit = None;
         self.views.close(scope);
         self.o.rows.truncate(rows);
         self.forget_traces(&traced);
@@ -230,7 +255,7 @@ impl Emit<'_> {
         }
     }
 
-    fn choice(&mut self, when: Value, arms: [Body; 2]) -> Result<bool, Refused> {
+    fn choice(&mut self, when: Value, arms: [Body; 2], guard: Option<crate::clean::Query>) -> Result<bool, Refused> {
         let p = self.p;
         if arms.iter().all(|&b| p.body(b).is_empty()) {
             return Ok(true);
@@ -250,6 +275,7 @@ impl Emit<'_> {
                 continue;
             }
             self.o.m.begin(block);
+            if block == blocks[0] { self.proven_hit = guard; }
             if self.body(arm)? {
                 ways.push(self.go(join));
             }

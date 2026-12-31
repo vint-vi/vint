@@ -377,6 +377,26 @@ impl<'a> Writer<'a> {
                     self.name.insert(v, name);
                     return Ok(());
                 }
+                // VINT, 2026-12-31. Read the payload only under a real
+                // branch and at its definition, before any later Commit.
+                if let Op::Hit { query, which: crate::clean::Which::Committed, hit } = d.op
+                    && !matches!(hit, Hit::Limit | Hit::Any)
+                {
+                    let text = self.answer(v).ok_or_else(|| Unwritten("missing committed ray field".into()))?;
+                    let q = rays::name(query);
+                    let _ = writeln!(out, "{pad}{} {name} = 0;", type_name(d.ty));
+                    let optional = self.pc.is_some_and(|pc| pc.chosen == Some(query));
+                    if optional {
+                        let _ = writeln!(out, "{pad}[branch] if (traced{})\n{pad}{{", query.0);
+                    }
+                    let indent = if optional { format!("{pad}    ") } else { pad.clone() };
+                    let _ = writeln!(out, "{indent}[branch] if ({q}.CommittedStatus() != COMMITTED_NOTHING)");
+                    let _ = writeln!(out, "{indent}{{\n{indent}    {name} = {text};\n{indent}}}");
+                    if optional { let _ = writeln!(out, "{pad}}}"); }
+                    self.wide.insert(name.clone(), d.ty.width);
+                    self.name.insert(v, name);
+                    return Ok(());
+                }
                 let answer = self.answer(v);
                 if let Some(text) = answer.clone().filter(|_| self.stays(v)) {
                     if matches!(d.op, Op::Hit { hit: Hit::Any, .. }) {

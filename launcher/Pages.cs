@@ -73,7 +73,7 @@ namespace Vint.Launcher
         internal void Overview()
         {
             bool compact = twoColumns;
-            bool ready = Game != null && (FullSelected ? FullReady : EnginePresent);
+            bool ready = Game != null && RendererPresent && FullReady;
             var header = new Grid();
             header.ColumnDefinitions.Add(new ColumnDefinition());
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -86,8 +86,8 @@ namespace Vint.Launcher
             signal.Margin = new Thickness(-2,0,7,0);
             readiness.Children.Add(signal);
             bool anonymous = Game != null && Game.Name == System.IO.Path.GetFileNameWithoutExtension(Game.Executable);
-            string state = Preparing ? "PREPARING" : Running ? "RUNNING" : FullSelected ? FullReady ? "FULL RENDERER" : "FULL RENDERER SETUP"
-                : ready ? anonymous ? "LOCAL GAME" : "READY" : Game == null ? "SETUP" : "CHECK INSTALLATION";
+            string state = Preparing ? "PREPARING" : Running ? "RUNNING" : ready ? anonymous ? "LOCAL GAME" : "READY"
+                : Game == null || RendererPresent ? "SETUP" : "RENDERER NEEDED";
             readiness.Children.Add(LabelText(state, 11.5, ready ? "Accent" : "Muted", FontWeights.Bold));
             info.Children.Add(readiness);
             var name = LabelText(Game == null ? "Connect your game" : anonymous && ready ? Running && !Preparing ? "Game in progress" : "Ready to play" : Game.Name,
@@ -109,7 +109,7 @@ namespace Vint.Launcher
             path.Children.Add(pathText);
             info.Children.Add(path);
             var buttons = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            var play = ButtonFor(Preparing ? "Preparing" : Running ? "Running" : Game == null ? "Choose game folder" : FullSelected && !FullReady ? "Review setup" : "Play game", Play, "Primary", Game == null ? "Folder" : "Play");
+            var play = ButtonFor(Game == null && !Running ? "Choose game folder" : PlayCaption(), Play, "Primary", Game == null ? "Folder" : "Play");
             overviewPlay = play;
             play.ToolTip = "Ctrl Enter";
             play.Background = BrushOf("MochaPeach");
@@ -136,9 +136,9 @@ namespace Vint.Launcher
                 Child = header
             });
 
-            if (FullSelected)
-                Row("Full renderer", FullReady ? "Files checked. Uses your VINT profile." : "Check the files and review your settings before playing.",
-                    ButtonFor("Open setup", OpenFullRenderer, "TextButton", "Arrow", true));
+            Row("Renderer", !RendererPresent ? "This installation has no renderer yet. Download it once to play." :
+                FullReady ? "Files checked. Uses your VINT profile." : "Check the files and review your settings before playing.",
+                ButtonFor("Open setup", OpenFullRenderer, "TextButton", "Arrow", true));
             Heading("Quick settings", ButtonFor("Display settings", () => Navigate(Section.Display), "TextButton", "Arrow", true));
             Line();
             foreach (string key in new[] { "Console", "Resolution", "FrameGen", "Upscaler", "UpscaleQuality", "FrameRate", "FgScheduler" })
@@ -172,86 +172,6 @@ namespace Vint.Launcher
             Spec("Primary display", Machine.Width + " × " + Machine.Height, Machine.Hdr ? "Windows HDR on" : "Windows HDR off");
         }
 
-        Button hustlerAll, runtimeRecommended, runtimeOff;
-
-        static Option[] GroupOptions(string group) =>
-            Option.All.Where(o => o.Page == Section.Experiments && o.Group == group).ToArray();
-
-        void UpdateHustler()
-        {
-            string label = GroupOptions("Hustler-AMD").All(o => Settings[o.Key] == "On") ? "Disable all" : "Enable all";
-            hustlerAll.Content = label;
-            AutomationProperties.SetName(hustlerAll, label + " Hustler-AMD experiments");
-        }
-
-        void HustlerPreset()
-        {
-            hustlerAll = ButtonFor("", () =>
-            {
-                var options = GroupOptions("Hustler-AMD");
-                string value = options.All(o => Settings[o.Key] == "On") ? "Off" : "On";
-                foreach (var o in options) Settings[o.Key] = value;
-                Settings["FullRenderer"] = "Off";
-                Changed();
-                Draw(true);
-            });
-            AutomationProperties.SetAutomationId(hustlerAll, "HustlerAll");
-            UpdateHustler();
-            hustlerAll.IsEnabled = !FullSelected;
-            Row("All Hustler-AMD experiments", "Toggle just this group. The two stability options change the image. This selects the normal renderer and keeps your display settings.", hustlerAll);
-        }
-
-        // The first option under each caption in the Runtime section.
-        static readonly Dictionary<string,string> RuntimeCaptions = new Dictionary<string,string>
-        {
-            ["RuntimeSubmission"] = "Scheduling and memory",
-            ["RuntimeGeometry"] = "Faster shaders",
-            ["RuntimeRecording"] = "Performance recordings",
-            ["V8Structures"] = "Still being tested, off by default"
-        };
-
-        void UpdateRuntime()
-        {
-            var defaults = Preferences.Defaults();
-            var options = GroupOptions("Runtime");
-            bool recommended = options.All(o => Settings[o.Key] == defaults[o.Key]);
-            runtimeRecommended.Content = recommended ? "Applied" : "Use recommended";
-            runtimeRecommended.IsEnabled = !FullSelected && !recommended;
-            runtimeOff.IsEnabled = !FullSelected && options.Any(o => Settings[o.Key] != "Off");
-        }
-
-        void RuntimePreset()
-        {
-            void Set(Func<Option,string> value)
-            {
-                foreach (var o in GroupOptions("Runtime")) Settings[o.Key] = value(o);
-                Settings["FullRenderer"] = "Off";
-                Changed();
-                Draw(true);
-            }
-            runtimeOff = ButtonFor("All off", () => Set(_ => "Off"), "TextButton");
-            runtimeOff.Margin = new Thickness(0,0,12,0);
-            AutomationProperties.SetAutomationId(runtimeOff, "RuntimeOff");
-            AutomationProperties.SetName(runtimeOff, "Turn all Runtime options off");
-            var defaults = Preferences.Defaults();
-            runtimeRecommended = ButtonFor("", () => Set(o => defaults[o.Key]));
-            AutomationProperties.SetAutomationId(runtimeRecommended, "RuntimeRecommended");
-            AutomationProperties.SetName(runtimeRecommended, "Use recommended Runtime options");
-            UpdateRuntime();
-            var controls = new StackPanel { Orientation = Orientation.Horizontal };
-            controls.Children.Add(runtimeOff);
-            controls.Children.Add(runtimeRecommended);
-            Row("Recommended options", "Changes only this section. Restart the game to apply.", controls);
-        }
-
-        void Caption(string text)
-        {
-            var caption = LabelText(text, 13.5, "Accent", FontWeights.SemiBold);
-            caption.Margin = new Thickness(0,18,0,8);
-            ContentStack.Children.Add(caption);
-            Line();
-        }
-
         // Links to each section, for pages too long to scan.
         void Contents(IEnumerable<string> groups)
         {
@@ -272,33 +192,20 @@ namespace Vint.Launcher
         void SettingsPage()
         {
             var groups = Option.All.Where(o => o.Page == Current).GroupBy(o => o.Group).ToArray();
-            if (Current == Section.Experiments) Contents(groups.Select(g => g.Key));
             foreach (var group in groups)
             {
                 bool first = group == groups[0];
-                // The System page also has shared Warm up and Logs actions.
-                bool normalGroup = FullSelected && Current != Section.System && group.All(FullRenderer.NormalOnly);
-                string heading = normalGroup ? group.Key + "  ·  Normal renderer only" : group.Key;
-                Heading(heading, first && !(FullSelected && Current == Section.System)
-                    ? ButtonFor("Reset page", () => Reset(Current), "TextButton", "Refresh") : null, first);
-                ((FrameworkElement)ContentStack.Children[ContentStack.Children.Count - 1]).Tag = group.Key;
+                Heading(group.Key, first ? ButtonFor("Reset page", () => Reset(Current), "TextButton", "Refresh") : null, first);
                 Line();
-                if (group.Key == "Runtime") RuntimePreset();
-                if (group.Key == "Hustler-AMD") HustlerPreset();
-                foreach (var option in group)
-                {
-                    if (RuntimeCaptions.TryGetValue(option.Key, out var caption)) Caption(caption);
-                    Setting(option, normalGroup);
-                }
-                if (Current == Section.System && group.Key == "Shaders") ShaderRows();
-                if (Current == Section.System && group.Key == "Diagnostics") DiagnosticRows();
+                foreach (var option in group) Setting(option);
             }
+            if (Current == Section.System) SystemRows();
         }
 
         void SearchResults()
         {
             refreshQuality = null;
-            var options = FullSelected ? Option.All.Concat(NativeGraphics.Options).Concat(new[] { AllQuality }) : Option.All;
+            var options = Option.All.Concat(NativeGraphics.Options).Concat(new[] { AllQuality });
             var matches = options.Where(o => o.Matches(Search.Text.Trim())).ToArray();
             if (matches.Length > 12)
             {
@@ -374,7 +281,7 @@ namespace Vint.Launcher
             return muted;
         }
 
-        void Setting(Option opt, bool normalGroup = false)
+        void Setting(Option opt)
         {
             FrameworkElement control;
             if (opt.Key == "FrameRate")
@@ -419,48 +326,12 @@ namespace Vint.Launcher
                 AutomationProperties.SetName(control, opt.Label);
                 AutomationProperties.SetAutomationId(control, opt.Key);
             }
-            bool missing = opt.Key == "RayRegeneration" && !(FullSelected ?
-                System.IO.File.Exists(System.IO.Path.Combine(Files.Bin, "native", "amd_fidelityfx_denoiser_dx12.dll")) : HasDenoiser);
-            string help = missing ? "Missing the denoiser DLL in bin\\fsr. Extract the complete VINT release to use this feature." : opt.Help;
+            bool missing = opt.Key == "RayRegeneration" &&
+                !System.IO.File.Exists(System.IO.Path.Combine(Files.Bin, "native", "amd_fidelityfx_denoiser_dx12.dll"));
+            string help = missing ? "Missing the denoiser DLL in bin\\native." : opt.Help;
             if (opt.Key == "FgScheduler" && Current == Section.Overview)
                 help = "Smooth and Smooth+ can add input delay. Smooth+ needs a restart. EngineHook uses the FPS cap before input.";
-            if (opt.Key == "FrameGen" && FullSelected)
-                help = "FSR 2× prefers FSR 4 and falls back to FSR 3.1. F9 shows the active version and counts extra frames separately.";
-            if (opt.Key == "RayRegeneration" && FullSelected)
-                help = missing ? "Missing the denoiser DLL in bin\\native." :
-                    "Requires FSR 4 upscaling. Request experimental denoising on supported reflections at launch.";
-            if (opt.Key == "FsrMasks" && FullSelected)
-                help = "FSR 4 can use extra shading and motion information. VINT fills missing masks only. Uses extra VRAM.";
-            if (FullSelected)
-            {
-                help = opt.Key switch {
-                    "Console" => "Choose a starting profile or reapply it to replace all title graphics choices. Normal VINT keeps its own settings.",
-                    "Resolution" => "Output size for 16:9. The minimum is 1080p. An active ultrawide size takes priority.",
-                    "Window" => "Choose Borderless or Windowed. Fullscreen and No Signal fix use Borderless.",
-                    "Ultrawide" => "Uses built-in wide output. Auto matches a listed monitor size. A width of 5120 requires upscaling.",
-                    "FsrVersion" => "The full renderer uses FSR 4 even when FSR 3.1 is selected.",
-                    "UpscaleQuality" => "Auto picks Balanced on PS5 Pro. Ultra Performance uses Performance. At 5120 wide, Native AA uses 77% render scale.",
-                    "FrameRate" => "Includes generated frames. Choose 20–1000 FPS, 0 for uncapped or Auto for 60. F10 Auto follows the display.",
-                    "RayRaw" => "Requires FSR Ray Regeneration on opaque surfaces. Water and glass alone cannot use Beer.",
-                    "Overlay" => "On shows the compact panel. Expanded opens the full panel. Cycle with F9.",
-                    "D_texture_detail" => "Texture detail scale on the Full renderer page controls distance, not the texture resolution limit.",
-                    "D_grass_lod" => "The game ignores grass distance in Direct.",
-                    "D_volumetrics_quality" => "Set both fog lighting and raymarch quality. Reset graphics settings in the game to apply. F10 can adjust them separately.",
-                    "D_exposure" => "Adjust scene exposure in stops. Menus and HUD keep their original brightness.",
-                    "DsHaptics" => "Auto and Off keep ordinary rumble. On enables experimental audio haptics over USB or Bluetooth. USB needs a four-channel 48 kHz endpoint and takes priority.",
-                    "Theme" => "Choose the background and accent colours for F9 and F10. Warning colours stay the same.",
-                    _ => help
-                };
-                if (FullRenderer.NormalOnly(opt))
-                {
-                    // Show saved preferences in place, including Search. Only
-                    // settings with an effect on this renderer are editable.
-                    control.IsEnabled = false;
-                    ToolTipService.SetShowOnDisabled(control, true);
-                    if (!normalGroup) help = "Normal renderer only. " + help;
-                }
-                control.ToolTip = help;
-            }
+            control.ToolTip = help;
             AutomationProperties.SetHelpText(control, help);
             var description = Row(opt.Label, help, control, missing);
             if (opt.Key == "FrameRate" && Current != Section.Overview)
@@ -475,10 +346,8 @@ namespace Vint.Launcher
         TextBlock CurrentTiming => Current == Section.Display ? displayTiming : transientTiming;
         string TimingText(Values values)
         {
-            if (!FullSelected) return new LaunchPlan(Files, values, Machine).Timing();
-            if (FullRenderer.Generate(values)) return "FSR 2× requested. F9 shows the active version and extra frames.";
-            if (values["FrameGen"] != "Off") return "This generator needs normal VINT. Choose FSR 2× for the full renderer.";
-            return "Frame generation off.";
+            return FullRenderer.Generate(values) ? "FSR 2× requested. F9 shows the active version and extra frames."
+                : "Frame generation off.";
         }
 
         TextBlock TimingLabel()
@@ -570,8 +439,8 @@ namespace Vint.Launcher
         {
             var options = opt.Values.ToList();
             string value = Selected(opt);
-            string field = FullSelected ? FullRenderer.TitleField(opt.Key) : null;
-            if (FullSelected && opt.Key == "Console") options.Insert(1, "PS5");
+            string field = FullRenderer.TitleField(opt.Key);
+            if (opt.Key == "Console") options.Insert(1, "PS5");
             if (field != null)
             {
                 options.Insert(1, "title");
@@ -624,7 +493,7 @@ namespace Vint.Launcher
         void Edit(Option option, string next)
         {
             if (Selected(option) == next) return;
-            if (FullSelected && option.Key == "Console")
+            if (option.Key == "Console")
             {
                 ApplyConsole(next);
                 return;
@@ -636,69 +505,29 @@ namespace Vint.Launcher
                 else refreshQuality?.Invoke();
                 return;
             }
-            bool local = FullSelected && FullRenderer.LocalTitleOption(option.Key);
+            bool local = FullRenderer.LocalTitleOption(option.Key);
             if (!local) Settings[option.Key] = next;
-            if (FullSelected)
-            {
-                FullRenderer.RecordEdit(Settings, option.Key, local ? next : null);
-                ProjectNative();
-                if (local && (Current == Section.FullRenderer || Current == Section.Search)) refreshQuality?.Invoke();
-            }
-            else FullRenderer.ClearExtraLevel(Settings, option.Key);
-            if (option.Key == "FullRenderer")
-            {
-                ClearFullState();
-                Changed();
-                if (FullSelected) { ReloadNative(); OpenFullRenderer(); }
-                else Draw(true);
-                return;
-            }
+            FullRenderer.RecordEdit(Settings, option.Key, local ? next : null);
+            ProjectNative();
+            if (local && (Current == Section.FullRenderer || Current == Section.Search)) refreshQuality?.Invoke();
             if (option.Key == "FrameRate" || option.Key == "FrameGen")
             {
                 if (CurrentTiming != null) CurrentTiming.Text = TimingText(DisplaySettings);
             }
             if (Current == Section.Overview) UpdateSummary();
             if (Current == option.Page && Current != Section.Mods && Current != Section.FullRenderer)
-            {
-                if (Current == Section.Experiments)
-                {
-                    if (option.Group == "Runtime") UpdateRuntime();
-                    if (option.Group == "Hustler-AMD") UpdateHustler();
-                }
                 pages[Current] = (ContentStack, PageStamp());
-            }
             Changed();
         }
 
         TextBlock launchSummary;
         void UpdateSummary()
         {
-            if (FullSelected)
+            string scaling = FullRenderer.Generate(DisplaySettings) ? "FSR 4" : DisplaySettings["Upscaler"] switch
             {
-                string scaling = FullRenderer.Generate(DisplaySettings) ? "FSR 4" : DisplaySettings["Upscaler"] switch
-                {
-                    "Off" => "Upscaling off", "Game" => "Game renderer", _ => "FSR 4"
-                };
-                launchSummary.Text = "Full renderer  ·  " + scaling + "  ·  " + DisplaySettings["FgScheduler"] + " pacing";
-                return;
-            }
-            var plan = new LaunchPlan(Files, Settings, Machine);
-            string up = plan.Upscaler switch
-            {
-                "FSR" => "FSR " + plan.Game["fsr_version"],
-                "Game" => "Game renderer",
-                "Off" => "Upscaling off",
-                _ => plan.Upscaler
+                "Off" => "Upscaling off", "Game" => "Game renderer", _ => "FSR 4"
             };
-            string generation = plan.Generation == "Off" ? "Frame generation off" :
-                Option.ByKey["FrameGen"].Caption(plan.Generation) + " frame generation";
-            if (plan.Upscaler == "FSR")
-                up += " " + Option.ByKey["UpscaleQuality"].Caption(plan.Preset);
-            if (plan.Upscaler == "FSR" && (Settings["Upscaler"] == "Off" || Settings["Upscaler"] == "Game"))
-                up += " required by frame generation";
-            string ray = plan.Env["VINT_RAY_REGENERATION"] == "1" ? "Ray Regeneration " +
-                (plan.Env["VINT_RAY_SCOPE"] == "" ? "on" : "on (" + plan.Env["VINT_RAY_SCOPE"] + ")") : "Ray Regeneration off";
-            launchSummary.Text = up + "   ·   " + generation + "   ·   " + ray;
+            launchSummary.Text = scaling + "  ·  " + DisplaySettings["FgScheduler"] + " pacing";
         }
     }
 }

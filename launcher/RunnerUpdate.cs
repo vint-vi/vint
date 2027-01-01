@@ -84,12 +84,14 @@ namespace Vint.Launcher
             if (version < packaged)
                 throw new InvalidDataException("The runner is older than the installed package.");
             var before = PackageFiles.Installed(files.Root);
-            var latest = await feed.ReleaseAsync(token, full: before.Full).ConfigureAwait(false);
+            var latest = await feed.ReleaseAsync(token).ConfigureAwait(false);
             var available = RunnerAsset.ParseVersion(latest.Version);
+            // An installation without the renderer is incomplete, even when its
+            // package version is already the latest one.
             var native = before.HasNative
                 ? RunnerAsset.ParseVersion(File.ReadAllText(PathAt(files.Root, Native + PackageFiles.Version)).Trim())
-                : packaged;
-            if (available < version || available < native || available == packaged && available == native) return null;
+                : null;
+            if (available < version || native != null && (available < native || available == packaged && available == native)) return null;
 
             // Older launchers replaced just the runner. Complete a partial
             // upgrade even when GitHub already reports that runner as latest.
@@ -109,7 +111,7 @@ namespace Vint.Launcher
                 await feed.DownloadAsync(latest.Package, data, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 progress?.Report("Checking package files…");
-                update.after = before.Extract(data, update.stage, latest.Version, token);
+                update.after = PackageFiles.Extract(data, update.stage, latest.Version, token);
                 update.CheckFile(PathAt(update.stage, Runner), latest);
                 return update;
             }
@@ -135,7 +137,7 @@ namespace Vint.Launcher
         void ReplaceFiles()
         {
             CheckLocation(files);
-            Runtime.CheckReady(files);
+            Runtime.CheckIdle();
             CheckFile(files.Engine, current);
             string backup = PathAt(files.Root, "backups/update-" + current.Version + "-" + Guid.NewGuid().ToString("N"));
             var changes = new List<string>();
@@ -148,7 +150,7 @@ namespace Vint.Launcher
                 if (replacement != null) CheckContents(PathAt(stage, name), replacement);
                 changes.Add(name);
             }
-            Runtime.CheckReady(files);
+            Runtime.CheckIdle();
             string marker = PathAt(files.Root, ".vint-update-pending.txt");
             if (File.Exists(marker)) throw new InvalidDataException("An earlier update is unfinished. See .vint-update-pending.txt.");
             using (var file = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None))

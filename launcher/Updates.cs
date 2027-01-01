@@ -88,6 +88,15 @@ namespace Vint.Launcher
             finally { if (!closed) SetBusy(false); }
         }
 
+        // An update from a package without the renderer ends here. Nothing is
+        // downloaded until this is chosen, unless automatic updates are on.
+        void DownloadRenderer()
+        {
+            if (Busy || Running || answer != null || RestartForUpdate()) return;
+            Navigate(Section.Tools);
+            _ = CheckRunnerAsync(false);
+        }
+
         internal void CancelRunnerCheck() => runnerCheck?.Cancel();
 
         internal async Task CheckRunnerAsync(bool startup, HttpMessageHandler handler = null, Func<string,string> versionReader = null)
@@ -97,7 +106,7 @@ namespace Vint.Launcher
             var store = Files;
             using var cancel = new CancellationTokenSource();
             runnerCheck = cancel;
-            RunnerStatus("Checking for a newer VINT package…");
+            RunnerStatus(RendererPresent ? "Checking for a newer VINT package…" : "Checking for the renderer…");
             var progress = new Progress<string>(message =>
             {
                 if (runnerCheck == cancel && !cancel.IsCancellationRequested && !closed) RunnerStatus(message);
@@ -128,7 +137,7 @@ namespace Vint.Launcher
                 if (Notice.Visibility != Visibility.Visible) Notify(result);
             }
             catch (InvalidDataException e) { result = e.Message; }
-            catch (InvalidOperationException) when (installing) { result = "Finish the game or compilation before updating."; }
+            catch (InvalidOperationException) when (installing) { result = "Finish the game or preparation before updating."; }
             catch (Exception) when (cancel.IsCancellationRequested) { result = "Update cancelled."; }
             catch (Exception e) when (e is HttpRequestException || e is OperationCanceledException)
             {

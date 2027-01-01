@@ -16,11 +16,11 @@ namespace Vint.Launcher
         internal const string Sums = "SHA256SUMS.txt", Native = "bin/native/", Training = "tools/pgo-source.zip";
         internal const string Launcher = "vint-launcher.exe", Runner = "bin/vint.exe", Version = "version.txt";
         internal readonly Dictionary<string, string> Hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        internal readonly bool HasNative, HasTraining;
-        internal bool Full => HasNative || HasTraining;
+        // False for an installation that only ever had the standard renderer.
+        internal readonly bool HasNative;
         const int MiB = 1024 * 1024;
 
-        PackageFiles(bool native, bool training) { HasNative = native; HasTraining = training; }
+        PackageFiles(bool native) { HasNative = native; }
 
         static bool Distributed(string name)
         {
@@ -84,16 +84,17 @@ namespace Vint.Launcher
         internal static PackageFiles Installed(string root)
         {
             bool native = File.Exists(PathAt(root, Native + Sums)) || File.Exists(PathAt(root, Native + "vint-native.exe"));
-            var files = new PackageFiles(native, File.Exists(PathAt(root, Training)));
+            var files = new PackageFiles(native);
             files.ReadList(root, "");
             if (native) files.ReadList(root, Native);
-            if (!files.HasTraining) files.Hashes.Remove(Training);
+            // Every list names this file, but the smaller packages left it out.
+            if (!File.Exists(PathAt(root, Training))) files.Hashes.Remove(Training);
             return files;
         }
 
         // Bound both the advertised lengths and actual decompression. Staging
         // uses new regular files, never ZIP permissions, links or directories.
-        internal PackageFiles Extract(Stream data, string stage, string version, CancellationToken token)
+        internal static PackageFiles Extract(Stream data, string stage, string version, CancellationToken token)
         {
             using var zip = new ZipArchive(data, ZipArchiveMode.Read, true);
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -122,11 +123,10 @@ namespace Vint.Launcher
                 if (output.Length != entry.Length) throw new InvalidDataException("Incomplete release file.");
             }
 
-            var files = new PackageFiles(HasNative, HasTraining);
+            var files = new PackageFiles(true);
             files.ReadList(stage, "");
-            if (Full) files.ReadList(stage, Native);
-            else files.Hashes.Remove(Training);
-            if (!names.SetEquals(files.Hashes.Keys) || Full && !names.Contains(Training))
+            files.ReadList(stage, Native);
+            if (!names.SetEquals(files.Hashes.Keys))
                 throw new InvalidDataException("Release files do not match the package checksum lists.");
             foreach (var item in files.Hashes)
             {
@@ -136,9 +136,6 @@ namespace Vint.Launcher
                     (item.Key == Version || item.Key == Native + Version) && File.ReadAllText(path).Trim() != version)
                     throw new InvalidDataException("Release contents do not match VINT " + version + ".");
             }
-            if (!HasTraining) files.Hashes.Remove(Training);
-            if (!HasNative)
-                foreach (var name in names.Where(n => n.StartsWith(Native, StringComparison.Ordinal))) files.Hashes.Remove(name);
             return files;
         }
     }

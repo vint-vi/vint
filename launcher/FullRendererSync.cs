@@ -10,7 +10,7 @@ namespace Vint.Launcher
     {
         // F10 rewrites the INI, expanding a preset into individual title rows.
         // Use the same merge to preview the next run as we do to launch it.
-        // Keep this projection out of normal VINT settings, exports and slots.
+        // Keep this projection out of the saved settings, exports and slots.
         static readonly Dictionary<string, string> SharedFields = new Dictionary<string, string> {
             ["Language"] = "interface_language",
             ["Console"] = "vint_profile", ["Resolution"] = "internal_resolution", ["FrameRate"] = "fps_cap",
@@ -66,12 +66,6 @@ namespace Vint.Launcher
         const string Fog = "D_volumetrics_quality";
         static readonly string[] FogFields = { "title.volumetrics_lighting", "title.volumetrics_raymarch" };
         internal static bool LocalTitleOption(string key) => key == Fog || Graphics.ContainsKey(key);
-        internal static void ClearExtraLevel(Values s, string key)
-        {
-            if (key == Fog) RecordEdit(s, key);
-            if (TitleField(key) is string field && s.ContainsKey(Local(field))) RecordEdit(s, key);
-        }
-
         internal static void RecordEdit(Values s, string key, string local = null)
         {
             if (key == Fog)
@@ -87,8 +81,8 @@ namespace Vint.Launcher
                     s.Remove(name);
                 if (local != null)
                 {
-                    // F10 set_profile replaces every title row. Mask normal
-                    // VINT's pinned D_ choices here without overwriting them.
+                    // F10 set_profile replaces every title row. Mask the
+                    // pinned D_ choices here without overwriting them.
                     foreach (string shared in Graphics.Keys) RecordEdit(s, shared, "Profile");
                     RecordEdit(s, Fog, "Profile");
                     local += "|" + s["Console"];
@@ -235,11 +229,11 @@ namespace Vint.Launcher
     {
         string nativeIni = "", nativeSnapshot = "";
         Values nativeValues = new Values(), projection;
-        internal Values DisplaySettings => FullSelected && projection != null ? projection : Settings;
+        internal Values DisplaySettings => projection != null ? projection : Settings;
 
         bool ReloadNative()
         {
-            if (!FullSelected || Files == null) return false;
+            if (Files == null) return false;
             string Read(string name)
             {
                 string path = Path.Combine(Files.Root, "native-data", name);
@@ -260,7 +254,6 @@ namespace Vint.Launcher
         void ProjectNative()
         {
             projection = null;
-            if (!FullSelected) return;
             try { projection = FullRenderer.Project(Settings, Machine, nativeIni, nativeSnapshot, out nativeValues); }
             catch (Exception ex)
             {

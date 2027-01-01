@@ -32,23 +32,13 @@ namespace Vint.Launcher
             return "default";
         }
 
-        // These settings describe specific work done by the normal renderer.
-        // A similar F10 label (e.g. texture distance rather than a mip limit)
-        // is not enough to treat the two as the same setting.
-        internal static bool NormalOnly(Option option) =>
-            option.Page == Section.Experiments && option.Key != "FullRenderer" ||
-            option.Key is "D_texture_detail" or "D_grass_lod"
-                or "DsTouchpad" or "Mods"
-                or "StreamBudget" or "CrashFix" or "Compile" or "CompileThreads" or "WaveWidth"
-                or "CrashData" or "DebugMode";
-
         static string WideOutput(Values s, Hardware hw)
         {
             string size = GameLink.ToGame("Ultrawide", s["Ultrawide"], "off");
             if (size != "auto") return size;
             string monitor = hw.Width + "x" + hw.Height;
             // Mirror WideOutput::of_monitor. Do not invent a size for the
-            // native file's strict parser or load the normal renderer's DLL.
+            // native file's strict parser.
             return GameLink.For("Ultrawide").Map.ContainsValue(monitor) ? monitor : "off";
         }
 
@@ -113,15 +103,11 @@ namespace Vint.Launcher
         {
             var changes = new List<string>();
             void If(bool show, string note) { if (show) changes.Add(note); }
-            If(s["FrameGen"] != "Off" && !Generate(s), s["FrameGen"] + " is off. Select FSR 2×.");
             If(Generate(s) && s["Upscaler"] is "Off" or "Game", "Frame generation requires FSR 4 upscaling");
             If(s["Hdr"] == "On" && !hw.Hdr, "Enable HDR on the main display in Windows. Otherwise the game uses SDR.");
             If(s["RayRegeneration"] == "On" && !UsesFsr(s), "Ray Regeneration requires FSR 4 upscaling");
             If(s["RayRaw"] == "On" && (s["RayRegeneration"] != "On" || s["RayScope"] is "Glass" or "Water"),
                 "Beer requires Ray Regeneration on opaque surfaces");
-            If(UsesFsr(s) && s["FsrVersion"].StartsWith("3.1"), "FSR 4 replaces FSR 3.1");
-            If(UsesFsr(s) && s["UpscaleQuality"] == "Ultra Performance" && !(Generate(s) && s["Upscaler"] == "Off"),
-                "FSR Performance replaces Ultra Performance");
             If(!UsesFsr(s) && s["UpscaleQuality"] != "Profile", "The FSR preset needs FSR upscaling");
             If(s["RayRegeneration"] != "On" && s["RayScope"] != "Auto", "Reflection surfaces require Ray Regeneration");
             If(s["RayRaw"] != "On" && (s["RayResolution"] == "Full" || s["RayRough"] == "On"),
@@ -129,11 +115,9 @@ namespace Vint.Launcher
             If(s["FsrMasks"] != "Off" && !UsesFsr(s), "Temporal masks require FSR 4");
             If(s["D_upscaler_sharpening"] != "Profile" && !UsesFsr(s), "Sharpening requires FSR 4");
             var output = Output(s, hw);
-            If(output.wide == "off" && s["Resolution"] is "720p" or "936p", "1080p is the minimum output");
             If(output.warning != null, output.warning);
-            If(s["Window"] is "Fullscreen" or "Borderless (No Signal fix)", "Borderless window");
             If(int.TryParse(s["FrameRate"], out int fps) && fps < 20, "20 FPS minimum cap");
-            If(s["UiScale"] != "Auto", "Choose panel and text sizes in the full renderer’s F10 menu");
+            If(s["UiScale"] != "Auto", "Choose panel and text sizes in the F10 menu");
             string extra = Preferences.CleanExtra(s["Extra"]);
             if (extra.Length > 0)
             {
@@ -147,17 +131,9 @@ namespace Vint.Launcher
                     if (key.Equals("VINT_DATA_DIR", StringComparison.OrdinalIgnoreCase)) return overrides[key].Length != 0;
                     return PlaySwitches.Contains(key, StringComparer.OrdinalIgnoreCase) && overrides.ContainsKey(key);
                 }
-                If(extra.Split(';').Any(t => !Supported(t)), "Direct accepts VINT_DATA_DIR and " +
-                    string.Join(", ", PlaySwitches) + ". Other advanced switches need normal VINT.");
+                If(extra.Split(';').Any(t => !Supported(t)), "Advanced switches accept VINT_DATA_DIR and " +
+                    string.Join(", ", PlaySwitches) + ". Other names are ignored.");
             }
-            var defaults = Preferences.Defaults();
-            var normal = Option.All.Where(o => NormalOnly(o) && o.Key != "Mods" &&
-                s.ContainsKey(o.Key) && s[o.Key] != defaults[o.Key]);
-            // The setup page separately checks whether loose DLL/ASI files
-            // actually exist. Do not warn merely because that loader is enabled.
-            foreach (var group in normal.GroupBy(o => o.Group))
-                changes.Add(group.Count() == 1 ? group.First().Label + " override stays in normal VINT"
-                    : group.Key + " settings stay in normal VINT (" + group.Count() + " changed)");
             return changes.ToArray();
         }
 
@@ -244,7 +220,7 @@ namespace Vint.Launcher
         {
             var last = new JavaScriptSerializer().Deserialize<Dictionary<string,string>>(
                 string.IsNullOrWhiteSpace(previous) ? "{}" : previous);
-            if (last == null) throw new InvalidDataException("Unreadable full renderer settings snapshot.");
+            if (last == null) throw new InvalidDataException("Unreadable renderer settings snapshot.");
             bool Edited(string key) => wanted.TryGetValue(EditPrefix + key, out string token) &&
                 (!last.TryGetValue(EditPrefix + key, out string old) || old != token);
             bool Changed(string key)

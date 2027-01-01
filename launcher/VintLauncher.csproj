@@ -43,9 +43,6 @@
     <Reference Include="WindowsBase" />
     <Reference Include="PresentationCore" />
     <Reference Include="PresentationFramework" />
-    <EmbeddedResource Include="..\release\launch-variables.txt">
-      <LogicalName>Vint.LaunchVariables</LogicalName>
-    </EmbeddedResource>
     <Compile Include="*.cs" />
     <Compile Include="tests\*.cs" Condition="'$(LauncherTests)' == 'true'" />
     <Page Include="*.xaml" />

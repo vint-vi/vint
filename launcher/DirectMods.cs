@@ -119,12 +119,12 @@ namespace Vint.Launcher
         {
             Heading("Direct mods");
             Line();
-            if (!FullSelected || Settings["ConversionMode"] != "Direct")
+            if (!DirectMode)
             {
                 directModsStatus = null;
                 var toggle = ModSwitch("DirectDataMods", "Direct data mods", Settings["DirectDataMods"] == "On", _ => false);
                 toggle.IsEnabled = false;
-                Row("Direct data mods", "Select Direct in Full renderer to manage data files. This switch has no effect on other renderers.", toggle);
+                Row("Direct data mods", "Select Direct under Renderer to manage data files. The other storage modes do not use them.", toggle);
                 return;
             }
             directModsStatus = OptionSwitch("DirectDataMods", "Direct data mods", DirectModsStatus());

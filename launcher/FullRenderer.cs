@@ -65,7 +65,7 @@ namespace Vint.Launcher
     }
 
     // All communication stays in this process and the supervised native child.
-    // The optional runner owns its own settings, menu directory and cache.
+    // The runner owns its own settings, menu directory and cache.
     internal sealed partial class FullRenderer
     {
         readonly Store store;
@@ -139,7 +139,7 @@ namespace Vint.Launcher
             var copy = new Values(settings);
             lock (gate)
             {
-                if (active) throw new InvalidOperationException("A Full renderer operation is already running.");
+                if (active) throw new InvalidOperationException("A renderer operation is already running.");
                 active = true;
                 stopping = false;
             }
@@ -149,8 +149,8 @@ namespace Vint.Launcher
                 {
                     Runtime.CheckIdle();
                     CheckProcessor();
-                    if (!hw.Amd) throw new IOException("Full renderer requires a supported AMD graphics card.");
-                    if (!Enabled(store)) throw new FileNotFoundException(@"Full renderer needs bin\native\vint-native.exe.");
+                    if (!hw.Amd) throw new IOException("VINT requires a supported AMD graphics card.");
+                    if (!Enabled(store)) throw new FileNotFoundException(@"Missing bin\native\vint-native.exe. Choose Download renderer.");
                     var title = Title.Read(copy["GameDir"]);
                     ValidateFolders(copy, title);
                     if (action == "benchmark") CheckBenchmarkFolders(copy);
@@ -170,9 +170,9 @@ namespace Vint.Launcher
                     var check = Check();
                     if (action == "status" || action == "prewarm" && SkipWarmup(check, pipelinesOnly)) return check;
                     if (action == "play" && !check.Ready)
-                        throw new IOException("Prepare the Full renderer files before playing.");
+                        throw new IOException("Prepare the renderer files before playing.");
                     if (action == "benchmark" && !check.Ready)
-                        throw new IOException("Complete full renderer setup before running the city benchmark.");
+                        throw new IOException("Complete renderer setup before running the city benchmark.");
                     if (action == "prewarm" && !pipelinesOnly && !check.CanPrepare) throw new IOException(check.Message);
                     lock (gate)
                         if (stopping) return new FullRendererStatus { Type = "stopped", Message = "Preparation stopped." };
@@ -227,12 +227,12 @@ namespace Vint.Launcher
             if (final?.Type == "error" && final.Message?.Contains("gpu-upload-required") == true)
                 throw new IOException(UploadHelp);
             throw new IOException(final?.Type == "error" && !string.IsNullOrWhiteSpace(final.Message)
-                ? final.Message : "Full renderer stopped (" + operation + ", code " + exit + "). Check the log.");
+                ? final.Message : "Renderer stopped (" + operation + ", code " + exit + "). Check the log.");
         }
 
         internal static string NativeMenuArguments(Values settings, Func<bool, string> prepare) =>
             settings["ModMenu"] == "On" ? MenuArguments(prepare(settings["FullRendererCustomMods"] == "On"))
-            : settings["ModMenu"] == "Off" && settings["FullRenderer"] == "On" && settings["ConversionMode"] == "Direct" &&
+            : settings["ModMenu"] == "Off" && settings["ConversionMode"] == "Direct" &&
                 settings["DirectDataMods"] == "On" ? " --vint-data-mods" : MenuArguments("off");
 
         internal static string MenuArguments(string mode) => mode switch {

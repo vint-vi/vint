@@ -80,38 +80,42 @@ namespace Vint.Launcher
 
     internal static class Preferences
     {
-        // VINT, 2026-12-31. Only the complete package can start in Direct.
-        internal static Values Defaults(bool nativeInstalled = false)
+        internal static Values Defaults()
         {
             var result = new Values
             {
                 ["GameDir"] = "", ["Profile"] = "Auto", ["FrameGen"] = "Off", ["FrameRate"] = "60", ["FgScheduler"] = "Smooth", ["AntiLag"] = "On",
-                ["CrashFix"] = "Auto", ["Compile"] = "Smooth", ["ModMenu"] = "Off", ["FullRendererCustomMods"] = "Off", ["DirectDataMods"] = "Off", ["Window"] = "Borderless",
+                ["ModMenu"] = "Off", ["FullRendererCustomMods"] = "Off", ["DirectDataMods"] = "Off", ["Window"] = "Borderless",
                 ["CrashReports"] = "Ask", ["TesterKey"] = "", ["AutoHideHelp"] = "Off",
                 ["ShowUltraPill"] = "Off", ["Controls"] = "Auto", ["Overlay"] = "Off",
                 ["MenuGuide"] = "On", ["OverlayOpacity"] = "80%", ["OverlayBlur"] = "Off", ["Intro"] = "Skip",
                 ["Ultrawide"] = "Off", ["Prompts"] = "Auto",
-                ["DsStrength"] = "Strong", ["DsHaptics"] = "Auto", ["DsTouchpad"] = "Off", ["FirstPerson"] = "Off", ["Hdr"] = "Auto",
+                ["DsStrength"] = "Strong", ["DsHaptics"] = "Auto", ["FirstPerson"] = "Off", ["Hdr"] = "Auto",
                 ["HdrMapper"] = "Game", ["HdrPeak"] = "Auto", ["HdrGame"] = "203", ["HdrUi"] = "203",
-                ["FsrVersion"] = "Auto", ["CrashData"] = "Off", ["Extra"] = "", ["Shortcut"] = "",
-                ["CacheDir"] = "", ["FullRendererFolder"] = "", ["ConversionMode"] = "Direct", ["TextureReaders"] = "1",
-                ["SmoothOnce"] = "6", ["Theme"] = "Purple", ["Language"] = "English",
-                ["UiScale"] = "Auto", ["CrashSeen"] = "", ["StreamBudget"] = "Auto", ["Vignette"] = "Off",
+                ["Extra"] = "", ["Shortcut"] = "",
+                ["FullRendererFolder"] = "", ["ConversionMode"] = "Direct", ["TextureReaders"] = "1",
+                ["Theme"] = "Purple", ["Language"] = "English",
+                ["UiScale"] = "Auto", ["CrashSeen"] = "", ["Vignette"] = "Off",
                 ["RayRegeneration"] = "Off", ["RayScope"] = "Auto", ["RayRaw"] = "Off",
                 ["RayResolution"] = "Half", ["RayRough"] = "Off", ["FsrMasks"] = "Off",
                 ["TextureFilter"] = "16x", ["TextureBias"] = "Off",
-                ["Weather"] = "Seasonal", ["WeatherVariance"] = "High", ["RainFix"] = "Off", ["CompileThreads"] = "Auto",
-                ["WaveWidth"] = "Auto", ["DepthOfField"] = "On", ["Ultimate"] = "On", ["VintageViceCity"] = "On",
-                ["Mods"] = "On", ["ShaderOptSeen"] = "", ["DebugMode"] = "Off",
-                ["RayTracing"] = "Profile", ["AutoUpdate"] = "On",
-                ["FullRenderer"] = nativeInstalled ? "On" : "Off", ["Console"] = "PS5 Pro", ["RuntimeRecording"] = "Lightweight"
+                ["Weather"] = "Seasonal", ["WeatherVariance"] = "High", ["RainFix"] = "Off",
+                ["DepthOfField"] = "On", ["Ultimate"] = "On", ["VintageViceCity"] = "On",
+                ["ShaderOptSeen"] = "", ["RayTracing"] = "Profile", ["AutoUpdate"] = "On",
+                // Always On. An earlier launcher reads it if someone goes back to one.
+                ["FullRenderer"] = "On", ["Console"] = "PS5 Pro"
             };
             foreach (var opt in Option.All)
-                if (!result.ContainsKey(opt.Key))
-                    result[opt.Key] = opt.Switches != null ? "On" // the combined Runtime work
-                        : opt.Page == Section.Experiments ? opt.Values[0] : "Profile"; // experiments start off
+                if (!result.ContainsKey(opt.Key)) result[opt.Key] = "Profile";
             return result;
         }
+
+        // Choices that only the removed standard renderer used. Old files,
+        // presets and profile slots still name them. They are read past and
+        // never written again.
+        internal static bool Retired(string key) => Regex.IsMatch(key,
+            "^(D_texture_detail|D_grass_lod|DsTouchpad|Mods|StreamBudget|CrashFix|Compile|CompileThreads|WaveWidth|CrashData|DebugMode|" +
+            "FsrVersion|SmoothOnce|FgReserve|TreeEdges|TreeHold|Runtime[A-Z0-9]\\w*|V[2-9][A-Z]\\w*|Hustler[A-Z]\\w*)$", RegexOptions.IgnoreCase);
 
         internal static Values UpgradeOptions(IDictionary<string,string> source)
         {
@@ -121,24 +125,6 @@ namespace Vint.Launcher
             // in old INIs, imported settings and profile slots until split.
             if (!saved.ContainsKey("VintageViceCity") && Option.ByKey["Ultimate"].Read(saved["Ultimate"]) is string edition)
                 result["VintageViceCity"] = edition;
-
-            // Builds up to 2026.12.29 saved a switch for each Runtime version,
-            // V2 to V9. All off meant no choice was made, so use today's defaults.
-            var combined = Option.All.Where(o => o.Switches != null).ToArray();
-            var old = saved.Keys.Where(k => k != "V5Mode" && Regex.IsMatch(k, "^(V[2-9][A-Z]|RuntimeV1$)")).ToArray();
-            if (combined.Any(o => saved.ContainsKey(o.Key)) || !old.Any(k => k.StartsWith("V"))) return result;
-            bool WasOn(string name) => saved[name.Replace("_", "")].Equals("On", StringComparison.OrdinalIgnoreCase);
-            bool chosen = old.Any(WasOn);
-            var defaults = Defaults();
-            foreach (var opt in combined)
-                result[opt.Key] = !chosen ? defaults[opt.Key]
-                    : opt.Switches.Any(x => x != "V8_CONSOLIDATE" && WasOn(x)) ? "On" : "Off";
-            if (chosen && result["RuntimeRecording"] == "On")
-                result["RuntimeRecording"] = WasOn("V5Profile") && Option.ByKey["RuntimeRecording"].Read(saved["V5Mode"]) is string mode
-                    && mode != "Off" ? mode : "Lightweight";
-            if (WasOn("V4Profile") && result["RuntimeRecording"] != "Hitch capture") result["RuntimeRecording"] = "Detailed";
-            // V9 consolidation bypassed structure reuse even when it was selected.
-            if (WasOn("V9Consolidate")) result["V8Structures"] = "Off";
             return result;
         }
 
@@ -146,56 +132,30 @@ namespace Vint.Launcher
             .Select(x => x.Trim()).Where(x => x.Length > 0 &&
             !Regex.IsMatch(x, @"^VINT_(INPUT_SCRIPT|NATIVE_(?!(MOUSE|OUTPUT|SIZE)\s*=)\w+|PIECES_SHARED_GRAPHICS)\s*=", RegexOptions.IgnoreCase)));
 
-        internal const string LightingSelection =
-            "39f0e9aeb156a61c=295698432," + LightingTail;
-        const string LightingTail =
-            "87df99711607dd60=67108864,5cf00dc39042edaf=101187584," +
-            "915ed81ea580a276=67108864,34fb51b8a0312e82=33554432,f0c91b4d2578f5bf=33554432," +
-            "5a51983c7d66607b=33554432,9938c251a313fe28=33554432";
+        // Drop switches that only the standard renderer read.
+        internal static string SupportedExtra(string text) => string.Join(";", CleanExtra(text).Split(';')
+            .Where(x => x.IndexOf('=') > 0 && LaunchPlan.Allowed(x.Substring(0, x.IndexOf('=')).Trim())));
 
-        internal static string[] LightingSwitches(string selection) => new[] {
-            "VINT_RT_RECORD_BATCH=1", "VINT_RECORDER_SIBLINGS=2", "VINT_TABLE_RECORDS=1", "VINT_ROOT_SPANS=1",
-            "VINT_SHADER_TUNE=" + selection };
-
-        internal static bool TrySeparateMemory(string extra, out bool remove, out string next)
-        {
-            const string separate = "VINT_ALIAS_SHARE=0";
-            var switches = CleanExtra(extra).Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
-            var overlap = switches.Where(t => Regex.IsMatch(t, @"^VINT_ALIAS_(SHARE|PACK)\s*=", RegexOptions.IgnoreCase)).ToArray();
-            remove = overlap.Length == 1 && overlap[0] == separate;
-            next = extra;
-            if (!remove && overlap.Length != 0) return false;
-            next = string.Join(";", remove ? switches.Where(t => t != separate) : switches.Concat(new[] { separate }));
-            return true;
-        }
-
-        internal static bool TryLightingTrial(string extra, out bool remove, out string next)
-        {
-            var trial = LightingSwitches(LightingSelection);
-            var current = CleanExtra(extra).Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
-            var keys = new HashSet<string>(trial.Select(t => t.Split('=')[0]), StringComparer.OrdinalIgnoreCase);
-            var matching = current.Where(t => keys.Contains(t.Split('=')[0].Trim())).ToArray();
-            // Users may have the exact earlier four-switch trial saved in a local slot.
-            // Keep it removable without treating a custom selection as ours.
-            if (matching.Length == 4)
-                trial = new[] { "VINT_RECORDER_SIBLINGS=1", "VINT_TABLE_RECORDS=1", "VINT_ROOT_SPANS=1",
-                    "VINT_SHADER_TUNE=39f0e9aeb156a61c=27262976," + LightingTail };
-            remove = matching.Length == trial.Length && trial.All(t => matching.Contains(t));
-            next = extra;
-            if (!remove && matching.Length != 0) return false;
-            next = string.Join(";", remove ? current.Where(t => !trial.Contains(t)) : current.Concat(trial));
-            return true;
-        }
-
-        internal static Values Load(string text, bool nativeInstalled = false)
+        // Shown once, when a file last used the standard renderer.
+        internal static string MigrationNotice(string text)
         {
             var source = Values.Parse(text);
-            // A populated file from before renderer selection used Standard.
-            // Preserve it, and preserve an early Full install with no mode key.
-            var result = Defaults(nativeInstalled && source.Count == 0);
+            if (source.Count == 0 || source["FullRenderer"].Equals("On", StringComparison.OrdinalIgnoreCase)) return null;
+            string notice = "The standard renderer has been removed. VINT now plays through the Direct renderer, which reads the installed game files. " +
+                "Your saves stay where they are and are backed up before you play.\n\n" +
+                "Setup needs 6 GiB of free space and starts only when you choose Prepare.";
+            if (Regex.IsMatch(source["FrameGen"], @"^\s*XeSS\b", RegexOptions.IgnoreCase))
+                notice += "\n\nXeSS frame generation is not available, so frame generation is now off. You can choose FSR 2× in Display.";
+            return notice;
+        }
+
+        internal static Values Load(string text)
+        {
+            var source = Values.Parse(text);
+            var result = Defaults();
             foreach (var entry in source)
             {
-                if (entry.Key.StartsWith("Native", StringComparison.OrdinalIgnoreCase)) continue;
+                if (entry.Key.StartsWith("Native", StringComparison.OrdinalIgnoreCase) || Retired(entry.Key)) continue;
                 string value = entry.Value;
                 if (Option.ByKey.TryGetValue(entry.Key, out var opt))
                 {
@@ -205,21 +165,21 @@ namespace Vint.Launcher
                 }
                 result[entry.Key] = value;
             }
+            // An early Full install had no mode key. Read its renderer choice
+            // from the file, before the choice itself is retired.
+            bool early = source["FullRenderer"].Equals("On", StringComparison.OrdinalIgnoreCase);
             result["ConversionMode"] = source["ConversionMode"].ToLowerInvariant() switch {
                 "full" => "Full",
                 "selective" => "Selective",
-                "" when result["FullRenderer"] == "On" && source.ContainsKey("FullRenderer") => "Full",
+                "" when early => "Full",
                 _ => "Direct"
             };
+            result["FullRenderer"] = "On";
             if (result["TextureReaders"] is not ("2" or "4" or "8")) result["TextureReaders"] = "1";
             foreach (var entry in UpgradeOptions(source)) result[entry.Key] = entry.Value;
-            result["Extra"] = CleanExtra(result["Extra"]);
+            result["Extra"] = SupportedExtra(result["Extra"]);
             if (result["Profile"] == "Ultra") result["Profile"] = "Auto";
             result["ShowUltraPill"] = "Off";
-            // Preserve explicit rendering choices even for old installs. New defaults
-            // fill missing fields only.
-            if (!int.TryParse(result["SmoothOnce"], out var revision) || revision < 6)
-                result["SmoothOnce"] = "6";
             return result;
         }
 
@@ -252,7 +212,6 @@ namespace Vint.Launcher
         // the saved launcher value stayed the same. Only touch its own keys.
         internal static void RecordPreset(Values target, IEnumerable<string> keys)
         {
-            if (target["FullRenderer"] != "On") return;
             foreach (string key in keys) FullRenderer.RecordEdit(target, key);
         }
 
@@ -275,10 +234,8 @@ namespace Vint.Launcher
         {
             s["Resolution"] = "1440p";
             s["Upscaler"] = "FSR";
-            s["FsrVersion"] = "4.1 (FSR 4)";
             s["UpscaleQuality"] = "Quality";
             s["FrameRate"] = "60";
-            s["Compile"] = "Complete";
             s["FrameGen"] = s["RayRegeneration"] = s["Ultrawide"] = s["Vignette"] = "Off";
             s["D_motion_blur"] = "off";
             s["D_upscaler_sharpening"] = "0.2";
@@ -289,11 +246,10 @@ namespace Vint.Launcher
         internal static void Recommend(Values s, Hardware hw)
         {
             var defaults = Defaults();
-            var keys = new[] { "FrameGen", "FgScheduler", "AntiLag", "Compile", "CrashFix", "CrashData", "Window",
-                "Console", "Resolution", "Upscaler", "UpscaleQuality", "FrameRate", "FsrVersion", "StreamBudget" };
+            var keys = new[] { "FrameGen", "FgScheduler", "AntiLag", "Window",
+                "Console", "Resolution", "Upscaler", "UpscaleQuality", "FrameRate" };
             foreach (var key in keys) s[key] = defaults[key];
-            foreach (var opt in Option.All.Where(o => o.Group == "Runtime")) s[opt.Key] = defaults[opt.Key];
-            // Series X keeps the automatic detail reductions for smaller cards.
+            // Series X uses lighter graphics than PS5 Pro on smaller cards.
             if (hw.Low) s["Console"] = "Series X";
             s["Profile"] = hw.Series;
             if (!hw.Low && (hw.Generation == "RDNA2" || hw.Vram < 16)) s["UpscaleQuality"] = "Quality";
@@ -330,7 +286,7 @@ namespace Vint.Launcher
             foreach (var entry in Preferences.UpgradeOptions(Settings)) changes[entry.Key] = entry.Value;
             if (changes.Count == 0) throw new InvalidDataException("This profile contains no matching VINT settings.");
             if (new[] { "Auto", "RX 9000", "RX 7000", "RX 6000", "Other" }.Contains(Profile)) changes["Profile"] = Profile;
-            if (local) changes["Extra"] = Preferences.CleanExtra(Extra);
+            if (local) changes["Extra"] = Preferences.SupportedExtra(Extra);
             changes.Serialize(); // validate before applying any key
             foreach (var change in changes) target[change.Key] = change.Value;
             Preferences.RecordPreset(target, changes.Keys);
@@ -342,6 +298,7 @@ namespace Vint.Launcher
         internal readonly string Root, Bin, Engine, Ini, Profiles, Data, Logs;
         internal string PackageVersion { get; private set; }
         internal string Version { get; private set; }
+        internal string Migration { get; private set; }
         readonly object gate = new object();
         string original, slotsText;
 
@@ -370,7 +327,8 @@ namespace Vint.Launcher
             lock (gate)
             {
                 original = ReadOptional(Ini);
-                var s = Preferences.Load(original, FullRenderer.Enabled(this));
+                Migration = Preferences.MigrationNotice(original);
+                var s = Preferences.Load(original);
                 if (string.IsNullOrEmpty(s["GameDir"]))
                 {
                     var parent = Path.GetDirectoryName(Root.TrimEnd('\\'));
@@ -436,16 +394,6 @@ namespace Vint.Launcher
                 else File.Move(temp, file);
             }
             finally { if (File.Exists(temp)) File.Delete(temp); }
-        }
-
-        internal string Cache(Values s)
-        {
-            if (!string.IsNullOrWhiteSpace(s["CacheDir"])) return Path.GetFullPath(Path.Combine(Root, s["CacheDir"]));
-            var shared = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "vint", "cache");
-            var local = Path.Combine(Root, "cache");
-            const string probe = @"pipelines\created-pipelines.bin";
-            return !File.Exists(Path.Combine(shared, probe)) && Directory.Exists(local)
-                && Directory.EnumerateFileSystemEntries(local).Any() ? local : shared;
         }
     }
 }

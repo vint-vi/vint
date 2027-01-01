@@ -21,7 +21,7 @@ namespace Vint.Launcher
         const string NativeScriptIni = "[vise]\ntick_hz = 60\ngame_tick = frame\nenable_plugin_watch = false\n" +
             "enable_luau_watch = true\nscripts_dir = selected/scripts\nupdate_reminder = false\n";
 
-        // The regular install supplies the switches only. Each selection has
+        // The bin folder supplies the switches only. Each selection has
         // its own plugin directory so switching never moves or removes files.
         internal static string PrepareNative(string root, string home) =>
             PrepareNativeSelection(root, home, false);
@@ -45,7 +45,7 @@ namespace Vint.Launcher
             {
                 using var installed = OpenNativeFile(Path.Combine(root, "bin", "plugins", Mods.Kerosene));
                 if (!Matches(installed, pending["plugins/Kerosene.asi"]))
-                    throw new InvalidDataException("Full renderer needs the Kerosene version bundled with VINT. " +
+                    throw new InvalidDataException("VINT needs the Kerosene version bundled with VINT. " +
                         "Disable the custom copy or install the bundled version in Mods.");
             }
 
@@ -136,6 +136,18 @@ namespace Vint.Launcher
                 files.Add("plugins/vise-luau.asi", payload.ToArray());
                 foreach (var script in scripts) Include("scripts/" + script.File);
                 Libraries("scripts/lib", 0);
+                // Scripts share VISE's own libraries. A copy in bin takes precedence.
+                foreach (var entry in zip.Entries)
+                {
+                    if (!entry.FullName.StartsWith(Prefix + "scripts/lib/", StringComparison.Ordinal) ||
+                        !entry.Name.EndsWith(".luau", StringComparison.OrdinalIgnoreCase)) continue;
+                    string library = "selected/" + entry.FullName.Substring(Prefix.Length);
+                    if (files.ContainsKey(library)) continue;
+                    using var source = entry.Open();
+                    using var copy = new MemoryStream();
+                    source.CopyTo(copy);
+                    files.Add(library, copy.ToArray());
+                }
             }
             var list = new StringBuilder();
             foreach (string name in files.Keys.OrderBy(x => x, StringComparer.Ordinal))
@@ -299,7 +311,7 @@ namespace Vint.Launcher
             foreach (var item in folder.EnumerateFileSystemInfos())
             {
                 if ((item.Attributes & FileAttributes.ReparsePoint) != 0)
-                    throw new IOException("Remove the link in the full renderer VISE folder. " + item.FullName);
+                    throw new IOException("Remove the link in the renderer VISE folder. " + item.FullName);
                 string name = prefix + item.Name;
                 if (item is DirectoryInfo dir)
                 {
@@ -313,7 +325,7 @@ namespace Vint.Launcher
                 bool config = custom && name.StartsWith("plugins/", StringComparison.OrdinalIgnoreCase) &&
                     (Path.GetExtension(name).ToLowerInvariant() is ".json" or ".ini" or ".txt" or ".log");
                 if (!PluginData(name, menu, kerosene) && !config && (!known || !Matches(input, bytes)))
-                    throw new IOException("Unexpected or changed file in the full renderer VISE folder. " +
+                    throw new IOException("Unexpected or changed file in the renderer VISE folder. " +
                         "Move it out before playing. " + item.FullName);
                 pending.Remove(name);
             }

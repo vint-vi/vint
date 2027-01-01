@@ -22,7 +22,7 @@ namespace Vint.Launcher
     // Nothing here deletes a mod. Off moves the file, and a replaced file goes to backups\mods.
     internal sealed class Mods
     {
-        internal const string Kerosene = "Kerosene.asi", ViseMenu = "vise-menu.asi";
+        internal const string Kerosene = "Kerosene.asi", ViseMenu = "vise-menu.asi", NoFilter = "nofilter.luau";
         const string Disabled = ".disabled";
         const long MaxFile = 128L << 20, MaxArchive = 256L << 20;
         static readonly string[] BuiltIn = { "vise-luau.asi", ViseMenu, "vise-mnk.asi", "vise-textures.asi", "vise-vfs.asi" };
@@ -147,6 +147,14 @@ namespace Vint.Launcher
             return file;
         }
 
+        // A file from VINT's own verified bundle. Never replaces one that is here.
+        internal void AddBundled(string file, byte[] data, bool enabled)
+        {
+            Guard(file);
+            if (Installed(file)) { SetEnabled(file, enabled); return; }
+            Write(new List<(string, byte[])> { (enabled ? Active(file) : Inactive(file), data) });
+        }
+
         internal void AddKerosene(string archive)
         {
             using var file = File.OpenRead(archive);
@@ -192,8 +200,8 @@ namespace Vint.Launcher
             Write(files);
         }
 
-        // VISE already uses RB + Left. Use a distinct menu chord on either
-        // renderer and leave an existing settings.ini in the player's hands.
+        // VISE already uses RB + Left. Use a distinct menu chord
+        // and leave an existing settings.ini in the player's hands.
         internal static byte[] KeroseneDefaults(string menuKey = "auto") =>
             Encoding.UTF8.GetBytes("; First install by VINT. Extra shortcuts are off to avoid conflicts with VINT.\r\n" +
                 "menu_key=" + menuKey + "\r\nmenu_pad=LB+Down\r\nupdate_check=0\r\n" + string.Concat(("clean ghost noclip first_person waypoint undo_teleport " +

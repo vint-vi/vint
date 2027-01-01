@@ -4,66 +4,10 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 
-namespace Vint.Launcher
-{
-    internal partial class Shell
-    {
-        // Drive the visible states with synthetic reports. No GPU or child.
-        internal void StandardWarmupFixture(PipelineProgress report)
-        {
-            standardWarmup = report;
-            Running = report != null;
-            SetBusy(false);
-            Draw(true);
-        }
-    }
-}
-
 namespace Vint.Launcher.Tests
 {
     internal static partial class Program
     {
-        static async Task VerifyPipelineWarmup(Shell shell)
-        {
-            const string empty = "No pipeline recipes yet. Play once to record them.";
-            var log = Path.Combine(scratch, "warmup.log");
-            var report = new PipelineProgress();
-            report.ReadTail(log);
-            Assert(report.Result(3) == empty && report.Result(1).Contains("code 1"), "No jobs has an explicit, nonfatal message.");
-            var button = Find<Button>(shell, "WarmPipelines");
-            Assert(button.IsEnabled && (string)button.Content == "Warm up pipelines", "Regular warmup is visible on Overview.");
-            shell.Navigate(Section.System);
-            Assert(Find<Button>(shell, "WarmPipelines").IsEnabled, "Regular warmup is visible under Shaders.");
-            File.WriteAllText(log, new string('x', 70000) + "\nprecompile: 34 known pipelines\r\n" +
-                "precompile: 120 pipeline jobs including cache checks\r\n" +
-                "precompile: shaders 1 / 80, pipelines 30 / 120, 7s\nprecompile: 119 / 120 (99%)");
-            report.ReadTail(log);
-            Assert(report.Known == 34 && report.Jobs == 120 && report.Done == 30 && !report.Complete,
-                "Bounded stdout ignores an incomplete line and distinguishes jobs from known pipelines.");
-            shell.StandardWarmupFixture(report);
-            Assert(shell.PrepBar.Value == .25 && shell.PrepCount.Text.Contains("120 jobs") && shell.PrepStage.Text.Contains("34") &&
-                shell.PrepAction.Visibility == Visibility.Collapsed && !shell.PageHost.IsEnabled && shell.Nav.IsEnabled,
-                "Only known progress is presented. Browsing remains available.");
-            shell.PadAction(Pad.Start);
-            shell.Navigate(Section.Overview);
-            Assert(shell.Running && !shell.overviewPlay.IsEnabled && !Find<Button>(shell, "WarmPipelines").IsEnabled &&
-                shell.Shade.Visibility != Visibility.Visible, "Background warmup prevents Play and parallel warmup.");
-            await Shot(shell, "pipeline-warmup", 700, 520, 1.5);
-            File.AppendAllText(log, "\nprecompile: 1 left to the game (the driver is slow on them; 119 / 120 done)\n");
-            var latest = report.Updated(log);
-            Assert(report.Done == 30 && latest.Result(3).Contains("No pipeline jobs"),
-                "Log updates keep the displayed report stable and distinguish known pipelines without scheduled jobs.");
-            report = latest;
-            Assert(report.Done == 119 && report.Deferred == 1 && report.Result(0).Contains("1 pipeline job left for the game"),
-                "A zero exit with deferred jobs does not claim all work completed.");
-            report = new PipelineProgress();
-            report.Observe("precompile: done — 120 / 120 (100%), 22s");
-            Assert(report.Complete && report.Result(0).Contains("120 jobs processed"), "Complete job reports use actual counts.");
-            shell.StandardWarmupFixture(null);
-            Assert(shell.overviewPlay.IsEnabled && shell.PageHost.IsEnabled && !shell.Running &&
-                shell.Preparation.Visibility == Visibility.Collapsed, "Regular warmup ends without an automatic launch.");
-        }
-
         static async Task VerifyFullWarmup(Shell shell)
         {
             var ready = shell.FullState;

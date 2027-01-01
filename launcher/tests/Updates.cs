@@ -299,11 +299,20 @@ namespace Vint.Launcher.Tests
             File.WriteAllText(standard.Engine, Second);
             var small = new FakeServer();
             using (var update = await Prepare(standard, small)) update.Install();
-            Assert(small.Calls.SequenceEqual(new[] { Api + "latest", PackageUrl(Second, false) }) &&
-                !File.Exists(Path.Combine(standard.Root, "bin/native/vint-native.exe")) &&
-                !File.Exists(Path.Combine(standard.Root, "tools/pgo-source.zip")) &&
-                File.ReadAllText(Path.Combine(standard.Root, "vint-launcher.exe")) == "Launcher " + Second,
-                "Complete a runner-only update without adding optional components.");
+            Assert(small.Calls.SequenceEqual(new[] { Api + "latest", PackageUrl(Second) }) &&
+                Contents(Second).All(p => File.ReadAllText(Path.Combine(standard.Root, p.Key)) == p.Value),
+                "An installation without the renderer always receives the full package.");
+
+            // An older launcher installs the smaller package, which has no renderer.
+            // The new launcher must finish that at the same version.
+            var incomplete = InstallFixture(false);
+            foreach (var file in Contents(Second, full: false)) File.WriteAllText(Path.Combine(incomplete.Root, file.Key), file.Value);
+            File.Delete(Path.Combine(incomplete.Root, "bin/shader-replace/obsolete.dxil"));
+            incomplete.RefreshVersion();
+            Assert(!FullRenderer.Enabled(incomplete), "The smaller package has no renderer.");
+            using (var update = await Prepare(incomplete, new FakeServer())) update.Install();
+            Assert(FullRenderer.Enabled(incomplete) && File.ReadAllText(Path.Combine(incomplete.Root, "data/0000/saves/slot")) == "User file data/0000/saves/slot" &&
+                await Prepare(incomplete, new FakeServer()) == null, "The same version is completed once and saves stay in place.");
 
             foreach (var mixed in new[] { First, Third })
             {

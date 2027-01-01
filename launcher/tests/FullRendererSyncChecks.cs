@@ -112,7 +112,7 @@ namespace Vint.Launcher.Tests
                 Assert(await shell.Flush() && merged(store.Load())["vint_profile"] == id &&
                     Current("Console") == name && s["Console"] == normal["Console"] &&
                     merged(s).Keys.All(k => !k.StartsWith("title.")),
-                    "A native console resets every title choice separately from normal VINT: " + name);
+                    "A native console resets every title choice separately from the saved choice: " + name);
             }
             Assert(Current(quality) == "Custom", "A console has individual levels, not one uniform quality.");
             Select("title.taa", "Reduced");
@@ -130,7 +130,7 @@ namespace Vint.Launcher.Tests
                     result["effect_heat_haze"] == "off" && result["texture_detail"] == "90" &&
                     result["vint_profile"] == "ps5" && result["fps_cap"] == "59.94" && Current("Console") == "PS5" &&
                     Preferences.Export(store.Load()).Serialize() == normal.Serialize(),
-                    "Quality changes only F10 level rows, leaving other native settings and normal VINT alone.");
+                    "Quality changes only F10 level rows, leaving other settings alone.");
                 if (level == "title")
                     Assert(Current("title.terrain") == "Game default" && Current("D_particle_quality") == "Game default",
                         "Game default is distinct from using the console on native and shared rows.");
@@ -172,7 +172,6 @@ namespace Vint.Launcher.Tests
             Directory.CreateDirectory(store.Bin);
             File.WriteAllText(store.Engine, "Offline fixture");
             var s = store.Load();
-            s["FullRenderer"] = "On";
             s["Console"] = "Series S";
             s["D_motion_blur"] = "on";
             s["D_reflection_quality"] = "low";
@@ -191,17 +190,17 @@ namespace Vint.Launcher.Tests
             }
             await Reset(Section.Picture);
             Assert(shell.DisplaySettings["D_motion_blur"] == "Profile" && store.Load()["D_motion_blur"] == "on",
-                "Reset Picture removes a native detail override without changing normal motion blur.");
+                "Reset Picture removes a native detail override without changing the saved motion blur.");
             await Reset(Section.World);
             var persisted = store.Load();
             var native = FullRenderer.NativeOptions(persisted, Radeon());
             Assert(shell.DisplaySettings["D_volumetrics_quality"] == "Profile" &&
                 !native.ContainsKey("title.volumetrics_lighting") && !native.ContainsKey("title.volumetrics_raymarch") &&
                 persisted["D_volumetrics_quality"] == "high",
-                "Reset World restores both native fog controls without replacing the normal renderer's fog level.");
+                "Reset World restores both native fog controls without replacing the saved fog level.");
             Assert(shell.DisplaySettings["Console"] == "PS5 Pro" && shell.DisplaySettings["D_reflection_quality"] == "Profile" &&
                 persisted["Console"] == "Series S" && persisted["D_reflection_quality"] == "low" && persisted["D_motion_blur"] == "on",
-                "Reset World restores only the full renderer's profile and native graphics choices.");
+                "Reset World restores only the profile and native graphics choices.");
         }
 
         static async Task VerifyFullRendererSync()
@@ -215,10 +214,8 @@ namespace Vint.Launcher.Tests
             var snapshot = Path.Combine(home, "vint-settings.json");
             var hw = Radeon();
             var s = store.Load();
-            s["FullRenderer"] = "On";
             s["D_motion_blur"] = "on";
             s["DepthOfField"] = "Off";
-            s["D_grass_lod"] = "1.5";
             var json = new JavaScriptSerializer();
             string Snapshot(Values values) => json.Serialize(FullRenderer.NativeOptions(values, hw));
             var original = Snapshot(s);
@@ -262,7 +259,7 @@ namespace Vint.Launcher.Tests
                 (string)Choice("fsr4_model").SelectedItem == "INT8 Lite", "Shared and extra controls show actual native values.");
             Assert(Preferences.Export(s).Serialize() == normal.Serialize() && Slot.From(s, true).Settings["Console"] == "PS5 Pro" &&
                 File.ReadAllText(ini) == saved && File.ReadAllText(snapshot) == original,
-                "Browsing F10 settings changes neither normal preferences nor the launcher/native snapshot.");
+                "Browsing F10 settings changes neither saved preferences nor the launcher/native snapshot.");
             Flip("DepthOfField"); // original launcher choice is Off too
             Assert(await shell.Flush(), "Save explicit same-value edit.");
             var pending = store.Load();
@@ -271,8 +268,8 @@ namespace Vint.Launcher.Tests
                 after["title.particles"] == "ultra" && after["title.hair"] == "high" && after["custom_future"] == "free" &&
                 after["fps_cap"] == "59.94" && after["console_profile"] == "series-s" && after.Keys.All(k => !k.StartsWith("_edit.")),
                 "A single launcher choice wins on restart without reverting the rest of the native settings.");
-            Assert(Preferences.Export(pending).Serialize() == normal.Serialize() && pending["D_grass_lod"] == "1.5",
-                "Hidden normal settings and ordinary profiles are unchanged.");
+            Assert(Preferences.Export(pending).Serialize() == normal.Serialize(),
+                "Saved choices and ordinary profiles are unchanged.");
             foreach (string cap in new[] { "75", "auto" })
             {
                 var view = FullRenderer.Project(pending, hw, saved.Replace("fps_cap = 59.94", "fps_cap = " + cap), original, out var raw);
@@ -306,10 +303,10 @@ namespace Vint.Launcher.Tests
             shell.Navigate(Section.World);
             Choice("D_reflection_quality").SelectedIndex = 0;
             Assert(!Merged(s).ContainsKey("title.reflections") && Merged(s)["title.particles"] == "ultra",
-                "Auto removes an F10 override even when normal VINT already has Auto.");
+                "Auto removes an F10 override even when the launcher already has Auto.");
             Choice("D_reflection_quality").SelectedItem = "Ultra";
             Assert(await shell.Flush() && Merged(store.Load())["title.reflections"] == "ultra" && s["D_reflection_quality"] == "Profile",
-                "Extra levels survive restart without putting unsupported choices into the normal profile.");
+                "Extra levels survive restart without putting unsupported choices into the saved profile.");
             var profile = new Values(s) { ["D_reflection_quality"] = "low" };
             var regular = new Values(s);
             Slot.From(profile, true).Apply(regular, true);
@@ -326,23 +323,15 @@ namespace Vint.Launcher.Tests
             Choice("Console").SelectedItem = "PS5 Pro";
             Assert(Merged(s)["vint_profile"] == "ps5-pro" && !Merged(s).ContainsKey("title.motion_blur") &&
                 s["D_motion_blur"] == "on" && !Merged(s).ContainsKey("title.particles"),
-                "Cycling native profiles replaces all title settings and leaves the normal motion blur preference intact.");
+                "Cycling native profiles replaces all title settings and leaves the the saved motion blur preference intact.");
             await VerifyGraphicsPresets(shell, store, s, normal, Merged);
-            Flip("FullRenderer");
-            shell.Search.Text = "Terrain";
-            await Task.Delay(160);
-            Assert(!Tree(shell.ContentStack).OfType<Control>().Any(c => AutomationProperties.GetAutomationId(c) == "title.terrain"),
-                "Native-only settings leave search when returning to the normal renderer.");
-            shell.Navigate(Section.World);
-            Assert(!Choice("D_reflection_quality").Items.Contains("Ultra") && shell.DisplaySettings == s &&
-                Preferences.Export(s).Serialize() == normal.Serialize(), "Switching back restores the normal controls and export.");
             var slot = Slot.From(s, true);
             foreach (var preset in new Action<Values>[] { Preferences.IndoorQuality, Preferences.IndoorNative, values => Preferences.Recommend(values, hw) })
             {
                 var copy = new Values(s);
                 preset(copy);
                 slot.Apply(copy, true);
-                Assert(copy["FullRenderer"] == "Off" && Preferences.Export(copy).Serialize() == normal.Serialize(),
+                Assert(Preferences.Export(copy).Serialize() == normal.Serialize(),
                     "A user profile round-trips independently of F10 and built-in presets.");
             }
             await shell.Flush();

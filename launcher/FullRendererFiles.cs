@@ -41,9 +41,9 @@ namespace Vint.Launcher
                 if (Includes(title.Directory, path) || Includes(path, title.Directory))
                     throw new IOException("Choose a separate folder outside the game.");
             }
-            foreach (var other in new[] { home, store.Data, store.Bin, store.Logs, store.Cache(settings) })
+            foreach (var other in new[] { home, store.Data, store.Bin, store.Logs }.Concat(OldCache.Roots(store, settings)))
                 if (Includes(other, folder) || Includes(folder, other))
-                    throw new IOException("Keep converted files separate from VINT's data, programs and caches.");
+                    throw new IOException("Keep converted files separate from VINT's data, programs and older caches.");
             if (folder.TrimEnd('\\') == Path.GetPathRoot(folder).TrimEnd('\\'))
                 throw new IOException("Select a folder on the drive, not its root.");
             if (File.Exists(folder)) throw new IOException("The selected path is a file.");
@@ -221,7 +221,7 @@ namespace Vint.Launcher
             {
                 lock (gate)
                 {
-                    if (active) throw new IOException("The full renderer is busy.");
+                    if (active) throw new IOException("The renderer is busy.");
                     Runtime.CheckIdle();
                     var title = Title.Read(copy["GameDir"]);
                     ValidateFolders(copy, title);
@@ -262,6 +262,8 @@ namespace Vint.Launcher
             Paths.CheckOutput(dir);
             return dir;
         }
+
+        internal string SaveFolder(Values settings) => TitleFolder(settings, false);
 
         internal string PrepareSharedSaves(Values settings)
         {
@@ -343,7 +345,7 @@ namespace Vint.Launcher
                 var all = Slots(TitleFolder(settings, native));
                 return all.Length == 0 ? "no story saves" : all.Max(d => d.LastWriteTime).ToString("g");
             }
-            return "Shared VINT saves  " + When(false) + "\nEarlier full renderer  " + When(true);
+            return "VINT saves  " + When(false) + "\nEarlier renderer  " + When(true);
         }
 
         static IEnumerable<DirectoryInfo> Versions(DirectoryInfo slot)

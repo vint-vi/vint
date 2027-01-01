@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
-using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 
@@ -14,45 +13,26 @@ namespace Vint.Launcher.Tests
         {
             var hw = Radeon();
             var original = Preferences.Defaults();
-            original["FullRenderer"] = "On";
             var baseline = FullRenderer.NativeOptions(original, hw);
             Assert(FullRenderer.Unsupported(original, hw).Length == 0,
-                "An untouched full renderer profile needs no unsupported-setting confirmation.");
+                "An untouched profile needs no unsupported-setting confirmation.");
 
             var shared = new Values(original) { ["Extra"] = "vint_data_dir=example;vint_owned_addons=0" };
-            Assert(FullRenderer.Unsupported(shared, hw).Length == 0, "Both renderers accept the save and add-on overrides.");
+            Assert(FullRenderer.Unsupported(shared, hw).Length == 0, "Accept the save and add-on overrides.");
             shared["Extra"] += ";VINT_LOG=info";
             Assert(FullRenderer.Unsupported(shared, hw).Single().Contains("VINT_DATA_DIR"),
-                "The shared location does not hide unsupported renderer switches.");
+                "The save location does not hide unsupported switches.");
 
             // Exercise every exposed setting. The launcher and command-line
             // switches are covered separately from the native ini contract.
-            int normal = 0, external = 0, forwarded = 0;
+            int external = 0, forwarded = 0;
             foreach (var option in Option.All)
             {
                 var key = option.Key;
-                if (key is "FullRenderer" or "MenuGuide" or "Window" or "Intro" or "Controls" or "Prompts" or "DsStrength" or "DsHaptics"
+                if (key is "MenuGuide" or "Window" or "Intro" or "Controls" or "Prompts" or "DsStrength" or "DsHaptics"
                     or "Theme" or "D_exposure"
-                    or "Ultimate" or "VintageViceCity" or "ModMenu" or "FullRendererCustomMods" or "DirectDataMods" or "Mods")
+                    or "Ultimate" or "VintageViceCity" or "ModMenu" or "FullRendererCustomMods" or "DirectDataMods")
                 {
-                    if (key == "Mods") normal++; // The setup page checks the actual files.
-                    else external++;
-                    continue;
-                }
-                if (FullRenderer.NormalOnly(option))
-                {
-                    normal++;
-                    var changed = new Values(original) { [key] = option.Values.First(v => v != original[key]) };
-                    Assert(FullRenderer.NativeOptions(changed, hw).Serialize() == baseline.Serialize() &&
-                        FullRenderer.Unsupported(changed, hw).Length == 1,
-                        key + " stays in normal VINT and its override is disclosed.");
-                    continue;
-                }
-                if (key == "FsrVersion")
-                {
-                    var older = new Values(original) { [key] = "3.1 (FSR 3)" };
-                    Assert(FullRenderer.Unsupported(older, hw).Any(n => n.Contains("FSR 3.1")),
-                        "The full renderer only has an FSR 4 provider.");
                     external++;
                     continue;
                 }
@@ -64,7 +44,7 @@ namespace Vint.Launcher.Tests
                     key + " has a working native mapping or must be explicitly classified.");
                 forwarded++;
             }
-            Console.WriteLine($"Full renderer options: {forwarded} affect native settings, {external} handled separately, {normal} normal only.");
+            Console.WriteLine($"Full renderer options: {forwarded} affect native settings, {external} handled separately.");
 
             foreach (var choice in Option.ByKey["Ultrawide"].Values.Skip(2))
             {
@@ -97,28 +77,16 @@ namespace Vint.Launcher.Tests
             Assert(FullRenderer.NativeOptions(wide, hw)["wide_output"] == "off" &&
                 FullRenderer.Unsupported(wide, hw).Any(n => n.Contains("monitor size")), "Only exact monitor matches are automatic.");
 
-            Assert(!Find<Button>(shell, "RuntimeOff").IsEnabled && !Find<Button>(shell, "HustlerAll").IsEnabled &&
-                !Find<ToggleButton>(shell, "HustlerProbe").IsEnabled && shell.Settings["FullRenderer"] == "On",
-                "Inactive group presets cannot switch renderers.");
             shell.Navigate(Section.System);
             Assert(Find<ToggleButton>(shell, "Ultimate").IsEnabled && Find<ToggleButton>(shell, "VintageViceCity").IsEnabled,
-                "Both content choices are available on the full renderer.");
-            Assert(!Find<ComboBox>(shell, "CompileThreads").IsEnabled && Find<Button>(shell, "WarmPipelines").IsEnabled,
-                "Native setup actions remain available alongside normal-only settings.");
+                "Both content choices are available.");
             await Shot(shell, "native-system", 700, 520, 1.5);
             shell.Navigate(Section.World);
-            Assert(!Find<ComboBox>(shell, "D_texture_detail").IsEnabled && Find<ComboBox>(shell, "TextureFilter").IsEnabled &&
-                AutomationProperties.GetHelpText(Find<ComboBox>(shell, "D_texture_detail")).Contains("distance"),
-                "Texture distance is distinct from the normal renderer's mip limit.");
+            Assert(Option.All.Where(o => o.Page == Section.World).All(o => Find<Control>(shell, o.Key).IsEnabled), "Every World option works.");
             await Shot(shell, "native-world", 1110, 768, 1);
             shell.Search.Text = "Vintage Vice City";
             await Task.Delay(160);
             Assert(Find<ToggleButton>(shell, "VintageViceCity").IsEnabled, "Search can edit the pack independently.");
-            shell.Search.Text = "Grass detail";
-            await Task.Delay(160);
-            var grass = Find<ComboBox>(shell, "D_grass_lod");
-            Assert(!grass.IsEnabled && AutomationProperties.GetHelpText(grass).Contains("Normal renderer only"),
-                "Search shows the same renderer boundaries as World detail.");
         }
     }
 }

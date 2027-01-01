@@ -19,7 +19,6 @@ namespace Vint.Launcher
         // preview only. Play validates the bundle and selected files before use.
         string CustomViseStatus()
         {
-            if (!FullSelected) return "Full renderer only. Run enabled ASI plugins and Luau scripts on the next Play with VISE. Only use code you trust.";
             bool enabled = Settings["FullRendererCustomMods"] == "On";
             string state = enabled ? "On. " : "Off. ";
             string detail;
@@ -65,7 +64,7 @@ namespace Vint.Launcher
         string ModStamp()
         {
             var mods = ModFiles;
-            return Vise.HasBundle(Files.Root) + Settings["ModMenu"] + Settings["FullRendererCustomMods"] + Settings["FullRenderer"] + Settings["Mods"] + mods.State(Mods.Kerosene) + mods.State(Mods.ViseMenu) +
+            return Vise.HasBundle(Files.Root) + Settings["ModMenu"] + Settings["FullRendererCustomMods"] + mods.State(Mods.Kerosene) + mods.State(Mods.ViseMenu) +
                 string.Join("|", mods.List(true).Concat(mods.List(false)).Select(m => m.File + m.Enabled + m.Bytes));
         }
 
@@ -91,14 +90,6 @@ namespace Vint.Launcher
                 ModList(mods, false);
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Notify(e.Message, true); }
-            Heading("Other mod files");
-            Line();
-            OptionSwitch("Mods", "Mods folder loader", FullSelected
-                ? "Direct ignores loose DLL and ASI files. Use trusted ASI plugins with Custom VISE plugins and scripts above."
-                : @"VINT's own loader for .dll and .asi files in the mods folder. It works without VISE. Install each plugin in one place only.");
-            Row("File overrides", FullSelected ? @"Normal renderer only. VISE file overrides use bin\mods."
-                : @"VISE replaces game files with the ones in bin\mods.",
-                ButtonFor("Open folder", () => Open("mods"), icon:"Open", trail:true));
         }
 
         ToggleButton ModSwitch(string id, string label, bool on, Func<bool,bool> change)
@@ -133,13 +124,25 @@ namespace Vint.Launcher
             catch (Exception e) { Notify(e.Message, true); return false; }
         }
 
+        // Bundled files are written the first time their switch is used.
+        bool InstallBundled(string file, bool on, Func<string, byte[]> read)
+        {
+            try
+            {
+                ModFiles.AddBundled(file, read(Files.Root), on);
+                HideNotice();
+                Draw(true);
+                return true;
+            }
+            catch (Exception e) { Notify(e.Message, true); return false; }
+        }
+
         void Loaders(Mods mods)
         {
             Heading("Loader and menus", first: true);
             Line();
-            string LoaderHelp() => Settings["ModMenu"] == "On" ? Settings["FullRenderer"] == "On"
-                ? "Loads the selected menus and any custom files you allow below. Loose files need the normal renderer."
-                : "Loads the plugins and scripts below the next time you play."
+            string LoaderHelp() => Settings["ModMenu"] == "On"
+                ? "Loads the selected menus and any custom files you allow below the next time you play."
                 : "Off. No VISE menus, plugins or scripts load until you turn this on.";
             TextBlock help = null;
             help = OptionSwitch("ModMenu", "VISE loader", LoaderHelp(), () => help.Text = LoaderHelp());
@@ -148,26 +151,19 @@ namespace Vint.Launcher
             AutomationProperties.SetAutomationId(customViseStatus, "CustomViseStatus");
 
             bool? menu = mods.State(Mods.ViseMenu);
-            if (menu == null) Row("VISE menu", "Insert opens it in game. You can turn it off here once VISE has loaded for the first time.", LabelText("On with VISE", 14, "Muted"));
-            else Row("VISE menu", "Insert opens it in game. The menu switch is independent of plugins and scripts.",
-                ModSwitch("ViseMenu", "VISE menu", menu == true, on => SwitchMod(Mods.ViseMenu, on)));
+            Row("VISE menu", "Insert opens it in game. The menu switch is independent of plugins and scripts.",
+                ModSwitch("ViseMenu", "VISE menu", menu != false, on => menu == null && ModFiles.State(Mods.ViseMenu) == null
+                    ? InstallBundled(Mods.ViseMenu, on, Vise.Menu) : SwitchMod(Mods.ViseMenu, on)));
 
             var kerosene = mods.State(Mods.Kerosene);
             var controls = new StackPanel { Orientation = Orientation.Horizontal };
-            var add = ButtonFor("Add ZIP", AddKerosene, "TextButton");
-            AutomationProperties.SetAutomationId(add, "KeroseneAdd");
-            add.IsEnabled = Settings["FullRenderer"] != "On";
-            add.ToolTip = add.IsEnabled ? "Install another Kerosene version from its release ZIP."
-                : "The full renderer supports the bundled Kerosene version only.";
-            add.Margin = new Thickness(0,0,14,0);
-            controls.Children.Add(add);
             controls.Children.Add(ModSwitch("Kerosene", "Kerosene menu", kerosene == true, on =>
             {
                 if (ModFiles.State(Mods.Kerosene) != null) return SwitchMod(Mods.Kerosene, on);
                 AddBundledKerosene();
                 return false; // The page is drawn again once it is installed.
             }));
-            Row("Kerosene menu", "F7 opens it in game. It needs the VISE loader. Close one menu before you open the other.", controls);
+            Row("Kerosene menu", "F7 opens it in game. It needs the VISE loader and uses the version bundled with VINT. Close one menu before you open the other.", controls);
         }
 
         void ModList(Mods mods, bool native)
@@ -184,12 +180,14 @@ namespace Vint.Launcher
             controls.Children.Add(add);
             Row(native ? "ASI plugins" : "Luau scripts", native
                 ? "Native code that runs with your full Windows access. Only add plugins you trust. VISE starts them in this order."
-                : FullSelected ? "The VISE loader and the custom files switch must both be on. Changes apply on the next Play."
-                : "VISE reloads a script when you switch or edit it, even in game.", controls);
+                : "The VISE loader and the custom files switch must both be on. Changes apply on the next Play.", controls);
+            if (!native && !mods.Installed(Mods.NoFilter) && Vise.HasSeed(Files.Root))
+                Row("No Filter", "Included with VINT. Removes the vignette and the colour tint.",
+                    ModSwitch("Mod:" + Mods.NoFilter, "No Filter", false, on => InstallBundled(Mods.NoFilter, on, Vise.NoFilter)));
             foreach (var mod in mods.List(native))
             {
                 string size = mod.Bytes >= 1 << 20 ? (mod.Bytes / 1048576.0).ToString("0.0") + " MB" : Math.Max(1, mod.Bytes / 1024) + " KB";
-                bool bundled = string.Equals(mod.File, "nofilter.luau", StringComparison.OrdinalIgnoreCase);
+                bool bundled = string.Equals(mod.File, Mods.NoFilter, StringComparison.OrdinalIgnoreCase);
                 string name = bundled ? "No Filter" : mod.Name;
                 string detail = bundled ? "Included with VINT. Removes the vignette and the colour tint." : mod.File + "  ·  " + size;
                 Row(name, detail, ModSwitch("Mod:" + mod.File, name, mod.Enabled, on => SwitchMod(mod.File, on)));
@@ -233,38 +231,14 @@ namespace Vint.Launcher
             foreach (string path in paths) mods.Add(path);
             Draw(true);
             string hint = Settings["ModMenu"] != "On" ? " Turn on the VISE loader to use these files." : "";
-            if (FullSelected && Settings["FullRendererCustomMods"] != "On")
-                hint += " Turn on Custom VISE plugins and scripts in Mods for the full renderer.";
+            if (Settings["FullRendererCustomMods"] != "On")
+                hint += " Turn on Custom VISE plugins and scripts too.";
             Notify((names.Length == 1 ? "Added " + list : "Added " + names.Length + " mods") + "." + hint);
         }
 
         System.Threading.Tasks.Task<bool> TrustNative(string name) => Ask("Do you trust " + name + "?",
             "This is native code. In game it runs with your full Windows access, so it can read, change or delete your files and use the internet. " +
             "VINT cannot check what it does. Only add it if you trust where it came from.", "I trust it");
-
-        async void AddKerosene()
-        {
-            if (Busy) return;
-            try
-            {
-                string path;
-                if (usingPad) path = await ChooseFolder("Add Kerosene", Files.Root, true, "*.zip", "Add");
-                else
-                {
-                    var dialog = new OpenFileDialog { Filter = "Kerosene release (*.zip)|*.zip", CheckFileExists = true };
-                    path = dialog.ShowDialog(this) == true ? dialog.FileName : null;
-                }
-                if (path != null) await AddKerosene(path);
-            }
-            catch (Exception e) { Notify(e.Message, true); }
-        }
-
-        internal async System.Threading.Tasks.Task AddKerosene(string path)
-        {
-            if (!await TrustNative(Path.GetFileName(path))) return;
-            var mods = ModFiles;
-            await InstallKerosene(() => System.Threading.Tasks.Task.Run(() => mods.AddKerosene(path)));
-        }
 
         async void AddBundledKerosene()
         {

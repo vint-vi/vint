@@ -125,8 +125,7 @@ namespace Vint.Launcher.Tests
             Check(stopped.Type == "stopped" && !stopped.Ready, "request stop via standard input");
             var ready = resume.Prepare(s, hw, null).GetAwaiter().GetResult();
             Check(ready.Type == "status" && ready.Ready, "verify stores again after resuming");
-            var normal = new Runtime(store, new Values(s), hw, false);
-            string shared = Path.Combine(normal.Data, Profile);
+            string shared = Path.Combine(store.Data, Profile);
             string oldRoot = Path.Combine(store.Root, "native-data", "saves", Profile);
             string input = Directory.CreateDirectory(Path.Combine(oldRoot, Story, "v3")).FullName;
             foreach (string slot in new[] { Story, "Player~333dc56ddffd8ea0", "SettingsProfileSettings~0b4e25fca06268d0" })
@@ -153,8 +152,8 @@ namespace Vint.Launcher.Tests
                 "native writes appear immediately in VINT and never change the old import");
             var alternate = new Values(s) { ["Extra"] = "VINT_DATA_DIR=custom data" };
             Check(native.PrepareSharedSaves(alternate) ==
-                Path.Combine(new Runtime(store, alternate, hw, false).Data, "7952987A", "saves"),
-                "shared saves honor the standard data override");
+                Path.Combine(store.Root, "custom data", "7952987A", "saves"),
+                "saves honor the data override");
             string version = Path.Combine(Path.GetDirectoryName(dest), "v4", "0");
             Refuses(() => native.RecoverLegacySaves(s).GetAwaiter().GetResult());
             Check(!File.Exists(version), "invalid legacy slot refused before destination changes");
@@ -236,7 +235,7 @@ namespace Vint.Launcher.Tests
             var selection = "custom-" + new string('f', 64);
             Check(FullRenderer.MenuArguments(selection) == " --vint-vise " + selection, "explicit custom selection");
             Check(s["FullRendererCustomMods"] == "Off", "custom native code is opt-in");
-            var gates = new Values(s) { ["FullRenderer"] = "On", ["FullRendererCustomMods"] = "On", ["ModMenu"] = "Off" };
+            var gates = new Values(s) { ["FullRendererCustomMods"] = "On", ["ModMenu"] = "Off" };
             Check(FullRenderer.NativeMenuArguments(gates, _ => throw new InvalidOperationException("Unexpected staging")) ==
                 " --no-mods", "loader off bypasses staging even when custom files were previously allowed");
             gates["ModMenu"] = "On";
@@ -249,7 +248,7 @@ namespace Vint.Launcher.Tests
         static void CheckContent(Store store, Hardware hw)
         {
             const string key = "VINT_OWNED_ADDONS";
-            var defaults = Preferences.Defaults(true);
+            var defaults = Preferences.Defaults();
             Check(defaults["Ultimate"] == "On" && defaults["VintageViceCity"] == "On", "both packs by default");
             foreach (var old in new[] { "On", "Off" })
             {
@@ -268,11 +267,9 @@ namespace Vint.Launcher.Tests
                 Slot.From(settings, false).Apply(slot, false);
                 foreach (var saved in new[] { Preferences.Load(settings.Serialize()), Preferences.Import(Preferences.Export(settings).Serialize()), slot })
                     Check(saved["Ultimate"] == ultimate && saved["VintageViceCity"] == vintage, "independent content settings survive saves");
-                var normal = new LaunchPlan(store, settings, hw);
-                normal.Env.TryGetValue(key, out string regular);
                 var play = FullRenderer.Child("vint-native.exe", "play", "private", null, settings).EnvironmentVariables;
-                Check(regular == expected && play[key] == expected && FullRenderer.Unsupported(settings, hw).Length == 0,
-                    "same content on either renderer for " + ultimate + "/" + vintage);
+                Check(play[key] == expected && FullRenderer.Unsupported(settings, hw).Length == 0,
+                    "content choice reaches Play for " + ultimate + "/" + vintage);
             }
             defaults["Extra"] = "vint_owned_addons=0;VINT_LOG=debug";
             var child = FullRenderer.Child("vint-native.exe", "play", "private", null, defaults).EnvironmentVariables;
@@ -296,30 +293,21 @@ namespace Vint.Launcher.Tests
             var title = Title.Read(game);
             // New complete and standard-only packages exercise the real loader.
             var fresh = new Store(Path.Combine(root, "fresh"));
-            Check(fresh.Load()["FullRenderer"] == "Off", "standard-only package starts on Standard");
+            Check(fresh.Load()["ConversionMode"] == "Direct" && !FullRenderer.Enabled(fresh), "an incomplete package still selects Direct");
             var bin = Directory.CreateDirectory(Path.Combine(fresh.Bin, "native"));
             File.WriteAllText(Path.Combine(bin.FullName, "vint-native.exe"), "offline package fixture");
             var first = fresh.Load();
-            Check(first["FullRenderer"] == "On" && first["ConversionMode"] == "Direct" &&
+            Check(FullRenderer.Enabled(fresh) && first["ConversionMode"] == "Direct" &&
                 FullRenderer.NativeOptions(first, hw)["storage_mode"] == "direct" && !File.Exists(fresh.Ini)
                 && !Directory.Exists(FullRenderer.DefaultFolder(fresh)), "fresh full package selects Direct without preparing");
-            foreach (string selected in new[] { "Off", "On" })
             foreach (string mode in new[] { "Direct", "Full", "Selective" })
             {
-                fresh.Save(new Values(first) { ["FullRenderer"] = selected, ["ConversionMode"] = mode });
+                fresh.Save(new Values(first) { ["ConversionMode"] = mode });
                 var loaded = fresh.Load();
-                Check(loaded["FullRenderer"] == selected && loaded["ConversionMode"] == mode, "preserve saved renderer and mode");
+                Check(loaded["ConversionMode"] == mode, "preserve the saved mode");
             }
-            Check(Preferences.Load("FullRenderer=On", true)["ConversionMode"] == "Full" &&
-                Preferences.Load("Console=Series X", true)["FullRenderer"] == "Off", "preserve pre-mode installs");
-            Check(Preferences.Load("FullRenderer=Off\nConversionMode=Full", true)["FullRenderer"] == "Off",
-                "a complete package must not override an explicit standard preference");
-            var normal = new Runtime(store, s, hw, false);
-            var command = normal.Command(false);
-            var block = ChildProcess.EnvironmentBlock(normal.EnvironmentForRun(false));
-            s["FullRenderer"] = "On";
             var menus = new Values(s) { ["ModMenu"] = "On" };
-            Check(!FullRenderer.Unsupported(menus, hw).Any(x => x.Contains("VISE")), "the VISE menu works on both paths");
+            Check(!FullRenderer.Unsupported(menus, hw).Any(x => x.Contains("VISE")), "the VISE menu works");
             var options = FullRenderer.NativeOptions(s, hw);
             Check(options["vint_profile"] == "ps5-pro" && options["render_scale"] == "59" &&
                 options["fix_weather"] == "off" && options["hdr"] == "off", "initial full renderer profile");
@@ -456,10 +444,8 @@ namespace Vint.Launcher.Tests
             {
                 var selection = new Values(s) { ["Language"] = language };
                 var mapped = FullRenderer.NativeOptions(selection, hw);
-                var standard = new LaunchPlan(store, selection, hw);
-                Check(mapped["interface_language"] == tag && !mapped.ContainsKey("language") &&
-                    standard.Game["language"].ToLowerInvariant() == tag && !standard.Env.ContainsKey("VINT_LANGUAGE"),
-                    "both renderers select the interface independently of the title language: " + language);
+                Check(mapped["interface_language"] == tag && !mapped.ContainsKey("language"),
+                    "select the interface independently of the title language: " + language);
                 var shown = FullRenderer.Project(s, hw, "interface_language = " + tag + "\n", Encode(wanted), out _);
                 Check(shown["Language"] == language, "native F10 change reaches the language picker: " + language);
             }
@@ -475,7 +461,7 @@ namespace Vint.Launcher.Tests
             Check(editedLanguage["interface_language"] == "en", "explicit return to English wins over F10");
             Check(wanted["render_scale"] == "67" && wanted["perf_overlay"] == "full", "quality and HUD mapping");
             Check(FullRenderer.NativeOptions(new Values(s) { ["UpscaleQuality"] = "Ultra Quality" }, hw)["render_scale"] == "77",
-                "Ultra Quality reaches the full renderer at AMD's 1.3 ratio");
+                "Ultra Quality renders at AMD's 1.3 ratio");
             var hdrMonitor = new Hardware { Gpu = "AMD", Height = 1440, Hdr = true };
             foreach (string mapper in Option.ByKey["HdrMapper"].Values)
             {
@@ -508,12 +494,6 @@ namespace Vint.Launcher.Tests
             string removed = FullRenderer.MergeSettings(before, Encode(pinned), wanted);
             Check(!removed.Contains("title.reflections") && removed.Contains("title.hair = low") && removed.Contains("vint_profile"),
                 "removing one override preserves unrelated F10 choices");
-            s["FullRenderer"] = "Off";
-            s["UpscaleQuality"] = Preferences.Defaults()["UpscaleQuality"];
-            s["Overlay"] = "Off";
-            var returned = new Runtime(store, s, hw, false);
-            Check(command == returned.Command(false) && block == ChildProcess.EnvironmentBlock(returned.EnvironmentForRun(false)),
-                "normal arguments and environment unchanged");
             var info = FullRenderer.Child("vint-native.exe", "status", "private", "renderer.toml");
             Check(!info.EnvironmentVariables.Keys.Cast<string>().Any(k => k.StartsWith("VINT_",StringComparison.OrdinalIgnoreCase))
                 && info.EnvironmentVariables["ENGINEHOOK_HOME"] == "private" && info.RedirectStandardInput && info.CreateNoWindow,
@@ -523,7 +503,7 @@ namespace Vint.Launcher.Tests
                 "Setup and status have no game input overrides");
             foreach (var mode in Option.ByKey["DsHaptics"].Values)
             {
-                var config = new Values(Preferences.Defaults(true)) { ["DsHaptics"] = mode, ["Extra"] = "VINT_HAPTICS_GAIN_DB=-6" };
+                var config = new Values(Preferences.Defaults()) { ["DsHaptics"] = mode, ["Extra"] = "VINT_HAPTICS_GAIN_DB=-6" };
                 var play = FullRenderer.Child("vint-native.exe", "play", "private", null, config).EnvironmentVariables;
                 Check(play["VINT_DS_HAPTICS"] == (mode == "Auto" ? null : mode == "On" ? "1" : "0")
                     && play["VINT_HAPTICS_GAIN_DB"] == "-6" && FullRenderer.Unsupported(config, hw).Length == 0,
@@ -531,7 +511,7 @@ namespace Vint.Launcher.Tests
             }
             foreach (var strength in Option.ByKey["DsStrength"].Values)
             {
-                var input = new Values(Preferences.Defaults(true)) { ["DsStrength"] = strength };
+                var input = new Values(Preferences.Defaults()) { ["DsStrength"] = strength };
                 var play = FullRenderer.Child("vint-native.exe", "play", "private", null, input).EnvironmentVariables;
                 Check(play["VINT_DS_TRIGGER_STRENGTH"] == (strength == "Strong" ? null : strength.ToLowerInvariant())
                     && FullRenderer.Unsupported(input, hw).Length == 0, "DualSense trigger choice " + strength);

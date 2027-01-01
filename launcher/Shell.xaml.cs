@@ -19,12 +19,11 @@ namespace Vint.Launcher
     {
         internal Store Files;
         internal Values Settings;
-        Values lastSync;
         internal Hardware Machine;
         internal Title Game;
         internal Section Current;
         internal bool Busy, Running;
-        internal bool EnginePresent, HasDenoiser;
+        internal bool EnginePresent, RendererPresent;
         string rootFolder;
         string gameError, slotsError;
         Dictionary<string,Slot> slots;
@@ -41,7 +40,7 @@ namespace Vint.Launcher
         Section previous;
         readonly Dictionary<(Section Page, bool Setup), double> pageOffsets =
             new Dictionary<(Section, bool), double>();
-        bool updatingSearch, firstLoad = true, mini, twoColumns, shortRail, wide, closing, closeWhenClean, refreshing;
+        bool updatingSearch, firstLoad = true, mini, twoColumns, shortRail, wide, closing, closeWhenClean;
         int revision, persisted, noticeVersion;
         TaskCompletionSource<bool> answer;
         IInputElement lastFocus;
@@ -149,6 +148,12 @@ namespace Vint.Launcher
                 });
                 var machine = await hw;
                 await LoadState(storage.store, storage.settings, machine);
+                if (storage.store.Migration != null)
+                {
+                    await Ask("VINT now has one renderer", storage.store.Migration, "Continue", single: true);
+                    if (closed) return;
+                    Changed(); // Saving records the choice, so this is shown once.
+                }
                 if (startup && EnginePresent && AutomaticUpdates && !closed)
                     _ = CheckRunnerAsync(true);
             }
@@ -172,8 +177,7 @@ namespace Vint.Launcher
                 {
                     try
                     {
-                        title = settings["FullRenderer"] == "On" ? Launcher.Title.Read(settings["GameDir"])
-                            : new Runtime(store, settings, hardware, true).Title;
+                        title = Launcher.Title.Read(settings["GameDir"]);
                     }
                     catch (Exception e) { error = e.Message; }
                 }
@@ -181,15 +185,15 @@ namespace Vint.Launcher
                 try { saved = store.ReadSlots(); }
                 catch (Exception e) { profileError = e.Message; }
                 return (title, error, saved, profileError, hasEngine: File.Exists(store.Engine),
-                    denoiser: File.Exists(Path.Combine(store.Bin, @"fsr\amd_fidelityfx_denoiser_dx12.dll")));
+                    hasRenderer: FullRenderer.Enabled(store));
             });
             rootFolder = store.Root;
             ClearFullState();
-            Files = store; Settings = settings; lastSync = new Values(settings); Machine = hardware; Game = state.title;
+            Files = store; Settings = settings; Machine = hardware; Game = state.title;
             foreach (var page in pages.Values) PageHost.Children.Remove(page.Panel);
             pages.Clear();
             pageOffsets.Clear();
-            HasDenoiser = state.denoiser; EnginePresent = state.hasEngine;
+            RendererPresent = state.hasRenderer; EnginePresent = state.hasEngine;
             gameError = state.error; slots = state.saved; slotsError = state.profileError;
             revision = persisted = 0;
             nativeIni = nativeSnapshot = "";
@@ -201,41 +205,14 @@ namespace Vint.Launcher
             else Draw();
             firstLoad = false;
             if (!EnginePresent) Notify(@"Missing bin\vint.exe. Use the launcher in the extracted VINT package.", true, true);
+            else if (!RendererPresent) Notify("This installation has no renderer yet. Choose Download renderer.", true);
             else if (gameError != null) Notify(gameError, true);
         }
 
-        // A player can undo an F10 adjustment in the launcher by choosing the
-        // original value. Even when it equals launcher-wrote.ini it must win.
-        HashSet<string> EditedKeys() => new HashSet<string>(
-            Option.All.Where(o => Settings[o.Key] != lastSync[o.Key]).Select(o => o.Key));
-
-        async void RefreshGame()
+        void RefreshGame()
         {
-            if (refreshing || Running || Settings == null) return;
-            if (FullSelected)
-            {
-                if (!Preparing && ReloadNative()) Draw(true);
-                return;
-            }
-            if (Game == null) return;
-            refreshing = true;
-            try
-            {
-                var copy = new Values(Settings);
-                var version = revision;
-                var store = Files;
-                var hw = Machine;
-                var edited = EditedKeys();
-                var update = await Task.Run(() => new Runtime(store, copy, hw, true, edited));
-                if (closed || Running || version != revision || Busy || store != Files || update.Settings.Serialize() == Settings.Serialize()) return;
-                foreach (var opt in Option.All.Where(o => !edited.Contains(o.Key))) lastSync[opt.Key] = update.Settings[opt.Key];
-                Settings = update.Settings;
-                Draw(true);
-                Changed();
-                Notify("Imported changes from the in-game menu.");
-            }
-            catch (Exception e) { Notify(e.Message, true); }
-            finally { refreshing = false; }
+            if (Running || Settings == null) return;
+            if (ReloadNative()) Draw(true);
         }
 
         internal void Resize(double width, double height)
@@ -284,7 +261,7 @@ namespace Vint.Launcher
                     : WithIcon(pair.Key.ToString(), Label(pair.Key), 20, 13);
                 button.ToolTip = mini ? Label(pair.Key) : null;
                 button.FontSize = mini ? 12.5 : 16;
-                // Leave space for all eleven destinations at the minimum height.
+                // Leave space for all ten destinations at the minimum height.
                 button.MinHeight = shortMenu ? 29 : 32;
                 button.Height = shortMenu && height < 620 ? 29 : 38;
                 button.Margin = new Thickness(0);
@@ -292,7 +269,7 @@ namespace Vint.Launcher
             if (Settings != null) { commitRate?.Invoke(); Draw(true); }
         }
 
-        static string Label(Section page) => page == Section.FullRenderer ? "Full renderer" : page == Section.World ? "World detail" : page == Section.Search ? "Search results" : page.ToString();
+        static string Label(Section page) => page == Section.FullRenderer ? "Renderer" : page == Section.World ? "World detail" : page == Section.Search ? "Search results" : page.ToString();
 
         internal void Navigate(Section section)
         {
@@ -323,7 +300,7 @@ namespace Vint.Launcher
             UpdatePlay();
             UpdateSetupHeader();
             ContentStack.Visibility = Visibility.Collapsed;
-            if (Current >= Section.Display && Current <= Section.Experiments && Current != Section.Mods && !FullPage)
+            if (Current >= Section.Display && Current <= Section.System && Current != Section.Mods)
             {
                 // Keep visited setting pages connected but collapsed. Reusing a
                 // warm WPF template tree avoids layout and font work on every
@@ -360,9 +337,9 @@ namespace Vint.Launcher
             Scroll.ScrollToVerticalOffset(offset);
         }
 
-        string PageStamp() => twoColumns + "|" + Running + "|" + FullSelected + "|" + HasDenoiser + "|" + (Current == Section.Display ? Settings["Extra"] : "") + "|" +
-            (Current == Section.System ? Settings["CacheDir"] + (Game != null) + (FullState?.CanWarm != false) : "") + "|" +
-            (FullSelected ? FullRenderer.Profile(nativeValues) : "") + "|" +
+        string PageStamp() => twoColumns + "|" + Running + "|" + RendererPresent + "|" +
+            (Current == Section.System ? "" + (Game != null) + (FullState?.CanWarm != false) : "") + "|" +
+            FullRenderer.Profile(nativeValues) + "|" +
             string.Join("|", Option.All.Where(x => x.Page == Current).Select(Selected));
 
         void OnShortcut(object sender, KeyEventArgs e)
@@ -453,14 +430,6 @@ namespace Vint.Launcher
         {
             commitRate?.Invoke();
             if (closeWhenClean) return;
-            if (standardWarmup != null)
-            {
-                e.Cancel = true;
-                closeAfterWarmup = true;
-                if (answer != null) EndDialog(false);
-                ShowStandardWarmup();
-                return;
-            }
             if (FullWorking)
             {
                 e.Cancel = true;
@@ -502,10 +471,12 @@ namespace Vint.Launcher
             UpdatePlay();
         }
 
+        string PlayCaption() => Preparing ? "Preparing" : Running ? "Running" : Game == null ? "Choose folder"
+            : !RendererPresent ? "Download renderer" : !FullReady ? "Review setup" : "Play game";
+
         void UpdatePlay()
         {
-            string caption = Preparing ? "Preparing" : Running ? "Running" : Game == null ? "Choose folder"
-                : FullSelected && !FullReady ? "Review setup" : "Play game";
+            string caption = PlayCaption();
             string icon = Game == null ? "Folder" : "Play";
             RailPlay.Content = WithIcon(icon, caption, mini ? 14 : 16, mini ? 5 : 8);
             RailPlay.FontSize = mini ? 12 : 16;
@@ -542,7 +513,7 @@ namespace Vint.Launcher
 
         // A skip label adds a third button. It accepts with skipped set.
         bool skipped;
-        Task<bool> Ask(string title, string detail, string accept, bool guide = false, string skip = null)
+        Task<bool> Ask(string title, string detail, string accept, bool guide = false, string skip = null, bool single = false)
         {
             if (answer != null) return Task.FromResult(false);
             answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -555,11 +526,12 @@ namespace Vint.Launcher
             skipped = false;
             Skip.Content = skip;
             Skip.Visibility = Shown(skip != null);
+            Cancel.Visibility = Shown(!single);
             Guide.Visibility = Shown(guide);
             Shade.Visibility = Visibility.Visible;
             AnimatePanel(Dialog);
             Rail.IsEnabled = Main.IsEnabled = false;
-            dialogFocus = guide || skip != null ? Accept : Cancel;
+            dialogFocus = guide || single || skip != null ? Accept : Cancel;
             dialogFocus.Focus();
             return answer.Task;
         }

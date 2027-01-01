@@ -101,7 +101,7 @@ namespace Vint.Launcher
 
         // Only the GitHub API supplies release metadata. The CDN is trusted
         // solely to deliver bytes matching the selected asset.
-        internal static RunnerAsset Parse(byte[] json, bool historical = false, bool full = true)
+        internal static RunnerAsset Parse(byte[] json, bool historical = false)
         {
             if (json.Length > MaxJson) throw new InvalidDataException("Release metadata is too large.");
             var serializer = new JavaScriptSerializer { MaxJsonLength = MaxJson, RecursionLimit = 24 };
@@ -111,7 +111,7 @@ namespace Vint.Launcher
                 throw new InvalidDataException("Expected a stable VINT release.");
             string version = release.tag_name.Substring(1);
             RunnerAsset.ParseVersion(version);
-            var package = historical ? null : Select(release, version, full ? "-full.zip" : ".zip", false);
+            var package = historical ? null : Select(release, version, "-full.zip", false);
             return Select(release, version, "-windows-x64.exe", historical, package);
         }
 
@@ -135,13 +135,13 @@ namespace Vint.Launcher
             return asset;
         }
 
-        internal async Task<RunnerAsset> ReleaseAsync(CancellationToken token, string version = null, bool full = true)
+        internal async Task<RunnerAsset> ReleaseAsync(CancellationToken token, string version = null)
         {
             if (version != null) RunnerAsset.ParseVersion(version);
             using var timer = CancellationTokenSource.CreateLinkedTokenSource(token);
             timer.CancelAfter(TimeSpan.FromSeconds(10));
             var url = Api + (version == null ? "latest" : "tags/v" + version);
-            var release = Parse(await ReadAsync(url, null, timer.Token).ConfigureAwait(false), historical: version != null, full: full);
+            var release = Parse(await ReadAsync(url, null, timer.Token).ConfigureAwait(false), historical: version != null);
             if (version != null && release.Version != version)
                 throw new InvalidDataException("Installed release metadata did not match.");
             return release;

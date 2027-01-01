@@ -46,23 +46,6 @@ namespace Vint.Launcher.Tests
             if (args.Length >= 2 && args[0] == "saves" && args[1] == "import")
                 return FullRendererChecks.ImportFixture(args);
             if (PadReader.RunChild(args)) return 0;
-            if (args.Length == 1 && args[0] == "--priority")
-            {
-                using var child = System.Diagnostics.Process.GetCurrentProcess();
-                Console.WriteLine(child.PriorityClass);
-                return 0;
-            }
-            if (args.Length == 2 && args[0] == "run" && args[1] == "--restart-probe")
-            {
-                Console.WriteLine(Environment.GetEnvironmentVariable("VINT_DESKTOP_RESTART"));
-                return Runtime.RestartExit;
-            }
-            if (args.Length == 1 && args[0] == "--probe")
-            {
-                Console.WriteLine(Environment.GetEnvironmentVariable("VINT_UPSCALER"));
-                Console.Error.WriteLine(Environment.GetEnvironmentVariable("VINT_RAY_SCOPE"));
-                return 7;
-            }
             if (args.Length == 0) throw new ArgumentException("Supply a test output directory outside all source checkouts.");
             output = Path.GetFullPath(args[0]);
             Paths.CheckOutput(output);
@@ -116,8 +99,9 @@ namespace Vint.Launcher.Tests
             var store = new Store(Path.Combine(scratch, "ui", "package"));
             Directory.CreateDirectory(store.Bin);
             File.WriteAllText(store.Engine, "Synthetic placeholder");
-            Directory.CreateDirectory(Path.Combine(store.Bin, "fsr"));
-            File.WriteAllText(Path.Combine(store.Bin, @"fsr\amd_fidelityfx_denoiser_dx12.dll"), "Synthetic placeholder");
+            Directory.CreateDirectory(Path.Combine(store.Bin, "native"));
+            File.WriteAllText(Path.Combine(store.Bin, @"native\amd_fidelityfx_denoiser_dx12.dll"), "Synthetic placeholder");
+            File.WriteAllText(Path.Combine(store.Bin, @"native\vint-native.exe"), "Synthetic placeholder");
             var s = store.Load();
             await shell.LoadState(store, s, Radeon());
             Console.WriteLine("WPF constructed and bound in " + Elapsed.ElapsedMilliseconds + " ms");
@@ -139,7 +123,7 @@ namespace Vint.Launcher.Tests
             Assert(quickRows.Last() < rateY && rateY < pacingY, "Overview places frame pacing after the FPS cap.");
             Assert(Option.ByKey["FgScheduler"].Matches("Frame pacer"), "Frame pacer finds the existing pacing choice.");
             await VerifyMotion(shell);
-            await VerifyPipelineWarmup(shell);
+            Assert(Find<Button>(shell, "WarmPipelines").IsEnabled, "Pipeline warming is available from Overview.");
             using (var controller = new Controller())
             {
                 using (var reader = new PadReader())
@@ -185,26 +169,6 @@ namespace Vint.Launcher.Tests
             shell.PadAction(Pad.Select);
             Assert(await gate && await shell.Flush() && store.Load()["MenuGuide"] == "Off" &&
                 await shell.ConfirmPlay(), "Acknowledged skip persists.");
-            Assert(await shell.OfferCompile(CacheState.Compiled) == ActionKind.Play, "A compiled cache plays without a question.");
-            var offer = shell.OfferCompile(CacheState.Listed);
-            Assert(!offer.IsCompleted && shell.Skip.Visibility == Visibility.Visible && await shell.OfferCompile(CacheState.Listed) == null,
-                "A clear cache recommends compiling once.");
-            await Shot(shell, "compile-first", 1110,768,1);
-            shell.PadAction(Pad.Select);
-            Assert(await offer == ActionKind.Precompile, "Compile is the default choice.");
-            offer = shell.OfferCompile(CacheState.Listed);
-            shell.PadAction(Pad.Left);
-            shell.PadAction(Pad.Select);
-            Assert(await offer == ActionKind.Play, "Compiling can be skipped.");
-            offer = shell.OfferCompile(CacheState.Listed);
-            shell.PadAction(Pad.Cancel);
-            Assert(await offer == null, "Circle neither compiles nor plays.");
-            offer = shell.OfferCompile(CacheState.Empty);
-            Assert(shell.Skip.Visibility != Visibility.Visible, "The first start has nothing to compile yet.");
-            await Shot(shell, "first-start", 1110,768,1);
-            shell.PadAction(Pad.Right);
-            shell.PadAction(Pad.Select);
-            Assert(await offer == ActionKind.Play, "The first start can go on.");
             shell.PadAction(Pad.Next);
             Assert(shell.Current == Section.Profiles, "R1 advances pages.");
             shell.PadAction(Pad.Search);
@@ -297,60 +261,7 @@ namespace Vint.Launcher.Tests
             await Shot(shell, "system-small",700,520,1.5);
             shell.Navigate(Section.FullRenderer);
             await VerifyFullRendererPage(shell, store);
-            await Shot(shell, "experiments",1110,768,1);
-            T ReachExperiment<T>(string key) where T : FrameworkElement
-            {
-                var toggle = Find<T>(shell, key);
-                ((FrameworkElement)toggle.Parent).BringIntoView();
-                shell.Root.UpdateLayout();
-                var origin = toggle.TranslatePoint(new Point(), shell.Scroll);
-                Assert(toggle.IsEnabled && toggle.ActualWidth > 0 && toggle.ActualHeight > 0
-                    && origin.X >= 0 && origin.X + toggle.ActualWidth <= shell.Scroll.ActualWidth
-                    && origin.Y >= 0 && origin.Y + toggle.ActualHeight <= shell.Scroll.ActualHeight,
-                    $"{key} should be reachable at {origin} in {shell.Scroll.RenderSize}.");
-                return toggle;
-            }
-            var runtimeKeys = Option.All.Where(o => o.Group == "Runtime").Select(o => o.Key).ToArray();
-            var beforeRuntime = store.Load();
-            Assert(ReachExperiment<Button>("RuntimeOff").IsEnabled && runtimeKeys.Length == 24, "Runtime is one section.");
-            Assert(!Find<Button>(shell, "RuntimeRecommended").IsEnabled, "Recommended options are already applied.");
-            ReachExperiment<Button>("RuntimeOff").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Assert(await shell.Flush() && runtimeKeys.All(k => store.Load()[k] == "Off")
-                && !Find<Button>(shell, "RuntimeOff").IsEnabled, "Runtime can be turned off together.");
-            ReachExperiment<Button>("RuntimeRecommended").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Assert(await shell.Flush() && Option.All.All(o => store.Load()[o.Key] == beforeRuntime[o.Key]),
-                "Recommended options restore only the Runtime section.");
-            var hustlerKeys = Option.All.Where(o => o.Group == "Hustler-AMD").Select(o => o.Key).ToArray();
-            var beforeHustler = store.Load();
-            foreach (var target in new[] { "On", "Off" })
-            {
-                var button = ReachExperiment<Button>("HustlerAll");
-                Assert((string)button.Content == (target == "On" ? "Enable all" : "Disable all"), "Hustler group action");
-                button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Assert(await shell.Flush(), "Hustler group saved.");
-                var saved = store.Load();
-                Assert(hustlerKeys.Length == 6 && hustlerKeys.All(key => saved[key] == target)
-                    && Option.All.Where(o => o.Group != "Hustler-AMD").All(o => saved[o.Key] == beforeHustler[o.Key]),
-                    "Only Hustler-AMD toggles change.");
-            }
-            Assert(!Option.All.Any(o => o.Key.StartsWith("Native") || o.Group == "Hybrid native renderer")
-                && Option.ByKey["FullRenderer"].Page == Section.FullRenderer, "Full renderer has its own sidebar page.");
-            var experiments = new[] { "V8Structures", "V3Compute", "RuntimeV1", "FgReserve", "TreeEdges", "TreeHold", "HustlerProfiles", "HustlerProbe", "HustlerConstants", "HustlerCounters", "HustlerGI", "HustlerReflections" };
-            foreach (var key in experiments)
-            {
-                var toggle = ReachExperiment<ToggleButton>(key);
-                Assert(toggle.IsChecked == false, key + " is opt-in.");
-                toggle.IsChecked = true;
-                toggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Assert(await shell.Flush() && store.Load()[key] == "On", key + " persists.");
-            }
-            foreach (var key in runtimeKeys.Where(k => k.StartsWith("Runtime") && k != "RuntimeRecording" && k != "RuntimeV1"))
-                Assert(ReachExperiment<ToggleButton>(key).IsChecked == true, key + " is on by default.");
-            Assert(ReachExperiment<ComboBox>("RuntimeRecording").SelectedIndex == 1, "Lightweight recordings by default.");
-            await Shot(shell, "experiments-small",700,520,1.5);
-            foreach (var key in experiments)
-                Assert(ReachExperiment<ToggleButton>(key).IsChecked == true, key + " stays enabled in compact mode.");
-            await Shot(shell, "experiments-small-end",700,520,1.5);
+            Assert(!Option.All.Any(o => o.Key.StartsWith("Native")), "Renderer rows stay out of the shared options.");
             var navScroll = (ScrollViewer)shell.Nav.Parent;
             Assert(navScroll.ScrollableHeight == 0, "Every tab fits on the compact rail.");
             shell.Navigate(Section.Profiles);
@@ -486,14 +397,14 @@ namespace Vint.Launcher.Tests
         static async Task VerifyQuickSettings(Shell shell, Store store)
         {
             Assert(Find<ComboBox>(shell, "Console").SelectedItem.Equals("PS5 Pro"), "Overview starts on the PS5 Pro profile.");
-            Find<ComboBox>(shell, "Console").SelectedIndex = 1;
+            Find<ComboBox>(shell, "Console").SelectedItem = "Series X";
             shell.Navigate(Section.World);
-            Assert(Find<ComboBox>(shell, "Console").SelectedIndex == 1 && shell.Settings["Console"] == "Series X",
+            Assert(Find<ComboBox>(shell, "Console").SelectedItem.Equals("Series X") && shell.DisplaySettings["Console"] == "Series X",
                 "World detail follows the console profile from Overview.");
             Find<ComboBox>(shell, "Console").SelectedIndex = 0;
             shell.Navigate(Section.Overview);
             Assert(Find<ComboBox>(shell, "Console").SelectedIndex == 0 && await shell.Flush()
-                && store.Load()["Console"] == "PS5 Pro", "Overview follows World detail.");
+                && shell.DisplaySettings["Console"] == "PS5 Pro", "Overview follows World detail.");
             foreach (string key in new[] { "Resolution", "Upscaler", "UpscaleQuality", "FgScheduler" })
             {
                 var opt = Option.ByKey[key];
@@ -575,14 +486,14 @@ namespace Vint.Launcher.Tests
             Assert(Find<Slider>(shell, "FrameRate").Value == 60, "Search follows the same model.");
             var gen = Find<ComboBox>(shell, "FrameGen");
             gen.SelectedIndex = 1;
-            Assert(Find<TextBlock>(shell, "FrameTiming").Text.Contains("30 rendered + 30 generated"), "Live 2x summary.");
+            Assert(Find<TextBlock>(shell, "FrameTiming").Text.StartsWith("FSR 2× requested"), "Live 2x summary.");
             await Shot(shell, "generation-compact", 700, 520, 1.5);
             await Shot(shell, "generation", 1110, 768, 1);
             gen = Find<ComboBox>(shell, "FrameGen");
             var upscaler = Find<ComboBox>(shell, "Upscaler");
             upscaler.SelectedIndex = Array.IndexOf(Option.ByKey["Upscaler"].Values, "Off");
             Assert(upscaler.SelectedItem.Equals("Off") &&
-                Find<TextBlock>(shell, "LaunchSummary").Text.Contains("required by frame generation"),
+                Find<TextBlock>(shell, "LaunchSummary").Text.StartsWith("FSR 4"),
                 "Explain the launch override without changing the requested upscaler.");
             gen.SelectedIndex = 0;
             upscaler.SelectedIndex = Array.IndexOf(Option.ByKey["Upscaler"].Values, "FSR");

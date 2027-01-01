@@ -157,10 +157,10 @@ namespace Vint.Launcher.Tests
             Assert(shell.PrepAction.TranslatePoint(new Point(shell.PrepAction.ActualWidth, 0), shell.Root).X <= shell.Root.ActualWidth
                 && shell.Scroll.ViewportHeight > 120, "Stop and the page fit on a compact display.");
             shell.PrepCheck.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert(shell.PageTitle.Text == "Full renderer", "Details returns to the active preparation.");
+            Assert(shell.PageTitle.Text == "Renderer", "Details returns to the active preparation.");
             shell.Search.Text = "Resolution";
             shell.PadAction(Pad.Cancel);
-            Assert(shell.PageTitle.Text == "Full renderer", "Search remembers the setup subpage.");
+            Assert(shell.PageTitle.Text == "Renderer", "Search remembers the setup subpage.");
             shell.ProgressFixture(@"{""stage"":""textures"",""done"":12,""total"":10}");
             Assert(shell.PrepSegments.Visibility == Visibility.Collapsed && shell.PrepBar.Value == 1,
                 "An older runner can still report a current group.");
@@ -190,7 +190,7 @@ namespace Vint.Launcher.Tests
             Assert(shell.Current == Section.Tools && shell.PageHost.IsEnabled && Position(shell.Scroll) == tools &&
                 (string)primary.Content == "Dismiss", "Finishing away from setup leaves the current page in place.");
             secondary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert(shell.PageTitle.Text == "Full renderer" && (string)primary.Content == "Resume",
+            Assert(shell.PageTitle.Text == "Renderer" && (string)primary.Content == "Resume",
                 "Details reuses the same actions after the job finishes.");
         }
     }

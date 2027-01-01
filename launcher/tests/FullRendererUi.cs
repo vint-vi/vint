@@ -26,7 +26,6 @@ namespace Vint.Launcher.Tests
             Placeholder(@"vise-scripts\nofilter.luau"); // a seed alone is not the native bundle
             var shell = new Shell();
             var settings = store.Load();
-            settings["FullRenderer"] = "On";
             await shell.LoadState(store, settings, Radeon());
             shell.Game = new Title(@"D:\Games\Sample", @"D:\Games\Sample\Sample.exe", "012345AB", "Coastal Drive");
             string Status() => Find<TextBlock>(shell, "CustomViseStatus").Text;
@@ -69,7 +68,6 @@ namespace Vint.Launcher.Tests
             shell.RefreshMods();
             Assert(Status().StartsWith("Off.") && Status().Contains("1 ASI plugin and 1 Luau script") &&
                 Status().Contains("Turn on Custom VISE plugins and scripts"), "Only selected user files count.");
-            shell.Settings["Mods"] = "On";
             Placeholder(@"bin\mods\loose.asi");
             Setup();
             var limits = Tree(shell.ContentStack).OfType<TextBlock>().Single(t => t.Text.Contains("Loose DLL or ASI"));
@@ -96,7 +94,7 @@ namespace Vint.Launcher.Tests
 
         static void VerifyDirectDataMods()
         {
-            var settings = Preferences.Load("FullRenderer=On\nConversionMode=Full\nDirectDataMods=On");
+            var settings = Preferences.Load("ConversionMode=Full\nDirectDataMods=On");
             Assert(!Preferences.Export(settings).ContainsKey("DirectDataMods") &&
                 !Preferences.Import(settings.Serialize()).ContainsKey("DirectDataMods") &&
                 !Slot.From(settings, true).Settings.ContainsKey("DirectDataMods"), "Data mod consent is local only.");
@@ -122,33 +120,26 @@ namespace Vint.Launcher.Tests
             VerifyDirectDataMods();
             await VerifyFullRendererSync();
             await VerifyCustomVise();
-            var old = Preferences.Load("Resolution=1440p", true);
-            Assert(old["FullRenderer"] == "Off" && old["ConversionMode"] == "Direct", "Legacy standard installs stay standard and offer Direct on first selection.");
+            var old = Preferences.Load("Resolution=1440p");
             var directPrefs = Preferences.Load("ConversionMode=Direct");
             Assert(Preferences.Load(directPrefs.Serialize())["ConversionMode"] == "Direct" &&
                 !Preferences.Export(directPrefs).ContainsKey("ConversionMode") &&
                 !Preferences.Import(directPrefs.Serialize()).ContainsKey("ConversionMode"), "Direct is saved locally only.");
             old["FullRendererFolder"] = Path.Combine(store.Root, "test-cache");
-            old["FullRenderer"] = "On";
             var exported = Preferences.Export(old);
             Assert(!exported.ContainsKey("FullRendererFolder") && !exported.ContainsKey("FullRenderer") &&
-                !Preferences.Import(old.Serialize()).ContainsKey("FullRenderer"), "Portable settings cannot opt in or change cache paths.");
+                !Preferences.Import(old.Serialize()).ContainsKey("FullRenderer"), "Portable settings cannot change cache paths.");
             var slot = Slot.From(old, true);
-            Assert(!slot.Settings.ContainsKey("FullRenderer"), "Profiles leave renderer choice local.");
+            Assert(!slot.Settings.ContainsKey("FullRenderer"), "Profiles leave the retired renderer key local.");
             slot.Apply(old, true);
-            Assert(old["FullRenderer"] == "On" && old["ConversionMode"] == "Direct", "Loading a profile keeps Direct.");
+            Assert(old["ConversionMode"] == "Direct", "Loading a profile keeps Direct.");
             foreach (var apply in new Action<Values>[] { Preferences.IndoorQuality, Preferences.IndoorNative, s => Preferences.Recommend(s, Radeon()) })
             {
-                foreach (string choice in new[] { "On", "Off" })
-                {
-                    old["FullRenderer"] = choice;
-                    apply(old);
-                    Assert(old["FullRenderer"] == choice && old["ConversionMode"] == "Direct",
-                        "Ready-made setups preserve local renderer and mode.");
-                }
+                apply(old);
+                Assert(old["ConversionMode"] == "Direct", "Ready-made setups preserve the local mode.");
             }
 
-            var preset = Preferences.Load("FullRenderer=On\nConversionMode=Direct");
+            var preset = Preferences.Load("ConversionMode=Direct");
             Preferences.IndoorQuality(preset);
             string prior = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(FullRenderer.NativeOptions(preset, Radeon()));
             Preferences.IndoorQuality(preset);
@@ -160,20 +151,24 @@ namespace Vint.Launcher.Tests
             Directory.CreateDirectory(Path.GetDirectoryName(binary));
             File.WriteAllText(binary, "Inert offline UI fixture");
             void Click(ButtonBase item) => item.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            var toggle = Find<ToggleButton>(shell, "FullRenderer");
-            Assert(toggle.IsChecked == false, "Installing the optional files preserves an existing standard choice.");
-            toggle.IsChecked = true;
-            Click(toggle);
-            Assert(shell.PageTitle.Text == "Full renderer" && !shell.Running && await shell.Flush()
-                && store.Load()["FullRenderer"] == "On", "The switch opens setup in VINT without starting conversion.");
+            shell.RendererPresent = false;
+            shell.Navigate(Section.Overview);
+            await Shot(shell, "renderer-missing", 1110, 768, 1);
+            Assert(Tree(shell.overviewPlay).OfType<TextBlock>().Any(t => t.Text == "Download renderer"),
+                "An installation without the renderer offers the download instead of Play.");
+            shell.Navigate(Section.FullRenderer);
+            Assert(Find<Button>(shell, "FullRendererDownload").IsEnabled && !shell.PrepAction.IsEnabled, "Setup offers the same download.");
+            await Shot(shell, "renderer-missing-setup", 1110, 768, 1);
+            shell.RendererPresent = true;
+            shell.Navigate(Section.Overview);
+            shell.Navigate(Section.FullRenderer);
+            Assert(shell.PageTitle.Text == "Renderer" && !shell.Running, "Setup opens without starting preparation.");
             Assert(Find<Button>(shell, "FullRendererCheck").IsEnabled && !Find<Button>(shell, "FullRendererRemove").IsEnabled,
                 "Checking is explicit. Removal requires a measured store.");
             await Shot(shell, "full-renderer", 1110, 768, 1);
             await Shot(shell, "full-renderer-small", 700, 520, 1.5);
             shell.PadAction(Pad.Cancel);
-            Assert(shell.Current == Section.Overview && shell.Settings["FullRenderer"] == "On",
-                "Controller Back leaves the renderer enabled.");
-            shell.Navigate(Section.Experiments);
+            Assert(shell.Current == Section.Overview, "Controller Back returns to Overview.");
             await VerifyApplicability(shell);
             shell.Navigate(Section.Overview);
             var scheduler = Find<ComboBox>(shell, "FgScheduler");
@@ -183,14 +178,14 @@ namespace Vint.Launcher.Tests
             generator.SelectedIndex = Array.IndexOf(Option.ByKey["FrameGen"].Values, "FSR 2x");
             Assert(Find<TextBlock>(shell, "LaunchSummary").Text.Contains("EngineHook pacing") &&
                 Find<TextBlock>(shell, "FrameTiming").Text.Contains("FSR 2× requested"),
-                "Full renderer Overview follows both pacing and generation.");
+                "Overview follows both pacing and generation.");
             await Shot(shell, "overview-generation", 1110, 1320, 1);
             scheduler.SelectedIndex = oldPacing;
             generator.SelectedIndex = oldGeneration;
             shell.Navigate(Section.FullRenderer);
             var storageMode = Find<ComboBox>(shell, "ConversionMode");
             Assert((string)storageMode.SelectedItem == "Direct" && !Find<ComboBox>(shell, "TextureReaders").IsEnabled,
-                "First enabling the renderer offers Direct without a legacy conversion.");
+                "Setup starts on Direct without a conversion.");
             storageMode.SelectedItem = "Full";
 
             void SetStatus(bool ready, long available)
@@ -285,17 +280,16 @@ namespace Vint.Launcher.Tests
             Assert(Find<Button>(shell, "FullRendererPlay").IsEnabled && !shell.Running &&
                 !Directory.Exists(FullRenderer.DefaultFolder(store)), "Only checked stores show Play. Cancel made no files.");
             // Many overrides can make the disclosure taller than the smallest launcher window.
-            var extra = new Values { ["DsTouchpad"] = "Split", ["CrashFix"] = "Off", ["DebugMode"] = "On",
-                ["CompileThreads"] = "Few", ["WaveWidth"] = "32",
+            var extra = new Values {
                 ["RayRegeneration"] = "Off", ["RayScope"] = "Water",
-                ["RayRaw"] = "Off", ["RayResolution"] = "Full", ["UpscaleQuality"] = "Ultra Performance",
-                ["CrashData"] = "On",
-                ["OverlayBlur"] = "On", ["Ultrawide"] = "Auto (this monitor)", ["Window"] = "Fullscreen",
-                ["Hdr"] = "On", ["FrameGen"] = "XeSS 2x", ["Resolution"] = "720p", ["FsrVersion"] = "3.1 (FSR 3)" };
+                ["RayRaw"] = "Off", ["RayResolution"] = "Full", ["UpscaleQuality"] = "Performance",
+                ["UiScale"] = "150%", ["FrameRate"] = "5", ["FsrMasks"] = "Both", ["Upscaler"] = "Off",
+                ["OverlayBlur"] = "On", ["Ultrawide"] = "Auto (this monitor)", ["Hdr"] = "On" };
             var overrides = Option.All.Where(o => o.Key.StartsWith("D_") || extra.ContainsKey(o.Key))
                 .ToDictionary(o => o.Key, o => shell.Settings[o.Key]);
             foreach (var key in overrides.Keys)
                 shell.Settings[key] = extra.ContainsKey(key) ? extra[key] : Option.ByKey[key].Values.Last();
+            shell.Settings["Extra"] = "VINT_UNKNOWN=1";
             Click(Find<Button>(shell, "FullRendererPlay"));
             Assert(shell.Shade.Visibility == Visibility.Visible && !shell.Running, "Unsupported choices require consent.");
             await Shot(shell, "full-renderer-consent", 700, 520, 1.5);
@@ -308,13 +302,8 @@ namespace Vint.Launcher.Tests
             shell.PadAction(Pad.Cancel);
             await Dispatcher.Yield(DispatcherPriority.Background);
             foreach (var item in overrides) shell.Settings[item.Key] = item.Value;
-            var useFull = Find<ToggleButton>(shell, "FullRenderer");
-            useFull.IsChecked = false;
-            Click(useFull);
-            Assert(!shell.Running && shell.Current == Section.FullRenderer && await shell.Flush() &&
-                store.Load()["FullRenderer"] == "Off", "Returning to the ordinary renderer never starts a game.");
+            shell.Settings["Extra"] = "";
             shell.HideNotice();
-            shell.Navigate(Section.Experiments);
         }
     }
 }

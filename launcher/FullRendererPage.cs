@@ -11,13 +11,15 @@ using System.Windows.Input;
 
 namespace Vint.Launcher
 {
-    // Full renderer setup and graphics share one sidebar destination.
+    // Renderer setup and graphics share one sidebar destination.
     // Only an explicit Check, Prepare, Play or file action can start a child.
     internal partial class Shell
     {
         enum FullAction { Check, Verify, Prepare, WarmPipelines, Play, Benchmark, Recover, Remove, RemoveLegacy, Rebuild }
         const string VerifyTask = "Checking game files";
         const string BenchmarkTask = "City benchmark";
+        // The last version that still had the standard renderer.
+        const string LastDualRelease = "https://github.com/vint-vi/vint/releases/tag/v2026.12.31.3";
 
         bool fullStarted, fullStoppable, fullStopping, closeAfterFull;
         bool legacySaves;
@@ -28,10 +30,9 @@ namespace Vint.Launcher
         bool fullStopped, fullSummary;
         Button setupFocus;
 
-        bool FullPage => Current == Section.FullRenderer && FullSelected;
-        bool FullSelected => Settings?["FullRenderer"] == "On";
+        bool FullPage => Current == Section.FullRenderer;
         bool FullWorking => fullJob != null && !fullStarted;
-        bool Preparing => FullWorking || standardWarmup != null;
+        bool Preparing => FullWorking;
         bool FullReady => FullState?.Ready == true;
         string FullFolder => string.IsNullOrWhiteSpace(Settings["FullRendererFolder"])
             ? FullRenderer.DefaultFolder(Files) : Settings["FullRendererFolder"];
@@ -62,7 +63,7 @@ namespace Vint.Launcher
             : bytes > 0 && bytes < (1L << 30) ? (bytes / 1048576.0).ToString("0.#") + " MiB"
             : (bytes / 1073741824.0).ToString("0.#") + " GiB";
 
-        const string LooseModWarning = @"Loose DLL or ASI files in bin\mods are ignored. Use compatible custom VISE plugins in Mods";
+        const string LooseModWarning = @"Loose DLL or ASI files in bin\mods are no longer loaded. Use compatible custom VISE plugins in Mods";
 
         string[] FullLimitations()
         {
@@ -71,13 +72,13 @@ namespace Vint.Launcher
                 names.Add("Direct data mods are paused while the VISE loader is on");
             bool Installed(string effect) => File.Exists(Path.Combine(Files.Bin, "native", "amd_fidelityfx_" + effect + "_dx12.dll"));
             if (FullRenderer.Generate(DisplaySettings) && !Installed("framegeneration"))
-                names.Add("Missing the full renderer frame generation DLL");
+                names.Add("Missing the frame generation DLL");
             if (DisplaySettings["RayRegeneration"] == "On" && !Installed("denoiser"))
-                names.Add("Missing the full renderer denoiser DLL");
+                names.Add("Missing the denoiser DLL");
             try
             {
                 var folder = Path.Combine(Files.Bin, "mods");
-                if (Settings["Mods"] == "On" && Directory.Exists(folder) &&
+                if (Directory.Exists(folder) &&
                     Directory.EnumerateFiles(folder).Any(f => new[] { ".dll", ".asi" }.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase)))
                     names.Add(LooseModWarning);
             }
@@ -137,14 +138,12 @@ namespace Vint.Launcher
         {
             // Keep the result in place while reading another page. The player
             // can dismiss it or return to setup without losing the page offset.
-            if (FullPage || !FullSelected) fullSummary = false;
+            if (FullPage) fullSummary = false;
             Preparation.Visibility = Shown(FullPage || Preparing || fullSummary);
-            PrepCheck.Visibility = PrepAction.Visibility = Shown(standardWarmup == null);
-            if (standardWarmup != null) { ShowStandardWarmup(); return; }
             if (Preparation.Visibility != Visibility.Visible) return;
             PrepProgress.Visibility = Shown(FullWorking);
             PrepSummary.Visibility = Shown(!FullWorking);
-            bool installed = FullWorking || FullRenderer.Enabled(Files);
+            bool installed = FullWorking || RendererPresent;
             if (!FullPage) SetupButton(PrepCheck, "Details", "Details", true);
             else if (Game == null) SetupButton(PrepCheck, "Game", "Folder", !Running);
             else SetupButton(PrepCheck, "Check", "Check", installed && !Running);
@@ -169,12 +168,12 @@ namespace Vint.Launcher
                 setupFocus = null;
                 PrepCheck.Focus();
             }
-            PrepTitle.Text = "VINT   /   FULL RENDERER";
-            PrepStage.Text = fullError != null ? "Full renderer stopped"
-                : !installed ? "Package incomplete" : Game == null ? "Choose a game"
+            PrepTitle.Text = "VINT   /   RENDERER";
+            PrepStage.Text = fullError != null ? "Renderer stopped"
+                : !installed ? "Renderer needed" : Game == null ? "Choose a game"
                 : fullStopped ? "Preparation stopped" : FullReady ? "Ready to play" : checking ? "Check your setup"
                 : resume ? "Resume preparation" : FullState.CanPrepare ? "Ready to prepare" : "More space needed";
-            PrepSummary.Text = fullError ?? (!installed ? @"Install the VINT package with bin\native\vint-native.exe."
+            PrepSummary.Text = fullError ?? (!installed ? "Choose Download renderer, or extract the full VINT package over this folder."
                 : Game == null ? "Select the folder containing MicrosoftGame.Config."
                 : fullStopped ? "Check setup to resume from the last saved item."
                 : checking ? "Check game support, hardware and free space. This does not convert any files."
@@ -193,7 +192,7 @@ namespace Vint.Launcher
 
         static readonly Option AllQuality = new Option(Section.FullRenderer, "Graphics profile", "FullQuality",
             "All quality levels", "Set the same quality rows as F10. Game default leaves those rows to the game. Other controls stay unchanged.",
-            string.Join("|", FullRenderer.QualityLevels), null);
+            string.Join("|", FullRenderer.QualityLevels));
 
         // The selected level is a readout of the actual individual choices,
         // including F10 saves. Custom is never a preset sent to the renderer.
@@ -274,21 +273,11 @@ namespace Vint.Launcher
             refreshQuality = null;
             Heading("Setup", first: true);
             Line();
-            Setting(Option.ByKey["FullRenderer"]);
-            if (!FullSelected)
-            {
-                Heading("Before you start");
-                Line();
-                Row("Installation", "Enable the renderer to check the package and choose a cache folder. " +
-                    (DirectMode ? "Direct reads the game's archives during play and may use more CPU time."
-                        : "Allow " + Space(RebuildBytes) + " for " + Settings["ConversionMode"] + " setup."),
-                    LabelText(FullRenderer.Enabled(Files) ? "Installed" : "Package needed", 14, "Muted"));
-                Row("Graphics", "Once enabled, you can adjust the full renderer here or in the game with F10.",
-                    ButtonFor("Display settings", () => Navigate(Section.Display), "TextButton"));
-                return;
-            }
+            Row("Installation", RendererPresent ? "Direct reads the installed game files. Your VINT saves, settings and mods stay where they are."
+                : "This installation has no renderer yet. VINT downloads the full package from GitHub and checks it before use.",
+                RendererPresent ? LabelText("Installed", 14, "Muted") : FullButton("Download", "Download renderer", DownloadRenderer));
             var groups = RendererOptions().GroupBy(item => item.group).ToArray();
-            Contents(new[] { AllQuality.Group, "Preparation and storage", "Compatibility", "Shared saves" }.Concat(groups.Select(g => g.Key)));
+            Contents(new[] { AllQuality.Group, "Preparation and storage", "Compatibility", "Saves" }.Concat(groups.Select(g => g.Key)));
             RendererHeading(AllQuality.Group);
             Setting(Option.ByKey["Console"]);
             Setting(AllQuality);
@@ -306,14 +295,14 @@ namespace Vint.Launcher
             {
                 var log = FullButton("Log", "Open log", OpenFullLog);
                 log.Visibility = Shown(File.Exists(fullLog));
-                Row("Full renderer stopped", fullError, log, true);
+                Row("Renderer stopped", fullError, log, true);
                 if (fullError == FullRenderer.UploadHelp || fullError == FullRenderer.ProcessorHelp)
-                    Row("Hardware compatibility", "You can switch to the standard renderer in this version. Keep a release with both renderers if this PC cannot run Direct.",
+                    Row("Hardware compatibility", "If this PC cannot run Direct, use the last release with both renderers in its own folder and turn off updates there.",
                         FullButton("CompatibleReleases", "View releases", () =>
                         {
                             try
                             {
-                                using var opened = Process.Start(new ProcessStartInfo("https://github.com/vint-vi/vint/releases") { UseShellExecute = true });
+                                using var opened = Process.Start(new ProcessStartInfo(LastDualRelease) { UseShellExecute = true });
                             }
                             catch (Exception error) { Notify(error.Message, true); }
                         }, "TextButton"));
@@ -321,7 +310,7 @@ namespace Vint.Launcher
             RendererHeading("Preparation and storage");
             DrawConversionMode();
             var verify = FullButton("Verify", "Check game files", () => StartFull(FullAction.Verify));
-            verify.IsEnabled &= Game != null && FullRenderer.Enabled(Files);
+            verify.IsEnabled &= Game != null && RendererPresent;
             Row("Game file integrity", fileCheck ?? "Optional. Read the original archives to check for damage. This can take time and leaves the game files unchanged.", verify);
             PipelineRow();
             var folder = FullButton("Choose", "Choose", ChooseFullFolder, icon: "Folder");
@@ -376,13 +365,13 @@ namespace Vint.Launcher
             evidence.Margin = new Thickness(0,12,0,0);
             ContentStack.Children.Add(evidence);
 
-            RendererHeading("Shared saves");
+            RendererHeading("Saves");
             if (saveIssue != null) ContentStack.Children.Add(LabelText(saveIssue, 14, "Error", wrap: true));
             var recover = FullButton("Import", "Recover earlier saves", () => StartFull(FullAction.Recover));
             recover.IsEnabled &= legacySaves;
             Row("VINT profile", legacySaves
-                ? "An older full renderer has different story slots. Recover them only if you want to replace matching VINT slots."
-                : "Both renderers read and update the same player, setup and story saves. VINT backs them up before Play.", recover);
+                ? "An older version of this renderer has different story slots. Recover them only if you want to replace matching VINT slots."
+                : "Your player, setup and story saves. VINT backs them up before Play.", recover);
         }
 
         async void ChooseFullFolder()
@@ -485,8 +474,8 @@ namespace Vint.Launcher
         {
             var dates = await Task.Run(() => renderer.SaveSummary(snapshot));
             if (closeAfterFull) return false;
-            var detail = dates + "\n\nBoth renderers now use your VINT profile. Recovery backs it up, replaces matching story slots and keeps existing player and setup data. The older files stay in place.";
-            if (!await Ask("Recover earlier full renderer saves?", detail, "Recover saves",
+            var detail = dates + "\n\nThe renderer now uses your VINT profile. Recovery backs it up, replaces matching story slots and keeps existing player and setup data. The older files stay in place.";
+            if (!await Ask("Recover earlier saves?", detail, "Recover saves",
                 skip: firstPlay ? "Use VINT saves" : null)) return false;
             if (skipped) return true;
             fullTask = "Recovering saves";
@@ -499,7 +488,7 @@ namespace Vint.Launcher
 
         async Task RunFullRenderer(FullAction action)
         {
-            if (Busy || Running || answer != null || !FullSelected) return;
+            if (Busy || Running || answer != null) return;
             if (RestartForUpdate()) return;
             if (Game == null) { PickGame(); return; }
             if (action == FullAction.Benchmark)
@@ -513,14 +502,14 @@ namespace Vint.Launcher
                 if (!await Ask("Run the city benchmark?",
                     "Fly the same city route twice with your picture settings, first to warm up, then to measure 60 seconds. " +
                     "The benchmark uses private data, disables mods and lifts the frame cap and V-sync. It leaves your saves alone.\n\n" +
-                    "Keep the game in focus and leave menus closed. Use Stop in the launcher to cancel. Results cannot be compared with the standard benchmark.",
+                    "Keep the game in focus and leave menus closed. Use Stop in the launcher to cancel.",
                     "Run benchmark")) return;
             }
             else if (!FullPage) OpenFullRenderer();
             if (action == FullAction.Prepare)
             {
                 if (FullState?.CanPrepare != true) return;
-                if (!await Ask("Prepare the full renderer?",
+                if (!await Ask("Prepare the renderer?",
                     FullFolder + "\n\nAllow " + Space(FullState.RemainingBytes) + " more space. " +
                     (DirectMode ? "Direct reads your original archives during play and may use more CPU time. Earlier conversions stay in place. "
                         : "This can take a long time and uses the CPU heavily. ") +
@@ -581,7 +570,7 @@ namespace Vint.Launcher
                 ProjectNative();
                 var unsupported = FullLimitations();
                 if (unsupported.Length > 0 && !await Ask("Play without these settings?",
-                    DisplaySettings["Console"] + " is the starting profile. Supported overrides and saved F10 edits still apply. These exceptions affect only the full renderer.\n\n" +
+                    DisplaySettings["Console"] + " is the starting profile. Supported overrides and saved F10 edits still apply.\n\n" +
                     "•  " + string.Join("\n•  ", unsupported), "Play game")) return;
                 if (!await ConfirmPlay()) return;
             }
@@ -734,7 +723,7 @@ namespace Vint.Launcher
                     if (!closed)
                     {
                         await ReadFullSaves(renderer, snapshot);
-                        if (!closed && DirectMode && FullSelected && snapshot["ConversionMode"] == "Direct")
+                        if (!closed && DirectMode && snapshot["ConversionMode"] == "Direct")
                             FullState = await renderer.Status(snapshot, Machine);
                         if (!closed) Notify("Game closed.");
                     }
@@ -758,7 +747,7 @@ namespace Vint.Launcher
                 {
                     SetBusy(false);
                     if (revision == persisted) Status.Text = "Settings loaded";
-                    fullSummary = !FullPage && FullSelected && !closeAfterFull &&
+                    fullSummary = !FullPage && !closeAfterFull &&
                         (fullError != null || action == FullAction.Check || action == FullAction.Prepare ||
                             action == FullAction.Rebuild || action == FullAction.WarmPipelines || fullStopped);
                     ReloadNative();

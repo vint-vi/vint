@@ -4,8 +4,7 @@ using System.Linq;
 
 namespace Vint.Launcher
 {
-    // Only the native renderer can use these choices. They never enter
-    // Option.All, portable exports, or the normal renderer's environment.
+    // Settings that F10 also offers. They never enter Option.All or portable exports.
     internal static partial class NativeGraphics
     {
         sealed class Row
@@ -52,17 +51,17 @@ namespace Vint.Launcher
             const Section page = Section.FullRenderer;
             const string video = "Display and scaling", camera = "Camera effects";
             yield return new Option(page, video, "present", "Presentation",
-                "V-Sync waits for the display. VRR allows tearing when variable refresh is unavailable.", "tearing|vsync", null);
+                "V-Sync waits for the display. VRR allows tearing when variable refresh is unavailable.", "tearing|vsync");
             yield return new Option(page, video, "fsr4_model", "FSR 4 model",
-                "Auto lets AMD choose for your GPU. INT8 Lite uses fewer passes.", "auto|int8|int8-lite", null);
+                "Auto lets AMD choose for your GPU. INT8 Lite uses fewer passes.", "auto|int8|int8-lite");
             yield return new Option(page, camera, "effect_aim_vignette", "Aiming and speed vignette",
-                "Darken the corners when aiming or driving fast. Takes effect on the next launch.", "On|Off", null);
+                "Darken the corners when aiming or driving fast. Takes effect on the next launch.", "On|Off");
             yield return new Option(page, camera, "effect_dark_edges", "Dark edges",
-                "Add the dark gradient around the screen on the next launch.", "Off|On", null);
+                "Add the dark gradient around the screen on the next launch.", "Off|On");
             yield return new Option(page, camera, "effect_heat_haze", "Heat haze",
-                "Show shimmering air over hot surfaces on the next launch.", "Off|On", null);
+                "Show shimmering air over hot surfaces on the next launch.", "Off|On");
             yield return new Option(page, "World and textures", "texture_detail", "Texture detail scale",
-                "Lower percentages reduce the distance at which the game requests the finest texture level.", "100|90|80|70|60|50", null);
+                "Lower percentages reduce the distance at which the game requests the finest texture level.", "100|90|80|70|60|50");
             foreach (var row in Rows.Values)
             {
                 if (row.Risk.Length > 0 || FullRenderer.Graphics.ContainsValue(row.Key.Substring(6))) continue;
@@ -81,7 +80,7 @@ namespace Vint.Launcher
                     "title.rt_structure" => "Ray tracing detail",
                     _ => row.Label
                 };
-                yield return new Option(page, group, row.Key, label, row.Help, "Profile|title|" + string.Join("|", row.Choices), null);
+                yield return new Option(page, group, row.Key, label, row.Help, "Profile|title|" + string.Join("|", row.Choices));
             }
         }
     }

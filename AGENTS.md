@@ -18,6 +18,15 @@
 - For open-ended performance work, target sustained 60 FPS (16.67 ms) at 3840×2160 with FSR Native AA and frame generation off on the [renderer](docs/engineering/full-renderer.md). Explore adaptive caching as a separate secondary objective and hold its policy constant across comparisons. Estimate recoverable milliseconds on the critical path first. Prefer removing repeated work or waits across a whole path over tuning a small fraction of it. Revisit a failed approach only when something material has changed.
 - Make coordinated changes across crates, interfaces, data structures and scheduling when they solve the same problem. No separate approval or benchmark per component is needed. Get one complete path running early, test it, then extend it to the remaining callers. Keep unrelated experiments separate.
 
+## Keep build and benchmark storage bounded
+
+- **Before starting**, check free space on the destination volume and estimate peak use for the build, staging, seed and concurrent runs. Check `git worktree list` and active jobs. Before each build or test, check whether the game is running. If it is, wait for it to close and stay closed for three minutes.
+- **Use one private task directory** under `vint-private/<task>-<date>-<id>/` beside the primary checkout. Keep new labs, staging, temporary builds and run data off the drive root. Follow the [storage workflow](docs/engineering/runtime.md#manage-private-run-storage). Reuse the normal launcher and renderer build directories separately. Give isolated builds their own disposable target.
+- **Separate evidence from scratch** at creation. Record the owner, purpose, exact disposable paths and any reason to retain a large cache. Keep one unchanged seed per comparison and a fresh private copy per attempt. Retire each copy after collecting evidence. Never share writable caches or saves with the live installation.
+- **Close out successful, failed and interrupted work.** Verify results, raw timings, logs (including those inside caches), settings, revisions, hashes and needed crash evidence first. Check for active users again. Remove only confirmed job outputs, including redundant cache copies, intermediate builds and unpacked staging. Resolve each path, verify containment and stop at links. Never sweep by age, wildcard or folder name alone. Preserve source, untracked edits, SDKs, release archives, saves and requested baselines.
+- **Retire temporary worktrees** created for the job with `git worktree remove` only after checking tracked, untracked and ignored files and confirming the commits are retained. Never force removal. Leave existing worktrees and other people's jobs alone.
+- **Report** the change in volume free space and identify sizeable leftovers, their owners and when they can be retired. On resuming an interrupted task, review its recorded scratch before allocating more.
+
 ## Test renderer changes and measure FPS
 
 - Build the renderer with `python -B tools/build_native.py` and the launcher with `tools/build-launcher.ps1`. Use matched release builds for FPS comparisons. See the [build guide](docs/engineering/runtime.md).

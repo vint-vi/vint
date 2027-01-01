@@ -2,7 +2,7 @@
 id: "runtime"
 title: "Build and source map"
 kind: "source"
-revision: "2f2a2bd26fb5bff83feb8647202b407d800789608bd99b9f5458a729e0a4149d"
+revision: "c807add0fd98afae3258c9a4e8603b9f2016bd8659ccff8c064215378321b71e"
 tags: ["architecture","build","windows","rust","EngineHook","packaging","VISE"]
 symbols: ["build_native","package_vint","vint-native","VINT_NATIVE_TARGET_DIR","check_native_mod_sites"]
 ---
@@ -72,3 +72,12 @@ Run the [offline audit](../../tools/check_native_mod_sites.py) from the reposito
 python -B tools/check_native_mod_sites.py
 python -B tools/check_native_mod_sites.py --vise-source $ViseSourceZip --kerosene-source $KeroseneSourceZip
 ```
+
+## Manage private run storage
+
+Put `vint-private/` beside the primary checkout, including when working from a nested Git worktree. The [output policy](../../crates/vint-core/src/policy.rs) checks both the requested and resolved paths. A link inside a checkout does not make it a valid output location.
+
+1. Check free space and budget for the seed, the largest simultaneous attempts, build outputs and staging. Create one `<task>-<date>-<id>/` directory. Record the owner, revision, purpose, retention decisions and exact scratch paths in a manifest there. Keep `results/` and `scratch/` separate.
+2. For ordinary development, reuse `target/` and `native/target/` separately. The [launcher script](../../tools/build-launcher.ps1) reads `target/release/vint.exe` directly. Avoid global Cargo target overrides. For an isolated package, scope `VINT_NATIVE_TARGET_DIR` to the [native build](../../tools/build_native.py) in a dedicated shell and put its target and unpacked staging under `scratch/`.
+3. For repeated flights, keep one unchanged private seed per configuration. Give each attempt its own `ENGINEHOOK_HOME` and `ENGINEHOOK_CACHE_DIR` under `scratch/`. Use independent save copies. After the process exits, collect settings, build hashes, manifests, raw timings, logs, reports and relevant captures or dumps under `results/`. Check cache subdirectories for journals and logs. Verify archived files by reading them back and comparing hashes.
+4. Before the next attempt, check active processes and `git worktree list`. Resolve each recorded scratch path and inspect it for links, nested checkouts and files that need to survive. Delete only verified disposable outputs. Repeat after failures and on resumption. Keep the seed until comparisons finish. Retain release ZIPs, checksums, verified SDKs and any requested baseline. Measure free space again on the same volume. Hard links and compression can make the sum of file lengths misleading.

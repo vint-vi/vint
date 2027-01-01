@@ -688,7 +688,7 @@
       "id": "runtime",
       "title": "Build and source map",
       "kind": "source",
-      "revision": "2f2a2bd26fb5bff83feb8647202b407d800789608bd99b9f5458a729e0a4149d",
+      "revision": "c807add0fd98afae3258c9a4e8603b9f2016bd8659ccff8c064215378321b71e",
       "tags": [
         "architecture",
         "build",
@@ -708,7 +708,8 @@
       "path": "docs/engineering/runtime.md",
       "sections": [
         "Build the launcher and shared crates",
-        "Build the renderer"
+        "Build the renderer",
+        "Manage private run storage"
       ],
       "switches": [
         "VINT_NATIVE_TARGET_DIR"
@@ -745,7 +746,9 @@
         "launcher/ViseNative.cs": "",
         "native/apps/enginehook/src/vise.rs": "",
         "native/crates/enginehook-adapter/src/boot.rs": "",
-        "tools/check_native_mod_sites.py": ""
+        "tools/check_native_mod_sites.py": "",
+        "crates/vint-core/src/policy.rs": "",
+        "tools/build-launcher.ps1": ""
       },
       "references": [
         "https://learn.microsoft.com/en-us/cpp/build/stack-usage?view=msvc-170"

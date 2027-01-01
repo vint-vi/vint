@@ -5,7 +5,7 @@ VINT now always uses the Direct renderer. The standard renderer has been removed
 - Your saves stay in the same place and are backed up before you play. Most settings carry over, including saved setups.
 - If you used the standard renderer, open **Renderer** and choose **Check**, then **Prepare**. Allow 6 GiB of free space. Keep the game installed.
 - You need an AMD Radeon RX 6000 or newer, a processor with AVX2, and Resizable BAR turned on. If your PC cannot do that, keep an earlier release in its own folder and turn off its updates.
-- **If your launcher is from 2026.12.29 or earlier,** download the full ZIP once and extract it over your VINT folder. Those launchers only replace one file.
+- **Download the full ZIP once.** Older launchers cannot install this version and show **Incompatible runner**. Extract the ZIP over your VINT folder. Later updates install normally.
 - **System** can remove the old renderer's shader cache.
 
 Some things went with the standard renderer.

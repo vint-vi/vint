@@ -1,4 +1,4 @@
-# Build the portable WPF launcher and the small vint.exe that older launchers check.
+# Build the portable WPF launcher and the small vint.exe that the updater checks.
 # Tests build only their fixture. tools/build_native.py builds the renderer.
 [CmdletBinding()]
 param(

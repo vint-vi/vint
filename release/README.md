@@ -76,7 +76,7 @@ The desktop launcher checks [public GitHub releases](https://github.com/vint-vi/
 
 Updates include the launcher, the renderer and supporting libraries. Your settings, mods, converted files, saves and pipeline cache stay in place. Reopen VINT to use the new launcher. Previous versions of changed files are kept under `backups`. If you modified a packaged file, restore the original before updating.
 
-Launchers from 2026.12.29 and earlier only replace one file, which is no longer enough. Extract the full ZIP over your VINT folder once.
+Launchers from 2026.12.31 and earlier cannot install this version. They show **Incompatible runner** and keep working as they are. Extract the full ZIP over your VINT folder once. Later updates install normally.
 
 ## Optional VISE mods
 
@@ -101,6 +101,6 @@ Switch **VISE loader** off before the next launch to disable the loader. Your pl
 
 ## Files
 
-Keep everything in `bin/native` together. `bin/vint.exe` no longer starts the game. It is there so older launchers can update. This archive contains no game files, saves or compiled pipeline cache. The launcher uses local `data` for saves. Keep a separate backup before copying saves between installations. The desktop launcher reads `vint.ini`. Use the `VINT_` prefix in Advanced switches.
+Keep everything in `bin/native` together. `bin/vint.exe` no longer starts the game. The updater checks it. This archive contains no game files, saves or compiled pipeline cache. The launcher uses local `data` for saves. Keep a separate backup before copying saves between installations. The desktop launcher reads `vint.ini`. Use the `VINT_` prefix in Advanced switches.
 
 The archive includes file checksums in `SHA256SUMS.txt`, the project licence in `LICENSE`, and component notices in `bin/licenses`. The renderer's `version.txt`, `SHA256SUMS.txt` and `licenses/` are under `bin/native/`. The renderer is distributed under GPL version 3.

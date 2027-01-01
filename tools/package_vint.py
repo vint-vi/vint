@@ -155,7 +155,7 @@ def checked_zip(files, date):
 
 
 def write_release(files, training, output, version):
-    """Write the launcher ZIP and the separate placeholder that older launchers check."""
+    """Write the launcher ZIP and the separate placeholder that the updater checks."""
     date = release_date(version)
     dest = output / f'vint-v{version}.zip'
     extra = output / f'vint-v{version}-cpu-training.zip'

@@ -38,6 +38,6 @@ Use these two workflows by default when they cover the change.
 
 ## Repository conventions
 
-- Use `vint` for the application and executable, `vint-*` for internal crates and `VINT_*` for switches. The renderer under `native/` retains the upstream `enginehook-*` crate names and builds `vint-native.exe`. `apps/vint` only keeps older launchers updating. Keep cache keys stable for equivalent translations. Preserve historical build names and digests.
+- Use `vint` for the application and executable, `vint-*` for internal crates and `VINT_*` for switches. The renderer under `native/` retains the upstream `enginehook-*` crate names and builds `vint-native.exe`. `apps/vint` only carries the identity the updater checks. Keep cache keys stable for equivalent translations. Preserve historical build names and digests.
 - Follow the [output policy](crates/vint-core/src/policy.rs). Keep title files, derived caches, saves, captures, logs and dumps outside the repository. Use independent save copies. Never commit game assets or private paths from logs.
 - Update affected [engineering articles](docs/engineering/README.md) once per completed change to behaviour, defaults, builds, counters, workflows or evidence. Link relevant code, pin the reviewed base revision and distinguish observations from hypotheses. For new articles follow existing front matter and add a guide link. Regenerate with `python tools/kb.py` when needed, inspect the index diff for shifted references and run `python tools/kb.py --check` before handoff.

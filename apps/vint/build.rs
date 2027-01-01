@@ -91,7 +91,7 @@ BEGIN
   BEGIN
    VALUE "FileDescription", "VINT\0"
    VALUE "FileVersion", "{version}\0"
-   VALUE "InternalName", "vint.windows-x64.1\0"
+   VALUE "InternalName", "vint.windows-x64.2\0"
    VALUE "OriginalFilename", "vint.exe\0"
    VALUE "ProductName", "VINT\0"
    VALUE "ProductVersion", "{version}\0"

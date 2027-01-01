@@ -1,12 +1,11 @@
 //! `bin/vint.exe` was VINT's first renderer. The game now runs on
 //! `bin/native/vint-native.exe`, started by the launcher.
 //!
-//! Launchers that update the whole package accept a release only if its
-//! `bin/vint.exe` carries the identity embedded by `build.rs`. Launchers up to
-//! 2026.12.29 replace this file alone, which leaves them without a renderer.
-//! This program keeps the first kind updating, tells the second kind what to
-//! download and sends old shortcuts to the launcher. It never starts the game
-//! or changes a file.
+//! Launchers check the identity that `build.rs` embeds here before installing
+//! a release. Its compatibility ID changed when the first renderer went, so
+//! launchers from before then refuse the update and keep working. This program
+//! also sends old shortcuts to the launcher. It never starts the game or
+//! changes a file.
 #![windows_subsystem = "windows"]
 
 // Shared with build.rs, which embeds the checked version.

@@ -16,7 +16,7 @@ VINT has two Cargo workspaces and a C# launcher in one checkout. The game runs o
 | [`native/`](../../native/Cargo.toml) | The renderer and game host. Crates keep the upstream `enginehook-*` names. |
 | [`launcher/`](../../launcher/VintLauncher.csproj) | The [desktop launcher](launcher.md), a .NET Framework 4.8 WPF program. |
 | [`crates/`](../../Cargo.toml) | Shared libraries. The native workspace uses [the overlay painter](../../crates/vint-osd/src/lib.rs), [pacing clocks](../../crates/vint-pacing/src/lib.rs) and [weather](../../crates/vint-weather/src/lib.rs) by path, and reads [the PS5 Pro table](../../crates/vint-game/src/ps5_pro.rs) by source path. The others support those crates. |
-| [`apps/vint`](../../apps/vint/src/main.rs) | A small program that [keeps older launchers updating](releases.md#why-vintexe-still-ships). It never starts the game. |
+| [`apps/vint`](../../apps/vint/src/main.rs) | A small program whose [identity the updater checks](releases.md#why-vintexe-still-ships). It never starts the game. |
 | [`shaders/`](../../shaders/renodx/SOURCE.txt) | HDR shader code compiled into the native renderer. |
 
 Use `vint.ini`, `.vint-root`, `vint-*` crates and `VINT_*` switches in VINT's own code. Keep title files, derived caches, saves, captures and logs outside the repository.

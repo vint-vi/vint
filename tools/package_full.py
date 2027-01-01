@@ -1,7 +1,7 @@
 """Assemble the GitHub release from the verified launcher and renderer packages.
 
 The full ZIP is exactly the three ZIPs unpacked together. The launcher
-manifest already lists the placeholder that older launchers check. Keep it
+manifest already lists the placeholder that the updater checks. Keep it
 and the independent bin/native manifest byte-for-byte when combining them.
 """
 import argparse
@@ -78,7 +78,7 @@ def inputs(standard, native, version):
     sources = archive_files(files[training])
     extra = archive_files(files[addon])
     if set(sources) != {pack.TRAINING} or pack.TRAINING in regular:
-        raise ValueError('Expected one separate placeholder for older launchers')
+        raise ValueError('Expected one separate placeholder for the updater')
     if (any(name.casefold().startswith(NATIVE) or name.casefold() == NATIVE.rstrip('/') for name in regular)
             or any(not name.startswith(NATIVE) for name in extra)):
         raise ValueError('Keep the renderer isolated in bin/native/')

@@ -45,7 +45,7 @@ namespace Vint.Launcher
                 file.Position = header + 22;
                 if ((input.ReadUInt16() & 0x2002) != 2 || input.ReadUInt16() != 0x20b) return null;
                 var info = FileVersionInfo.GetVersionInfo(path);
-                if (info.ProductName != "VINT" || info.InternalName != "vint.windows-x64.1" ||
+                if (info.ProductName != "VINT" || info.InternalName != "vint.windows-x64.2" ||
                     info.OriginalFilename != "vint.exe" || info.FileVersion != info.ProductVersion) return null;
                 var version = RunnerAsset.ParseVersion(info.ProductVersion);
                 return version.Major == info.FileMajorPart && version.Minor == info.FileMinorPart &&

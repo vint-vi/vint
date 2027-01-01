@@ -36,14 +36,14 @@ The [GitHub release](https://github.com/vint-vi/vint/releases/latest) contains f
 
 ## Why vint.exe still ships
 
-`bin/vint.exe` was the first renderer. It is now a [small program](../../apps/vint/src/main.rs) that never starts the game. Launchers that update the whole package accept a release only in this shape, so keep it in every release until those launchers no longer matter.
+`bin/vint.exe` was the first renderer. It is now a [small program](../../apps/vint/src/main.rs) that never starts the game. The launcher still checks its identity before it installs a release, so every release needs this shape.
 
 - `vint-v<version>-windows-x64.exe` is a release asset, identical to `bin/vint.exe` in the ZIP and listed in the notes' checksums.
-- [Its metadata](../../apps/vint/build.rs) carries the product name VINT, the exact version and the compatibility ID `vint.windows-x64.1`. A release build without `rc.exe` stops.
+- [Its metadata](../../apps/vint/build.rs) carries the product name VINT, the exact version and the compatibility ID `vint.windows-x64.2`. A release build without `rc.exe` stops.
 - The full ZIP holds `tools/pgo-source.zip`. It now contains a note instead of compiler training sources.
 - The ZIP has no paths outside the [package list](../../launcher/PackageFiles.cs) those launchers know.
 
-**Launchers up to 2026.12.29 behave differently.** They replace `bin/vint.exe` alone. With this package that leaves them without a renderer, and the program then asks for the full ZIP. Changing the compatibility ID would make them refuse the update and keep working as they are, but launchers that update the whole package would refuse it too. Decide which matters more before publishing the first release without the old renderer.
+**Launchers from before the renderer was removed refuse these releases.** They expect the compatibility ID `vint.windows-x64.1`, report **Incompatible runner. Use the full VINT release.** and leave their files alone. This is deliberate. Launchers up to 2026.12.29 replace `bin/vint.exe` alone and would end up without a renderer. Everyone extracts the full ZIP once, then updates work again. Launchers from 2026.12.30 onwards download the package before refusing it. They repeat that at each start while automatic updates are on. Change the ID again only when a release must not install over earlier ones.
 
 ## Check and publish
 

@@ -63,6 +63,9 @@ pub enum Unprepared {
     /// The last walk did not write down which listed pipelines it made: an earlier
     /// version's did not.
     Unlinked,
+    /// VINT, 2027-01-01. This version brings pipelines that were not prepared
+    /// here yet ([`super::precreate::shipped::ShippedList::waits`]).
+    NewList,
 }
 
 impl Unprepared {
@@ -77,6 +80,7 @@ impl Unprepared {
             Unprepared::DriverEmptied => "the driver's shader cache was emptied since the last one",
             Unprepared::Unmade => "the driver had no memory left for some pipelines",
             Unprepared::Unlinked => "pipeline history is missing for this build. Resume preparation to check the saved recipes",
+            Unprepared::NewList => "this version brings new pipelines to prepare",
         }
     }
 }

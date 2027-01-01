@@ -31,6 +31,9 @@ RUNTIME = {
     # Reads controllers in the launcher.
     'SDL3.dll': '66844f10251cc1c10619ed5d8e4e3224f564900ee6d69ba87d63de782addae40',
 }
+# The pipelines every new player's first preparation makes, when the checkout has them.
+PIPELINE_LIST = 'native/pipelines.list'
+TITLE_IMAGE = 'native/crates/enginehook-adapter/sites/benchmark.toml'
 # The plain D3D12 native build stages its own libraries beside vint-native.exe.
 # Keep this list in step with native/crates/enginehook-d3d12/build_vendor.rs.
 # The AMD files are FSR SDK v2.4.0, revision 7539ae8b6568ad29ed78a753404351daf3b5cca7.
@@ -200,6 +203,21 @@ def local_paths(data, folders):
     return found
 
 
+def pipeline_list(src):
+    """The pipelines a release asks the first preparation for, or None without a list.
+
+    See native/docs/asset-policy.md for what the file may hold. Only the head is
+    checked here: the program reads the rest and refuses a damaged list by name.
+    """
+    if not (src / PIPELINE_LIST).exists():
+        return None
+    data = read_file(src, PIPELINE_LIST)
+    title = re.search(r'^blake3\s*=\s*"([0-9a-f]{64})"', (src / TITLE_IMAGE).read_text('utf-8'), re.M)
+    if len(data) < 60 or data[:8] != b'EHPIPES1' or not title or data[8:40].hex() != title[1]:
+        raise ValueError('pipelines.list is not for the supported game build')
+    return data
+
+
 def native_files(src, runtime, version):
     """The renderer. Even its version and manifest live under bin/native."""
     release_date(version)
@@ -215,6 +233,9 @@ def native_files(src, runtime, version):
     files = {root + 'vint-native.exe': exe, root + 'version.txt': (version + '\r\n').encode('ascii')}
     for name, digest in NATIVE_RUNTIME.items():
         files[root + name] = read_file(runtime, name, digest)
+    listed = pipeline_list(src)
+    if listed:
+        files[root + 'pipelines.list'] = listed
     for name in ('LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.txt'):
         staged = 'licenses/EngineHook/' + name
         source = read_file(src / 'native', name)

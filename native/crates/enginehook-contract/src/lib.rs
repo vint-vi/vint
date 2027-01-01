@@ -22,6 +22,7 @@ pub mod hdr;
 pub mod late;
 pub mod log;
 mod log_gate;
+pub mod menu_hold;
 pub mod monitor;
 pub mod open_failures;
 pub mod pending;

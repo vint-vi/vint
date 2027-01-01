@@ -14,12 +14,13 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use enginehook_cache::pipeline_logs::{KEEP_DAYS, Opened, Writer, today};
+use enginehook_cache::pipeline_logs::{KEEP_DAYS, Opened, RECIPES_FILE, Writer, today};
 use enginehook_contract::refusal::Refusal;
 
 use super::super::list::{Id, List, Record};
 use super::super::{flavour, merge, stored};
 use super::{Contents, Title, format};
+use crate::pipeline::stage::stage_store;
 
 /// The list was made for another build of the game.
 const OTHER_BUILD: Refusal = Refusal::new("shipped-list-other-build");
@@ -41,6 +42,34 @@ impl ShippedList {
     pub fn new(file: PathBuf, image_hash: &str) -> Option<Self> {
         let title = *blake3::Hash::from_hex(image_hash).ok()?.as_bytes();
         Some(Self { file, title })
+    }
+
+    /// VINT, 2027-01-01. Whether the list is for this title, whole, and was
+    /// never joined into the logs of the cache folder `root`: a release with
+    /// a new list prepares once more, also where the last preparation is
+    /// complete. A list that cannot be taken is never waited for, or every
+    /// start would prepare.
+    pub fn waits(&self, root: &Path) -> bool {
+        if !self.file.exists() {
+            return false;
+        }
+        let Some(looked) = looked_at(self) else { return false };
+        // The log is large and its marks are plain words in it: they are
+        // looked for without reading the records.
+        let held = match std::fs::read(stage_store::folder(root).join(RECIPES_FILE)) {
+            Ok(log) => memchr::memmem::find(&log, looked.mark().as_bytes()).is_some(),
+            Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+        };
+        if held {
+            return false;
+        }
+        match format::read(&looked.bytes) {
+            Ok(_) => true,
+            Err(refusal) => {
+                left(&self.file, refusal);
+                false
+            }
+        }
     }
 }
 

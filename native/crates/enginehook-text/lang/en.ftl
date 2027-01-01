@@ -715,6 +715,9 @@ f10-knob-monitor-about = The monitor the game shows on
 hud-pipelines = Preparing pipelines
 # room: 30
 hud-known-pipelines = Known pipelines
+# VINT, 2027-01-01. Under the pipelines' progress while the main menu takes no input.
+# room: 60
+hud-menu-waits = Menu opens when done. Hold Backspace or B / Circle to skip
 # The game shows no picture for a while; the seconds follow.
 # room: 20
 hud-loading = Loading

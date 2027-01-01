@@ -49,6 +49,16 @@ pub(super) fn take(message: u32, wparam: WPARAM, lparam: LPARAM, to_front: bool)
     })
 }
 
+/// VINT, 2027-01-01. The answer to give the system for input that is nobody's:
+/// the main menu waits for the pipelines. What lets go reaches the title.
+pub(super) fn keep(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM, to_front: bool) -> Option<LRESULT> {
+    match take(message, wparam, lparam, to_front)? {
+        Take::Release => None,
+        Take::Raw => Some(unsafe { wm::DefWindowProcW(hwnd, message, wparam, lparam) }),
+        Take::Move(..) | Take::Press(..) | Take::Wheel(_) | Take::Swallow => Some(0),
+    }
+}
+
 /// Hands a message to the open menu; the answer to give the system when the
 /// title must not see it.
 pub(super) fn hand(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM, to_front: bool) -> Option<LRESULT> {

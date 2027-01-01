@@ -114,11 +114,16 @@ fn a_look_at_objects_the_title_freed_finds_nothing() {
     let base = image.at() as usize;
     let [player, manager, table, part, vtable, modal] = std::array::from_fn(|_| Pages::new(0x1000));
     let on_foot = Now::default();
-    let none_yet = Now { menu: true, ..on_foot };
+    let none_yet = Now { menu: true, main_menu: false, ..on_foot };
     assert_eq!(look_at(base, false), none_yet, "no player yet");
+
+    image.put(UI_FRONTEND_ACTIVE, 1u8);
+    assert_eq!(look_at(base, false), Now { main_menu: true, ..none_yet });
 
     image.put(LOCAL_PLAYER, player.at());
     player.put(0x30, ENTITY_TYPE_PED);
+    assert!(!look_at(base, false).main_menu, "a player is there");
+    image.put(UI_FRONTEND_ACTIVE, 0u8);
     assert_eq!(look_at(base, false), on_foot);
 
     image.put(UI_HUD_MGR, manager.at());
@@ -171,9 +176,9 @@ fn a_look_at_objects_the_title_freed_finds_nothing() {
 #[test]
 fn a_look_is_published_whole() {
     for seat in VehicleSeat::ALL {
-        for n in 0..32u32 {
-            let [map, menu, paused, wheel, pause_screen] = [1, 2, 4, 8, 16].map(|bit| n & bit != 0);
-            let one = Now { map, menu, paused, wheel, pause_screen, seat };
+        for n in 0..64u32 {
+            let [map, menu, paused, wheel, pause_screen, main_menu] = [1, 2, 4, 8, 16, 32].map(|bit| n & bit != 0);
+            let one = Now { map, menu, paused, wheel, pause_screen, main_menu, seat };
             assert_eq!(Now::of_bits(one.bits()), one);
         }
     }

@@ -236,6 +236,35 @@ pub(super) fn now() -> u64 {
     START.elapsed().as_micros() as u64
 }
 
+/// Whether the main menu is up, for a player: a run whose input comes from a
+/// script or a tape has nobody to wait.
+#[cfg(windows)]
+fn main_menu() -> bool {
+    static SCRIPTED: LazyLock<bool> = LazyLock::new(|| {
+        ["ENGINEHOOK_KEYS", "ENGINEHOOK_KEYS_FILE", "ENGINEHOOK_INPUT_REPLAY"].iter().any(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()))
+    });
+    !*SCRIPTED && crate::mousehook::is_main_menu()
+}
+
+#[cfg(not(windows))]
+fn main_menu() -> bool {
+    false
+}
+
+/// Whether the player asks the main menu not to wait for the pipelines: B on a
+/// pad or Backspace, and not for the F10 menu. The key is read by itself and
+/// only while the title is held: its other keys are muted then.
+fn skips(pads: &[Option<PadState>; PADS]) -> bool {
+    if !enginehook_contract::menu_hold::held() || enginehook_settings::hub::menu_open() {
+        return false;
+    }
+    #[cfg(windows)]
+    if super::host::skip_key_down() {
+        return true;
+    }
+    pads.iter().flatten().any(|pad| pad.buttons & B != 0)
+}
+
 pub fn monotonic_us() -> u64 {
     now()
 }
@@ -438,7 +467,8 @@ impl Hub {
             self.note_batteries(&mut **source, pads.map(|pad| pad.is_some()));
             padtape::apply(&mut pads);
             let scripted = false;
-            let menu_taken = lock(&self.menu_pads).step(&mut pads);
+            let held = enginehook_contract::menu_hold::poll(now() / 1000, main_menu(), skips(&pads));
+            let menu_taken = lock(&self.menu_pads).step(&mut pads, held);
             // Only publish buttons available to the game. A settings-menu
             // poll, including the closing press, leaves the bridge neutral.
             let held =

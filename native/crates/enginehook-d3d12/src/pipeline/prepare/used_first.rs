@@ -27,6 +27,10 @@
 //! anyway ([`second_read`]), which posts the work again when neither holds any
 //! more. So nothing turns in a loop, and no thread or timer is added.
 //!
+//! **The main menu waits.** VINT, 2027-01-01. While the title's main menu takes
+//! no input for this work ([`enginehook_contract::menu_hold`]) nobody plays:
+//! nothing gives way and [`AT_ONCE`] records of the second part are posted.
+//!
 //! What a record is asked with rests on `used.log` and the record alone: one
 //! that is used is made and kept whether or not a walk made it.
 
@@ -36,6 +40,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
 use enginehook_cache::pipeline_logs::{Prepared, Recipes, Used};
+use enginehook_contract::menu_hold;
 use enginehook_core::pipelines::Form;
 use windows::Win32::Graphics::Direct3D12::ID3D12Device;
 
@@ -103,8 +108,12 @@ const fn yields(kept: bool, play: bool, title_compiles: bool, late: bool) -> boo
     if kept && !play { false } else { title_compiles || (play && late) }
 }
 
+/// Records of the second part in the scheduler while the main menu waits for
+/// them: more than any pool has threads, so none of those runs dry.
+const AT_ONCE: usize = 64;
+
 fn busy(kept: bool) -> bool {
-    yields(kept, super::super::in_play(), super::compiling::title_compiling(), crate::present::late::late_lately())
+    !menu_hold::held() && yields(kept, super::super::in_play(), super::compiling::title_compiling(), crate::present::late::late_lately())
 }
 
 /// What waits outside the scheduler.
@@ -112,8 +121,8 @@ fn busy(kept: bool) -> bool {
 struct Waiting {
     /// The second part, in order.
     rest: VecDeque<Listed>,
-    /// One of the second part is in the scheduler.
-    rest_posted: bool,
+    /// So many of the second part are in the scheduler.
+    rest_posted: usize,
     /// The second part gave way and waits for [`Waiting::back`].
     rest_gave_way: bool,
     /// Records of the first part that gave way, with their class.
@@ -122,21 +131,21 @@ struct Waiting {
 }
 
 impl Waiting {
-    /// The next record of the second part to post, when none is posted and it
-    /// has not given way.
-    fn next(&mut self) -> Option<Listed> {
-        if self.rest_posted || self.rest_gave_way {
+    /// The next record of the second part to post, when fewer than `most` are
+    /// posted and it has not given way.
+    fn next(&mut self, most: usize) -> Option<Listed> {
+        if self.rest_posted >= most || self.rest_gave_way {
             return None;
         }
         let next = self.rest.pop_front();
-        self.rest_posted = next.is_some();
+        self.rest_posted += usize::from(next.is_some());
         next
     }
 
     /// The posted record of the second part ended, or (`gave_way`) goes to the
     /// end and waits.
     fn rest_ended(&mut self, gave_way: Option<Listed>) {
-        self.rest_posted = false;
+        self.rest_posted -= 1;
         if let Some(record) = gave_way {
             self.rest.push_back(record);
             self.rest_gave_way = true;
@@ -192,18 +201,23 @@ impl Run {
         self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Posts the next record of the second part, when it is its turn.
+    /// Posts what is next of the second part, when it is its turn.
     fn post_rest(self: &Arc<Self>) {
-        let Some(record) = self.waiting().next() else { return };
-        let run = Arc::clone(self);
-        scheduler::shared().post(record, Class::Soon { compiles: true }, move || {
-            let gave_way = busy(false).then_some(record);
-            if gave_way.is_none() {
-                run.one(record, false);
-            }
-            run.waiting().rest_ended(gave_way);
-            run.post_rest();
-        });
+        let most = if menu_hold::held() { AT_ONCE } else { 1 };
+        loop {
+            // Its own statement: the lock is not held while posting.
+            let next = self.waiting().next(most);
+            let Some(record) = next else { return };
+            let run = Arc::clone(self);
+            scheduler::shared().post(record, Class::Soon { compiles: true }, move || {
+                let gave_way = busy(false).then_some(record);
+                if gave_way.is_none() {
+                    run.one(record, false);
+                }
+                run.waiting().rest_ended(gave_way);
+                run.post_rest();
+            });
+        }
     }
 
     fn post_kept(self: &Arc<Self>, record: Listed, class: Class) {
@@ -242,6 +256,7 @@ impl Run {
             Ok(None) => {}
             Err(why) => *self.not_made.lock().unwrap_or_else(PoisonError::into_inner).entry(why).or_default() += 1,
         }
+        menu_hold::settled();
         if hold && self.first_left.fetch_sub(1, Relaxed) == 1 {
             let counts = self.asking.counts();
             tracing::info!(ms = self.begun.elapsed().as_millis() as u64, kept = counts.kept, held = counts.held, "pipeline: what earlier sessions drew with is made and kept");
@@ -284,6 +299,9 @@ pub(in crate::pipeline) fn start(device: &ID3D12Device, prepared: Prepared) {
         not_made = rest.len(),
         "pipeline: asked ahead of the title: what earlier sessions drew with is kept, the listed records no preparation made are only made"
     );
+    // The main menu waits for both parts, and for what the title compiles.
+    menu_hold::queue((order.first.len() + rest.len()) as u64);
+    menu_hold::watch(|| menu_hold::Work { shown: super::burst::load_burst_over(), compiling: super::compiling::title_compiling() });
     if order.first.is_empty() && rest.is_empty() {
         return;
     }

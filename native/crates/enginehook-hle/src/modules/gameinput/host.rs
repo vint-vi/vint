@@ -219,7 +219,7 @@ impl Source for Host {
         if !typed_keys() {
             return None;
         }
-        let menu_open = enginehook_settings::hub::menu_open();
+        let menu_open = no_input();
         if menu_open {
             super::mute_held_mouse();
         }
@@ -523,7 +523,7 @@ impl Source for Host {
         }
         // A key held as the menu closes stays muted: the poll after the close
         // still sees `menu`.
-        let menu = enginehook_settings::hub::menu_open();
+        let menu = no_input();
         let was_menu = std::mem::replace(&mut self.keyboard.menu, menu);
         self.keyboard.muted.update(&self.keyboard.held, menu || was_menu || came_to_front);
         self.keyboard.muted.at_the_window(&self.keyboard.held);
@@ -758,6 +758,17 @@ fn live_key_lines() {
     );
     assert!(live_line("Shift", t).is_none());
     assert!(live_line("", t).is_none());
+}
+
+/// VINT, 2027-01-01. Whether the player's keys and mouse are not the title's
+/// now: the F10 menu is open, or the main menu waits for the pipelines.
+fn no_input() -> bool {
+    enginehook_settings::hub::menu_open() || enginehook_contract::menu_hold::held()
+}
+
+/// Whether Backspace is down and the game's window is in front.
+pub(super) fn skip_key_down() -> bool {
+    focused() && unsafe { GetAsyncKeyState(i32::from(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_BACK)) } < 0
 }
 
 fn focused() -> bool {

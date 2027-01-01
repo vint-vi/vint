@@ -53,7 +53,7 @@ pub(crate) fn boot(logs: PathBuf, cache: &Path, title_dir: &Path, exe: &Path, im
     crate::progress::stop_if_asked();
     // Shown from the start: the driver may take most of a minute to open.
     let progress = Progress::open();
-    in_child(&progress, &logs, cache, exe);
+    in_child(&progress, &logs, cache, exe, image_hash);
     let window = OnceCell::from(progress);
     let open = device::open_pipeline_device(Some(cache), false);
     crate::progress::stop_if_asked();
@@ -95,9 +95,13 @@ pub(crate) fn boot(logs: PathBuf, cache: &Path, title_dir: &Path, exe: &Path, im
 /// driver and card ([`pipeline::Preparation`]: asked before any device is
 /// made). The device is opened only after it has ended, so one process at a
 /// time writes the driver's cache.
-fn in_child(progress: &Progress, logs: &Path, cache: &Path, exe: &Path) {
+fn in_child(progress: &Progress, logs: &Path, cache: &Path, exe: &Path, image_hash: &str) {
     let preparation = device::preparation(cache);
-    let missing = || preparation.unprepared(left_out_now()).unwrap_or_else(|e| e.stop_at(device::SEAM));
+    let shipped = crate::prewarm::shipped_list(image_hash);
+    let missing = || {
+        let why = preparation.unprepared(left_out_now()).unwrap_or_else(|e| e.stop_at(device::SEAM));
+        why.or_else(|| shipped.as_ref().is_some_and(|list| list.waits(cache)).then_some(pipeline::Unprepared::NewList))
+    };
     let Some(why) = missing() else {
         told!("pipelines      prepared");
         return;

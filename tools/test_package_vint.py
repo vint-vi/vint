@@ -226,6 +226,22 @@ class NativeRelease(unittest.TestCase):
             self.assertEqual(archive.read(sums).decode().splitlines(), [
                 f'{hashlib.sha256(archive.read(name)).hexdigest()}  {name}' for name in sorted(names) if name != sums])
 
+    def test_pipeline_list_ships_when_the_checkout_has_it_and_only_for_the_supported_game(self):
+        build = bytes.fromhex(re.search(r'blake3 = "([0-9a-f]{64})"', (pack.ROOT / pack.TITLE_IMAGE).read_text('utf-8'))[1])
+        src = self.out.parent / 'checkout'
+        write(src / pack.TITLE_IMAGE, (pack.ROOT / pack.TITLE_IMAGE).read_bytes())
+        self.assertIsNone(pack.pipeline_list(src))
+        good = b'EHPIPES1' + build + b'checksum and body of the list'
+        write(src / pack.PIPELINE_LIST, good)
+        self.assertEqual(pack.pipeline_list(src), good)
+        with patch.object(pack, 'pipeline_list', return_value=good):
+            with ZipFile(self.build()) as archive:
+                self.assertEqual(archive.read('bin/native/pipelines.list'), good)
+        for bad in (b'EHPIPES2' + good[8:], good[:8] + bytes(32) + good[40:], good[:50]):
+            write(src / pack.PIPELINE_LIST, bad)
+            with self.assertRaises(ValueError):
+                pack.pipeline_list(src)
+
     def test_rejects_bad_sdk_stale_notice_and_wrong_binary_before_writing(self):
         for name in ('dstoragecore.dll', 'licenses/FidelityFX/license.md', 'licenses/EngineHook/NOTICE',
                      'amd_fidelityfx_framegeneration_dx12.dll', 'amd_fidelityfx_denoiser_dx12.dll'):

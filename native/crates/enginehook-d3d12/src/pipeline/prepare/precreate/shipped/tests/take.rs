@@ -76,6 +76,29 @@ fn an_empty_list_starts_with_the_shipped_one_once() {
 }
 
 #[test]
+fn a_new_list_is_waited_for_until_it_is_joined_and_a_useless_one_never() {
+    let (a, player) = (root(4), Player::new());
+    let whole = format::write(&contents(&[&a], &[(compute(1, &a), false)])).unwrap();
+    let list = player.ships(&whole);
+    assert!(list.waits(&player.cache()), "a first start");
+    player.prepare(&list);
+    assert!(!list.waits(&player.cache()), "joined");
+    let newer = player.ships(&format::write(&contents(&[&a], &[(compute(2, &a), false)])).unwrap());
+    assert!(newer.waits(&player.cache()), "the next release's");
+    player.prepare(&newer);
+    assert!(!newer.waits(&player.cache()) && !player.ships(&whole).waits(&player.cache()), "both are known");
+
+    let fresh = Player::new();
+    let mut torn = whole.clone();
+    let last = torn.len() - 1;
+    torn.truncate(last);
+    assert!(!fresh.ships(&torn).waits(&fresh.cache()), "damaged");
+    fresh.ships(&whole);
+    assert!(!list_of(fresh.0.path().join("pipelines.list"), [9; 32]).waits(&fresh.cache()), "another build of the game");
+    assert!(!list_of(fresh.0.path().join("none"), TITLE).waits(&fresh.cache()), "no list");
+}
+
+#[test]
 fn a_player_with_a_list_gets_what_it_lacks_and_keeps_the_own_uses_first() {
     let (a, player) = (root(4), Player::new());
     let (own, both, new) = (compute(1, &a), mesh(5, &a, true), mesh(6, &a, true));

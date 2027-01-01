@@ -77,14 +77,17 @@ impl MenuPads {
 
     /// A toggle owns the closing poll too. Give the ordinary pad reader
     /// every poll so it can mute held navigation when the menu next opens.
-    pub(super) fn step(&mut self, pads: &mut [Option<PadState>; PADS]) -> bool {
+    /// `held`: the title gets no input while pipelines are prepared
+    /// ([`enginehook_contract::menu_hold`]).
+    pub(super) fn step(&mut self, pads: &mut [Option<PadState>; PADS], held: bool) -> bool {
         let pressed = self.shortcuts(pads);
         hub::pad_shortcuts(pressed);
-        let taken = hub::pad(|| read(pads), now() / 1000) || pressed.menu;
+        let menu = hub::pad(|| read(pads), now() / 1000) || pressed.menu;
+        let taken = menu || held;
         if taken {
             self.hide(pads);
             #[cfg(windows)]
-            if pressed.menu || !hub::menu_open() {
+            if menu && (pressed.menu || !hub::menu_open()) {
                 notify_window_cursor(GAME_HWND.load(Ordering::Relaxed) as _);
             }
         } else if self.held != [Held::default(); PADS] {
@@ -246,8 +249,28 @@ mod tests {
         menu.let_go(&mut pads);
         assert_eq!(menu, MenuPads::default(), "all let go");
         let mut pads = one(held);
-        menu.step(&mut pads);
+        menu.step(&mut pads, false);
         assert_eq!(pads, one(held), "the next press is the title's");
+    }
+
+    #[test]
+    fn a_held_menu_hides_every_poll_and_the_skip_button_until_it_is_let_go() {
+        let mut menu = MenuPads::default();
+        let skip = PadState { buttons: B, ..Default::default() };
+        for _ in 0..3 {
+            let mut pads = one(skip);
+            assert!(menu.step(&mut pads, true));
+            assert_eq!(pads, one(PadState::default()));
+        }
+        for _ in 0..3 {
+            let mut pads = one(skip);
+            assert!(!menu.step(&mut pads, false));
+            assert_eq!(pads, one(PadState::default()), "the press that skipped goes back in no menu");
+        }
+        menu.step(&mut one(PadState::default()), false);
+        let mut pads = one(skip);
+        menu.step(&mut pads, false);
+        assert_eq!(pads, one(skip));
     }
 
     #[test]

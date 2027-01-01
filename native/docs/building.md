@@ -294,8 +294,8 @@ The next settings save writes the equivalent `storage_mode`.
 ### The list of pipelines of a release
 
 `pipelines.list` beside `enginehook.exe` is what a new player's first preparation
-compiles. It is not in the
-repository. Make it anew for each release, last of all:
+compiles. VINT packages take it from `native/pipelines.list` when the checkout has
+that file (`tools/package_vint.py`). Make it anew for each release, last of all:
 
 1. Let the program that is to be released finish a preparation on the data folder of
    the test runs. Its answers say which listed pipelines are of this build.
@@ -312,7 +312,8 @@ An old list does no harm but helps less: a change of the shader translator, of t
 way linked mesh shaders are named, of the root signatures EngineHook derives or of the
 source key's format leaves records in it that nothing asks for, or whose shader is
 not found and is skipped by name. A list made for another build of the game is not
-taken.
+taken. A player who is already prepared gets a new list too: the next start prepares
+once more, for what it adds.
 
 If the data folder cannot be written, the program stops and says so; it never
 uses another place instead. It also refuses a data folder inside the source code

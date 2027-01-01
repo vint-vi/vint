@@ -133,6 +133,9 @@ pub enum Notice {
     Flight(&'static str),
     /// Pipeline preparation jobs this run and distinct pipelines held.
     Pipelines { done: u64, total: u64, known: u64 },
+    /// VINT, 2027-01-01. The main menu takes no input until the pipelines are
+    /// prepared, and how to go on without them.
+    MenuWaits,
     /// No frame of the game for this long.
     Loading { seconds: u32 },
     /// A frame log is being recorded, for this long.
@@ -145,7 +148,7 @@ pub enum Notice {
 
 impl Notice {
     /// Kinds of notice: each keeps the width of its own value.
-    const KINDS: usize = 6;
+    const KINDS: usize = 7;
 
     const fn kind(&self) -> usize {
         match self {
@@ -155,13 +158,14 @@ impl Notice {
             Notice::Saved(_) => 3,
             Notice::NotSaved => 4,
             Notice::Flight(_) => 5,
+            Notice::MenuWaits => 6,
         }
     }
 
     /// The colour of its mark: work going on, done, wrong.
     const fn tone(&self) -> Tone {
         match self {
-            Notice::Pipelines { .. } | Notice::Loading { .. } => Tone::Accent,
+            Notice::Pipelines { .. } | Notice::MenuWaits | Notice::Loading { .. } => Tone::Accent,
             Notice::Flight(_) | Notice::Saved(_) => Tone::Now,
             Notice::Recording { .. } => Tone::Bad,
             Notice::NotSaved => Tone::Warn,
@@ -179,6 +183,7 @@ impl Notice {
                 }
                 t::HUD_PIPELINES
             }
+            Notice::MenuWaits => t::HUD_MENU_WAITS,
             Notice::Loading { seconds } => {
                 let _ = write!(value, "{seconds} s");
                 t::HUD_LOADING

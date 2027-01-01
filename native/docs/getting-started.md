@@ -139,6 +139,11 @@ can be lower meanwhile. What you play is remembered, and the next preparation co
 A release brings a list of the pipelines our own test runs used, `pipelines.list` beside the
 program: the next preparation compiles those too. A build of your own has no such list.
 
+What a preparation that ended did not make is made when the game runs. The main menu takes
+no input until that is done, and the progress is shown at the top of the screen. To go on
+without waiting, hold **Backspace** or **B / Circle** for a second. The menu also opens by
+itself when nothing has moved for a minute. F9 and F10 work meanwhile.
+
 The first start chooses the largest output resolution your main monitor shows, up
 to 5120x2880, and the upscaler FSR 4 INT8 Lite. If your graphics card cannot run
 it, the game's own upscaler is chosen instead, up to 2560x1440, and the F10 menu

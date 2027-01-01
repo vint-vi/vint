@@ -45,19 +45,30 @@ fn the_game_goes_first_in_play_and_the_kept_ones_are_not_held_up_by_the_load() {
 #[test]
 fn one_record_of_the_second_part_at_a_time_and_one_that_gave_way_waits_at_the_end() {
     let mut waiting = Waiting { rest: [1, 2, 3].into(), ..Waiting::default() };
-    assert_eq!(waiting.next(), Some(1));
-    assert_eq!(waiting.next(), None, "one is posted");
+    assert_eq!(waiting.next(1), Some(1));
+    assert_eq!(waiting.next(1), None, "one is posted");
     waiting.rest_ended(None);
-    assert_eq!(waiting.next(), Some(2));
+    assert_eq!(waiting.next(1), Some(2));
     // It gives way: to the end, and nothing is posted until the frames are read.
     waiting.rest_ended(Some(2));
-    assert_eq!((waiting.next(), waiting.next(), waiting.idle()), (None, None, false), "no loop over an empty queue");
+    assert_eq!((waiting.next(1), waiting.next(1), waiting.idle()), (None, None, false), "no loop over an empty queue");
     waiting.kept_gave_way(40, Class::Soon { compiles: false });
     assert_eq!(waiting.back(), [(40, Class::Soon { compiles: false })]);
     assert!(waiting.idle() && waiting.back().is_empty());
-    assert_eq!([waiting.next(), waiting.next()], [Some(3), None]);
+    assert_eq!([waiting.next(1), waiting.next(1)], [Some(3), None]);
     waiting.rest_ended(None);
-    assert_eq!(waiting.next(), Some(2));
+    assert_eq!(waiting.next(1), Some(2));
     waiting.rest_ended(None);
-    assert_eq!((waiting.next(), waiting.gave_way), (None, 2));
+    assert_eq!((waiting.next(1), waiting.gave_way), (None, 2));
+}
+
+#[test]
+fn while_the_menu_waits_many_are_posted_and_then_one_again() {
+    let mut waiting = Waiting { rest: (1..=6).collect(), ..Waiting::default() };
+    assert_eq!([(); 4].map(|()| waiting.next(3)), [Some(1), Some(2), Some(3), None]);
+    waiting.rest_ended(None);
+    assert_eq!(waiting.next(1), None, "two still run");
+    waiting.rest_ended(None);
+    waiting.rest_ended(None);
+    assert_eq!([waiting.next(1), waiting.next(1)], [Some(4), None]);
 }

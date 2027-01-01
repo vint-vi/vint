@@ -78,12 +78,12 @@ zlib-rs.workspace = true
 # VINT, 2026-12-30. DirectStorage custom decompression for archive geometry.
 libdeflater.workspace = true
 tracing.workspace = true
+memchr.workspace = true
 
 [dev-dependencies]
 # The software device of the tests, and the barrier in front of the card.
 enginehook-contract = { workspace = true, features = ["test-card"] }
 tempfile.workspace = true
-memchr.workspace = true
 
 
 

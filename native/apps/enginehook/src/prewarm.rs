@@ -230,7 +230,7 @@ fn run(exe: &Path, limit: Option<usize>, dry_run: bool, fresh_driver_cache: bool
 
 /// The list of pipelines this release brings, for the title `image_hash`: beside
 /// this program, like its DLLs.
-fn shipped_list(image_hash: &str) -> Option<pipeline::ShippedList> {
+pub(crate) fn shipped_list(image_hash: &str) -> Option<pipeline::ShippedList> {
     let program = std::env::current_exe().ok()?;
     pipeline::ShippedList::new(program.with_file_name(enginehook_host::layout::PIPELINE_LIST), image_hash)
 }

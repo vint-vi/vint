@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
+use enginehook_contract::menu_hold;
 use enginehook_contract::refusal::Refusal;
 use enginehook_d3d12::overlay::{self, Source, hud, menu, panel};
 use enginehook_d3d12::pipeline::prepare::compile_progress;
@@ -23,6 +24,8 @@ static FLIGHT: OnceLock<String> = OnceLock::new();
 pub fn flight_label(label: &str) {
     if let Some(text) = checked_label(label) {
         let _ = FLIGHT.set(text.to_owned());
+        // Nobody is there to wait.
+        menu_hold::turn_off();
         tracing::info!(label = text, "benchmark: persistent flight notice");
     }
 }
@@ -183,13 +186,13 @@ fn about(output: (u32, u32), windows: f32) -> panel::figures::About {
 /// draws a loading frame, or the frame log has a sign up. With none of them: a
 /// few relaxed loads and no clock.
 fn visible() -> bool {
-    hub::visible() || FLIGHT.get().is_some() || compiling_or_lingering() || overlay::stalled_ms().is_some() || frame_log::shows()
+    hub::visible() || FLIGHT.get().is_some() || menu_hold::held() || compiling_or_lingering() || overlay::stalled_ms().is_some() || frame_log::shows()
 }
 
 /// Whether a notice is up (the loading frame's
 /// apart: the backend knows it). Asked only while [`visible`].
 fn notice_shown() -> bool {
-    FLIGHT.get().is_some() || compiling_or_lingering() || frame_log::shows()
+    FLIGHT.get().is_some() || menu_hold::held() || compiling_or_lingering() || frame_log::shows()
 }
 
 /// How long the compile notice stays up after the last compile ended: in
@@ -237,7 +240,13 @@ pub(super) fn notices(stalled_ms: u32, out: &mut Vec<Notice>) {
     if stalled_ms != 0 {
         out.push(Notice::Loading { seconds: stalled_ms / 1000 });
     }
-    out.extend(compile_notice(compile_progress::progress(), compiling_or_lingering()));
+    let p = compile_progress::progress();
+    if menu_hold::held() {
+        out.push(waiting_notice(menu_hold::progress(), p));
+        out.push(Notice::MenuWaits);
+    } else {
+        out.extend(compile_notice(p, compiling_or_lingering()));
+    }
     if frame_log::shows() {
         out.extend(frame_log::sign().map(|sign| match sign {
             frame_log::Sign::Recording(seconds) => Notice::Recording { seconds },
@@ -245,6 +254,12 @@ pub(super) fn notices(stalled_ms: u32, out: &mut Vec<Notice>) {
             frame_log::Sign::Refused => Notice::NotSaved,
         }));
     }
+}
+
+/// VINT, 2027-01-01. While the main menu waits: the work it waits for, whose
+/// total is known from the start. With none left the title itself compiles.
+const fn waiting_notice((done, total): (u64, u64), p: compile_progress::Progress) -> Notice {
+    if done < total { Notice::Pipelines { done, total, known: p.known } } else { Notice::Pipelines { done: p.done, total: p.total, known: p.known } }
 }
 
 /// Keep the actual final tally visible briefly after a burst, including
@@ -283,6 +298,13 @@ mod tests {
         let done = Progress { done: 100, ..jobs };
         assert_eq!(compile_notice(done, true), Some(Notice::Pipelines { done: 100, total: 100, known: 11 }));
         assert_eq!(compile_notice(done, false), None);
+    }
+
+    #[test]
+    fn a_waiting_menu_counts_what_it_waits_for_and_then_what_the_title_compiles() {
+        let title = Progress { done: 7, total: 9, known: 11 };
+        assert_eq!(super::waiting_notice((3, 40), title), Notice::Pipelines { done: 3, total: 40, known: 11 });
+        assert_eq!(super::waiting_notice((40, 40), title), Notice::Pipelines { done: 7, total: 9, known: 11 });
     }
 
     #[test]

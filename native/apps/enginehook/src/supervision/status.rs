@@ -92,9 +92,13 @@ pub(super) fn inspect(inputs: &Inputs) -> Result<Status> {
     let title = &inputs.title;
     let settings = enginehook_settings::file::load(&config.data_dir.join(enginehook_settings::file::FILE_NAME))
         .map_err(|e| anyhow!("Invalid renderer settings: {e}"))?;
-    let inspection = enginehook_adapter::device::inspect_preparation(
+    let mut inspection = enginehook_adapter::device::inspect_preparation(
         &cache, &precompile::stamp(&title.sources, &title.image_hash), precompile::left_out(&settings.effects),
     ).map_err(|e| anyhow!("{e}"))?;
+    // VINT, 2027-01-01. The start asks the same.
+    if !matches!(inspection, Inspection::Missing(_)) && crate::prewarm::shipped_list(&title.image_hash).is_some_and(|list| list.waits(&cache)) {
+        inspection = Inspection::Missing(Unprepared::NewList);
+    }
     let stores = Stores::inspect(&cache, folder, &title.image_hash, settings.storage_mode)?;
     Ok(Status::for_mode(stores, inspection, settings.storage_mode))
 }

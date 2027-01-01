@@ -651,6 +651,11 @@ extern "system" fn window_proc(
     if menu_open && let Some(answer) = menu_input::hand(hwnd, message, wparam, lparam, to_front) {
         return answer;
     }
+    // VINT, 2027-01-01. Nor while the main menu waits for the pipelines.
+    let held = !menu_open && enginehook_contract::menu_hold::held();
+    if held && let Some(answer) = menu_input::keep(hwnd, message, wparam, lparam, to_front) {
+        return answer;
+    }
     if is_alt_enter(message, wparam, lparam) {
         if message == wm::WM_SYSKEYDOWN && lparam & (1 << 30) == 0 && unsafe { wm::GetParent(hwnd) }.is_null() {
             window_mode::toggle(hwnd);
@@ -660,7 +665,7 @@ extern "system" fn window_proc(
     if super::gameinput::pads_only() && keys_or_mouse(message) {
         return unsafe { wm::DefWindowProcW(hwnd, message, wparam, lparam) };
     }
-    let for_title = !menu_open && !to_front;
+    let for_title = !menu_open && !held && !to_front;
     match message {
         wm::WM_SETCURSOR => {
             if super::gameinput::native_mouse_enabled()

@@ -116,7 +116,7 @@ static OVER: AtomicBool = AtomicBool::new(false);
 
 /// Whether the title's load burst at boot has ended: from then on frames are
 /// shown.
-fn load_burst_over() -> bool {
+pub(in crate::pipeline) fn load_burst_over() -> bool {
     OVER.load(Relaxed)
 }
 

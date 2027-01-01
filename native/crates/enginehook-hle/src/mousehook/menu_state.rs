@@ -23,6 +23,8 @@ pub(super) struct Now {
     pub(super) wheel: bool,
     /// The screen of the pause menu itself.
     pub(super) pause_screen: bool,
+    /// The title's front end without a player: its main menu.
+    pub(super) main_menu: bool,
     /// None in a menu.
     pub(super) seat: VehicleSeat,
 }
@@ -34,13 +36,14 @@ impl Now {
             | u32::from(self.paused) << 2
             | u32::from(self.wheel) << 3
             | u32::from(self.pause_screen) << 4
-            | (self.seat as u32) << 5
+            | u32::from(self.main_menu) << 5
+            | (self.seat as u32) << 6
     }
 
     pub(super) fn of_bits(bits: u32) -> Now {
         let bit = |n: u32| bits >> n & 1 != 0;
-        let seat = VehicleSeat::ALL.get((bits >> 5) as usize).copied().unwrap_or_default();
-        Now { map: bit(0), menu: bit(1), paused: bit(2), wheel: bit(3), pause_screen: bit(4), seat }
+        let seat = VehicleSeat::ALL.get((bits >> 6) as usize).copied().unwrap_or_default();
+        Now { map: bit(0), menu: bit(1), paused: bit(2), wheel: bit(3), pause_screen: bit(4), main_menu: bit(5), seat }
     }
 }
 
@@ -70,8 +73,8 @@ pub fn look() {
     };
     let mut new = look_at(base, map);
     if !hooked {
-        // Without the mouse hook only a pause counts.
-        new = Now { paused: new.paused, ..Now::default() };
+        // Without the mouse hook only a pause and the main menu count.
+        new = Now { paused: new.paused, main_menu: new.main_menu, ..Now::default() };
     }
     let old = Now::of_bits(NOW.swap(new.bits(), Ordering::AcqRel));
     if old.seat != new.seat {
@@ -97,6 +100,7 @@ pub(super) fn look_at(base: usize, map: bool) -> Now {
         paused: map || player != 0 && (paused || extra || pause_menu),
         wheel: !(map || stopped || pause_menu || shop) && wheel,
         pause_screen: pause_menu,
+        main_menu: front_end && player == 0,
         seat: if menu { VehicleSeat::None } else { vehicle_seat_for_player(base, player) },
     }
 }
@@ -180,6 +184,10 @@ pub fn is_pause_menu_open() -> bool {
 
 pub fn is_pause_screen_shown() -> bool {
     now().pause_screen
+}
+
+pub fn is_main_menu() -> bool {
+    now().main_menu
 }
 
 pub fn is_menu_or_paused() -> bool {

@@ -97,7 +97,19 @@ New GPU pieces and texture units use [Fastest GDeflate](../../native/crates/engi
 
 **Recovery from .4.** With the corrected executable installed, keep the same conversion folder and mode. Choose Check and Resume once, or use Warm up pipelines when the archive and texture checks pass. No clear or rebuild is required. A first run without recipes can play and record them. A later warmup replays the learned list. Actual first-use compilation may still interrupt play.
 
-The [starter list format](../../native/crates/enginehook-d3d12/src/pipeline/prepare/precreate/shipped.rs) supports a matching `pipelines.list` beside the native executable. The [offline exporter](../../native/crates/enginehook-d3d12/examples/pipeline_list.rs) requires compatible device notes and at least one matching prepared walk link for each input. A ready but empty store alone supplies no recipes. Follow the [asset policy](../../native/docs/asset-policy.md). Current VINT packages do not include a starter list. Never substitute a raw shader cache.
+The [starter list format](../../native/crates/enginehook-d3d12/src/pipeline/prepare/precreate/shipped.rs) supports a matching `pipelines.list` beside the native executable. The [offline exporter](../../native/crates/enginehook-d3d12/examples/pipeline_list.rs) requires compatible device notes and at least one matching prepared walk link for each input. A ready but empty store alone supplies no recipes. Follow the [asset policy](../../native/docs/asset-policy.md). [Packaging](../../tools/package_vint.py) adds `native/pipelines.list` when the checkout has one for the supported game. No release up to 2026.12.31.3 included one. Since 1 January 2027 [a list that was never joined](../../native/crates/enginehook-d3d12/src/pipeline/prepare/precreate/shipped/take.rs) counts as missing preparation in both setup and Play, so an already prepared player gets a new one. The walk compiles only what it adds. A damaged list or one for another game build is ignored and never asks for preparation. Never substitute a raw shader cache.
+
+### The main menu waits for the remaining pipelines
+
+Most pipelines are made before the game process starts. [The running game](../../native/crates/enginehook-d3d12/src/pipeline/prepare/used_first.rs) still keeps what earlier sessions drew with and makes listed records that the last finished walk did not. Since 1 January 2027 the [main menu takes no keyboard, mouse or gamepad input](../../native/crates/enginehook-contract/src/menu_hold.rs) until that work and the title's own long compiles have been quiet for 500 ms. Up to 64 records are queued at once meanwhile and nothing gives way to late frames. The on-screen display shows the count and how to skip.
+
+- Holding Backspace or gamepad B / Circle for one second releases the menu. Work continues in the background as before.
+- It also releases after 60 seconds without progress, or when the menu is gone. It never holds twice in one session.
+- A prepared start with nothing left never holds. Neither does a benchmark flight, scripted keys or an input tape.
+- Pressing Skip during preparation leaves the walk unfinished. Nothing is then listed for the running game, so the menu does not impose the skipped work again. The next launch resumes it.
+- F9, F10, F11, Alt+Enter and closing the window keep working.
+
+The menu is recognised by the title's front end flag without a player. [Tests](../../native/crates/enginehook-contract/src/menu_hold_tests.rs) cover the release rules, input muting and the queue without the game. As of 1 January 2027 the flag, the notice and the skip have not been confirmed in the running game.
 
 ### Texture read concurrency
 

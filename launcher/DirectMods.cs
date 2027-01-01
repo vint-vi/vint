@@ -110,9 +110,10 @@ namespace Vint.Launcher
         Store directReportStore;
         bool lastModStart;
         TextBlock directModsStatus;
+        Button disableVise;
 
         string DirectModsStatus() =>
-            Settings["ModMenu"] == "On" ? "Paused while the VISE loader is on. Turn off VISE to use Direct data mods."
+            Settings["ModMenu"] == "On" ? "Paused while the VISE loader is on. Turning it off also stops its menus, plugins and scripts."
             : "Experimental. On the next Direct Play, load enabled data files from trusted folders or ZIPs. Whole-file and streaming replacements are unsupported.";
 
         void DirectModsSection()
@@ -124,10 +125,20 @@ namespace Vint.Launcher
                 directModsStatus = null;
                 var toggle = ModSwitch("DirectDataMods", "Direct data mods", Settings["DirectDataMods"] == "On", _ => false);
                 toggle.IsEnabled = false;
-                Row("Direct data mods", "Select Direct under Renderer to manage data files. The other storage modes do not use them.", toggle);
+                Row("Direct data mods", "Choose Direct storage in System to use data mods.", toggle);
                 return;
             }
-            directModsStatus = OptionSwitch("DirectDataMods", "Direct data mods", DirectModsStatus());
+            var switches = new StackPanel { Orientation = Orientation.Horizontal };
+            disableVise = ButtonFor("Turn off VISE", () =>
+            {
+                Edit(Option.ByKey["ModMenu"], "Off");
+                Draw(true);
+            }, "TextButton");
+            AutomationProperties.SetAutomationId(disableVise, "DirectModsDisableVise");
+            disableVise.Visibility = Settings["ModMenu"] == "On" ? Visibility.Visible : Visibility.Collapsed;
+            switches.Children.Add(disableVise);
+            switches.Children.Add(OptionToggle("DirectDataMods", "Direct data mods"));
+            directModsStatus = Row("Direct data mods", DirectModsStatus(), switches);
             AutomationProperties.SetAutomationId(directModsStatus, "DirectModsStatus");
             var tools = new StackPanel { Orientation = Orientation.Horizontal };
             var open = ButtonFor("Folder", () => Open("direct-mods"), "TextButton", "Open", true);

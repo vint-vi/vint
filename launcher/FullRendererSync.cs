@@ -125,7 +125,7 @@ namespace Vint.Launcher
                 else if (local == "title" + basis) wanted[field] = "title";
                 else
                     foreach (string level in NativeGraphics.Choices(field))
-                        if (local == level + basis && (!NativeGraphics.Advanced(field) || Option.ByKey[pair.Key].Values.Contains(level)))
+                        if (local == level + basis)
                             wanted[field] = level;
             }
             // Use the catalog as an allowlist. No arbitrary key or text from

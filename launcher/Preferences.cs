@@ -207,55 +207,59 @@ namespace Vint.Launcher
             return result;
         }
 
-        // A preset can explicitly restore a value that F10 changed while
-        // the saved launcher value stayed the same. Only touch its own keys.
-        internal static void RecordPreset(Values target, IEnumerable<string> keys)
+        // Reapplying a setup must win over F10 even if the launcher value
+        // hasn't changed. Apply the console first, as in the profile picker.
+        static void ApplyPreset(Values target, Values choices)
         {
-            foreach (string key in keys) FullRenderer.RecordEdit(target, key);
+            if (choices.TryGetValue("Console", out string profile))
+            {
+                target["Console"] = profile;
+                FullRenderer.RecordEdit(target, "Console", profile);
+            }
+            foreach (var pair in choices)
+            {
+                if (pair.Key == "Console") continue;
+                target[pair.Key] = pair.Value;
+                FullRenderer.RecordEdit(target, pair.Key);
+            }
         }
+
+        static Values Indoor() => new Values
+        {
+            ["Upscaler"] = "FSR", ["FrameRate"] = "60", ["D_upscaler_sharpening"] = "0.2",
+            ["FrameGen"] = "Off", ["RayRegeneration"] = "Off", ["Ultrawide"] = "Off",
+            ["Vignette"] = "Off", ["D_motion_blur"] = "off"
+        };
 
         internal static void IndoorNative(Values s)
         {
-            IndoorQuality(s);
-            s["Console"] = "PS5 Pro";
-            foreach (string field in ("texture_streaming_quality directional_shadow_quality reflection_quality " +
-                "global_illumination_quality rt_directional_shadows rt_dynamic_shadows volumetrics_quality " +
-                "particle_quality hair_gpu_memory_budget").Split(' '))
-                s["D_" + field] = "Profile";
-            s["Resolution"] = "4K";
-            s["UpscaleQuality"] = "Native";
-            s["FgScheduler"] = "Smooth";
-            s["Overlay"] = "Expanded";
-            RecordPreset(s, new[] { "Console", "Resolution", "UpscaleQuality", "FgScheduler", "Overlay" });
+            var choices = Indoor();
+            choices["Console"] = "PS5 Pro";
+            choices["Resolution"] = "4K";
+            choices["UpscaleQuality"] = "Native";
+            choices["FgScheduler"] = "Smooth";
+            choices["Overlay"] = "Expanded";
+            ApplyPreset(s, choices);
         }
 
         internal static void IndoorQuality(Values s)
         {
-            s["Resolution"] = "1440p";
-            s["Upscaler"] = "FSR";
-            s["UpscaleQuality"] = "Quality";
-            s["FrameRate"] = "60";
-            s["FrameGen"] = s["RayRegeneration"] = s["Ultrawide"] = s["Vignette"] = "Off";
-            s["D_motion_blur"] = "off";
-            s["D_upscaler_sharpening"] = "0.2";
-            RecordPreset(s, new[] { "Resolution", "Upscaler", "UpscaleQuality", "FrameRate", "FrameGen",
-                "RayRegeneration", "Vignette", "D_motion_blur", "D_upscaler_sharpening" });
+            var choices = Indoor();
+            choices["Resolution"] = "1440p";
+            choices["UpscaleQuality"] = "Quality";
+            ApplyPreset(s, choices);
         }
 
-        internal static void Recommend(Values s, Hardware hw)
+        // Series S has lighter terrain, shadows and ray-tracing structures.
+        // Direct does not reduce a selected console profile to fit the GPU.
+        internal static void Recommend(Values s, Hardware hw) => ApplyPreset(s, new Values
         {
-            var defaults = Defaults();
-            var keys = new[] { "FrameGen", "FgScheduler", "AntiLag", "Window",
-                "Console", "Resolution", "Upscaler", "UpscaleQuality", "FrameRate" };
-            foreach (var key in keys) s[key] = defaults[key];
-            // Series X uses lighter graphics than PS5 Pro on smaller cards.
-            if (hw.Low) s["Console"] = "Series X";
-            s["Profile"] = hw.Series;
-            if (!hw.Low && (hw.Generation == "RDNA2" || hw.Vram < 16)) s["UpscaleQuality"] = "Quality";
-            if (hw.Threads < 12) s["FrameRate"] = "40";
-            if (hw.Height < 1080) s["Resolution"] = "Monitor";
-            RecordPreset(s, keys);
-        }
+            ["Console"] = hw.Low ? "Series S" : "PS5 Pro",
+            ["Resolution"] = hw.Low ? "1080p" : "Monitor", ["Ultrawide"] = "Off",
+            ["Upscaler"] = "FSR", ["UpscaleQuality"] = hw.Low || hw.Generation == "RDNA2" || hw.Vram < 16 ? "Quality" : "Balanced",
+            ["FrameRate"] = hw.Threads < 12 ? "40" : "60", ["FrameGen"] = "Off",
+            ["FgScheduler"] = "Smooth", ["AntiLag"] = "On", ["Window"] = "Borderless"
+        });
     }
 
     // Preserve the exact public field name in the original JSON contract.

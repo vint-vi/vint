@@ -62,6 +62,9 @@ namespace Vint.Launcher
             if (answer != null) return false;
             if (Settings["MenuGuide"] == "Off") return true;
             HideGuide.IsChecked = false;
+            string key = DisplaySettings["frame_log_key"];
+            FrameLogShortcut.Text = key == "off" ? "Frame logging is off. Choose a key in Controls."
+                : (key.Length == 0 ? "F6" : key.ToUpperInvariant()) + "   Start or stop the frame log";
             var confirmation = Ask("In-game shortcuts",
                 "Use the D-pad or left stick to move, A / Cross to select and B / Circle to go back.", "Play game", true);
             if (!await confirmation) return false;

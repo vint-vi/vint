@@ -11,6 +11,8 @@ namespace Vint.Launcher.Tests
             var source = Preferences.Defaults();
             FullRenderer.RecordEdit(source, "Console", "PS5");
             FullRenderer.RecordEdit(source, "D_reflection_quality", "ultra");
+            FullRenderer.RecordEdit(source, "D_rt_directional_shadows", "ultra");
+            FullRenderer.RecordEdit(source, "D_lod_scale", "1.25");
             foreach (var option in NativeGraphics.Options)
                 FullRenderer.RecordEdit(source, option.Key, option.Values.Last());
             FullRenderer.RecordEdit(source, "title.volumetrics_lighting", "low");
@@ -32,7 +34,7 @@ namespace Vint.Launcher.Tests
                     string field = FullRenderer.NativeField(option);
                     Check(actual.ContainsKey(field) && actual[field] == expected[field], "Direct setup round trip for " + field);
                 }
-                Check(actual["vint_profile"] == "ps5" && actual["title.reflections"] == "ultra" &&
+                Check(actual["title.rt_sun"] == "ultra" && actual["title.draw_distance"] == "1.25" && actual["vint_profile"] == "ps5" && actual["title.reflections"] == "ultra" &&
                     actual["title.volumetrics_lighting"] == "low" && actual["title.volumetrics_raymarch"] == "ultra" &&
                     actual["_edit.present"] != expected["_edit.present"], "profile, Ultra and split fog survive with fresh edits");
             }

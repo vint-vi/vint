@@ -27,7 +27,8 @@ namespace Vint.Launcher
         }
 
         static readonly Dictionary<string, Row> Rows = Catalog().ToDictionary(row => row.Key);
-        internal static bool Advanced(string field) => Rows.TryGetValue(field, out var row) && row.Risk.Length > 0;
+        internal static string Caution(string field) => field != null && Rows.TryGetValue(field, out var row)
+            ? row.Risk.Replace("; ", ". ") : "";
         internal static string[] Choices(string field) => Rows.TryGetValue(field, out var row) ? row.Choices : Array.Empty<string>();
         // The side effects of the F10 quality row are generated directly by
         // knobs::preset_choice. In particular Low uses Medium sun cascades.

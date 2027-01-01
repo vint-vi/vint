@@ -13,6 +13,7 @@ namespace Vint.Launcher
     {
         readonly Store files;
         readonly RunnerAsset current, next;
+        readonly string previousVersion;
         readonly Func<string,string> readVersion;
         internal string Version => next.Version;
         internal string LauncherDigest => after.Hashes[PackageFiles.Launcher];
@@ -21,6 +22,7 @@ namespace Vint.Launcher
         {
             this.files = files;
             this.current = current;
+            previousVersion = current?.Version ?? files.PackageVersion;
             this.next = next;
             this.before = before;
             stage = PathAt(files.Root, ".vint-update-" + Guid.NewGuid().ToString("N"));
@@ -58,8 +60,8 @@ namespace Vint.Launcher
 
         internal static void CheckLocation(Store files)
         {
-            Paths.CheckOutput(files.Engine);
-            for (string name = files.Engine; name != null; name = Path.GetDirectoryName(name))
+            Paths.CheckOutput(PathAt(files.Root, Runner));
+            for (string name = files.Bin; name != null; name = Path.GetDirectoryName(name))
                 if ((File.GetAttributes(name) & FileAttributes.ReparsePoint) != 0)
                     throw new InvalidDataException("VINT updates require a regular installation folder.");
         }
@@ -76,7 +78,10 @@ namespace Vint.Launcher
             CheckLocation(files);
             if (File.Exists(PathAt(files.Root, ".vint-update-pending.txt")))
                 throw new InvalidDataException("An earlier update is unfinished. See .vint-update-pending.txt.");
-            string installed = read(files.Engine);
+            // A Direct installation can be complete without the compatibility
+            // stub. Never fall back when a present executable fails validation.
+            bool hasRunner = File.Exists(files.Engine);
+            string installed = hasRunner ? read(files.Engine) : files.PackageVersion;
             if (installed == null || installed == "2000.01.01.1")
                 throw new InvalidDataException("This build does not support automatic updates.");
             var version = RunnerAsset.ParseVersion(installed);
@@ -84,6 +89,18 @@ namespace Vint.Launcher
             if (version < packaged)
                 throw new InvalidDataException("The runner is older than the installed package.");
             var before = PackageFiles.Installed(files.Root);
+            const string renderer = Native + "vint-native.exe";
+            bool hasRenderer = File.Exists(PathAt(files.Root, renderer));
+            if (!hasRunner)
+            {
+                if (!hasRenderer) throw new InvalidDataException("Extract a full VINT package before updating.");
+                foreach (string name in new[] { PackageFiles.Version, Native + PackageFiles.Version, renderer })
+                    CheckContents(PathAt(files.Root, name), before.Hashes[name]);
+                before.Hashes.Remove(Runner);
+            }
+            // A missing executable may be repaired at the same version. The
+            // installation still checks that the path remains absent.
+            if (!hasRenderer) before.Hashes.Remove(renderer);
             var latest = await feed.ReleaseAsync(token).ConfigureAwait(false);
             var available = RunnerAsset.ParseVersion(latest.Version);
             // An installation without the renderer is incomplete, even when its
@@ -91,15 +108,20 @@ namespace Vint.Launcher
             var native = before.HasNative
                 ? RunnerAsset.ParseVersion(File.ReadAllText(PathAt(files.Root, Native + PackageFiles.Version)).Trim())
                 : null;
-            if (available < version || native != null && (available < native || available == packaged && available == native)) return null;
+            if (available < version || native != null && (available < native ||
+                hasRenderer && available == packaged && available == native)) return null;
 
             // Older launchers replaced just the runner. Complete a partial
             // upgrade even when GitHub already reports that runner as latest.
-            var current = version == packaged
-                ? new RunnerAsset(installed, before.Hashes[Runner], new FileInfo(files.Engine).Length)
-                : version == available ? latest : await feed.ReleaseAsync(token, installed).ConfigureAwait(false);
-            using (var engine = File.OpenRead(files.Engine)) current.Verify(engine);
-            before.Hashes[Runner] = current.Digest;
+            RunnerAsset current = null;
+            if (hasRunner)
+            {
+                current = version == packaged
+                    ? new RunnerAsset(installed, before.Hashes[Runner], new FileInfo(files.Engine).Length)
+                    : version == available ? latest : await feed.ReleaseAsync(token, installed).ConfigureAwait(false);
+                using (var engine = File.OpenRead(files.Engine)) current.Verify(engine);
+                before.Hashes[Runner] = current.Digest;
+            }
             token.ThrowIfCancellationRequested();
             var update = new RunnerUpdate(files, current, latest, before, read);
             try
@@ -138,8 +160,8 @@ namespace Vint.Launcher
         {
             CheckLocation(files);
             Runtime.CheckIdle();
-            CheckFile(files.Engine, current);
-            string backup = PathAt(files.Root, "backups/update-" + current.Version + "-" + Guid.NewGuid().ToString("N"));
+            if (current != null) CheckFile(files.Engine, current);
+            string backup = PathAt(files.Root, "backups/update-" + previousVersion + "-" + Guid.NewGuid().ToString("N"));
             var changes = new List<string>();
             foreach (var name in before.Hashes.Keys.Union(after.Hashes.Keys, StringComparer.OrdinalIgnoreCase))
             {
@@ -156,7 +178,7 @@ namespace Vint.Launcher
             using (var file = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 using var message = new StreamWriter(file);
-                message.WriteLine("VINT " + current.Version + " to " + next.Version);
+                message.WriteLine("VINT " + previousVersion + " to " + next.Version);
                 message.WriteLine("If interrupted, close VINT and inspect backups/" + Path.GetFileName(backup) +
                     ". Restore the previous files or extract a fresh package before removing this note.");
                 foreach (var name in changes) message.WriteLine((before.Hashes.ContainsKey(name) ? "Previous  " : "Added  ") + name);

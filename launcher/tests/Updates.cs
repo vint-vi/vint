@@ -344,6 +344,44 @@ namespace Vint.Launcher.Tests
         static async Task VerifyUpdater()
         {
             await VerifyRunnerFiles();
+            const string native = @"bin\native\vint-native.exe";
+            var direct = InstallFixture();
+            File.Delete(direct.Engine);
+            var available = new Shell();
+            await available.LoadState(direct, direct.Load(), Radeon());
+            available.Navigate(Section.Tools);
+            Assert(available.RendererPresent && !available.Message.Text.Contains(@"bin\vint.exe") &&
+                Find<Button>(available, "CheckRunner").IsEnabled, "Direct works without the compatibility stub.");
+            await available.CheckRunnerAsync(false, new FakeServer(), File.ReadAllText);
+            Assert(File.ReadAllText(Path.Combine(direct.Root, native)) == "Full renderer " + Second,
+                "An intact Direct package can update without the old stub.");
+            available.Close();
+
+            var damaged = InstallFixture();
+            File.Delete(damaged.Engine);
+            File.WriteAllText(Path.Combine(damaged.Root, native), "changed");
+            var blocked = new FakeServer();
+            try
+            {
+                using var update = await Prepare(damaged, blocked);
+                throw new Exception("A modified renderer cannot stand in for a missing stub.");
+            }
+            catch (InvalidDataException) { Assert(blocked.Calls.Count == 0, "Check Direct's manifest before networking."); }
+
+            var missing = InstallFixture();
+            File.Delete(Path.Combine(missing.Root, native));
+            var repair = new Shell();
+            await repair.LoadState(missing, missing.Load(), Radeon());
+            Assert(!repair.RendererPresent && repair.Message.Text.Contains(native), "The missing file notice names the renderer.");
+            repair.Navigate(Section.Tools);
+            var ignored = new FakeServer();
+            await repair.CheckRunnerAsync(true, ignored, File.ReadAllText);
+            Assert(ignored.Calls.Count == 0 && !Find<Button>(repair, "CheckRunner").IsEnabled,
+                "A compatibility stub alone does not enable ordinary updates.");
+            await repair.CheckRunnerAsync(false, new FakeServer { Latest = First }, File.ReadAllText, downloadRenderer: true);
+            Assert(FullRenderer.Enabled(missing), "Download renderer restores a missing binary at the installed version.");
+            repair.Close();
+
             var ui = new Shell();
             var player = InstallFixture();
             var options = player.Load();

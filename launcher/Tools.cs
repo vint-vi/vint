@@ -80,9 +80,9 @@ namespace Vint.Launcher
             }
             Heading("Ready-made setups");
             Line();
-            Row("Recommended settings", "Apply display settings for " + Machine.Gpu + ".", ButtonFor("Review", Recommend));
-            Row("4K Native AA", "Use PS5 Pro graphics with Smooth pacing and expanded F9.", ButtonFor("Review", IndoorNative));
-            Row("1440p Quality", "Use FSR Quality at 1440p with a 60 FPS cap.", ButtonFor("Review", IndoorQuality));
+            Row("Recommended settings", "Review a console profile, resolution and frame rate for " + Machine.Gpu + ".", ButtonFor("Review", Recommend));
+            Row("4K Native AA", "Use PS5 Pro graphics, FSR Native AA, Smooth pacing and the expanded F9 panel.", ButtonFor("Review", IndoorNative));
+            Row("1440p Quality", "Keep your console profile and use FSR Quality at 1440p with a 60 FPS cap.", ButtonFor("Review", IndoorQuality));
             Heading("Share and reset");
             Line();
             Row("Share settings", "Export a portable .vint.ini without paths or advanced switches.",
@@ -126,9 +126,10 @@ namespace Vint.Launcher
         {
             var proposed = new Values(Settings);
             Preferences.Recommend(proposed, Machine);
-            string Chosen(string key) => Option.ByKey[key].Caption(proposed[key]);
-            string summary = Chosen("Console") + " profile, " + Chosen("Resolution") + " resolution, " + Chosen("UpscaleQuality") + " FSR preset, " +
-                Chosen("FrameRate") + ". Also sets frame generation off, Anti-Lag 2 on, Smooth pacing and borderless mode.";
+            string summary = "Replace custom graphics levels with the " + proposed["Console"] + " profile. " +
+                (proposed["Resolution"] == "Monitor" ? "Match your monitor" : "Use 1080p") +
+                " with FSR " + proposed["UpscaleQuality"] + " and a " + proposed["FrameRate"] + " FPS cap. " +
+                "Use borderless mode, Smooth pacing and Anti-Lag 2. Turn off frame generation and ultrawide.";
             if (await Ask("Apply hardware recommendations?", summary, "Apply"))
             {
                 ChangeSetup(() => Settings = proposed);
@@ -139,7 +140,7 @@ namespace Vint.Launcher
         async void IndoorNative()
         {
             if (!await Ask("Apply 4K Native AA?",
-                "Apply PS5 Pro defaults for streaming, shadows, reflections, global illumination, volumetrics, particles and hair. Use 3840 × 2160, FSR 4.1 Native AA, a 60 FPS cap, Smooth pacing, expanded F9 and 0.2 sharpening. Turn off frame generation, Ray Regeneration, ultrawide, motion blur and vignette. Keep add-ons, folders and advanced switches.", "Apply")) return;
+                "Replace custom graphics levels with the PS5 Pro profile. Use 3840 × 2160, FSR Native AA, a 60 FPS cap, Smooth pacing, expanded F9 and 0.2 sharpening. Turn off frame generation, Ray Regeneration, ultrawide, motion blur and vignette.", "Apply")) return;
             ChangeSetup(() => Preferences.IndoorNative(Settings));
             Notify("Applied 4K Native AA.");
         }
@@ -147,7 +148,7 @@ namespace Vint.Launcher
         async void IndoorQuality()
         {
             if (!await Ask("Apply 1440p Quality?",
-                "Use 2560 × 1440, FSR 4.1 Quality, a 60 FPS cap and 0.2 sharpening. Turn off frame generation, Ray Regeneration, ultrawide, motion blur and vignette. Keep add-ons, folders and advanced switches.", "Apply")) return;
+                "Keep your console profile. Use 2560 × 1440, FSR Quality, a 60 FPS cap and 0.2 sharpening. Turn off frame generation, Ray Regeneration, ultrawide, motion blur and vignette.", "Apply")) return;
             ChangeSetup(() => Preferences.IndoorQuality(Settings));
             Notify("Applied 1440p Quality.");
         }

@@ -81,6 +81,9 @@ namespace Vint.Launcher.Tests
                     var option = options[id];
                     if (page == Section.Overview) { Assert(quick.Remove(id), "Unexpected shortcut " + id); continue; }
                     Assert(page == option.Page && owners.Add(id) && !string.IsNullOrWhiteSpace(option.Group), "Owner for " + id);
+                    string original = NativeGraphics.SearchName(FullRenderer.TitleField(option.Key) ?? option.Key);
+                    Assert(option.Matches(option.Label) && (original.Length == 0 || option.Matches(original)),
+                        "Search by launcher and F10 names for " + id);
                     routes.Add(string.Join("\t", page.ToString(), option.Group, id, FullRenderer.Delivery(option)));
                 }
             }

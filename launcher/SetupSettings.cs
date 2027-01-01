@@ -34,7 +34,7 @@ namespace Vint.Launcher
             if (field.StartsWith("title.", StringComparison.Ordinal))
             {
                 string shared = Graphics.FirstOrDefault(p => "title." + p.Value == field).Key;
-                return shared != null ? !Level(shared, field, value)
+                return shared != null ? !Level(field, value)
                     : value != "title" && !NativeGraphics.Choices(field).Contains(value);
             }
             var option = NativeGraphics.Options.FirstOrDefault(x => NativeField(x) == field);
@@ -66,7 +66,7 @@ namespace Vint.Launcher
             {
                 string field = "title." + pair.Value;
                 if (!native.ContainsKey(field)) RecordEdit(copy, pair.Key, "Profile");
-                else if (Level(pair.Key, field, native[field])) RecordEdit(copy, pair.Key, native[field]);
+                else if (Level(field, native[field])) RecordEdit(copy, pair.Key, native[field]);
             }
             foreach (var option in NativeGraphics.Options)
             {
@@ -77,9 +77,8 @@ namespace Vint.Launcher
             return copy;
         }
 
-        static bool Level(string key, string field, string value) => value is "Profile" or "title" ||
-            NativeGraphics.Choices(field).Contains(value) &&
-            (!NativeGraphics.Advanced(field) || Option.ByKey[key].Values.Contains(value));
+        static bool Level(string field, string value) => value is "Profile" or "title" ||
+            NativeGraphics.Choices(field).Contains(value);
 
         // Portable files share the launcher's FullValue_* names. Basis suffixes
         // and edit IDs are machine-local and regenerated when applying a setup.
@@ -124,7 +123,7 @@ namespace Vint.Launcher
             foreach (var pair in Graphics)
             {
                 string field = "title." + pair.Value, key = Local(field);
-                if (Level(pair.Key, field, source[key])) changes[key] = source[key];
+                if (Level(field, source[key])) changes[key] = source[key];
             }
             foreach (var option in NativeGraphics.Options)
             {

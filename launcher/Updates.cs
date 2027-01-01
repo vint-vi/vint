@@ -45,11 +45,13 @@ namespace Vint.Launcher
                 if (!RestartForUpdate()) _ = CheckRunnerAsync(false);
             });
             AutomationProperties.SetAutomationId(checkButton, "CheckRunner");
-            checkButton.IsEnabled = !Running && runnerCheck == null && EnginePresent;
+            checkButton.IsEnabled = CanCheckUpdate;
             runnerNote = Row("Windows x64", runnerStatus ?? (Running ? "Finish the session before updating."
-                : !EnginePresent ? @"Missing bin\vint.exe." : string.IsNullOrEmpty(Files.Version) ?
+                : !RendererPresent ? @"Missing bin\native\vint-native.exe. Choose Download renderer." : string.IsNullOrEmpty(Files.Version) ?
                 "Local build" : "Installed package " + Files.PackageVersion), checkButton);
         }
+
+        bool CanCheckUpdate => !Running && runnerCheck == null && (RendererPresent || updatedLauncher != null);
 
         void RunnerStatus(string message)
         {
@@ -57,7 +59,7 @@ namespace Vint.Launcher
             if (Current != Section.Tools) return;
             // Preserve focus, selection and unsaved edits in the Advanced field.
             if (runnerNote != null) runnerNote.Text = message;
-            if (checkButton != null) checkButton.IsEnabled = !Running && runnerCheck == null && EnginePresent;
+            if (checkButton != null) checkButton.IsEnabled = CanCheckUpdate;
         }
 
         bool RestartForUpdate()
@@ -88,20 +90,21 @@ namespace Vint.Launcher
             finally { if (!closed) SetBusy(false); }
         }
 
-        // An update from a package without the renderer ends here. Nothing is
-        // downloaded until this is chosen, unless automatic updates are on.
+        // Only an explicit download can repair an old package without a renderer.
         void DownloadRenderer()
         {
             if (Busy || Running || answer != null || RestartForUpdate()) return;
             Navigate(Section.Tools);
-            _ = CheckRunnerAsync(false);
+            _ = CheckRunnerAsync(false, downloadRenderer: true);
         }
 
         internal void CancelRunnerCheck() => runnerCheck?.Cancel();
 
-        internal async Task CheckRunnerAsync(bool startup, HttpMessageHandler handler = null, Func<string,string> versionReader = null)
+        internal async Task CheckRunnerAsync(bool startup, HttpMessageHandler handler = null,
+            Func<string,string> versionReader = null, bool downloadRenderer = false)
         {
-            if (updatedLauncher != null || runnerCheck != null || closed || closing || Busy || Running || !EnginePresent || answer != null ||
+            if (updatedLauncher != null || runnerCheck != null || closed || closing || Busy || Running || answer != null ||
+                (!RendererPresent && !downloadRenderer) ||
                 (startup && !AutomaticUpdates)) return;
             var store = Files;
             using var cancel = new CancellationTokenSource();

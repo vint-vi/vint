@@ -334,6 +334,8 @@ namespace Vint.Launcher
             bool missing = opt.Key == "RayRegeneration" &&
                 !System.IO.File.Exists(System.IO.Path.Combine(Files.Bin, "native", "amd_fidelityfx_denoiser_dx12.dll"));
             string help = missing ? "Missing the denoiser DLL in bin\\native." : opt.Help;
+            string caution = NativeGraphics.Caution(FullRenderer.TitleField(opt.Key));
+            if (caution.Length > 0) help += " " + caution + ".";
             control.ToolTip = help;
             AutomationProperties.SetHelpText(control, help);
             var description = Row(opt.Label, help, control, missing);
@@ -473,8 +475,7 @@ namespace Vint.Launcher
             if (field != null)
             {
                 options.Insert(1, "title");
-                if (!NativeGraphics.Advanced(field))
-                    options.AddRange(NativeGraphics.Choices(field).Except(options).ToArray());
+                options.AddRange(NativeGraphics.Choices(field).Except(options).ToArray());
             }
             if (opt.Key.StartsWith("title.", StringComparison.Ordinal)) field = opt.Key;
             bool extra = !options.Contains(value);
@@ -486,6 +487,10 @@ namespace Vint.Launcher
             string Caption(string choice)
             {
                 if (extra && choice == value && opt.Read(value) == null) return value;
+                if (choice == "Profile" && opt.Key == "UpscaleQuality") return FullRenderer.AutoPreset(DisplaySettings, Machine);
+                if (choice == "Profile" && opt.Key == "Resolution")
+                    return "Auto (" + (Machine.Height >= 2160 ? "2160p" : Machine.Height >= 1440 ? "1440p" : "1080p") + ")";
+                if (choice == "Profile" && opt.Key == "Upscaler") return "Auto (FSR 4)";
                 if (field != null && choice == "title") return "Game default";
                 if (choice == "Profile" && field != null)
                 {

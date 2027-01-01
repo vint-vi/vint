@@ -58,6 +58,15 @@ namespace Vint.Launcher.Tests
                 FullRenderer.NativeMenuArguments(shell.Settings, _ => "menu") == " --vint-vise menu" &&
                 FullRenderer.NativeMenuArguments(shell.Settings, _ => "off") == " --no-mods",
                 "VISE gates data files even with no menu selected.");
+            var disable = Find<Button>(shell, "DirectModsDisableVise");
+            Assert(disable.Visibility == Visibility.Visible, "The loader can be turned off on the paused row.");
+            disable.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(await shell.Flush() && store.Load()["ModMenu"] == "Off" && shell.Settings["DirectDataMods"] == "On" &&
+                !Find<ToggleButton>(shell, "ModMenu").IsChecked.Value &&
+                Find<Button>(shell, "DirectModsDisableVise").Visibility == Visibility.Collapsed &&
+                !Find<TextBlock>(shell, "DirectModsStatus").Text.Contains("Paused"),
+                "Turning off VISE resumes previously enabled data mods and refreshes both rows.");
+            Flip("ModMenu");
             Flip("DirectDataMods");
             Assert(Status().Contains("No files selected") && shell.Settings[custom] == "Off", "Menus alone need no custom code.");
             Placeholder(@"bin\plugins\one.asi");
@@ -143,9 +152,26 @@ namespace Vint.Launcher.Tests
             Preferences.IndoorQuality(preset);
             string prior = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(FullRenderer.NativeOptions(preset, Radeon()));
             Preferences.IndoorQuality(preset);
-            string merged = FullRenderer.MergeSettings("render_scale = 100\npresent = tearing\n", prior, FullRenderer.NativeOptions(preset, Radeon()));
-            Assert(merged.Contains("render_scale = 67") && merged.Contains("present = tearing"),
+            string merged = FullRenderer.MergeSettings("render_scale = 100\nwide_output = 3440x1440\npresent = tearing\n", prior,
+                FullRenderer.NativeOptions(preset, Radeon()));
+            Assert(merged.Contains("render_scale = 67") && merged.Contains("wide_output = off") && merged.Contains("present = tearing"),
                 "Reapplying a Direct preset replaces the matching F10 override and preserves unrelated settings.");
+            preset["D_reflection_quality"] = "high";
+            FullRenderer.RecordEdit(preset, "title.terrain", "ultra");
+            Preferences.IndoorNative(preset);
+            var nativeAA = FullRenderer.NativeOptions(preset, Radeon());
+            Assert(nativeAA["vint_profile"] == "ps5-pro" && nativeAA["internal_resolution"] == "2160p" &&
+                nativeAA["render_scale"] == "100" && nativeAA["fsr_sharpness"] == "20" &&
+                nativeAA["title.motion_blur"] == "off" && nativeAA["perf_overlay"] == "full" &&
+                !nativeAA.ContainsKey("title.reflections") && !nativeAA.ContainsKey("title.terrain"),
+                "4K Native AA replaces pinned graphics levels and then applies its motion blur choice.");
+            var smallCard = new Hardware { Vram = 8, Ram = 16, Threads = 8, Height = 2160 };
+            Preferences.Recommend(preset, smallCard);
+            var recommended = FullRenderer.NativeOptions(preset, smallCard);
+            Assert(recommended["vint_profile"] == "series-s" && recommended["internal_resolution"] == "1080p" &&
+                recommended["render_scale"] == "67" && recommended["fps_cap"] == "40" &&
+                !recommended.ContainsKey("title.motion_blur") && preset["Profile"] == "Auto",
+                "Small cards get explicit Direct settings without writing an obsolete GPU profile.");
 
             string binary = Path.Combine(store.Bin, "native", "vint-native.exe");
             Directory.CreateDirectory(Path.GetDirectoryName(binary));

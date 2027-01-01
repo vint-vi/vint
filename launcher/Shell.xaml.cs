@@ -23,7 +23,7 @@ namespace Vint.Launcher
         internal Title Game;
         internal Section Current;
         internal bool Busy, Running;
-        internal bool EnginePresent, RendererPresent;
+        internal bool RendererPresent;
         string rootFolder;
         string gameError, slotsError;
         Dictionary<string,Slot> slots;
@@ -155,7 +155,7 @@ namespace Vint.Launcher
                     if (closed) return;
                     Changed(); // Saving records the choice, so this is shown once.
                 }
-                if (startup && EnginePresent && AutomaticUpdates && !closed)
+                if (startup && RendererPresent && AutomaticUpdates && !closed)
                     _ = CheckRunnerAsync(true);
             }
             catch (Exception e)
@@ -186,8 +186,7 @@ namespace Vint.Launcher
                 Dictionary<string,Slot> saved = null;
                 try { saved = store.ReadSlots(); }
                 catch (Exception e) { profileError = e.Message; }
-                return (title, error, saved, profileError, view: ReadView(store), hasEngine: File.Exists(store.Engine),
-                    hasRenderer: FullRenderer.Enabled(store));
+                return (title, error, saved, profileError, view: ReadView(store), hasRenderer: FullRenderer.Enabled(store));
             });
             // File metadata only. Put a matching Play button in the first
             // rendered page without waiting for the native status process.
@@ -202,7 +201,7 @@ namespace Vint.Launcher
             foreach (var page in pages.Values) PageHost.Children.Remove(page.Panel);
             pages.Clear();
             pageOffsets.Clear();
-            RendererPresent = state.hasRenderer; EnginePresent = state.hasEngine;
+            RendererPresent = state.hasRenderer;
             gameError = state.error; slots = state.saved; slotsError = state.profileError;
             revision = persisted = 0;
             undoSettings = null;
@@ -215,8 +214,7 @@ namespace Vint.Launcher
             else Draw();
             firstLoad = false;
             BeginCheck(reason: remembered.Reason.Length == 0 ? null : remembered.Reason);
-            if (!EnginePresent) Notify(@"Missing bin\vint.exe. Use the launcher in the extracted VINT package.", true, true);
-            else if (!RendererPresent) Notify("This installation has no renderer yet. Choose Download renderer.", true);
+            if (!RendererPresent) Notify(@"Missing bin\native\vint-native.exe. Choose Download renderer.", true);
             else if (gameError != null) Notify(gameError, true);
         }
 

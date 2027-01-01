@@ -156,13 +156,20 @@ namespace Vint.Launcher.Tests
                 Assert(controller.Edge(0, 1090, false) == 0 && controller.Edge(Pad.Start, 1100, true) == 0,
                     "Reconnect with Options held cannot start a game.");
             }
+            FullRenderer.RecordEdit(s, "frame_log_key", "F12");
+            shell.Navigate(Section.Overview);
             var gate = shell.ConfirmPlay();
+            Assert(shell.FrameLogShortcut.Text.StartsWith("F12"), "The guide shows the selected frame log key.");
             Assert(!gate.IsCompleted && !shell.Main.IsEnabled && !await shell.ConfirmPlay(), "Block parallel Play.");
             await Shot(shell, "shortcuts", 1110,768,1);
             shell.HideGuide.IsChecked = true;
             shell.PadAction(Pad.Cancel);
             Assert(!await gate && s["MenuGuide"] == "On", "Cancel leaves guide on.");
+            FullRenderer.RecordEdit(s, "frame_log_key", "off");
+            shell.Navigate(Section.Overview);
             gate = shell.ConfirmPlay();
+            Assert(shell.FrameLogShortcut.Text.Contains("off") && !shell.FrameLogShortcut.Text.Contains("F6"),
+                "Disabling frame logging removes the shortcut.");
             shell.PadAction(Pad.Down);
             shell.PadAction(Pad.Select);
             Assert(shell.HideGuide.IsChecked == true && !gate.IsCompleted,"Cross on the checkbox does not start Play.");
@@ -431,7 +438,7 @@ namespace Vint.Launcher.Tests
                 shell.Navigate(opt.Page);
                 full = Find<ComboBox>(shell, key);
                 if (profile >= 0)
-                    Assert(full.SelectedItem.Equals(opt.Caption("Profile")) && shell.Settings[key] == "Profile",
+                    Assert(full.SelectedItem.Equals(key == "Upscaler" ? "Auto (FSR 4)" : "Auto (Balanced)") && shell.Settings[key] == "Profile",
                         key + " auto choice synchronises from Overview.");
                 full.SelectedIndex = opt.Values.Length - 1;
                 shell.Navigate(Section.Overview);

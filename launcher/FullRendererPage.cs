@@ -176,8 +176,24 @@ namespace Vint.Launcher
                 : Game == null ? "Select the folder containing MicrosoftGame.Config."
                 : fullStopped ? "Resume to continue where you stopped."
                 : checking ? "Check game support, hardware and free space. This does not convert any files."
-                : FullReady && FullState.Stage == "ready" ? SetupLine() : FullState.Message);
+                : SetupDescription());
             PrepSummary.ToolTip = PrepSummary.Text;
+        }
+
+        static string SetupMessage(string message) => message switch {
+            "No pipeline recipes yet. Play once to record them." => "Play once to record which graphics effects to warm up.",
+            "Ready to play. Pipeline warmup is optional." => "Shader warmup is optional.",
+            "Archive pieces need preparation" => "Prepare the game archives before playing.",
+            "the shaders are not translated" => "Prepare the shaders for this version of the game and renderer.",
+            _ => message
+        };
+
+        string SetupDescription()
+        {
+            string message = FullState.Message;
+            if (FullReady && (string.IsNullOrWhiteSpace(message) || message == "Ready to play." ||
+                message == "Preparation complete")) return SetupLine();
+            return SetupMessage(message);
         }
 
         long RebuildBytes => FullRendererStatus.InitialBytes(Settings["ConversionMode"]);
@@ -280,8 +296,8 @@ namespace Vint.Launcher
             var folder = FullButton("Choose", "Choose", ChooseFullFolder, icon: "Folder");
             Row("Cache folder", FullFolder, folder);
             string space = FullState?.Type == "remembered" ? Space(FullState.UsedBytes) + " used at the last check." : FullState == null ? "Allow " + Space(RebuildBytes) + " of free space for initial setup."
-                : Space(FullState.AvailableBytes) + " free   ·   " + Space(FullState.UsedBytes) + " used   ·   " +
-                  Space(FullState.RemainingBytes) + " still needed";
+                : Space(FullState.AvailableBytes) + " free   ·   " + Space(FullState.UsedBytes) + " used" +
+                  (FullState.Ready ? "" : "   ·   " + Space(FullState.RemainingBytes) + " still needed");
             Row("Cache space", space, LabelText(Settings["ConversionMode"], 14, "Muted"));
             var details = LabelText(DirectMode
                 ? "Prepare checks the archives, builds a small index and prepares shaders and known pipelines. You can stop and resume."
@@ -382,6 +398,8 @@ namespace Vint.Launcher
             PrepTitle.Text = "VINT   /   " + (fullTask ?? "Preparing files").ToUpperInvariant();
             var step = fullProgress;
             string stage = (step?.Stage ?? "").Replace('_', ' ').Replace('-', ' ').Trim();
+            if (stage == "pieces") stage = "game archives";
+            if (stage == "pipeline inspection") stage = "checking shaders";
             if (stage.Length > 0) stage = char.ToUpperInvariant(stage[0]) + stage.Substring(1);
             bool stages = step?.HasStages == true;
             PrepStage.Text = stages ? $"Stage {step.StageIndex} of {step.StageCount}   ·   {stage}"
@@ -407,7 +425,7 @@ namespace Vint.Launcher
                     index++;
                 }
             }
-            string detail = string.IsNullOrWhiteSpace(step?.Message) ? "Waiting for progress…" : step.Message;
+            string detail = string.IsNullOrWhiteSpace(step?.Message) ? "Waiting for progress…" : SetupMessage(step.Message);
             if (step?.GroupCount > 1 && step.GroupIndex > 0 && step.GroupIndex <= step.GroupCount)
                 detail = $"Group {step.GroupIndex} of {step.GroupCount}  ·  " + detail;
             if (step?.UsedBytes > 0) detail += "  ·  " + Space(step.UsedBytes) + " used";
@@ -574,7 +592,7 @@ namespace Vint.Launcher
                     FullAction.RemoveLegacy => "Removing earlier conversions",
                     FullAction.Rebuild => "Checking before rebuild",
                     FullAction.Prepare => "Preparing files",
-                    FullAction.WarmPipelines => "Warming up pipelines",
+                    FullAction.WarmPipelines => "Shader warmup",
                     FullAction.Play => "Preparing to play",
                     FullAction.Benchmark => BenchmarkTask,
                     FullAction.Remove => "Removing " + PreparedFiles,

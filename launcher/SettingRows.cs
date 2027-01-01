@@ -11,6 +11,13 @@ namespace Vint.Launcher
 {
     internal sealed partial class FullRenderer
     {
+        internal static string AutoPreset(Values view, Hardware hw)
+        {
+            var defaults = new Values(view) { ["UpscaleQuality"] = "Profile" };
+            var option = Option.ByKey["UpscaleQuality"];
+            return "Auto (" + option.Caption(FromNative(option, Output(defaults, hw).scale)) + ")";
+        }
+
         internal static string Timing(Option option)
         {
             string field = SharedFields.TryGetValue(option.Key, out var shared)
@@ -136,6 +143,18 @@ namespace Vint.Launcher
 
         void UpdateRow(SettingRow row)
         {
+            if (row.Option.Key == "UpscaleQuality" && row.Control is ComboBox presets &&
+                presets.ItemsSource is string[] captions)
+            {
+                string automatic = FullRenderer.AutoPreset(DisplaySettings, Machine);
+                if (captions[0] != automatic)
+                {
+                    int selected = presets.SelectedIndex;
+                    captions[0] = automatic;
+                    presets.Items.Refresh();
+                    presets.SelectedIndex = selected;
+                }
+            }
             string reason = DisabledReason(row.Option);
             string timing = FullRenderer.Timing(row.Option);
             string help = reason ?? row.Help;

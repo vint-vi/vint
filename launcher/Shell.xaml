@@ -137,9 +137,11 @@
             <TextBlock Text="Xbox    /    DualSense" FontFamily="{StaticResource Display}" FontSize="21" Foreground="{StaticResource Accent}"/>
             <Border BorderThickness="0,1" BorderBrush="{StaticResource Hairline}" Margin="0,6,0,12" Padding="0,12">
               <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                <TextBlock LineHeight="29" Text="F10   Settings&#10;F9     Performance HUD&#10;F6     Picture control"/>
-                <TextBlock Grid.Column="1" LineHeight="29" FontWeight="SemiBold" Text="View + Menu   /   Create + Options&#10;View + Y   /   Create + Triangle&#10;Right stick click   /   R3"/>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="164"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                <TextBlock LineHeight="26" Text="F10   Settings&#10;&#10;F9     Performance"/>
+                <TextBlock Grid.Column="1" LineHeight="26" FontWeight="SemiBold" Text="View + Menu  /  Create + Options&#10;LB + RB + View  /  L1 + R1 + Create&#10;View + Y  /  Create + Triangle"/>
+                <TextBlock Name="FrameLogShortcut" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,6,0,0" TextWrapping="Wrap"/>
               </Grid>
             </Border>
             <CheckBox Name="HideGuide" Foreground="White" Content="Don't show this again" Padding="5,3" VerticalContentAlignment="Center"/>

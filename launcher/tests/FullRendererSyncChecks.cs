@@ -268,7 +268,7 @@ namespace Vint.Launcher.Tests
                 saved, original, FullRenderer.NativeOptions(values, hw)));
             shell.Navigate(Section.Graphics);
             Assert((string)Choice("Console").SelectedItem == "Series S" && (string)Choice("D_particle_quality").SelectedItem == "Ultra" &&
-                !Choice("D_rt_directional_shadows").Items.Contains("Ultra"), "F10 profile and supported Ultra rows appear on shared pages.");
+                Choice("D_rt_directional_shadows").Items.Contains("Ultra") && Choice("D_lod_scale").Items.Contains("1.25"), "F10 profile and supported Ultra rows appear on shared pages.");
             Assert(shell.DisplaySettings["FrameRate"] == "59.94" && shell.DisplaySettings["Overlay"] == "Expanded" &&
                 shell.DisplaySettings["FgScheduler"] == "Immediate" && shell.DisplaySettings["D_motion_blur"] == "title" &&
                 shell.DisplaySettings["UpscaleQuality"] == "Ultra Quality" && shell.DisplaySettings["D_upscaler_sharpening"] == "0.7",

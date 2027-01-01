@@ -58,7 +58,10 @@ namespace Vint.Launcher
             if (customViseStatus != null && (FullPage || Current == Section.Mods))
                 customViseStatus.Text = CustomViseStatus();
             if (directModsStatus != null && Current == Section.Mods)
+            {
                 directModsStatus.Text = DirectModsStatus();
+                disableVise.Visibility = Settings["ModMenu"] == "On" ? Visibility.Visible : Visibility.Collapsed;
+            }
         }
 
         string ModStamp()
@@ -101,15 +104,15 @@ namespace Vint.Launcher
             return toggle;
         }
 
-        TextBlock OptionSwitch(string key, string label, string help, Action changed = null) =>
-            Row(label, help, ModSwitch(key, label, Settings[key] == "On", on =>
+        ToggleButton OptionToggle(string key, string label, Action changed = null) =>
+            ModSwitch(key, label, Settings[key] == "On", on =>
             {
                 Edit(Option.ByKey[key], on ? "On" : "Off");
                 changed?.Invoke();
                 RefreshViseStatus();
                 modStamp = ModStamp();
                 return true;
-            }));
+            });
 
         bool SwitchMod(string file, bool on)
         {
@@ -145,9 +148,10 @@ namespace Vint.Launcher
                 ? "Loads the selected menus and any custom files you allow below the next time you play."
                 : "Off. No VISE menus, plugins or scripts load until you turn this on.";
             TextBlock help = null;
-            help = OptionSwitch("ModMenu", "VISE loader", LoaderHelp(), () => help.Text = LoaderHelp());
+            help = Row("VISE loader", LoaderHelp(), OptionToggle("ModMenu", "VISE loader", () => help.Text = LoaderHelp()));
 
-            customViseStatus = OptionSwitch("FullRendererCustomMods", "Custom VISE plugins and scripts", CustomViseStatus());
+            customViseStatus = Row("Custom VISE plugins and scripts", CustomViseStatus(),
+                OptionToggle("FullRendererCustomMods", "Custom VISE plugins and scripts"));
             AutomationProperties.SetAutomationId(customViseStatus, "CustomViseStatus");
 
             bool? menu = mods.State(Mods.ViseMenu);

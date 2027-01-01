@@ -35,7 +35,7 @@ namespace Vint.Launcher.Tests
                 "An unverified walk cannot unlock Play.");
             shell.FullState = FullRenderer.CheckedPreparation(ready, result, true);
             shell.Navigate(Section.System);
-            Assert(shell.PrepSummary.Text == message && shell.FullState.Ready, "Empty walk feedback survives the final status query.");
+            Assert(shell.PrepSummary.Text == "Play once to record which graphics effects to warm up." && shell.FullState.Ready, "Empty walk feedback survives the final status query.");
             shell.PreparationFixture(true);
             shell.ProgressFixture(@"{""stage"":""pipelines"",""stage_count"":2,""stage_index"":2,""done"":4,""total"":8}");
             Assert(shell.PrepSegments.Children.Count == 2 && shell.PrepBar.Value == .5 &&

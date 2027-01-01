@@ -163,7 +163,7 @@ namespace Vint.Launcher
             Add("HdrUi", "UI white (nits)", "Set the brightness of separate menus, HUD and overlays on HDR displays.", HdrWhites);
 
             Add("RayRegeneration", "FSR Ray Regeneration", "Requires FSR 4 upscaling. Request experimental denoising on supported reflections at launch.");
-            Add("RayScope", "Reflection surfaces", "Also applies to F10. Water is experimental and may look softer.", "Auto|All|Opaque|Water|Glass");
+            Add("RayScope", "Reflection surfaces", "Choose which reflections use Ray Regeneration at launch. Water is experimental and may look softer.", "Auto|All|Opaque|Water|Glass");
 
             Add("RayRaw", "Beer raw reflections", "Requires FSR Ray Regeneration on opaque surfaces. Water and glass alone cannot use Beer.");
             Add("RayResolution", "Beer reflection resolution", "Full denoises opaque reflections at render size and uses more VRAM. Ray count stays fixed.", "Half|Full");
@@ -211,7 +211,7 @@ namespace Vint.Launcher
             // The Mods page draws these itself. They are listed here for Search.
             Add("ModMenu", "VISE loader", "Load ASI plugins, Luau scripts, the VISE menu and No Filter offline on Play.");
             Add("FullRendererCustomMods", "Custom VISE plugins and scripts", "Run enabled ASI plugins and Luau scripts. Use only code you trust.");
-            Add("DirectDataMods", "Direct data mods", "Experimental. Use trusted data file replacements on Direct Play while the VISE loader is off.");
+            Add("DirectDataMods", "Direct data mods", "Load trusted data file replacements in Direct mode. Data mods pause while the VISE loader is on.");
 
             Add("Ultimate", "Ultimate Edition", "Enable Ultimate Edition content on the next launch.");
             Add("VintageViceCity", "Vintage Vice City Pack", "Enable the Vintage Vice City Pack on the next launch.");

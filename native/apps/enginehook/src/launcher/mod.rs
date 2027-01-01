@@ -43,6 +43,7 @@ mod pages;
 mod palette;
 mod pc;
 pub(crate) mod progress_window;
+pub(crate) mod splash;
 mod scene;
 mod screen;
 pub(crate) mod session;

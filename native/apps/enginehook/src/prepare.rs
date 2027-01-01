@@ -49,30 +49,36 @@ const CHILD_SEAM: &str = "prepare/child";
 /// Every stage, then what play needs of them: the pieces store open, the
 /// texture stamp recorded, the device handed over. Stops by name. `logs`: the
 /// folder of the runs' logs.
-pub(crate) fn boot(logs: PathBuf, cache: &Path, title_dir: &Path, exe: &Path, image_hash: &str) {
+pub(crate) fn boot(logs: PathBuf, cache: &Path, title_dir: &Path, exe: &Path, image_hash: &str, flight: bool) {
     crate::progress::stop_if_asked();
     // Shown from the start: the driver may take most of a minute to open.
-    let progress = Progress::open();
-    in_child(&progress, &logs, cache, exe, image_hash);
-    let window = OnceCell::from(progress);
+    let window = OnceCell::new();
+    let progress = window.get_or_init(|| Progress::boot(flight));
+    in_child(progress, &logs, cache, exe, image_hash);
+    progress.waiting(crate::launcher::splash::DRIVER);
     let open = device::open_pipeline_device(Some(cache), false);
     crate::progress::stop_if_asked();
     // Without a settings file the display settings wait for the card's answer.
+    progress.waiting("Checking display settings");
     overlay::first_start(&open).unwrap_or_else(|r| stop("settings/first-start", r));
     overlay::saved_model(&open).unwrap_or_else(|r| stop("settings/fsr4-model", r));
     overlay::card_limits(&open);
+    progress.waiting("Checking game archives");
     let (pieces, _) = crate::pieces::ensure(cache, title_dir, exe, image_hash, &window).unwrap_or_else(|r| stop(crate::pieces::SEAM, r));
     // VINT, 2026-12-31. Direct has no converted texture store or texture stamp.
     let direct = enginehook_settings::hub::settings().storage_mode == enginehook_settings::model::StorageMode::Direct;
     let textures = (!direct).then(|| {
+        progress.waiting("Checking textures");
         crate::convert::ensure_textures(cache, title_dir, image_hash, &window, &open, None)
             .unwrap_or_else(|r| stop(crate::convert::TEXTURE_SEAM, r)).0
     });
     let title = Title::with_hash(title_dir, exe, image_hash.to_owned());
+    progress.waiting("Checking shaders");
     crate::precompile::ensure(&title, cache, None, &window).unwrap_or_else(|e| e.stop_at(crate::precompile::SEAM));
     stores_told(direct);
+    progress.waiting("Loading pipeline cache");
     pipeline::install_disk_cache(open.device(), cache).unwrap_or_else(|e| e.stop_at(device::SEAM));
-    drop(window);
+    progress.waiting("Starting game");
     crate::progress::stop_if_asked();
     // VINT, 2026-12-30. Choose the storage queue once, before handing over the device.
     use enginehook_adapter::dstorage::piece_store;
@@ -86,6 +92,7 @@ pub(crate) fn boot(logs: PathBuf, cache: &Path, title_dir: &Path, exe: &Path, im
         stop(crate::convert::TEXTURE_SEAM, r);
     }
     device::hand_over(open);
+    drop(window);
     if !crate::benchmark::desktop::begin_flight() {
         crate::progress::link::finish(false);
     }
@@ -109,6 +116,7 @@ fn in_child(progress: &Progress, logs: &Path, cache: &Path, exe: &Path, image_ha
     told!("pipelines      prepared first, in a process of its own: {}", why.text());
     let begun = Instant::now();
     // Progress for the watchdog, before the child says its first word.
+    progress.waiting(crate::launcher::splash::DRIVER);
     boot_step::begin("Preparation");
     let program = std::env::current_exe();
     let start = || {

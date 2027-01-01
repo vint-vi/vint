@@ -2,7 +2,7 @@
 id: "launcher"
 title: "VINT desktop launcher"
 kind: "source"
-revision: "7be1dbea45dd49e9443eab9bcd9542f17ed8d515e6a8b10d033cd1a9a5db8dbc"
+revision: "5f07e2f569cd1f9e9800fb88937e208eaf43d9e5bd815c9a5d18fbd9601cfd66"
 tags: ["launcher","Windows","WPF","Kumbh Sans","profiles","readiness","Direct","F10","graphics","VISE","No Filter","ASI","Luau","window frame","controller","motion","migration"]
 symbols: ["Vint.Launcher.Shell","LaunchPlan","FullRenderer","FullRendererSettings","ViseNative","RateEditor","Retired","MigrationNotice","OldCache","UpdateSetupHeader","SettingLayout","CaptureSetup","QuietStatusAsync","RecallAsync","ClearForRebuild","MotionEffects","PadPrompts","WheelGoal"]
 ---
@@ -82,6 +82,12 @@ The [setup header](../../launcher/FullRendererPage.cs) keeps setup actions and p
 **System → Shaders → Shader warmup** [compiles previously seen effects](../../launcher/PipelineWarmup.cs) without starting the game. Stop keeps what is finished. See [the two-stage warmup](full-renderer.md#warming-pipelines-before-play) and [launcher checks](../../launcher/tests/PipelineChecks.cs).
 
 **Texture readers** appears under System → More for [Full and Selective](../../launcher/ConversionMode.cs). This experimental local choice accepts 1, 2, 4 or 8. It applies to future Prepare and Resume operations without invalidating existing files. One preserves the earlier schedule. The control stays disabled during a job. See [the I/O measurements](full-renderer.md#texture-read-concurrency).
+
+### Desktop startup splash
+
+During Play, [initialisation](../../native/apps/enginehook/src/prepare.rs) opens a [borderless window](../../native/apps/enginehook/src/launcher/progress_window.rs) before opening the graphics device. It takes no focus and closes at device handover. The [splash](../../native/apps/enginehook/src/launcher/splash.rs) uses the in-game panel’s display face and theme on a CPU canvas. **Loading graphics driver** has no measurable total. A moving segment shows activity, or stays centred when Windows animations are off. For counted work the bar shows completed items in the current group. A new stage clears the old count.
+
+[Progress routing](../../native/apps/enginehook/src/progress.rs) keeps checks, benchmarks and linked preparation workers from opening a second window. The launcher keeps Stop. The splash observes existing work and leaves the [in-game pipeline wait](../../native/crates/enginehook-contract/src/menu_hold.rs), counts and skip input unchanged.
 
 ## Saved setups and F10
 

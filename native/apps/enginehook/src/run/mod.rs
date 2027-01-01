@@ -386,9 +386,8 @@ pub(super) fn with_vise(
             enginehook_contract::refusal::stop("boot/install", refusal);
         }
         // The title's device, the converted files, the shaders and the
-        // pipelines, before the title starts (first window, only when a
-        // stage has work); then the stores open for play.
-        crate::prepare::boot(cfg.logs()?, &cache, title_dir, exe, &hash.to_string());
+        // pipelines under the desktop splash, then the stores open for play.
+        crate::prepare::boot(cfg.logs()?, &cache, title_dir, exe, &hash.to_string(), flight.is_some());
         enginehook_hle::runtime::ahead_of_other_programs();
         if flight.is_some() {
             crate::benchmark::lift_frame_limits();

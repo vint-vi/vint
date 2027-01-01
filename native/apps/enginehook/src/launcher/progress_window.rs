@@ -1,8 +1,5 @@
-//! The preparation's own small window, for a game or a `prewarm` that the
-//! launcher did not start: the launcher's page ([`super::page_prepare`]) on a
-//! thread of its own. It has a taskbar button and opens above the other
-//! windows without taking the focus. Closing it, or Stop, stops the
-//! preparation; the window is gone at once and the item in hand is finished.
+//! One UI thread for either the passive Play splash or standalone prewarm.
+//! Only standalone prewarm has controls or can stop the preparation.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -19,7 +16,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging as wm;
 use super::canvas::{Canvas, Rect, px, wide};
 use super::page_prepare::{self, Preparing};
 use super::scene::{Hot, Id, Scene};
-use super::window;
+use super::{splash, window};
 use crate::progress::{self, Snapshot};
 
 const TITLE: &str = "EngineHook: preparing the game";
@@ -47,9 +44,29 @@ impl Drop for Shown {
 /// Opens the window. Without one the preparation goes on: the console and
 /// the log say how far it is.
 pub(crate) fn open() -> Shown {
+    start(None)
+}
+
+pub(crate) fn splash(feed: splash::Feed) -> Shown {
+    start(Some(feed))
+}
+
+fn start(feed: Option<splash::Feed>) -> Shown {
     let finish = Arc::<AtomicBool>::default();
     let over = finish.clone();
-    let thread = std::thread::Builder::new().name("preparation-window".into()).spawn(move || run(&RefCell::new(State::new(over))));
+    let thread = std::thread::Builder::new().name("preparation-window".into()).spawn(move || {
+        let mut state = State::new(over);
+        if let Some(feed) = feed {
+            match splash::Panel::new(feed) {
+                Ok(panel) => state.splash = Some(panel),
+                Err(error) => {
+                    tracing::warn!(%error, "could not initialise the startup splash");
+                    return;
+                }
+            }
+        }
+        run(&RefCell::new(state));
+    });
     if let Err(error) = &thread {
         tracing::warn!(%error, "the preparation's window could not be made");
     }
@@ -60,6 +77,7 @@ struct State {
     hwnd: HWND,
     dpi: u32,
     canvas: Option<Canvas>,
+    splash: Option<splash::Panel>,
     hot: Hot,
     skipped: bool,
     finish: Arc<AtomicBool>,
@@ -71,7 +89,7 @@ struct State {
 
 impl State {
     fn new(finish: Arc<AtomicBool>) -> State {
-        State { hwnd: std::ptr::null_mut(), dpi: 96, canvas: None, hot: Hot::default(), skipped: false, finish, now: progress::snapshot, frame: 0, motion: window::animations }
+        State { hwnd: std::ptr::null_mut(), dpi: 96, canvas: None, splash: None, hot: Hot::default(), skipped: false, finish, now: progress::snapshot, frame: 0, motion: window::animations }
     }
 
     fn scene(&self) -> Scene {
@@ -111,15 +129,37 @@ impl State {
             info.cbSize = size_of::<gdi::MONITORINFO>() as u32;
             gdi::GetMonitorInfoW(gdi::MonitorFromWindow(self.hwnd, gdi::MONITOR_DEFAULTTOPRIMARY), &mut info);
             let work = info.rcWork;
-            let mut outer = RECT { left: 0, top: 0, right: px(WIDTH, dpi), bottom: px(HEIGHT, dpi) };
-            AdjustWindowRectExForDpi(&mut outer, STYLE, 0, wm::WS_EX_APPWINDOW, dpi);
-            let (w, h) = (outer.right - outer.left, outer.bottom - outer.top);
+            let (w, h) = if self.splash.is_some() {
+                let w = px(splash::WIDTH, dpi).min(work.right - work.left).max(1);
+                (w, (w * splash::HEIGHT + splash::WIDTH / 2) / splash::WIDTH)
+            } else {
+                let mut outer = RECT { left: 0, top: 0, right: px(WIDTH, dpi), bottom: px(HEIGHT, dpi) };
+                AdjustWindowRectExForDpi(&mut outer, STYLE, 0, wm::WS_EX_APPWINDOW, dpi);
+                (outer.right - outer.left, outer.bottom - outer.top)
+            };
             let (x, y) = at.unwrap_or((work.left + (work.right - work.left - w) / 2, work.top + (work.bottom - work.top - h) / 2));
             wm::SetWindowPos(self.hwnd, std::ptr::null_mut(), x, y, w, h, wm::SWP_NOZORDER | wm::SWP_NOACTIVATE);
         }
     }
 
     fn handle(&mut self, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
+        if let Some(panel) = &mut self.splash {
+            match msg {
+                wm::WM_PAINT => {
+                    panel.paint(self.hwnd);
+                    return Some(0);
+                }
+                wm::WM_TIMER => {
+                    if panel.changed() {
+                        // SAFETY: our window, on its UI thread.
+                        unsafe { gdi::InvalidateRect(self.hwnd, std::ptr::null(), 0) };
+                    }
+                    return Some(0);
+                }
+                wm::WM_DPICHANGED => {}
+                _ => return None,
+            }
+        }
         match msg {
             wm::WM_PAINT => {
                 let scene = self.scene();
@@ -186,14 +226,22 @@ fn make(cell: &RefCell<State>, dpi: Option<u32>) -> bool {
     // window (the callers end their message loop before they drop it).
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        window::register(CLASS, proc);
+        let passive = cell.borrow().splash.is_some();
+        let (class, title, style, extended) = if passive {
+            ("VintBootSplash", "VINT", splash::STYLE, splash::EXTENDED)
+        } else {
+            (CLASS, TITLE, STYLE, wm::WS_EX_APPWINDOW)
+        };
+        window::register(class, proc);
         let instance = GetModuleHandleW(std::ptr::null());
-        let (class, title) = (wide(CLASS), wide(TITLE));
-        let hwnd = wm::CreateWindowExW(wm::WS_EX_APPWINDOW, class.as_ptr(), title.as_ptr(), STYLE, wm::CW_USEDEFAULT, wm::CW_USEDEFAULT, WIDTH, HEIGHT, std::ptr::null_mut(), std::ptr::null_mut(), instance, std::ptr::null());
+        let (class, title) = (wide(class), wide(title));
+        let hwnd = wm::CreateWindowExW(extended, class.as_ptr(), title.as_ptr(), style, wm::CW_USEDEFAULT, wm::CW_USEDEFAULT, WIDTH, HEIGHT, std::ptr::null_mut(), std::ptr::null_mut(), instance, std::ptr::null());
         if hwnd.is_null() {
             return false;
         }
-        window::dark_title(hwnd);
+        if !passive {
+            window::dark_title(hwnd);
+        }
         cell.borrow_mut().hwnd = hwnd;
         cell.borrow_mut().scale(dpi.unwrap_or_else(|| GetDpiForWindow(hwnd)), None);
         wm::SetWindowLongPtrW(hwnd, wm::GWLP_USERDATA, std::ptr::from_ref(cell) as isize);
@@ -209,8 +257,11 @@ fn run(cell: &RefCell<State>) {
     let hwnd = cell.borrow().hwnd;
     // SAFETY: this thread's own window and messages.
     unsafe {
-        let period = if (cell.borrow().motion)() { window::FRAME_MS } else { 250 };
-        wm::SetTimer(hwnd, 1, period, None);
+        let period = if cell.borrow().splash.is_some() { 32 } else if (cell.borrow().motion)() { window::FRAME_MS } else { 250 };
+        if cell.borrow().finish.load(Relaxed) || wm::SetTimer(hwnd, 1, period, None) == 0 {
+            wm::DestroyWindow(hwnd);
+            return;
+        }
         wm::ShowWindow(hwnd, wm::SW_SHOWNOACTIVATE);
         // Topmost and back: raises the window over the active one, whose
         // focus it leaves alone.
@@ -234,7 +285,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
     unsafe {
         match msg {
             wm::WM_CLOSE => {
-                progress::ask_stop();
+                if wm::GetWindowLongW(hwnd, wm::GWL_EXSTYLE) as u32 & wm::WS_EX_NOACTIVATE == 0 {
+                    progress::ask_stop();
+                }
                 wm::DestroyWindow(hwnd);
                 return 0;
             }

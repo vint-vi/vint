@@ -1,14 +1,6 @@
-//! How far the preparation before play is ([`crate::prepare`]: the archive
-//! pieces, the textures, the shaders, then the pipelines), and whether the
-//! player stopped it or skipped the rest of a stage.
-//!
-//! The working threads only store atomics here. One view shows them
-//! (`crate::launcher::page_prepare`), in one of two places: the launcher's
-//! window, when the launcher started this process ([`link`]), or else a small
-//! window of this process ([`crate::launcher::progress_window`]), opened before
-//! the device. Closing either sets the cancel flag the
-//! conversion checks per grab; the skip flag counts only in a stage that
-//! allows it. No time-remaining estimate, only the elapsed time.
+//! Preparation progress for the launcher link, standalone prewarm and Play.
+//! Play has a passive desktop splash. Stop and Skip remain with the owner
+//! of the preparation. A linked prewarm child never opens a second view.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
@@ -130,6 +122,24 @@ pub(crate) fn stop_if_asked() {
 /// its own window away.
 pub(crate) struct Progress {
     window: Option<crate::launcher::progress_window::Shown>,
+    splash: Option<crate::launcher::splash::Feed>,
+}
+
+fn show_splash(flight: bool, linked: bool, vint: bool) -> bool {
+    !flight && (!linked || vint)
+}
+
+#[test]
+fn splash_follows_play_but_never_a_flight_or_the_native_launchers_own_page() {
+    assert!(show_splash(false, true, true));   // VINT Play
+    assert!(show_splash(false, false, true));  // Relaunch
+    assert!(show_splash(false, false, false)); // Standalone Play
+    assert!(!show_splash(false, true, false));
+    for linked in [false, true] {
+        for vint in [false, true] {
+            assert!(!show_splash(true, linked, vint));
+        }
+    }
 }
 
 impl Progress {
@@ -138,12 +148,32 @@ impl Progress {
         // VINT, 2026-12-30. A title relaunch inherits supervision, but the
         // first process's private progress handles must never be reused.
         let native_window = !link::connected() && !enginehook_hle::modules::xgame::vint_launcher(std::env::args_os().skip(1));
-        Self { window: native_window.then(crate::launcher::progress_window::open) }
+        Self { window: native_window.then(crate::launcher::progress_window::open), splash: None }
+    }
+
+    /// VINT Play and title restarts carry the launcher flag. The old native
+    /// front end owns its linked progress page. Benchmarks stay unattended.
+    pub(crate) fn boot(flight: bool) -> Self {
+        *BEGUN.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+        let vint = enginehook_hle::modules::xgame::vint_launcher(std::env::args_os().skip(1));
+        let visible = show_splash(flight, link::connected(), vint);
+        let splash = visible.then(crate::launcher::splash::Feed::new);
+        Self { window: splash.clone().map(crate::launcher::progress_window::splash), splash }
+    }
+
+    /// Visual transitions only. Do not change watchdog or launcher events.
+    pub(crate) fn waiting(&self, label: &'static str) {
+        if let Some(feed) = &self.splash {
+            feed.waiting(label);
+        }
     }
 
     /// The stage now running (`step` among [`STEPS`]): its progress starts
     /// at zero.
     pub(crate) fn stage(&self, stage: Stage, step: usize) {
+        if let Some(feed) = &self.splash {
+            feed.stage(stage);
+        }
         boot_step::begin(stage.name);
         *STAGE.lock().unwrap_or_else(PoisonError::into_inner) = Some((stage, step));
         DONE.store(0, Relaxed);
@@ -153,8 +183,11 @@ impl Progress {
         NAME.lock().unwrap_or_else(PoisonError::into_inner).clear();
     }
 
-    /// The conversion's callback: atomics only (the name is a short lock).
+    /// The conversion's callback. Never wait for painting or device work.
     pub(crate) fn progress(&self, name: &str, index: usize, count: usize, done: u64, total: u64) {
+        if let Some(feed) = &self.splash {
+            feed.progress(index, count, done, total);
+        }
         boot_step::at(name, done, total);
         DONE.store(done, Relaxed);
         TOTAL.store(total, Relaxed);

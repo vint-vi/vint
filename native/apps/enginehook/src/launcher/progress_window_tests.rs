@@ -84,3 +84,32 @@ fn picture_the_small_window() {
         }
     }
 }
+
+#[test]
+fn play_has_a_borderless_nonactivating_splash_without_controls() {
+    let cell = state(pipelines);
+    cell.borrow_mut().splash = Some(splash::Panel::new(splash::Feed::new()).unwrap());
+    assert!(make(&cell, Some(144)));
+    let hwnd = cell.borrow().hwnd;
+    // SAFETY: a hidden window made and released on this thread.
+    unsafe {
+        let style = wm::GetWindowLongW(hwnd, wm::GWL_STYLE) as u32;
+        let extended = wm::GetWindowLongW(hwnd, wm::GWL_EXSTYLE) as u32;
+        assert_ne!(style & wm::WS_POPUP, 0);
+        assert_eq!(style & (wm::WS_CAPTION | wm::WS_SYSMENU | wm::WS_THICKFRAME | wm::WS_VISIBLE), 0);
+        assert_eq!(extended & (splash::EXTENDED | wm::WS_EX_APPWINDOW), splash::EXTENDED);
+        assert!(wm::GetWindow(hwnd, wm::GW_CHILD).is_null());
+        let mut client = std::mem::zeroed();
+        let mut outer = std::mem::zeroed();
+        assert_ne!(wm::GetClientRect(hwnd, &mut client), 0);
+        assert_ne!(wm::GetWindowRect(hwnd, &mut outer), 0);
+        assert_eq!((client.right, client.bottom), (outer.right - outer.left, outer.bottom - outer.top));
+        assert!((client.right * splash::HEIGHT - client.bottom * splash::WIDTH).abs() <= splash::WIDTH / 2);
+        wm::SendMessageW(hwnd, wm::WM_KEYDOWN, usize::from(VK_TAB), 0);
+        assert!(cell.borrow().hot.focus.is_none());
+        let before = progress::cancelled();
+        wm::SendMessageW(hwnd, wm::WM_CLOSE, 0, 0);
+        assert_eq!(progress::cancelled(), before);
+        assert_eq!(wm::IsWindow(hwnd), 0);
+    }
+}

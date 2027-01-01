@@ -1,6 +1,5 @@
 //! The preparation before play: the steps, what is in work, how far it is,
-//! Stop and Skip. The launcher's window and the small window of a direct
-//! start ([`super::progress_window`]) both show this page.
+//! Stop and Skip. The native launcher's window and standalone prewarm ([`super::progress_window`]) both show this page.
 
 use super::canvas::{Fit, Font, Rect};
 use super::palette as p;

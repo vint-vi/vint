@@ -67,10 +67,10 @@ jobs:
             Sort-Object FullName -Descending | Select-Object -First 1
           if (!$sdk) { throw 'Missing DXC or resource compiler' }
           "DXC=$($sdk.FullName)" >> $env:GITHUB_ENV
-      - name: Test and build VINT with the generated offline CPU profile
+      - name: Test and build the launcher package
         if: matrix.build == 'regular'
         run: |
-          python -B tools/release.py build --version $env:BUILD_VERSION --generated-profile --output "$env:RUNNER_TEMP\regular"
+          python -B tools/release.py build --version $env:BUILD_VERSION --output "$env:RUNNER_TEMP\regular"
       - name: Fetch pinned native dependencies and run offline application tests
         if: matrix.build == 'native'
         working-directory: native
@@ -81,9 +81,10 @@ jobs:
           cargo check --locked -p enginehook-d3d12
           $env:CARGO_NET_OFFLINE = 'true'
           cargo test --locked --offline -p enginehook -- --test-threads=4
-      - name: Check both edition switches in the selected runtime
-        run: python -B tools/check_editions.py ${{ matrix.build }}
-      - name: Package and verify the isolated native runtime
+      - name: Check both edition switches
+        if: matrix.build == 'native'
+        run: python -B tools/check_editions.py native
+      - name: Package and verify the renderer
         if: matrix.build == 'native'
         run: |
           $ErrorActionPreference = 'Stop'

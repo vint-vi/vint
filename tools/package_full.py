@@ -1,7 +1,7 @@
-"""Assemble the GitHub release from verified standard and native packages.
+"""Assemble the GitHub release from the verified launcher and renderer packages.
 
-The full ZIP is exactly the three installation overlays unpacked together.
-The standard manifest already includes the CPU training sources. Keep it
+The full ZIP is exactly the three ZIPs unpacked together. The launcher
+manifest already lists the placeholder that older launchers check. Keep it
 and the independent bin/native manifest byte-for-byte when combining them.
 """
 import argparse
@@ -52,7 +52,7 @@ def verify_overlay(files, prefix, version, required, pins):
     if files.get(prefix + 'version.txt') != (version + '\r\n').encode('ascii'):
         raise ValueError(f'Wrong version in {prefix}version.txt')
     if any(not files.get(prefix + name) for name in required):
-        raise ValueError(f'Missing required files in {prefix or "standard package"}')
+        raise ValueError(f'Missing required files in {prefix or "launcher package"}')
     expected = {name: files[name] for name in sorted(files) if name != manifest}
     if files.get(manifest) != checksums(expected):
         raise ValueError(f'Invalid internal manifest: {manifest}')
@@ -78,15 +78,14 @@ def inputs(standard, native, version):
     sources = archive_files(files[training])
     extra = archive_files(files[addon])
     if set(sources) != {pack.TRAINING} or pack.TRAINING in regular:
-        raise ValueError('Expected one separate CPU training payload')
+        raise ValueError('Expected one separate placeholder for older launchers')
     if (any(name.casefold().startswith(NATIVE) or name.casefold() == NATIVE.rstrip('/') for name in regular)
             or any(not name.startswith(NATIVE) for name in extra)):
-        raise ValueError('Keep the optional renderer isolated in bin/native/')
+        raise ValueError('Keep the renderer isolated in bin/native/')
     regular.update(sources)
     if regular.get(RUNNER) != files[runner]:
-        raise ValueError('The standalone runner differs from the standard ZIP')
-    pins = {**pack.VENDORED, **{'bin/' + path: sha for path, sha in pack.RUNTIME.items()
-                               if path not in pack.NOT_PACKAGED}}
+        raise ValueError('The standalone runner differs from the launcher ZIP')
+    pins = {**pack.VENDORED, **{'bin/' + path: sha for path, sha in pack.RUNTIME.items()}}
     verify_overlay(regular, '', version, [RUNNER, 'vint-launcher.exe', pack.TRAINING, *pack.LAUNCHER], pins)
     verify_overlay(extra, NATIVE, version, ['vint-native.exe', 'licenses/EngineHook/LICENSE',
                    'licenses/EngineHook/NOTICE', 'licenses/EngineHook/THIRD-PARTY-NOTICES.txt',
@@ -127,7 +126,7 @@ def package(standard, native, output, version, *, verify=False):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--version', required=True, help='Release number YYYY.MM.DD.N')
-    parser.add_argument('--input', type=Path, required=True, help='Standard --release-assets directory')
+    parser.add_argument('--input', type=Path, required=True, help='Launcher --release-assets directory')
     parser.add_argument('--native', type=Path, help='Verified native ZIP directory (defaults to --input)')
     parser.add_argument('--output', type=Path, required=True, help='Separate GitHub release directory')
     parser.add_argument('--verify', action='store_true', help='Recheck existing outputs against all inputs')

@@ -1,4 +1,4 @@
-"""Build the optional EngineHook-based renderer with its own locked toolchain."""
+"""Build the renderer with its own locked toolchain."""
 import argparse
 import os
 from pathlib import Path
@@ -13,7 +13,7 @@ NATIVE = Path(__file__).resolve().parents[1] / "native"
 def build(for_package=False):
     env = os.environ.copy()
     # EngineHook stages and removes DLLs relative to OUT_DIR. A shared
-    # Cargo target or build directory could change the ordinary VINT runtime.
+    # Cargo target or build directory could change the launcher package.
     target = Path(env.get("VINT_NATIVE_TARGET_DIR") or NATIVE / "target").resolve()
     if target == (NATIVE.parent / "target").resolve() or (target / "release" / "vint.exe").exists():
         raise RuntimeError("Select a separate VINT_NATIVE_TARGET_DIR for the native runtime")

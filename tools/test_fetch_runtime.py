@@ -20,14 +20,12 @@ class StageRuntime(unittest.TestCase):
         self.downloads = Path(temp.name)
         self.out = self.downloads / 'runtime'
         self.sdk = self.downloads / 'test.zip'
-        self.dll = self.downloads / 'sdk.dll'
-        self.dll.write_bytes(b'sdk')
         with ZipFile(self.sdk, 'w') as z:
             z.writestr('verified/item', b'core')
             z.writestr('../outside', b'never extract this')
 
     def stage(self, payload=b'core', archive_hash=None):
-        expected = {'fsr/sdk.dll': digest(b'sdk'), 'test/core.dll': digest(payload)}
+        expected = {'test/core.dll': digest(payload)}
         files = [('https://example.invalid/test.zip', archive_hash or digest(self.sdk.read_bytes()),
                   {'test/core.dll': 'verified/item'})]
         with patch.multiple(fetch, ARCHIVES=files, RUNTIME=expected), patch.object(
@@ -35,7 +33,7 @@ class StageRuntime(unittest.TestCase):
             return fetch.stage(self.out, self.downloads)
 
     def test_fixed_paths_only_and_no_overwrite(self):
-        self.assertEqual(self.stage(), 2)
+        self.assertEqual(self.stage(), 1)
         self.assertEqual((self.out / 'test/core.dll').read_bytes(), b'core')
         self.assertFalse((self.downloads / 'outside').exists())
         with self.assertRaises(FileExistsError):
@@ -46,7 +44,4 @@ class StageRuntime(unittest.TestCase):
             self.stage(payload=b'changed')
         with self.assertRaises(ValueError):
             self.stage(archive_hash=digest(b'different'))
-        self.dll.write_bytes(b'modified')
-        with self.assertRaises(ValueError):
-            self.stage()
         self.assertFalse(self.out.exists())

@@ -1,8 +1,8 @@
-"""Build a local Windows release ZIP from a Vint release build and a trusted runtime bin.
+"""Build the two halves of a Windows release: the launcher package and the renderer.
 
-Use --runtime for the regular package or --native-runtime for the matching
-optional EngineHook add-on. Supply matching source with any binary release.
-Never copy an entire installed directory into a release.
+Use --runtime for the launcher package or --native-runtime for the renderer in
+bin/native. package_full.py joins them. Supply matching source with any binary
+release. Never copy an entire installed directory into a release.
 """
 import argparse
 from datetime import datetime
@@ -17,64 +17,44 @@ import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-# AMD FSR SDK v2.4.0, revision 7539ae8b6568ad29ed78a753404351daf3b5cca7.
-# The fourth AMD DLL ships in the release tree with the matching notices.
-DENOISER = 'fsr/amd_fidelityfx_denoiser_dx12.dll'
 VENDORED = {
     # The official runner bundle, unmodified. It carries Kerosene and its licence. User plugins never enter this manifest.
     'addons/VISE-1.2.2.zip': '06f92c6684e45f3eb51930889db33a2e8033fbecb0dd18bd5c2ab4086c249cdd',
     'vise-scripts/nofilter.luau': '47f89606b9300943b028f3b5bf1adf1f21942a0dc77ea65db5d40464314df885',
-    # XeSS 3x and 4x frame generation on AMD cards. See optiscaler/version.txt.
-    'optiscaler/OptiScaler.dll': '30cff75ae4a2c0631592b740af31f3e1a86ec4a5ec1d32cd70094bb1b3335748',
-    'optiscaler/plugins/MFGUnlocker.asi': 'ae31d1d40ad47c017e7a61c94b40ee828475ebc544bf4a84711c70b7fa46db7c',
     'bin/licenses/NoFilter-GPL-3.0.txt': '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986',
     'bin/licenses/VINT-OSD.txt': 'dedb1df6465d296352297672efc643090bb207ffbcc535ad0977128d32ccd03b',
-    'bin/fsr/amd_fidelityfx_denoiser_dx12.dll': '4ca5182d5c8a855441e0c82673716e4776f9afcfadfdb4225d2fc6113b0f853c',
-    'bin/fsr/FidelityFX-SDK-LICENSE.md': '32357259b965d6a8001e9e508ba60eda6034027c5923a7d226ffbaff813c2bfb',
-    'bin/fsr/FidelityFX-SDK-3rdpartynotice.md': '3b69b1a1011622557a81b55a9a211dd797d01b8160924a5ec51b4c3432d33a4f',
     'bin/licenses/SDL3.txt': '1c040b8271b37e5076359f8fd54240e371114112924d2df81ef87c7d6a1dfdfd',
-    'bin/licenses/DirectX-1.621.0.txt': 'c30b054818f141f016901bbb6260069bed3bdb0ee30bbad52f389258ec1a50af',
     'bin/licenses/DirectX-1.621.0-distributable-files.txt': '18be111795af241547e17596a010cb7606aa8670d9a26096425ba46a0f76ef9e',
 }
 # Approved existing dependencies. Never take the executable or user data from here.
 RUNTIME = {
-    'fsr/amd_fidelityfx_loader_dx12.dll': 'e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb',
-    'fsr/amd_fidelityfx_upscaler_dx12.dll': 'aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace',
-    'fsr/amd_fidelityfx_framegeneration_dx12.dll': 'e6843252f58b0341a0d80f6a20bc0d840643ee95bc48c22cac08745344577bb6',
+    # Reads controllers in the launcher.
     'SDL3.dll': '66844f10251cc1c10619ed5d8e4e3224f564900ee6d69ba87d63de782addae40',
-    'D3D12/D3D12Core.dll': '156098a8827828f378fc62d1a148b44cd062429e7dec14f109540f7b5b2048df',
-    'D3D12/d3d12SDKLayers.dll': 'c88965578df1e99c12beb178c77aee0c0359c85f0f50e506cb08afe12ec10cdd',
 }
 # The plain D3D12 native build stages its own libraries beside vint-native.exe.
 # Keep this list in step with native/crates/enginehook-d3d12/build_vendor.rs.
+# The AMD files are FSR SDK v2.4.0, revision 7539ae8b6568ad29ed78a753404351daf3b5cca7.
 # No debug layers, compiler, AGS, profiles, plugins or converted game data.
 NATIVE_RUNTIME = {
-    'D3D12/D3D12Core.dll': RUNTIME['D3D12/D3D12Core.dll'],
-    'licenses/D3D12/LICENSE.txt': VENDORED['bin/licenses/DirectX-1.621.0.txt'],
+    'D3D12/D3D12Core.dll': '156098a8827828f378fc62d1a148b44cd062429e7dec14f109540f7b5b2048df',
+    'licenses/D3D12/LICENSE.txt': 'c30b054818f141f016901bbb6260069bed3bdb0ee30bbad52f389258ec1a50af',
     'dstorage.dll': '7f8d110fff4aaba15ba50135daf0584faa098942dc24f5853abfc66bd617e19d',
     'dstoragecore.dll': '7a5d3c9b5dee9ac9ac10af6761f5bb46b498f57c45b87bfa50aaf95210490cd8',
     'licenses/DirectStorage/LICENSE.txt': 'bb689acff3c600d66216dab91dfcec34016cb0b7dffd7a19bd8b761df7932803',
     'licenses/DirectStorage/NOTICES.txt': 'f4fa68f4ac01bc7ec29c589fb819225f0c360f710ee53d6066c356f2b18cdd90',
-    'amd_fidelityfx_loader_dx12.dll': RUNTIME['fsr/amd_fidelityfx_loader_dx12.dll'],
-    'amd_fidelityfx_upscaler_dx12.dll': RUNTIME['fsr/amd_fidelityfx_upscaler_dx12.dll'],
-    'amd_fidelityfx_framegeneration_dx12.dll': RUNTIME['fsr/amd_fidelityfx_framegeneration_dx12.dll'],
-    'amd_fidelityfx_denoiser_dx12.dll': VENDORED['bin/' + DENOISER],
-    'licenses/FidelityFX/license.md': VENDORED['bin/fsr/FidelityFX-SDK-LICENSE.md'],
-    'licenses/FidelityFX/3rdpartynotice.md': VENDORED['bin/fsr/FidelityFX-SDK-3rdpartynotice.md'],
+    'amd_fidelityfx_loader_dx12.dll': 'e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb',
+    'amd_fidelityfx_upscaler_dx12.dll': 'aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace',
+    'amd_fidelityfx_framegeneration_dx12.dll': 'e6843252f58b0341a0d80f6a20bc0d840643ee95bc48c22cac08745344577bb6',
+    'amd_fidelityfx_denoiser_dx12.dll': '4ca5182d5c8a855441e0c82673716e4776f9afcfadfdb4225d2fc6113b0f853c',
+    'licenses/FidelityFX/license.md': '32357259b965d6a8001e9e508ba60eda6034027c5923a7d226ffbaff813c2bfb',
+    'licenses/FidelityFX/3rdpartynotice.md': '3b69b1a1011622557a81b55a9a211dd797d01b8160924a5ec51b4c3432d33a4f',
 }
-# Only VINT_D3D12_DEBUG loads the debug layer. Developers get it from fetch_runtime.py.
-NOT_PACKAGED = {'D3D12/d3d12SDKLayers.dll'}
 # The release server's proxy refuses larger uploads. release.py checks this before it publishes.
 MAX_UPLOAD = 100_000_000
+# Launchers up to 2026.12.31.3 refuse a release without these sources. Nothing reads them now.
 TRAINING = 'tools/pgo-source.zip'
-LAUNCHER = (
-    'Vint Launcher.cmd', 'launch-variables.txt', 'bench-watch.ps1', 'vint.ico',
-    'vint-wordmark.svg',
-    'optiscaler/OptiScaler.ini', 'optiscaler/version.txt',
-    'optiscaler/Licenses/DirectX_LICENSE.txt', 'optiscaler/Licenses/FidelityFX_v1_LICENSE.md',
-    'optiscaler/Licenses/FidelityFX_v2_LICENSE.md', 'optiscaler/Licenses/XeSS_LICENSE.txt',
-    'optiscaler/plugins/LICENSE-MFGUnlocker.txt',
-)
+TRAINING_NOTE = b'Earlier VINT launchers expect this file. VINT no longer uses it.\r\n'
+LAUNCHER = ('Vint Launcher.cmd', 'vint.ico', 'vint-wordmark.svg')
 
 
 def read_file(root, name, expected=None):
@@ -87,38 +67,14 @@ def read_file(root, name, expected=None):
     return data
 
 
-def training_source(src):
-    # Reproducible, source-only companion for local profile-guided builds.
-    # Never collect an installed tree, target/, arbitrary data or logs.
-    names = {"Cargo.toml", "Cargo.lock", ".vint-root", ".cargo/config.toml",
-             "rust-toolchain.toml", "tools/build_vint.py", "LICENSE",
-             "crates/vint-formats/src/bcpack-tables.bin",
-             "assets/fonts/kumbh-sans/KumbhSans-Bold.ttf",
-             "assets/fonts/kumbh-sans/KumbhSans-Medium.ttf",
-             "assets/fonts/vint-figures/VINTFigures-Regular.ttf",
-             "assets/fonts/vint-figures/VINTFigures-Bold.ttf", "assets/fonts/vint-figures/OFL.txt",
-             "assets/dusk.png", "assets/vint.ico", "assets/fonts/bebas-neue/BebasNeue.ttf",
-             "assets/fonts/bebas-neue/OFL.txt", "assets/fonts/kumbh-sans/OFL.txt"}
-    for folder, suffixes in (("apps", {".rs", ".toml"}),
-                             ("crates", {".rs", ".toml", ".h", ".hlsl", ".cpp", ".c"}),
-                             ("shaders", {".hlsl", ".hlsli", ".interface", ".views"}),
-                             ("locales", {".json"})):
-        for path in (src/folder).rglob("*"):
-            name = path.relative_to(src).as_posix()
-            if "target" in path.relative_to(src).parts:
-                continue
-            if (path.suffix in suffixes or path.name in {"LICENSE.txt", "NOTICES.txt"}
-                    or name.endswith(".rs.txt")):
-                names.add(name)
+def training_source():
     out = io.BytesIO()
-    with ZipFile(out, "w") as z:
-        for name in sorted(names):
-            z.writestr(ZipInfo(name), read_file(src, name), compress_type=ZIP_DEFLATED)
+    with ZipFile(out, 'w') as z:
+        z.writestr(ZipInfo('README.txt'), TRAINING_NOTE)
     return out.getvalue()
 
 
-def shader_and_font_notices(src, prefix):
-    yield prefix + 'RenoDX.txt', read_file(src, 'shaders/renodx/LICENSE.txt')
+def font_notices(src, prefix):
     yield prefix + 'Bebas-Neue-OFL.txt', read_file(
         src, 'assets/fonts/bebas-neue/OFL.txt',
         '72082f6cb4d04be2ecf7cc7d9e1e7d73787f0af8a5a278a47cade70c16b78341',
@@ -135,45 +91,17 @@ def shader_and_font_notices(src, prefix):
 
 def release_files(src, runtime):
     release = src / 'release'
-    # AMD can discover providers in the executable directory as well as the loader folder.
-    if any(p.name.lower().startswith('amd_fidelityfx_') and p.suffix.lower() == '.dll'
-           for p in runtime.iterdir()):
-        raise ValueError('Use a runtime with a single FidelityFX bundle in bin/fsr')
-    if (runtime / DENOISER).exists():
-        read_file(runtime, DENOISER, VENDORED['bin/' + DENOISER])
     for name, digest in VENDORED.items():
         yield name, read_file(release, name, digest)
     for name, digest in RUNTIME.items():
-        if name not in NOT_PACKAGED:
-            yield 'bin/' + name, read_file(runtime, name, digest)
+        yield 'bin/' + name, read_file(runtime, name, digest)
     for name in LAUNCHER:
         yield name, read_file(release, name)
     yield 'LICENSE', read_file(src, 'LICENSE')
     yield 'README.md', read_file(release, 'README.md')
-    yield 'tools/play_profile.py', read_file(src, 'tools/play_profile.py')
     yield 'bin/vint.exe', read_file(src, 'target/release/vint.exe')
     yield 'vint-launcher.exe', read_file(src, 'target/release/vint-launcher.exe')
-    yield from shader_and_font_notices(src, 'bin/licenses/')
-
-    # Mirror build.rs. Ignore stale compiled files with no corresponding source.
-    shaders = src / 'shaders/replace'
-    count = 0
-    for folder in (shaders, shaders / 'vignette'):
-        for source in sorted(folder.iterdir()):
-            if source.suffix not in ('.hlsl', '.interface', '.views'):
-                continue
-            if not re.fullmatch(r'[0-9a-f]{16}\.(compute|vertex|pixel|mesh)', source.stem):
-                raise ValueError(f'Unexpected shader filename: {source.name}')
-            rel = source.relative_to(shaders)
-            if source.suffix == '.hlsl':
-                rel = rel.with_suffix('.dxil')
-                count += 1
-            data = read_file(src / 'target/shader-replace', rel)
-            if source.suffix != '.hlsl' and data != source.read_bytes():
-                raise ValueError(f'Stale shader sidecar: {rel}')
-            yield 'bin/shader-replace/' + rel.as_posix(), data
-    if not count:
-        raise ValueError('No replacement shaders found')
+    yield from font_notices(src, 'bin/licenses/')
 
 
 def release_date(version):
@@ -227,7 +155,7 @@ def checked_zip(files, date):
 
 
 def write_release(files, training, output, version):
-    """Write the full ZIP and the separate CPU training sources for the launcher's Train VINT."""
+    """Write the launcher ZIP and the separate placeholder that older launchers check."""
     date = release_date(version)
     dest = output / f'vint-v{version}.zip'
     extra = output / f'vint-v{version}-cpu-training.zip'
@@ -235,7 +163,6 @@ def write_release(files, training, output, version):
         raise FileExistsError(dest)
     files = dict(files, **{'version.txt': (version + '\r\n').encode('ascii')})
     checksums = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
-    # The launcher checks the sources against this line after a player adds them.
     listed = dict(checksums, **{TRAINING: hashlib.sha256(training).hexdigest()})
     files['SHA256SUMS.txt'] = ''.join(f'{digest}  {name}\n' for name, digest in sorted(listed.items())).encode()
 
@@ -257,7 +184,7 @@ def package(src, runtime, output, version):
         if name in files:
             raise ValueError('Duplicate release path')
         files[name] = data
-    return write_release(files, training_source(src.resolve()), output, version)
+    return write_release(files, training_source(), output, version)
 
 
 def local_paths(data, folders):
@@ -274,7 +201,7 @@ def local_paths(data, folders):
 
 
 def native_files(src, runtime, version):
-    """An independent overlay. Even its version and manifest live under bin/native."""
+    """The renderer. Even its version and manifest live under bin/native."""
     release_date(version)
     exe = read_file(runtime, 'vint-native.exe')
     if (not exe.startswith(b'MZ') or b'--progress-json' not in exe or b'run/camera-bench' in exe
@@ -299,7 +226,8 @@ def native_files(src, runtime, version):
     files[licenses + 'EngineHook/UPSTREAM.md'] = read_file(src, 'native/UPSTREAM.md')
     files[licenses + 'EngineHook/provenance.tsv'] = read_file(src, 'native/docs/provenance.tsv')
     files[licenses + 'RenoDX-SOURCE.txt'] = read_file(src, 'shaders/renodx/SOURCE.txt')
-    files.update(shader_and_font_notices(src, licenses))
+    files[licenses + 'RenoDX.txt'] = read_file(src, 'shaders/renodx/LICENSE.txt')
+    files.update(font_notices(src, licenses))
     for name in ('VINT-OSD.txt', 'DirectX-1.621.0-distributable-files.txt'):
         source = 'bin/licenses/' + name
         files[licenses + name] = read_file(src / 'release', source, VENDORED[source])
@@ -357,7 +285,7 @@ def release_assets(zip_path):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     runtime = parser.add_mutually_exclusive_group(required=True)
-    runtime.add_argument('--runtime', type=Path, help='Approved bin directory containing fsr, D3D12 and SDL3')
+    runtime.add_argument('--runtime', type=Path, help='Approved bin directory containing SDL3.dll')
     runtime.add_argument('--native-runtime', type=Path, help='Separate release directory from build_native.py --for-package')
     parser.add_argument('--verify-native', action='store_true', help='Check the existing native ZIP against this build')
     parser.add_argument('--output', type=Path, required=True, help='Destination directory for a new archive')
@@ -366,7 +294,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if args.native_runtime:
         if args.release_assets:
-            parser.error('--release-assets applies only to the regular runtime')
+            parser.error('--release-assets applies only to the launcher package')
         path = package_native(ROOT, args.native_runtime, args.output, args.version, verify=args.verify_native)
     else:
         if args.verify_native:

@@ -11,8 +11,7 @@ from zipfile import ZipFile
 import package_vint as pack
 
 
-DENOISER = 'bin/fsr/amd_fidelityfx_denoiser_dx12.dll'
-NOTICE = 'bin/fsr/FidelityFX-SDK-LICENSE.md'
+VISE, NOTICE = 'addons/VISE-1.2.2.zip', 'bin/licenses/SDL3.txt'
 OFL = 'assets/fonts/kumbh-sans/OFL.txt'
 
 
@@ -42,12 +41,9 @@ class Release(unittest.TestCase):
                          '47f89606b9300943b028f3b5bf1adf1f21942a0dc77ea65db5d40464314df885')
         self.assertIn('GNU GENERAL PUBLIC LICENSE', (release / 'bin/licenses/NoFilter-GPL-3.0.txt').read_text('utf-8'))
 
-    def test_actual_denoiser_and_notices_are_the_reviewed_release(self):
+    def test_bundled_files_are_the_reviewed_release(self):
         for name, digest in pack.VENDORED.items():
             self.assertEqual(hashlib.sha256((pack.ROOT / 'release' / name).read_bytes()).hexdigest(), digest)
-        self.assertEqual(pack.VENDORED[DENOISER],
-                         '4ca5182d5c8a855441e0c82673716e4776f9afcfadfdb4225d2fc6113b0f853c')
-        self.assertIn('amd_fidelityfx_denoiser_dx12.dll', (pack.ROOT / 'release' / NOTICE).read_text('utf-8'))
 
     def setUp(self):
         storage = tempfile.TemporaryDirectory()
@@ -60,23 +56,11 @@ class Release(unittest.TestCase):
         for name in pack.LAUNCHER:
             write(self.src / 'release' / name, name.encode())
         write(self.src / 'release/README.md', b'Player guide')
-        write(self.src / 'tools/play_profile.py', b'Profile reader')
-        for name in ('Cargo.toml', 'Cargo.lock', '.vint-root', '.cargo/config.toml', 'rust-toolchain.toml',
-                     'tools/build_vint.py', 'crates/vint-formats/src/bcpack-tables.bin',
-                     'assets/fonts/kumbh-sans/KumbhSans-Bold.ttf','assets/fonts/kumbh-sans/KumbhSans-Medium.ttf'):
-            write(self.src / name, b'build fixture')
         for name in ['LICENSE', 'README.md', 'target/release/vint.exe', 'target/release/vint-launcher.exe']:
             write(self.src / name, name.encode())
-        for asset in ('assets/fonts/vint-figures/VINTFigures-Regular.ttf',
-                      'assets/fonts/vint-figures/VINTFigures-Bold.ttf', 'assets/fonts/vint-figures/OFL.txt',
-                      'shaders/renodx/LICENSE.txt', 'assets/dusk.png', 'assets/vint.ico', 'assets/fonts/bebas-neue/BebasNeue.ttf', 'assets/fonts/bebas-neue/OFL.txt'):
+        for asset in ('assets/fonts/vint-figures/OFL.txt', 'assets/fonts/bebas-neue/OFL.txt'):
             write(self.src / asset, (pack.ROOT / asset).read_bytes())
         write(self.src / OFL, (pack.ROOT / OFL).read_bytes())
-        for name, payload in [('0000000000000001.compute.hlsl', b'shader'),
-                              ('vignette/0000000000000002.pixel.hlsl', b'vignette'),
-                              ('0000000000000001.compute.views', b'view')]:
-            write(self.src / 'shaders/replace' / name, payload)
-            write(self.src / 'target/shader-replace' / name.replace('.hlsl', '.dxil'), payload)
         for prefix, names in [(self.src / 'release', pack.VENDORED), (self.runtime, pack.RUNTIME)]:
             for name in names:
                 write(prefix / name, name.encode())
@@ -96,23 +80,19 @@ class Release(unittest.TestCase):
         write(self.src / 'release/logs/profiles/play-1.jsonl', b'private')
         write(self.src / 'release/vise/plugins/hello.asi', b'private')
         write(self.src / 'release/vise-scripts/local.luau', b'private')
-        write(self.src / 'target/shader-replace/1111111111111111.pixel.dxil', b'private')
         result = self.build()
         self.assertEqual(result.name, 'vint-v2026.12.14.1.zip')
         with ZipFile(result) as z:
             names = z.namelist()
             self.assertNotIn("vint.ps1", names)
             self.assertEqual(len(set(n.lower() for n in names)), len(names))
-            for name in ['bin/vint.exe', 'vint-launcher.exe', 'Vint Launcher.cmd', 'vint-wordmark.svg', DENOISER, NOTICE,
-                         'bin/fsr/amd_fidelityfx_loader_dx12.dll', 'bin/fsr/amd_fidelityfx_upscaler_dx12.dll',
-                         'bin/fsr/amd_fidelityfx_framegeneration_dx12.dll', 'bin/SDL3.dll', 'bin/D3D12/D3D12Core.dll',
-                         'bin/shader-replace/vignette/0000000000000002.pixel.dxil', 'LICENSE']:
+            for name in ['bin/vint.exe', 'vint-launcher.exe', 'Vint Launcher.cmd', 'vint-wordmark.svg', NOTICE,
+                         'bin/SDL3.dll', 'LICENSE']:
                 self.assertIn(name, names)
             self.assertEqual(z.read('version.txt').decode().strip(), self.version)
-            self.assertEqual(z.read(DENOISER), DENOISER.encode())
+            self.assertEqual(z.read(VISE), VISE.encode())
             self.assertEqual(z.read('bin/vint.exe'), b'target/release/vint.exe')
             self.assertEqual(z.read('README.md'), b'Player guide')
-            self.assertEqual(z.read('tools/play_profile.py'), b'Profile reader')
             self.assertEqual(z.read('vint-launcher.exe'), b'target/release/vint-launcher.exe')
             self.assertEqual(z.read('bin/licenses/VINT-Figures-OFL.txt'),
                              (self.src / 'assets/fonts/vint-figures/OFL.txt').read_bytes())
@@ -123,14 +103,15 @@ class Release(unittest.TestCase):
             self.assertIn('bin/licenses/NoFilter-GPL-3.0.txt', names)
             self.assertFalse(any(n.startswith(('bin/plugins/', 'bin/scripts/', 'vise/')) for n in names))
             self.assertNotIn(b'private', [z.read(n) for n in names])
-            self.assertNotIn('bin/D3D12/d3d12SDKLayers.dll', names)
+            # The renderer comes from the separate native package.
+            self.assertFalse(any(n.startswith(('bin/native/', 'bin/fsr/', 'bin/D3D12/')) for n in names))
             self.assertNotIn(pack.TRAINING, names)
             self.assertTrue(all(i.compress_type in (0, 8) for i in z.infolist()))
-            # The launcher checks the separately downloaded sources against the package.
+            # Earlier launchers check this separate download against the package.
             with ZipFile(result.with_name('vint-v2026.12.14.1-cpu-training.zip')) as extra:
                 self.assertEqual(extra.namelist(), [pack.TRAINING])
                 training = extra.read(pack.TRAINING)
-            self.assertEqual(training, pack.training_source(self.src))
+            self.assertEqual(training, pack.training_source())
             sums = z.read('SHA256SUMS.txt').decode().splitlines()
             self.assertEqual(set(sums), {hashlib.sha256(z.read(n)).hexdigest() + '  ' + n
                                         for n in names if n != 'SHA256SUMS.txt'}
@@ -140,23 +121,9 @@ class Release(unittest.TestCase):
         self.out = self.out.parent / 'second'
         self.assertEqual(result.read_bytes(), self.build().read_bytes())
 
-    def test_personal_source_is_reproducible_and_excludes_local_outputs(self):
-        write(self.src/"crates/vint-gpu/src/pgo.rs", b"training")
-        write(self.src/"crates/vint-gpu/target/private.rs", b"private")
-        write(self.src/"crates/vint-gpu/private.profraw", b"private")
-        data = pack.training_source(self.src)
-        self.assertEqual(data, pack.training_source(self.src))
-        with ZipFile(io.BytesIO(data)) as z:
-            self.assertIn("crates/vint-gpu/src/pgo.rs", z.namelist())
-            self.assertIn("tools/build_vint.py", z.namelist())
-            # The build script embeds it.
-            self.assertIn("assets/vint.ico", z.namelist())
-            self.assertFalse(any("private" in n for n in z.namelist()))
-
     def test_corrupt_or_absent_dependency_never_publishes(self):
-        for path in [self.src / 'release' / DENOISER, self.src / 'release' / NOTICE, self.src / OFL,
-                     self.runtime / 'fsr/amd_fidelityfx_loader_dx12.dll',
-                     self.runtime / 'fsr/amd_fidelityfx_upscaler_dx12.dll']:
+        for path in [self.src / 'release' / VISE, self.src / 'release' / NOTICE, self.src / OFL,
+                     self.runtime / 'SDL3.dll']:
             original = path.read_bytes()
             with self.subTest(path=path.name):
                 path.write_bytes(original + b'changed')
@@ -168,25 +135,9 @@ class Release(unittest.TestCase):
                 path.write_bytes(original)
         self.assertEqual(list(self.out.glob('*.zip')), [])
 
-    def test_competing_files_and_invalid_version(self):
-        extra = self.runtime / 'amd_fidelityfx_denoiser_dx12.dll'
-        write(extra, DENOISER.encode())
-        with self.assertRaises(ValueError):
-            self.build()
-        extra.unlink()
-        selected = self.runtime / 'fsr' / extra.name
-        write(selected, b'another version')
-        with self.assertRaises(ValueError):
-            self.build()
-        write(selected, DENOISER.encode())
+    def test_invalid_version_never_publishes(self):
         self.version = '../escape'
         with self.assertRaises(ValueError):
-            self.build()
-        self.assertEqual(list(self.out.glob('*.zip')), [])
-
-    def test_missing_compiled_replacement_is_fatal(self):
-        (self.src / 'target/shader-replace/vignette/0000000000000002.pixel.dxil').unlink()
-        with self.assertRaises(FileNotFoundError):
             self.build()
         self.assertEqual(list(self.out.glob('*.zip')), [])
 

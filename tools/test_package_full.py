@@ -33,7 +33,7 @@ class FullRelease(unittest.TestCase):
         self.native.mkdir()
         self.version = '2026.12.30.2'
         self.base = 'vint-v' + self.version
-        self.training = zipped({'Cargo.toml': b'fixture'})
+        self.training = zipped({'README.txt': b'fixture'})
         regular = dict.fromkeys(pack.LAUNCHER, b'launcher support')
         regular.update({'vint-launcher.exe': b'launcher', 'bin/vint.exe': b'runner'})
         native = {name: b'notice' for name in ('licenses/EngineHook/LICENSE', 'licenses/EngineHook/NOTICE',
@@ -43,7 +43,7 @@ class FullRelease(unittest.TestCase):
         for attr, target, prefix in [('VENDORED', regular, ''), ('RUNTIME', regular, 'bin/'),
                                      ('NATIVE_RUNTIME', native, '')]:
             pins = {name: hashlib.sha256(name.encode()).hexdigest() for name in getattr(pack, attr)}
-            target.update({prefix + name: name.encode() for name in pins if name not in pack.NOT_PACKAGED})
+            target.update({prefix + name: name.encode() for name in pins})
             override = patch.object(pack, attr, pins)
             override.start()
             self.addCleanup(override.stop)

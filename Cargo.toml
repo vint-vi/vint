@@ -15,26 +15,16 @@ publish = false
 vint-core = { path = "crates/vint-core" }
 vint-pe = { path = "crates/vint-pe" }
 vint-loader = { path = "crates/vint-loader" }
-vint-hle = { path = "crates/vint-hle" }
-vint-gpu = { path = "crates/vint-gpu" }
-vint-osd = { path = "crates/vint-osd" }
-vint-pacing = { path = "crates/vint-pacing" }
-vint-shader = { path = "crates/vint-shader" }
 vint-formats = { path = "crates/vint-formats" }
-vint-pipeline = { path = "crates/vint-pipeline" }
-vint-weather = { path = "crates/vint-weather" }
 vint-game = { path = "crates/vint-game" }
-vint-tracy = { path = "crates/vint-tracy" }
 
 # External crates
 anyhow = "1.0.104"
 thiserror = "2.0.21"
-clap = { version = "4.6.9", features = ["derive"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 object = { version = "0.41.0", default-features = false, features = ["read_core", "pe", "std"] }
 windows-sys = "0.61.2"
-windows = "0.62.2"
 # VINT's embedded TrueType panel text. Use std's map and skip the parallel parser.
 fontdue = { version = "0.9.5", default-features = false, features = ["std", "simd"] }
 blake3 = "1.8.7"
@@ -43,19 +33,10 @@ memchr = "2.8.3"
 iced-x86 = { version = "1.22.0", default-features = false, features = ["std", "decoder", "instr_info"] }
 # SIMD-accelerated pure-Rust zlib/deflate (Zlib license, runtime AVX2/SSE4.2 dispatch).
 zlib-rs = { version = "0.6.8", default-features = false, features = ["std"] }
-walkdir = "2.5.1"
-# Opus decoding for the console's audio decoder (BSD-3-Clause, pure Rust).
-opus-pure = "0.2.4"
-# The `vint` binary's global allocator (MIT; Microsoft's mimalloc, built
-# from source as the `mimalloc` crate bundles it). Its per-thread heaps keep
-# the translation workers and the title's threads from queueing on the system
-# heap's locks.
-mimalloc = { version = "0.1.52", default-features = false }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 unused_must_use = "deny"
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(vint_pgo_train)'] }
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
@@ -75,30 +56,5 @@ undocumented_unsafe_blocks = "allow"
 opt-level = 2
 
 [profile.release]
-debug = "line-tables-only"
-# Across crates: every title call enters `vint-hle` and crosses into
-# `vint-gpu`, and without this nothing is inlined over that line.
 lto = "fat"
 codegen-units = 1
-
-# Quick local builds for renderer integration and repros. Keep release
-# semantics while avoiding a whole-program link after every small edit.
-# Use release for timings.
-[profile.iterate]
-inherits = "release"
-lto = "off"
-opt-level = 2
-codegen-units = 16
-incremental = true
-
-# The development build: release code generation plus the `diagnostics`
-# feature (`cargo build --profile diag -p vint --features diagnostics`),
-# kept in its own folder so it does not evict the plain release build.
-[profile.diag]
-inherits = "release"
-
-# The profiling build: release code generation plus the `tracy` feature
-# (`cargo build --profile tracy -p vint --features tracy`), in its own
-# folder beside release and diag.
-[profile.tracy]
-inherits = "release"

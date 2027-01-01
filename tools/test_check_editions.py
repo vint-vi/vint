@@ -11,7 +11,7 @@ import check_editions
 class EditionChecks(unittest.TestCase):
     @patch.dict(os.environ, VINT_OWNED_ADDONS="0", VINT_DATA_DIR="private")
     def test_each_renderer_checks_isolated_choices(self):
-        for host, package in (("regular", "vint-hle"), ("native", "enginehook-hle")):
+        for host, package in (("native", "enginehook-hle"),):
             with patch("subprocess.run") as run, contextlib.redirect_stdout(io.StringIO()):
                 run.return_value = subprocess.CompletedProcess([], 0, "test result: ok. 1 passed;")
                 check_editions.check(host)

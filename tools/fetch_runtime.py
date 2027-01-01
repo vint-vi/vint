@@ -1,4 +1,4 @@
-"""Stage only VINT's pinned runtime DLLs in a new folder. No installed game required."""
+"""Stage the launcher's pinned controller library in a new folder. No installed game required."""
 import argparse
 import hashlib
 import io
@@ -8,17 +8,10 @@ from zipfile import ZipFile
 
 from package_vint import RUNTIME
 
-AMD = ('https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/'
-       '7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/signedbin/')
 ARCHIVES = (
     ('https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20-win32-x64.zip',
      '368bed8b24e44ad9ea372990814f2343fcfb9e468abb7f8f4a3bc146c7304752',
      {'SDL3.dll': 'SDL3.dll'}),
-    ('https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/1.621.0/'
-     'microsoft.direct3d.d3d12.1.621.0.nupkg',
-     '560fb6b1904812529fb505a71840674ec1f34bbe48fba47729170370cdaf0141',
-     {'D3D12/D3D12Core.dll': 'build/native/bin/x64/D3D12Core.dll',
-      'D3D12/d3d12SDKLayers.dll': 'build/native/bin/x64/d3d12SDKLayers.dll'}),
 )
 LIMIT = 80 * 1024 * 1024
 
@@ -44,8 +37,7 @@ def download(url, digest, offline):
 def stage(output, offline=None):
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
-    payloads = {path: download(AMD + Path(path).name, digest, offline)
-                for path, digest in RUNTIME.items() if path.startswith('fsr/')}
+    payloads = {}
     for url, digest, members in ARCHIVES:
         with ZipFile(io.BytesIO(download(url, digest, offline))) as archive:
             for path, name in members.items():

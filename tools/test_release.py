@@ -61,7 +61,6 @@ class Publish(unittest.TestCase):
         (self.folder/"SHA256SUMS.txt").write_text("".join(
             f"{release.digest((self.folder/n).read_bytes())}  {n}\n" for n in names), newline="\n")
         (self.folder/"source.txt").write_text(COMMIT + "\n")
-        (self.folder/"profile.txt").write_text("generated\n")
         (root/"token").write_text(TOKEN + "\n")
         self.args = SimpleNamespace(version=VERSION, output=self.folder, notes=None)
         env = patch.dict("os.environ", VINT_RELEASE_TOKEN_FILE=str(root/"token"))
@@ -85,7 +84,7 @@ class Publish(unittest.TestCase):
                 release.publish(self.args, fake)
             self.assertNotIn(TOKEN, str(shown.call_args_list))
             self.assertEqual(fake.files, {p.name: p.read_bytes() for p in self.folder.iterdir()
-                                          if p.name not in ("source.txt", "profile.txt")})
+                                          if p.name != "source.txt"})
             self.assertEqual([m for m, _, _ in fake.calls],
                              ["GET"] * 4 + ["POST"] * 5 + ["PATCH"] + ["GET"] * 8)
             self.assertIn(f"\n{release.digest(fake.files[self.runner])}  {self.runner}\n", fake.notes)
@@ -137,46 +136,20 @@ class Publish(unittest.TestCase):
 
 
 class Build(unittest.TestCase):
-    def test_identity_and_test_binaries(self):
+    def test_identity(self):
         good = dict(release.IDENTITY, ProductVersion=VERSION, FileVersion=VERSION)
         release.check_stamp(good, VERSION)
         for key in good:
             with self.assertRaises(ValueError):
                 release.check_stamp(dict(good, **{key: "other"}), VERSION)
-        lines = [json.dumps({"reason": "compiler-artifact", "executable": n + ".exe", "profile": {"test": True},
-                             "target": {"name": n}}) for n in ("vint_gpu", "vint_hle")]
-        self.assertEqual(len(release.test_binaries("\n".join(["note", *lines]))), 2)
-        with self.assertRaisesRegex(ValueError, "missing"):
-            release.test_binaries(lines[0])
 
     def test_environment_drops_private_switches(self):
         with patch.dict("os.environ", VINT_HDR="1", RUSTFLAGS="-Cx", PSModulePath="x"):
             env = release.clean_env()
         self.assertFalse({"VINT_HDR", "RUSTFLAGS", "PSMODULEPATH"} & {k.upper() for k in env})
 
-    def test_profile_choice_and_digest(self):
-        with tempfile.TemporaryDirectory(prefix="profile tests ") as tmp:
-            data, folder = b"recording", Path(tmp)
-            good = folder/(release.digest(data) + ".profdata")
-            good.write_bytes(data)
-            self.assertEqual(release.recorded_profile(good), (good, release.digest(data)))
-            wrong = folder/("0" * 64 + ".profdata")
-            wrong.write_bytes(data)
-            for path, message in ((wrong, "does not match"), (folder/"absent.profdata", "cannot read the recorded profile$"),
-                                  (folder, "cannot read"), (release.ROOT/"x.profdata", "outside the repository")):
-                with self.assertRaisesRegex(ValueError, message):
-                    release.recorded_profile(path)
-            for profile, generated in ((None, False), (good, True)):
-                args = SimpleNamespace(version=VERSION, checks_only=False, profile=profile, generated_profile=generated)
-                with patch.object(release, "git") as git, self.assertRaisesRegex(ValueError, "either --profile"):
-                    release.build(args)
-                git.assert_not_called()
-
-    def build(self, folder, profile=None, content=b"clean", runtime=None):
+    def build(self, folder, content=b"clean", runtime=None):
         output, steps = folder/"release", []
-
-        read = Path.read_text
-        builder = lambda path, *a, **k: '"--profile"' if path.name == "build_vint.py" else read(path, *a, **k)
 
         def step(name, *command, **kwargs):
             steps.append((name, command))
@@ -186,49 +159,24 @@ class Build(unittest.TestCase):
                     z.writestr("bin/vint.exe", content)
 
         with patch.object(release, "git", side_effect=lambda *a: "" if a[0] == "status" else COMMIT), \
-                patch.multiple(release, side_by_side=lambda *a: None, rust_checks=lambda *a: None,
-                               stamp=lambda *a: None, check_stamp=lambda *a: None, step=step), patch("builtins.print"), \
-                patch.object(Path, "read_text", builder):
-            release.build(SimpleNamespace(version=VERSION, checks_only=False, output=output, profile=profile,
-                                          generated_profile=not profile, runtime=runtime))
+                patch.multiple(release, side_by_side=lambda *a: None,
+                               stamp=lambda *a: None, check_stamp=lambda *a: None, step=step), patch("builtins.print"):
+            release.build(SimpleNamespace(version=VERSION, checks_only=False, output=output, runtime=runtime))
         self.assertEqual("Pinned runtime" in dict(steps), runtime is None)
         if runtime:
             args = dict(steps)["Package"]
             self.assertEqual(args[args.index("--runtime")+1],runtime)
-        return output, dict(steps)["PGO runner"]
+        return output, dict(steps)
 
     def test_local_runtime_goes_to_the_same_packager_without_network(self):
         with tempfile.TemporaryDirectory() as tmp:
-            self.build(Path(tmp), runtime=Path(tmp)/"local")
-
-
-    def test_passes_the_recorded_profile_and_records_only_its_digest(self):
-        with tempfile.TemporaryDirectory(prefix="profile tests ") as tmp:
-            folder = Path(tmp)
-            sha = release.digest(b"recording")
-            profile = folder/(sha + ".profdata")
-            profile.write_bytes(b"recording")
-            output, runner = self.build(folder, profile)
-            self.assertEqual(runner[-2:], ("--profile", profile))
-            self.assertEqual((output/"profile.txt").read_text(), sha + "\n")
-            (folder/"other").mkdir()
-            output, runner = self.build(folder/"other")
-            self.assertEqual(runner[-2:], ("--cache", release.generated_cache()))
-            self.assertNotIn("--profile", runner)
-            self.assertEqual((output/"profile.txt").read_text(), "generated\n")
-
-    def test_recorded_profile_needs_a_builder_that_takes_it(self):
-        with tempfile.TemporaryDirectory(prefix="profile tests ") as tmp:
-            root = Path(tmp)
-            (root/"tools").mkdir()
-            (root/"tools/build_vint.py").write_text("no such option")
-            args = SimpleNamespace(version=VERSION, checks_only=False, profile=root/"x", generated_profile=False)
-            with patch.object(release, "ROOT", root), self.assertRaisesRegex(ValueError, "cannot use a recorded profile yet"):
-                release.build(args)
+            output, steps = self.build(Path(tmp), runtime=Path(tmp)/"local")
+            self.assertEqual(steps["Updater program"][:2], ("cargo", "build"))
+            self.assertEqual((output/"source.txt").read_text(), COMMIT + "\n")
 
     def test_failed_step_stops(self):
         with patch("builtins.print"), self.assertRaisesRegex(ValueError, "exit code 1"):
-            release.step("PGO runner", sys.executable, "-c", "raise SystemExit(1)", env=None)
+            release.step("Updater program", sys.executable, "-c", "raise SystemExit(1)", env=None)
 
     def test_local_paths_stop_a_release(self):
         home = str(Path.home())

@@ -1,6 +1,7 @@
 """Check, build and publish a Windows release from this PC.
 
-build tests a clean checkout, builds the PGO runner and writes the release files.
+build tests a clean checkout, builds the launcher and writes its release files.
+The renderer is packaged separately. See docs/engineering/releases.md.
 publish uploads those files to the release server for a tag that is already there.
 """
 import argparse
@@ -9,7 +10,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -29,8 +29,8 @@ FILES = SERVER + "vint/vint/releases/download/"
 # The server hands release files to this host.
 MIRROR = "https://lucia.st/git/vint/vint/"
 NOTES = ("For a new installation, extract the full ZIP into a writable folder. The separate Windows x64 "
-         "executable is the runner for compatible launcher updates. Keep your data directory and pipeline "
-         "cache. No game files are included.")
+         "executable lets earlier launchers find this update. Keep your data directory. "
+         "No game files are included.")
 IDENTITY = {"ProductName": "VINT", "InternalName": "vint.windows-x64.1", "OriginalFilename": "vint.exe"}
 POWERSHELL = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
 
@@ -68,8 +68,7 @@ def launcher_checks():
     return [[*POWERSHELL, tools/"test-launcher.ps1"],
             [*POWERSHELL, tools/"build-launcher.ps1", "-LauncherOnly"],
             [*POWERSHELL, tools/"test-vint-launcher.ps1"],
-            [*POWERSHELL, tools/"test-vise.ps1"],
-            [*POWERSHELL, tools/"test-inspect-fsr-package.ps1"]]
+            [*POWERSHELL, tools/"test-vise.ps1"]]
 
 
 def python_checks():
@@ -111,43 +110,6 @@ def side_by_side(groups, env):
         raise ValueError(". ".join(failed))
 
 
-def test_binaries(messages):
-    found = {}
-    for line in messages.splitlines():
-        if not line.startswith("{"):
-            continue
-        item = json.loads(line)
-        if item.get("reason") == "compiler-artifact" and item.get("executable") and item["profile"]["test"]:
-            found[item["target"]["name"]] = item["executable"]
-    if found.keys() != {"vint_gpu", "vint_hle"}:
-        raise ValueError("missing isolated test binaries")
-    return found
-
-
-def rust_checks(env, tmp):
-    step("Rust workspace tests", "cargo", "test", "--locked", "--workspace", "--", "--test-threads=4", env=env)
-    # The bench plugin has its own workspace. Keep its lock file out of the checkout.
-    plugin = tmp/"bench-plugin"
-    plugin.mkdir()
-    shutil.copy2(ROOT/"tools/vint-bench-plugin/Cargo.toml", plugin)
-    shutil.copytree(ROOT/"tools/vint-bench-plugin/src", plugin/"src")
-    step("Bench plugin tests", "cargo", "test", "--offline", "--release", "--manifest-path",
-         plugin/"Cargo.toml", env=env)
-    tests = test_binaries(step("Isolated test binaries", "cargo", "test", "--locked", "--no-run",
-                               "--message-format=json", "-p", "vint-gpu", "-p", "vint-hle", "--lib",
-                               env=env, capture=True))
-    scratch = tmp/"profile-checks"
-    scratch.mkdir()
-    result = step("CPU workload", tests["vint_gpu"], "--ignored", "--exact", "workload::cpu", "--test-threads=1",
-                  env=dict(env, VINT_WORKLOAD_SAMPLES="1"), cwd=scratch, capture=True)
-    if "test result: ok. 1 passed;" not in result:
-        raise ValueError("CPU workload skipped")
-    for name, exe in tests.items():
-        step(f"Isolated profile and menu tests in {name}", exe, "--ignored", "--test-threads=1",
-             "pipeline_panel_languages", "play_profile", "picture_menu_languages_fit_the_overlay",
-             env=env, cwd=scratch)
-
-
 def check_stamp(info, version):
     if info != dict(IDENTITY, ProductVersion=version, FileVersion=version):
         raise ValueError(f"unexpected runner identity: {info}")
@@ -158,26 +120,6 @@ def stamp(exe, env):
     script = f"(Get-Item -LiteralPath $env:VINT_STAMP).VersionInfo | Select-Object {','.join(fields)} | ConvertTo-Json"
     return json.loads(step("Runner identity", "powershell", "-NoProfile", "-Command", script,
                            env=dict(env, VINT_STAMP=str(exe)), capture=True))
-
-
-def recorded_profile(path):
-    """A private recording is named after its own digest. build_vint.py checks that it fits the code."""
-    path = path.absolute()
-    if ROOT in path.resolve().parents:
-        raise ValueError("keep the recorded profile outside the repository")
-    try:
-        found = digest(path.read_bytes())
-    except OSError:
-        raise ValueError("cannot read the recorded profile") from None
-    if path.name != found + ".profdata":
-        raise ValueError("the recorded profile does not match the digest in its name")
-    return path, found
-
-
-def generated_cache():
-    # The usual build cache can hold a learned gameplay profile and would reuse it.
-    base = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir()))
-    return base/"vint"/"build"/("release-" + digest(str(ROOT).lower().encode())[:12])
 
 
 def check_private(archive, folders):
@@ -192,15 +134,6 @@ def check_private(archive, folders):
 
 def build(args):
     package_vint.release_date(args.version)
-    profile = None
-    if not args.checks_only:
-        if bool(args.profile) == args.generated_profile:
-            raise ValueError("choose either --profile FILE or --generated-profile")
-        if args.profile:
-            if '"--profile"' not in (ROOT/"tools/build_vint.py").read_text(encoding="utf-8"):
-                raise ValueError("this checkout's build_vint.py cannot use a recorded profile yet. "
-                                 "Use --generated-profile")
-            profile = recorded_profile(args.profile)
     output = args.output.absolute()
     if output == ROOT or ROOT in output.parents:
         raise ValueError("choose an output folder outside the repository")
@@ -214,19 +147,17 @@ def build(args):
         tmp = Path(tmp)
         # The launcher tests time their window. Let the CPU-heavy Rust tests follow.
         side_by_side({"Python": python_checks(), "Launcher": launcher_checks()}, env)
-        rust_checks(env, tmp)
+        step("Rust workspace tests", "cargo", "test", "--locked", "--workspace", "--", "--test-threads=4", env=env)
         if args.checks_only:
             print(f"All checks passed for {commit}")
             return
         remap = "\x1f".join(f"--remap-path-prefix={old}={new}" for old, new in
                             ((ROOT, "/vint"), (Path.home(), "/builder")))
-        step("PGO runner", sys.executable, "-B", "tools/build_vint.py",
-             *(["--profile", profile[0]] if profile else ["--cache", generated_cache()]),
+        step("Updater program", "cargo", "build", "--locked", "--release", "-p", "vint",
              env=dict(env, VINT_BUILD_VERSION=args.version, CARGO_ENCODED_RUSTFLAGS=remap))
         exe = ROOT/"target/release/vint.exe"
         check_stamp(stamp(exe, env), args.version)
-        step("Runner starts", exe, "--help", env=env, capture=True)
-        # package_vint checks the pinned hashes for both sources.
+        # package_vint checks the pinned hash for both sources.
         runtime = args.runtime
         if runtime is None:
             runtime = tmp/"bin"
@@ -236,11 +167,8 @@ def build(args):
     if git("status", "--porcelain") or git("rev-parse", "HEAD") != commit:
         raise ValueError("the checkout changed during the build. Do not publish these files")
     folders = {"checkout path": ROOT, "home folder": Path.home()}
-    if profile:
-        folders["profile path"] = profile[0].parent
     check_private(output/f"vint-v{args.version}.zip", folders)
-    # Local records. publish never uploads them.
-    (output/"profile.txt").write_text((profile[1] if profile else "generated") + "\n", encoding="ascii")
+    # A local record. publish never uploads it.
     (output/"source.txt").write_text(commit + "\n", encoding="ascii")
     print(f"Release {args.version} of {commit} is ready in {output}")
 
@@ -377,9 +305,7 @@ def main():
     actions = parser.add_subparsers(dest="action", required=True)
     b = actions.add_parser("build", help="test this checkout and write the release files")
     b.add_argument("--checks-only", action="store_true", help="stop after the tests")
-    b.add_argument("--profile", type=Path, help="private recorded profile named SHA256.profdata")
     b.add_argument("--runtime", type=Path, help="use an existing runtime directory verified by the packager")
-    b.add_argument("--generated-profile", action="store_true", help="train on the generated offline workload")
     p = actions.add_parser("publish", help="upload release files with the token in VINT_RELEASE_TOKEN_FILE")
     p.add_argument("--notes", type=Path, help="Markdown file with changes and known issues for the release page")
     for sub in (b, p):

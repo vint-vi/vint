@@ -1,13 +1,10 @@
-# Build the PGO runner and the portable WPF launcher. Tests build only their fixture.
+# Build the portable WPF launcher and the small vint.exe that older launchers check.
+# Tests build only their fixture. tools/build_native.py builds the renderer.
 [CmdletBinding()]
 param(
     [string]$OutputDirectory,
     [switch]$Tests,
-    [switch]$LauncherOnly,
-    [switch]$NoPgo,
-    [switch]$Native,
-    [switch]$Thin,
-    [string]$RunnerCache
+    [switch]$LauncherOnly
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -30,13 +27,14 @@ $parameters = @(
     "/p:LauncherTests=$($Tests.IsPresent)", "/p:BaseIntermediateOutputPath=$intermediate/", "/p:OutputPath=$out/"
 )
 if (!$Tests -and !$LauncherOnly) {
-    $runnerArgs = @('-B', (Join-Path $PSScriptRoot 'build_vint.py'), '--output', $out)
-    if ($NoPgo) { $runnerArgs += '--no-pgo' }
-    if ($Native) { $runnerArgs += '--native' }
-    if ($Thin) { $runnerArgs += '--thin' }
-    if ($RunnerCache) { $runnerArgs += @('--cache', $RunnerCache) }
-    & python @runnerArgs
-    if ($LASTEXITCODE) { throw "Runner build failed with exit code $LASTEXITCODE." }
+    Push-Location -LiteralPath $repo
+    try {
+        & cargo build --locked --release -p vint
+        if ($LASTEXITCODE) { throw "The vint.exe build failed with exit code $LASTEXITCODE." }
+    } finally { Pop-Location }
+    $built = Join-Path $repo 'target\release\vint.exe'
+    $null = [IO.Directory]::CreateDirectory($out)
+    if ((Join-Path $out 'vint.exe') -ne $built) { Copy-Item -LiteralPath $built -Destination $out }
 }
 & $msbuild @parameters
 if ($LASTEXITCODE) { throw "Launcher build failed with exit code $LASTEXITCODE." }

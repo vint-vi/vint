@@ -6,7 +6,7 @@ import subprocess
 
 
 ROOT = Path(__file__).resolve().parents[1]
-HOSTS = {"regular": (ROOT, "vint-hle"), "native": (ROOT / "native", "enginehook-hle")}
+HOSTS = {"native": (ROOT / "native", "enginehook-hle")}
 TEST = "modules::xstore::tests::durable_queries_follow_the_edition_setting_for_only_the_two_supported_packs"
 
 

@@ -11,77 +11,43 @@ menus are experimental.
 The [engineering guide](docs/engineering/README.md) covers the source map, builds, settings and checks.
 See [release instructions](docs/engineering/releases.md) for pinned dependencies and release tags.
 The renderer is [VINT's build of EngineHook](docs/engineering/full-renderer.md).
-The results below are from VINT's first renderer, which has been removed. The current one has not run that track yet.
 
 ## Performance
 
-Standard renderer results over [VIrage](https://github.com/VIrage-bench/VIrage)'s full reference track, about 10 minutes
-of measured flight. One complete run for each configuration, on the build named under its table.
+**1920 × 1080 · Xbox Series X profile · FSR 4 Native AA**
 
-### 1440p, FSR Quality
+We tested VINT **2027.01.01.2** on the full [VIrage reference track](https://github.com/VIrage-bench/VIrage) twice on 1 January 2027.
+Both runs used Direct mode, EngineHook pacing, an uncapped frame rate and SDR. Frame generation and Ray Regeneration were off.
+We enabled VIrage’s camera interface in a private build of the release source.
 
-| Section | Average FPS | Frame time variance (ms²) | Average VRAM (GiB) |
+| Section | Average FPS | 1% low FPS | Frames at 60+ FPS |
 |---|---:|---:|---:|
-| Abismo Key road | 60.3 | 2.2 | 7.7 |
-| Vice City downtown | 44.2 | 3.7 | 9.5 |
-| Atlantic coast | 50.6 | 2.8 | 9.7 |
-| Port Gellhorn road | 43.6 | 3.1 | 9.6 |
-| Jason's house | 45.0 | 6.8 | 9.9 |
-| Fast drive, 150 km/h | 35.9 | 20.9 | 10.2 |
-| Fast drive, 220 km/h | 34.2 | 28.2 | 10.6 |
-| **Whole track** | **41.4** | **32.9** | **9.9** |
+| Abismo Key road | 95.6 | 52.4 | 99.0% |
+| Vice City downtown | 62.1 | 47.4 | 72.8% |
+| Atlantic coast | 78.8 | 63.1 | 99.8% |
+| Port Gellhorn road | 70.3 | 55.8 | 97.8% |
+| Jason’s house | 72.0 | 49.1 | 95.7% |
+| Fast drive, 150 km/h | 56.7 | 39.2 | 36.8% |
+| Fast drive, 220 km/h | 54.1 | 36.0 | 33.1% |
+| **Whole track** | **64.8** | **38.8** | **65.9%** |
 
-Measured on 2026.12.29.3, before the ray tracing fix in 2026.12.29.4, on 29 December 2026.
+**Test PC** — Ryzen 9 5950X, Radeon RX 9070 XT 16 GB, 32 GB DDR4-3600, Windows 11 and AMD driver 32.0.32031.5009.
+VINT rendered at 1920 × 1072 after tile alignment. FSR produced a 1920 × 1080 image, which the borderless window scaled to a 2560 × 1440 desktop.
 
-### 1080p, FSR Native AA
+We pooled game frame times from both runs. **1% low** is the frame rate over the slowest 1% of frames.
+**Frames at 60+ FPS** is the share that took 16⅔ ms or less. All 80,694 measured frames finished within the 33⅓ ms budget for 30 FPS.
+The whole-track row includes all seven sections, so longer drives carry more weight.
 
-| Section | Average FPS | Frame time variance (ms²) | Average VRAM (GiB) |
-|---|---:|---:|---:|
-| Abismo Key road | 61.4 | 2.5 | 7.7 |
-| Vice City downtown | 44.9 | 4.5 | 9.6 |
-| Atlantic coast | 51.0 | 3.1 | 9.9 |
-| Port Gellhorn road | 44.1 | 3.3 | 9.8 |
-| Jason's house | 45.3 | 7.0 | 10.0 |
-| Fast drive, 150 km/h | 37.3 | 14.9 | 10.3 |
-| Fast drive, 220 km/h | 36.4 | 23.2 | 10.7 |
-| **Whole track** | **42.6** | **26.3** | **10.0** |
+### Why 1080p and Xbox Series X?
 
-Measured on 2026.12.29.3, before the ray tracing fix in 2026.12.29.4, on 29 December 2026.
+In the November 2026 [Steam Hardware Survey for Windows](https://store.steampowered.com/hwsurvey/?platform=pc&l=english),
+1080p was the most common primary display resolution (51.56%). Among the 17 supported desktop Radeon models we counted,
+the median GPU had 54 compute units after weighting each model by its survey share. The nearest console was
+[Xbox Series X](https://www.xbox.com/en-US/consoles/xbox-series-x) with 52.
 
-### 4K, FSR Balanced
-
-| Section | Average FPS | Frame time variance (ms²) | Average VRAM (GiB) |
-|---|---:|---:|---:|
-| Abismo Key road | 45.5 | 0.7 | 8.5 |
-| Vice City downtown | 35.6 | 4.2 | 10.5 |
-| Atlantic coast | 38.7 | 2.8 | 10.8 |
-| Port Gellhorn road | 39.5 | 1.5 | 10.6 |
-| Jason's house | 37.8 | 4.1 | 10.9 |
-| Fast drive, 150 km/h | 31.9 | 26.7 | 11.1 |
-| Fast drive, 220 km/h | 30.9 | 34.2 | 11.6 |
-| **Whole track** | **35.0** | **28.8** | **10.8** |
-
-Measured on 2026.12.29.4, on 29 December 2026.
-
-### How this was measured
-
-- **Whole track:** calculated from every frame and memory sample of the track, not by averaging the rows. Its variance also includes the differences between sections.
-- **Variance:** the mean squared difference from the average frame time. VIrage times the game's own frames, not when they reach the screen.
-- **VRAM:** the graphics memory used by the game and VINT, sampled every 0.5 seconds.
-- **Settings:** PS5 Pro profile, no FPS cap, Smooth+ frame pacing, frame generation off, Smooth pipeline compilation, SDR and the game's own denoisers. New installs start with a 60 FPS cap and Smooth pacing instead.
-- **Changes from the profile:** the FSR preset (the profile uses Balanced) and vignette on. The AMD compatibility fix was on. By default it applies only to RDNA 2 cards. VIrage turns depth of field off while it measures.
-- **Render size:** 1712 × 960 at 1440p, 1920 × 1072 at 1080p and 2256 × 1264 at 4K, after the game's own rounding.
-- **Build:** the release is compiled with a profile recorded on this same track.
-
-| Test PC | |
-|---|---|
-| CPU | AMD Ryzen 9 5950X, PBO Enhanced Mode 4, Noctua NH-D15 G2 |
-| GPU | PowerColor Hellhound Radeon RX 9070 XT 16 GB, stock clocks, voltage and fan curve |
-| Memory | 2 × 16 GB DDR4-3600, dual channel |
-| Motherboard | B450, so the GPU and SSD run at PCIe Gen3 |
-| Storage | SiliconPower 2 TB NVMe SSD |
-| Firmware | Resizable BAR and Above 4G Decoding on |
-| Software | Windows 11 IoT Enterprise LTSC (26100), AMD driver 26.12.1 (32.0.32031.5009) |
+Compute units vary across GPU generations. The survey guides the settings, and the results describe the test PC above.
+See the [selection method](docs/engineering/virage.md#choosing-the-graphics-profile),
+[run details and limitations](docs/engineering/virage.md#direct-results) and [earlier renderer results](docs/engineering/virage.md#standard-renderer-results).
 
 ### Recommended starting point
 

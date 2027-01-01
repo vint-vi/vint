@@ -11,6 +11,7 @@ Go straight to the task below or search for the owning symbol. VINT has one rend
 | Review embedded fonts, glyph fallback and overlay composition | [Overlay typography](osd-typography.md) |
 | Design a menu, HUD or notification with the VINT visual system | [OSD design system](osd-design-system.md) |
 | Reconcile setup progress, learned pipelines and warm starts | [Pipeline counts and warm starts](pipeline-counts.md) |
+| Choose the README settings and report the complete VIrage track | [VIrage reference benchmark](virage.md) |
 
 VINT's first renderer was removed on 1 January 2027. Its source, measurements and experiments are in [the guide at the last commit that had both](https://github.com/vint-vi/vint/tree/7365323908c7825bd25bdf99df538e3d5c5ad1474b15e5801b888e90d20946e5/docs/engineering). Those figures do not describe the current renderer.
 

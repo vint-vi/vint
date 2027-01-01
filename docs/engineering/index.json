@@ -750,6 +750,69 @@
       "references": [
         "https://learn.microsoft.com/en-us/cpp/build/stack-usage?view=msvc-170"
       ]
+    },
+    {
+      "id": "virage",
+      "title": "VIrage reference benchmark",
+      "kind": "runbook",
+      "revision": "dbe16adc41978a7a3e2d9ad8d4b6f13f8e41bbe418d991e550eaeb349acd7c4f",
+      "tags": [
+        "VIrage",
+        "reference track",
+        "Steam Hardware Survey",
+        "graphics profile",
+        "Direct",
+        "frame time"
+      ],
+      "symbols": [
+        "camera-bench",
+        "Bench::hand_over",
+        "vint_profile",
+        "Settings::set_profile",
+        "fsr4_render"
+      ],
+      "path": "docs/engineering/virage.md",
+      "sections": [
+        "Choosing the graphics profile",
+        "Direct capture",
+        "Calculating results",
+        "Direct results",
+        "Standard renderer results"
+      ],
+      "switches": [],
+      "related": [
+        "runtime"
+      ],
+      "sources": {
+        "README.md": "",
+        "native/crates/enginehook-settings/src/profiles_table.rs#L29": "pub(super) const ROWS: &[Row] = &[",
+        "native/crates/enginehook-settings/src/profiles_tests.rs#L84": "fn two_consoles_with_the_same_values_keep_their_names() {",
+        "native/apps/enginehook/Cargo.toml#L102": "camera-bench = []",
+        "native/apps/enginehook/src/camera_bench.rs#L24": "const LIBRARY: [&str; 2] = [\"mods\", \"VIrage.asi\"];",
+        "native/crates/enginehook-settings/src/file.rs#L306": "\"vint_profile\" => {",
+        "native/crates/enginehook-settings/src/profiles.rs#L168": "/// Sets every adjustable row to the selected profile's value and a",
+        "launcher/FullRendererSettings.cs#L69": "height == \"2160p\" ? \"Performance\" : height == \"1080p\" ? \"Native\" : \"Quality\";",
+        "native/crates/enginehook-settings/src/model.rs#L497": "pub fn fsr4_render(display: (u32, u32), percent: u8) -> (u32, u32) {",
+        "native/apps/enginehook/src/prewarm.rs": "",
+        "native/apps/enginehook/src/main.rs#L192": "Play(play::Play),",
+        "tools/package_vint.py": ""
+      },
+      "references": [
+        "https://github.com/VIrage-bench/VIrage",
+        "https://github.com/vint-vi/vint/blob/7365323908c7825bd25bdf99df538e3d5c5ad1474b15e5801b888e90d20946e5/docs/engineering/walking.md",
+        "https://store.steampowered.com/hwsurvey/?platform=pc&l=english",
+        "https://www.amd.com/content/dam/amd/en/documents/partner-hub/radeon/amd-radeon-rx-6000-series-quick-reference-competitive.pdf",
+        "https://www.amd.com/en/products/graphics/desktops/radeon/6000-series/amd-radeon-rx-6700-xt.html",
+        "https://www.amd.com/en/products/graphics/desktops/radeon/6000-series/amd-radeon-rx-6750-xt.html",
+        "https://rocm.docs.amd.com/en/latest/reference/gpu-specs.html",
+        "https://www.xbox.com/en-US/consoles/xbox-series-x",
+        "https://www.xbox.com/en-US/consoles/xbox-series-s",
+        "https://www.tomshardware.com/video-games/console-gaming/ps5-pro-confirmed-new-playstation-will-cost-dollar69999-on-november-5-with-larger-gpu-and-pssr-upscaling",
+        "https://blog.playstation.com/2024/09/10/welcome-playstation-5-pro-the-most-visually-impressive-way-to-play-games-on-playstation/",
+        "https://github.com/vint-vi/vint/blob/7365323908c7825bd25bdf99df538e3d5c5ad1474b15e5801b888e90d20946e5/tools/route_report.py#L51",
+        "https://github.com/vint-vi/vint/blob/7365323908c7825bd25bdf99df538e3d5c5ad1474b15e5801b888e90d20946e5/tools/route_report.py#L56",
+        "https://github.com/vint-vi/vint/commit/dbe16adc41978a7a3e2d9ad8d4b6f13f8e41bbe418d991e550eaeb349acd7c4f"
+      ]
     }
   ]
 }

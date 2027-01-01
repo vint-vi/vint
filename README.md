@@ -95,10 +95,17 @@ into a new writable folder outside the source tree. Run `vint-launcher.exe` or `
 the game folder containing `MicrosoftGame.Config`. Keep the launcher beside `bin`. A fresh extraction has its own
 `data` folder. Back up existing saves before migrating any data.
 
-Open **Renderer → Preparation and storage** and choose a cache folder. Select **Check**, then **Prepare** or
-**Resume** if needed. Select **Play game** when ready.
+### First launch
 
-| Conversion mode | Free space for setup | What it does |
+**Overview** checks your setup automatically. Choose **Prepare** the first time or **Resume** to
+continue an interrupted job. Keep the original game installed. Once setup is ready, choose **Play**.
+On later visits VINT remembers a matching setup and checks it again in the background. Play always
+checks the files before starting the game.
+
+Open **System → Storage** to choose a cache folder or change how VINT reads game files. All three
+storage modes use the same renderer.
+
+| Storage mode | Free space for setup | What it does |
 |---|---:|---|
 | **Direct** (default) | 6 GiB | Builds a small index and reads the original archives during play. |
 | **Full** | 190 GiB | Converts textures, geometry and CPU data before play. |
@@ -109,6 +116,28 @@ time and run at lower frame rates than Full conversion. Switching modes keeps ea
 In Direct mode, **Clear & rebuild** only rebuilds Direct data. After a successful Direct session,
 the launcher may offer **Remove old files**. Removing converted data requires confirmation.
 
+### Launcher settings
+
+Use **Ctrl+K** to find a setting by name. **More** opens extra controls within a group.
+The five quick settings on **Overview** use the same values as their full pages.
+
+- **Display** sets resolution, upscaling, frame pacing, frame generation and HDR.
+- **Graphics** sets the console profile and detail levels. **Auto** follows the selected profile.
+  **Use profile for all** clears individual detail overrides.
+- **Picture** adjusts exposure, camera effects and weather.
+- **Controls** sets input, first-person view, in-game panels, language and shortcuts.
+- **Profiles** saves setups, loads ready-made choices and imports or exports settings.
+- **System → Shaders** offers optional **Shader warmup** for effects the game has seen before.
+
+<details>
+<summary>See Overview, Graphics and System</summary>
+
+![Overview with Play and quick settings](assets/launcher/overview.png)
+![Graphics with console profile and quality levels](assets/launcher/graphics.png)
+![System with setup status and storage choices](assets/launcher/system.png)
+
+</details>
+
 **Tools → VINT updates** controls the automatic startup check. The launcher updates the whole package from
 public GitHub releases. Reopen VINT after an update. You can play offline.
 See [how updates are verified](docs/engineering/releases.md#package-updates).
@@ -116,9 +145,12 @@ See [how updates are verified](docs/engineering/releases.md#package-updates).
 To use the experimental menus, turn on **Mods → VISE loader**. **Insert** opens VISE 1.2.2. Enable
 **Kerosene menu** for **F7** to open Kerosene 0.15.0-alpha. Use the bundled versions of both. Enable
 **Custom VISE plugins and scripts** to include trusted ASI plugins and Luau scripts from Mods.
+**Direct data mods** pause while the VISE loader is on.
 
 Press **F10** for settings in game and **F9** for the performance display. Overview, Display and F10 share one
-**FSR preset**. Native AA renders at full resolution.
+**FSR preset**. Native AA targets the display resolution. A change in F10 carries over to the launcher
+unless you edit that setting again.
+Change the frame log key in **Controls → Panels in the game → More**.
 
 VINT [learns from play](docs/engineering/pipeline-counts.md) which pipelines the game uses and prepares them at
 the next start. New areas can still cause a hitch.
@@ -134,8 +166,8 @@ Keep game and save folders separate from source.
 
 ## Record a performance problem
 
-Press **F6** in game to start and stop a frame log. **System → Frame logs** lists the recordings.
-**System → City benchmark** flies two city laps without using your saves. Compare only runs of this benchmark.
+Use the frame log key (**F6** by default) to start and stop recording. Find the recordings under **Tools → Frame logs**.
+**Tools → City benchmark** flies a warm-up lap and a measured lap without using your saves. Compare only runs of this benchmark.
 
 No game files are included. VINT is licensed under the GNU General Public License v3.0 or later
 (see [LICENSE](LICENSE)). The renderer, built from [EngineHook 3.2.0](native/UPSTREAM.md), includes GPL v3-only

@@ -2,7 +2,7 @@
 id: "releases"
 title: "Windows releases"
 kind: "runbook"
-revision: "2f2a2bd26fb5bff83feb8647202b407d800789608bd99b9f5458a729e0a4149d"
+revision: "7be1dbea45dd49e9443eab9bcd9542f17ed8d515e6a8b10d033cd1a9a5db8dbc"
 tags: ["Windows","releases","packaging","SHA-256","automatic updates","launcher","rollback"]
 symbols: ["VINT_BUILD_VERSION","release_date","release_assets","version_resource","training_source","RUNTIME","VENDORED","RunnerAsset","RunnerUpdate","ReleaseFeed","AutoUpdate","CheckRunnerAsync"]
 ---
@@ -80,7 +80,9 @@ python -B tools/release.py build --version 2026.12.30.3 --output C:/releases/202
 
 The [anonymous client](../../launcher/ReleaseFeed.cs) checks the latest stable [GitHub release](https://github.com/vint-vi/vint/releases/latest). Both the selected ZIP and the Windows runner require unique uploaded assets with their expected names, canonical HTTPS URLs and matching SHA-256 digests in the API and release notes. An exact historical installed-tag lookup can use just the GitHub digest when older notes omit the line. The client permits one redirect to the production release path on the two approved GitHub asset hosts. No local credentials or game details are sent. This trusts the GitHub repository publisher. There is no independent code-signing key. Launchers using the former GTA HUB feed need a one-time package refresh.
 
-The [installer](../../launcher/RunnerUpdate.cs) checks the installed runner against its package manifest or the exact published tag after a legacy runner-only upgrade. It can bring the rest of a partially upgraded installation to that same version. An installation without the renderer can download it from Overview, which installs the full package.
+[Overview and the update controls](../../launcher/Updates.cs) look for `bin/native/vint-native.exe`. When it is missing, **Download renderer** can install the full package even at the installed version. A copy of `bin/vint.exe` alone cannot enable automatic updates.
+
+The [installer](../../launcher/RunnerUpdate.cs) checks a present `bin/vint.exe` against its package manifest or the exact published tag after a legacy runner-only upgrade. A failed check stops the update. It can complete a partial upgrade at the same version. If this compatibility program is absent, the installer checks both version files and `vint-native.exe` against the installed manifests before accepting the package version. If both executables are absent, extract the full ZIP.
 
 The [package reader](../../launcher/PackageFiles.cs) limits streamed and expanded bytes, rejects links, duplicate paths and unknown locations, checks the embedded manifests and verifies the matching versions. The runner must also pass the x64 PE, compatibility ID and independent digest checks. Changed originals and conflicting additions stop installation. Keep custom files separate from packaged files. Source checkouts and unstamped builds cannot update themselves.
 

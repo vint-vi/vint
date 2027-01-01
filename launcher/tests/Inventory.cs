@@ -55,10 +55,13 @@ namespace Vint.Launcher.Tests
             var shell = new Shell();
             await shell.LoadState(store, store.Load(), Radeon());
             shell.Game = new Title(@"D:\Games\Sample", @"D:\Games\Sample\Sample.exe", "012345AB", "Coastal Drive");
-            var options = Option.All.Concat(NativeGraphics.Options).Append(Shell.QualityRow)
+            var options = Option.All.Where(o => !o.Legacy).Concat(NativeGraphics.Options).Append(Shell.QualityRow)
                 .ToDictionary(o => o.Key, StringComparer.OrdinalIgnoreCase);
             var routes = new List<string> { "Page\tGroup\tKey\tDelivery" };
-            var quick = new HashSet<string>("Console Resolution FrameGen Upscaler UpscaleQuality FrameRate FgScheduler".Split(' '));
+            var quick = new HashSet<string>("Console Upscaler UpscaleQuality FrameRate FrameGen".Split(' '));
+            Assert(SettingLayout.Restore("World") == Section.Graphics && SettingLayout.Restore("Experiments") == Section.Graphics &&
+                SettingLayout.Restore("FullRenderer") == Section.System && SettingLayout.Restore("Search") == Section.Overview,
+                "Retired and temporary pages restore to valid destinations.");
             var owners = new HashSet<string>();
             foreach (Section page in Enum.GetValues(typeof(Section)))
             {
@@ -73,8 +76,6 @@ namespace Vint.Launcher.Tests
                 {
                     var option = options[id];
                     if (page == Section.Overview) { Assert(quick.Remove(id), "Unexpected shortcut " + id); continue; }
-                    // The legacy renderer page mirrors shared rows until the page migration.
-                    if (page == Section.FullRenderer && option.Page != page) continue;
                     Assert(page == option.Page && owners.Add(id) && !string.IsNullOrWhiteSpace(option.Group), "Owner for " + id);
                     routes.Add(string.Join("\t", page.ToString(), option.Group, id, FullRenderer.Delivery(option)));
                 }

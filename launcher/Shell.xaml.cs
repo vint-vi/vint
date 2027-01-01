@@ -102,7 +102,7 @@ namespace Vint.Launcher
                 button.Click += (_, _) => Navigate(target);
                 AutomationProperties.SetName(button, Label(tab));
                 tabs.Add(tab, button);
-                if (tab == Section.Display) Divide("Game settings");
+                if (tab == Section.Display) Divide("Settings");
                 if (tab == Section.System) Divide("VINT");
                 Nav.Children.Add(button);
             }
@@ -262,7 +262,7 @@ namespace Vint.Launcher
                     : WithIcon(pair.Key.ToString(), Label(pair.Key), 20, 13);
                 button.ToolTip = mini ? Label(pair.Key) : null;
                 button.FontSize = mini ? 12.5 : 16;
-                // Leave space for all ten destinations at the minimum height.
+                // Leave space for all nine destinations at the minimum height.
                 button.MinHeight = shortMenu ? 29 : 32;
                 button.Height = shortMenu && height < 620 ? 29 : 38;
                 button.Margin = new Thickness(0);
@@ -270,7 +270,7 @@ namespace Vint.Launcher
             if (Settings != null) { commitRate?.Invoke(); Draw(true); }
         }
 
-        static string Label(Section page) => page == Section.FullRenderer ? "Renderer" : page == Section.World ? "World detail" : page == Section.Search ? "Search results" : page.ToString();
+        static string Label(Section page) => page == Section.Search ? "Search results" : page.ToString();
 
         internal void Navigate(Section section)
         {
@@ -301,7 +301,7 @@ namespace Vint.Launcher
             UpdatePlay();
             UpdateSetupHeader();
             ContentStack.Visibility = Visibility.Collapsed;
-            if (Current >= Section.Display && Current <= Section.System && Current != Section.Mods)
+            if (Current >= Section.Display && Current < Section.System && Current != Section.Mods)
             {
                 // Keep visited setting pages connected but collapsed. Reusing a
                 // warm WPF template tree avoids layout and font work on every
@@ -327,7 +327,6 @@ namespace Vint.Launcher
             }
             switch (Current)
             {
-                case Section.FullRenderer: RendererPage(); break;
                 case Section.Overview: Overview(); break;
                 case Section.Mods: ModsPage(); break;
                 case Section.Profiles: Profiles(); break;
@@ -354,7 +353,7 @@ namespace Vint.Launcher
                 return;
             }
             if (Busy || Settings == null) return;
-            if (e.Key == Key.Escape && Current == Section.FullRenderer) { Navigate(Section.Overview); e.Handled = true; return; }
+            if (e.Key == Key.Escape && Current == Section.System) { Navigate(Section.Overview); e.Handled = true; return; }
             if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control)
             {
                 Search.Focus(); Search.SelectAll(); e.Handled = true;

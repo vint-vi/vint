@@ -11,7 +11,6 @@ using System.Windows.Input;
 
 namespace Vint.Launcher
 {
-    // Renderer setup and graphics share one sidebar destination.
     // Only an explicit Check, Prepare, Play or file action can start a child.
     internal partial class Shell
     {
@@ -29,7 +28,7 @@ namespace Vint.Launcher
         bool fullStopped, fullSummary;
         Button setupFocus;
 
-        bool FullPage => Current == Section.FullRenderer;
+        bool FullPage => Current == Section.System;
         bool FullWorking => fullJob != null && !fullStarted;
         bool Preparing => FullWorking;
         bool FullReady => FullState?.Ready == true;
@@ -46,7 +45,7 @@ namespace Vint.Launcher
 
         void OpenFullRenderer()
         {
-            Navigate(Section.FullRenderer);
+            Navigate(Section.System);
             FocusSetupAction();
         }
 
@@ -189,7 +188,7 @@ namespace Vint.Launcher
         bool CanRebuild => FullState?.Type == "status" &&
             FullRenderer.RebuildSpace(FullState.AvailableBytes, FullState.UsedBytes, RebuildBytes);
 
-        static readonly Option AllQuality = new Option(Section.FullRenderer, "Graphics profile", "FullQuality",
+        static readonly Option AllQuality = new Option("FullQuality",
             "All quality levels", "Set the same quality rows as F10. Game default leaves those rows to the game. Other controls stay unchanged.",
             string.Join("|", FullRenderer.QualityLevels));
 
@@ -246,27 +245,6 @@ namespace Vint.Launcher
             Line();
         }
 
-        // Reuse the original controls for shared fields, including the search
-        // and Overview edit path. The native catalog supplies the extra rows.
-        static IEnumerable<(string group, Option option)> RendererOptions()
-        {
-            var shared = new[] {
-                ("Display and scaling", "Resolution Ultrawide Upscaler UpscaleQuality FsrMasks D_upscaler_sharpening"),
-                ("Frame pacing", "FrameRate FgScheduler FrameGen AntiLag"),
-                ("HDR", "Hdr HdrMapper HdrPeak HdrGame HdrUi"),
-                ("Camera effects", "Vignette DepthOfField D_motion_blur"),
-                ("World and textures", "D_lod_scale D_small_cull_threshold D_texture_streaming_quality TextureFilter TextureBias"),
-                ("Lighting and shadows", "D_directional_shadow_quality D_global_illumination_quality D_rt_directional_shadows D_rt_dynamic_shadows"),
-                ("Reflections", "D_reflection_quality RayRegeneration RayScope RayRaw RayResolution RayRough"),
-                ("Water and effects", "D_particle_quality D_hair_gpu_memory_budget Weather WeatherVariance RainFix")
-            };
-            foreach (var (group, keys) in shared)
-            {
-                foreach (string key in keys.Split(' ')) yield return (group, Option.ByKey[key]);
-                foreach (var option in NativeGraphics.Options.Where(o => o.Group == group)) yield return (group, option);
-            }
-        }
-
         void RendererPage()
         {
             refreshQuality = null;
@@ -275,17 +253,7 @@ namespace Vint.Launcher
             Row("Installation", RendererPresent ? "Direct reads the installed game files. Your VINT saves, settings and mods stay where they are."
                 : "This installation has no renderer yet. VINT downloads the full package from GitHub and checks it before use.",
                 RendererPresent ? LabelText("Installed", 14, "Muted") : FullButton("Download", "Download renderer", DownloadRenderer));
-            var groups = RendererOptions().GroupBy(item => item.group).ToArray();
-            Contents(new[] { AllQuality.Group, "Preparation and storage", "Compatibility", "Saves" }.Concat(groups.Select(g => g.Key)));
-            RendererHeading(AllQuality.Group);
-            Setting(Option.ByKey["Console"]);
-            Setting(AllQuality);
             SetupDetails();
-            foreach (var group in groups)
-            {
-                RendererHeading(group.Key);
-                foreach (var item in group) Setting(item.option);
-            }
         }
 
         void SetupDetails()

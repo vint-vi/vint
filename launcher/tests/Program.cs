@@ -116,15 +116,15 @@ namespace Vint.Launcher.Tests
             await Shot(shell, "overview-pacing", 1110,1220,1);
             await Shot(shell, "overview", 1110,768,1);
             Assert(shell.RailWidth.ActualWidth == 426, "Full sidebar uses the doubled width.");
-            var quickRows = new[] { "Console", "Resolution", "FrameGen", "Upscaler", "UpscaleQuality" }
-                .Select(key => Find<ComboBox>(shell, key).TranslatePoint(new Point(), shell.PageHost).Y).ToArray();
-            Assert(quickRows.Zip(quickRows.Skip(1), (a,b) => a < b).All(inOrder => inOrder), "Overview uses one column.");
-            var rateY = Find<Slider>(shell, "FrameRate").TranslatePoint(new Point(), shell.PageHost).Y;
-            var pacingY = Find<ComboBox>(shell, "FgScheduler").TranslatePoint(new Point(), shell.PageHost).Y;
-            Assert(quickRows.Last() < rateY && rateY < pacingY, "Overview places frame pacing after the FPS cap.");
+            var quickRows = new[] { "Console", "Upscaler", "UpscaleQuality", "FrameRate", "FrameGen" }
+                .Select(key => Find<Control>(shell, key).TranslatePoint(new Point(), shell.PageHost).Y).ToArray();
+            Assert(quickRows.Zip(quickRows.Skip(1), (a,b) => a < b).All(inOrder => inOrder),
+                "Overview uses one column with the FPS cap before frame generation.");
+            Assert(!Tree(shell.ContentStack).OfType<Control>().Any(c =>
+                AutomationProperties.GetAutomationId(c) is "Resolution" or "FgScheduler"),
+                "Resolution and pacing belong only on Display.");
             Assert(Option.ByKey["FgScheduler"].Matches("Frame pacer"), "Frame pacer finds the existing pacing choice.");
             await VerifyMotion(shell);
-            Assert(Find<Button>(shell, "WarmPipelines").IsEnabled, "Pipeline warming is available from Overview.");
             using (var controller = new Controller())
             {
                 using (var reader = new PadReader())
@@ -213,8 +213,8 @@ namespace Vint.Launcher.Tests
                 band.GradientStops.Last().Color == Color.FromRgb(0x42,0x42,0x42) &&
                 shell.FindResource("FocusEdge") is SolidColorBrush edge && edge.Color == Color.FromRgb(0xe5,0xe5,0xe5),
                 "Focus selections use white to dark grey with a light border.");
-            shell.Navigate(Section.Picture);
-            await Shot(shell, "picture",1110,768,1);
+            shell.Navigate(Section.Graphics);
+            await Shot(shell, "graphics",1110,768,1);
             var rr = Find<ToggleButton>(shell, "RayRegeneration");
             Assert(rr.IsChecked == false, "Ray Regeneration starts off.");
             rr.IsChecked = true;
@@ -229,7 +229,7 @@ namespace Vint.Launcher.Tests
             Assert(await shell.Flush(), "UI auto-save succeeds.");
             Assert(store.Load()["RayRough"] == "On", "Temporal choices persist.");
             Assert(store.Load()["RayScope"] == "Opaque", "Persisted setting can be reopened.");
-            await Shot(shell, "picture-on",1110,768,1);
+            await Shot(shell, "graphics-on",1110,768,1);
             Assert(shell.Backdrop.Effect is System.Windows.Media.Effects.BlurEffect blur && blur.Radius >= 10,
                 "Only the background image is blurred.");
             shell.Scroll.ScrollToVerticalOffset(220);
@@ -237,13 +237,16 @@ namespace Vint.Launcher.Tests
             double position = shell.Scroll.VerticalOffset;
             shell.Navigate(Section.Display);
             shell.Root.UpdateLayout();
-            shell.Navigate(Section.Picture);
+            shell.Navigate(Section.Graphics);
             shell.Root.UpdateLayout();
             Assert(position > 0 && Math.Abs(shell.Scroll.VerticalOffset - position) < 1, "Reopening a page restores its scroll position.");
             shell.Scroll.ScrollToTop();
             shell.Root.UpdateLayout();
+            double rayHeight = RowHeight(shell, "RayRegeneration");
+            shell.Navigate(Section.Picture);
+            await Shot(shell, "picture",1110,768,1);
             double pictureRow = RowHeight(shell, "D_motion_blur");
-            Assert(RowHeight(shell, "RayRegeneration") >= pictureRow, "Ray Regeneration can wrap at larger type sizes.");
+            Assert(rayHeight >= pictureRow, "Ray Regeneration can wrap at larger type sizes.");
             shell.Navigate(Section.Display);
             Find<ComboBox>(shell, "FsrMasks").SelectedIndex = 3;
             Assert(await shell.Flush() && store.Load()["FsrMasks"] == "Both", "Temporal choices persist.");
@@ -251,8 +254,8 @@ namespace Vint.Launcher.Tests
             // Match single-line descriptions. Longer descriptions wrap on the wider sidebar.
             Assert(RowHeight(shell, "Resolution") == pictureRow, "Picture options get the same space as other pages.");
             Assert(RowHeight(shell, "FsrMasks") >= pictureRow, "Wrapped descriptions retain room for their text.");
-            shell.Navigate(Section.World);
-            await Shot(shell, "weather",1110,768,1);
+            shell.Navigate(Section.Picture);
+            await Shot(shell, "weather",1110,768,1, () => shell.Scroll.ScrollToBottom());
             Assert(Find<ComboBox>(shell, "Weather").SelectedIndex == 0
                 && Find<ToggleButton>(shell, "RainFix").IsChecked == false, "Weather starts seasonal with optional rain.");
             shell.Navigate(Section.Overview);
@@ -260,7 +263,7 @@ namespace Vint.Launcher.Tests
             await Shot(shell, "small",700,520,1.5);
             shell.Navigate(Section.System);
             await Shot(shell, "system-small",700,520,1.5);
-            shell.Navigate(Section.FullRenderer);
+            Assert(Find<Button>(shell, "WarmPipelines").IsEnabled, "Pipeline warming is available from System.");
             await VerifyFullRendererPage(shell, store);
             Assert(!Option.All.Any(o => o.Key.StartsWith("Native")), "Renderer rows stay out of the shared options.");
             var navScroll = (ScrollViewer)shell.Nav.Parent;
@@ -287,6 +290,7 @@ namespace Vint.Launcher.Tests
             await Shot(shell, "wide",1440,920,1);
             shell.Navigate(Section.Picture);
             await Shot(shell, "picture-hidpi",980,720,2);
+            shell.Navigate(Section.Display);
             var sharp = Find<Slider>(shell, "D_upscaler_sharpening");
             sharp.Value = 5;
             Assert(shell.Settings["D_upscaler_sharpening"] == "0.4", "Sharpening slider step.");
@@ -330,7 +334,7 @@ namespace Vint.Launcher.Tests
                 sample.Stop();
                 times.Add(sample.Elapsed.TotalMilliseconds);
                 var keys = Tree(shell.ContentStack).OfType<FrameworkElement>().Select(AutomationProperties.GetAutomationId).ToList();
-                foreach (var option in Option.All.Where(o => o.Page == page))
+                foreach (var option in Option.All.Where(o => o.Page == page && !o.Legacy))
                     Assert(keys.Count(id => id == option.Key) == 1, "Accessible control for " + option.Key);
             }
             Console.WriteLine("Settings page creation and layout " + times.Min().ToString("F1") + "–" + times.Max().ToString("F1") + " ms");
@@ -352,14 +356,14 @@ namespace Vint.Launcher.Tests
             var sorted = times.OrderBy(t => t).ToList();
             Console.WriteLine("Warm page navigation median " + sorted[sorted.Count / 2].ToString("F1") +
                 " ms, worst " + sorted.Last().ToString("F1") + " ms.");
-            shell.Navigate(Section.Picture);
+            shell.Navigate(Section.Graphics);
             var cached = shell.ContentStack;
             shell.Navigate(Section.Display);
-            shell.Navigate(Section.Picture);
+            shell.Navigate(Section.Graphics);
             Assert(cached == shell.ContentStack, "Reuse untouched controls.");
             shell.Settings["RayScope"] = "Glass";
             shell.Navigate(Section.Display);
-            shell.Navigate(Section.Picture);
+            shell.Navigate(Section.Graphics);
             Assert(cached != shell.ContentStack && Find<ComboBox>(shell, "RayScope").SelectedIndex == 4, "Invalidate stale controls after external changes.");
             Assert(await shell.Flush(), "Save pending control changes.");
             // Create the window handle without showing or activating a window.
@@ -399,14 +403,14 @@ namespace Vint.Launcher.Tests
         {
             Assert(Find<ComboBox>(shell, "Console").SelectedItem.Equals("PS5 Pro"), "Overview starts on the PS5 Pro profile.");
             Find<ComboBox>(shell, "Console").SelectedItem = "Series X";
-            shell.Navigate(Section.World);
+            shell.Navigate(Section.Graphics);
             Assert(Find<ComboBox>(shell, "Console").SelectedItem.Equals("Series X") && shell.DisplaySettings["Console"] == "Series X",
-                "World detail follows the console profile from Overview.");
+                "Graphics follows the console profile from Overview.");
             Find<ComboBox>(shell, "Console").SelectedIndex = 0;
             shell.Navigate(Section.Overview);
             Assert(Find<ComboBox>(shell, "Console").SelectedIndex == 0 && await shell.Flush()
-                && shell.DisplaySettings["Console"] == "PS5 Pro", "Overview follows World detail.");
-            foreach (string key in new[] { "Resolution", "Upscaler", "UpscaleQuality", "FgScheduler" })
+                && shell.DisplaySettings["Console"] == "PS5 Pro", "Overview follows Graphics.");
+            foreach (string key in new[] { "Upscaler", "UpscaleQuality", "FrameGen" })
             {
                 var opt = Option.ByKey[key];
                 string original = shell.Settings[key];
@@ -424,8 +428,6 @@ namespace Vint.Launcher.Tests
                 if (profile >= 0)
                     Assert(full.SelectedItem.Equals(opt.Caption("Profile")) && shell.Settings[key] == "Profile",
                         key + " auto choice synchronises from Overview.");
-                else
-                    Assert(labels.SequenceEqual(new[] { "Immediate", "Smooth", "Smooth+", "EngineHook" }), "All frame pacing choices are available.");
                 full.SelectedIndex = opt.Values.Length - 1;
                 shell.Navigate(Section.Overview);
                 quick = Find<ComboBox>(shell, key);
@@ -456,6 +458,25 @@ namespace Vint.Launcher.Tests
                 Assert(await shell.Flush() && store.Load()[key] == original, key + " persists the shared choice.");
             }
             shell.Navigate(Section.Display);
+            Assert(Find<ComboBox>(shell, "FgScheduler").Items.Cast<string>()
+                .SequenceEqual(new[] { "Immediate", "Smooth", "Smooth+", "EngineHook" }), "All frame pacing choices are available.");
+            foreach (string key in new[] { "Resolution", "FgScheduler" })
+            {
+                var original = shell.Settings[key];
+                var field = Find<ComboBox>(shell, key);
+                foreach (string value in Option.ByKey[key].Values)
+                {
+                    field.SelectedIndex = Array.IndexOf(Option.ByKey[key].Values, value);
+                    shell.Search.Text = Option.ByKey[key].Label;
+                    shell.Navigate(Section.Search);
+                    Assert(Find<ComboBox>(shell, key).SelectedIndex == field.SelectedIndex && shell.Settings[key] == value,
+                        key + " shares " + value + " between Display and search.");
+                    shell.Navigate(Section.Display);
+                    field = Find<ComboBox>(shell, key);
+                }
+                field.SelectedIndex = Array.IndexOf(Option.ByKey[key].Values, original);
+                Assert(await shell.Flush() && store.Load()[key] == original, key + " persists the Display choice.");
+            }
             shell.Navigate(Section.Overview);
             var input = Find<TextBox>(shell, "FrameRateInput");
             var slider = Find<Slider>(shell, "FrameRate");

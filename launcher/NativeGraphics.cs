@@ -47,32 +47,29 @@ namespace Vint.Launcher
 
         internal static readonly Option[] Options = Additional().ToArray();
 
+        internal static string SearchName(string field) => Rows.TryGetValue(field, out var row) ? row.Label : "";
+
         static IEnumerable<Option> Additional()
         {
-            const Section page = Section.FullRenderer;
-            const string video = "Display and scaling", camera = "Camera effects";
-            yield return new Option(page, video, "present", "Presentation",
+            yield return new Option("present", "Presentation",
                 "V-Sync waits for the display. VRR allows tearing when variable refresh is unavailable.", "tearing|vsync");
-            yield return new Option(page, video, "fsr4_model", "FSR 4 model",
+            yield return new Option("fsr4_model", "FSR 4 model",
                 "Auto lets AMD choose for your GPU. INT8 Lite uses fewer passes.", "auto|int8|int8-lite");
-            yield return new Option(page, camera, "effect_aim_vignette", "Aiming and speed vignette",
+            yield return new Option("effect_aim_vignette", "Aiming and speed vignette",
                 "Darken the corners when aiming or driving fast. Takes effect on the next launch.", "On|Off");
-            yield return new Option(page, camera, "effect_dark_edges", "Dark edges",
+            yield return new Option("effect_dark_edges", "Dark edges",
                 "Add the dark gradient around the screen on the next launch.", "Off|On");
-            yield return new Option(page, camera, "effect_heat_haze", "Heat haze",
+            yield return new Option("effect_heat_haze", "Heat haze",
                 "Show shimmering air over hot surfaces on the next launch.", "Off|On");
-            yield return new Option(page, "World and textures", "texture_detail", "Texture detail scale",
+            yield return new Option("texture_detail", "Texture detail scale",
                 "Lower percentages reduce the distance at which the game requests the finest texture level.", "100|90|80|70|60|50");
             foreach (var row in Rows.Values)
             {
                 if (row.Risk.Length > 0 || FullRenderer.Graphics.ContainsValue(row.Key.Substring(6))) continue;
-                string group = row.Group switch {
-                    "Light" or "Shadows" or "Ray tracing" or "Reflections" => "Lighting and shadows",
-                    "Fog and air" or "Water" or "Hair and particles" => "Water and effects",
-                    "Camera effects" => camera,
-                    _ => "World and textures"
-                };
                 string label = row.Key switch {
+                    "title.imposters" => "Distant object stand-ins",
+                    "title.volumetrics_raymarch" => "Fog and light shafts",
+                    "title.volumetrics_lighting" => "Lighting inside fog",
                     "title.screen_space_sun" => "Screen-space sun shadows",
                     "title.height_map_sun" => "Height-map sun shadows",
                     "title.tinted_alpha_occlusion" => "Tinted glass shadows",
@@ -81,7 +78,7 @@ namespace Vint.Launcher
                     "title.rt_structure" => "Ray tracing detail",
                     _ => row.Label
                 };
-                yield return new Option(page, group, row.Key, label, row.Help, "Profile|title|" + string.Join("|", row.Choices));
+                yield return new Option(row.Key, label, row.Help, "Profile|title|" + string.Join("|", row.Choices));
             }
         }
     }

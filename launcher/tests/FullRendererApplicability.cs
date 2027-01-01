@@ -81,9 +81,9 @@ namespace Vint.Launcher.Tests
             Assert(Find<ToggleButton>(shell, "Ultimate").IsEnabled && Find<ToggleButton>(shell, "VintageViceCity").IsEnabled,
                 "Both content choices are available.");
             await Shot(shell, "native-system", 700, 520, 1.5);
-            shell.Navigate(Section.World);
-            Assert(Option.All.Where(o => o.Page == Section.World).All(o => Find<Control>(shell, o.Key).IsEnabled), "Every World option works.");
-            await Shot(shell, "native-world", 1110, 768, 1);
+            shell.Navigate(Section.Graphics);
+            Assert(Option.All.Where(o => o.Page == Section.Graphics && !o.Legacy).All(o => Find<Control>(shell, o.Key).IsEnabled), "Every Graphics option works.");
+            await Shot(shell, "native-graphics-options", 1110, 768, 1);
             shell.Search.Text = "Vintage Vice City";
             await Task.Delay(160);
             Assert(Find<ToggleButton>(shell, "VintageViceCity").IsEnabled, "Search can edit the pack independently.");

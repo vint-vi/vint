@@ -34,7 +34,7 @@ namespace Vint.Launcher.Tests
             Fails<IOException>(() => FullRenderer.CheckedPreparation(shell.FullState, result, true),
                 "An unverified walk cannot unlock Play.");
             shell.FullState = FullRenderer.CheckedPreparation(ready, result, true);
-            shell.Navigate(Section.FullRenderer);
+            shell.Navigate(Section.System);
             Assert(shell.PrepSummary.Text == message && shell.FullState.Ready, "Empty walk feedback survives the final status query.");
             shell.PreparationFixture(true);
             shell.ProgressFixture(@"{""stage"":""pipelines"",""stage_count"":2,""stage_index"":2,""done"":4,""total"":8}");

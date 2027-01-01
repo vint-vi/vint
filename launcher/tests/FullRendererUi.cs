@@ -35,7 +35,7 @@ namespace Vint.Launcher.Tests
                 item.IsChecked = !item.IsChecked;
                 item.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             }
-            void Setup() => shell.Navigate(Section.FullRenderer);
+            void Setup() => shell.Navigate(Section.System);
             const string custom = "FullRendererCustomMods";
             Setup();
             Assert(Status().StartsWith("Off.") && Status().Contains("bundle is missing"),
@@ -156,13 +156,13 @@ namespace Vint.Launcher.Tests
             await Shot(shell, "renderer-missing", 1110, 768, 1);
             Assert(Tree(shell.overviewPlay).OfType<TextBlock>().Any(t => t.Text == "Download renderer"),
                 "An installation without the renderer offers the download instead of Play.");
-            shell.Navigate(Section.FullRenderer);
+            shell.Navigate(Section.System);
             Assert(Find<Button>(shell, "FullRendererDownload").IsEnabled && !shell.PrepAction.IsEnabled, "Setup offers the same download.");
             await Shot(shell, "renderer-missing-setup", 1110, 768, 1);
             shell.RendererPresent = true;
             shell.Navigate(Section.Overview);
-            shell.Navigate(Section.FullRenderer);
-            Assert(shell.PageTitle.Text == "Renderer" && !shell.Running, "Setup opens without starting preparation.");
+            shell.Navigate(Section.System);
+            Assert(shell.PageTitle.Text == "System" && !shell.Running, "Setup opens without starting preparation.");
             Assert(Find<Button>(shell, "FullRendererCheck").IsEnabled && !Find<Button>(shell, "FullRendererRemove").IsEnabled,
                 "Checking is explicit. Removal requires a measured store.");
             await Shot(shell, "full-renderer", 1110, 768, 1);
@@ -170,19 +170,21 @@ namespace Vint.Launcher.Tests
             shell.PadAction(Pad.Cancel);
             Assert(shell.Current == Section.Overview, "Controller Back returns to Overview.");
             await VerifyApplicability(shell);
-            shell.Navigate(Section.Overview);
+            shell.Navigate(Section.Display);
             var scheduler = Find<ComboBox>(shell, "FgScheduler");
             var generator = Find<ComboBox>(shell, "FrameGen");
             int oldPacing = scheduler.SelectedIndex, oldGeneration = generator.SelectedIndex;
             scheduler.SelectedIndex = Array.IndexOf(Option.ByKey["FgScheduler"].Values, "EngineHook");
             generator.SelectedIndex = Array.IndexOf(Option.ByKey["FrameGen"].Values, "FSR 2x");
+            shell.Navigate(Section.Overview);
             Assert(Find<TextBlock>(shell, "LaunchSummary").Text.Contains("EngineHook pacing") &&
                 Find<TextBlock>(shell, "FrameTiming").Text.Contains("FSR 2× requested"),
                 "Overview follows both pacing and generation.");
             await Shot(shell, "overview-generation", 1110, 1320, 1);
-            scheduler.SelectedIndex = oldPacing;
-            generator.SelectedIndex = oldGeneration;
-            shell.Navigate(Section.FullRenderer);
+            shell.Navigate(Section.Display);
+            Find<ComboBox>(shell, "FgScheduler").SelectedIndex = oldPacing;
+            Find<ComboBox>(shell, "FrameGen").SelectedIndex = oldGeneration;
+            shell.Navigate(Section.System);
             var storageMode = Find<ComboBox>(shell, "ConversionMode");
             Assert((string)storageMode.SelectedItem == "Direct" && !Find<ComboBox>(shell, "TextureReaders").IsEnabled,
                 "Setup starts on Direct without a conversion.");
@@ -193,7 +195,7 @@ namespace Vint.Launcher.Tests
                 var state = new FullRendererStatus { Type = "status", Ready = ready, RemainingBytes = 20L << 30, Message = "Synthetic status" };
                 state.CheckSpace(available, 100L << 30);
                 shell.FullState = state;
-                shell.Navigate(Section.FullRenderer);
+                shell.Navigate(Section.System);
             }
             SetStatus(false, 1);
             Assert(Find<TextBlock>(shell, "FullRendererStatus").Text == "More space needed", "Too little space blocks preparation.");
@@ -239,7 +241,7 @@ namespace Vint.Launcher.Tests
             var direct = new FullRendererStatus { Type = "status", Ready = true, Message = "Direct ready" };
             direct.CheckSpace(6L << 30, 8L << 20, "Direct");
             shell.FullState = direct;
-            shell.Navigate(Section.FullRenderer);
+            shell.Navigate(Section.System);
             Assert(!HasLegacyAction(), "A prepared Direct cache alone does not authorize removing previous conversions.");
             Click(Find<Button>(shell, "FullRendererRebuild"));
             Assert(shell.Description.Text.Contains(Path.Combine(FullRenderer.DefaultFolder(store), "enginehook", "direct")) &&
@@ -249,7 +251,7 @@ namespace Vint.Launcher.Tests
             shell.PadAction(Pad.Cancel);
             await Dispatcher.Yield(DispatcherPriority.Background);
             direct.LegacyBytes = 121L << 30;
-            shell.Navigate(Section.FullRenderer);
+            shell.Navigate(Section.System);
             Click(Find<Button>(shell, "FullRendererRemoveLegacy"));
             Assert(shell.Description.Text.Contains("121 GiB") && shell.Description.Text.Contains("pieces and assets") &&
                 shell.Description.Text.Contains("cannot be undone") && shell.Description.Text.Contains("Direct files") &&

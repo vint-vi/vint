@@ -153,7 +153,7 @@ namespace Vint.Launcher
         async void Reset(Section? page)
         {
             var scope = page.HasValue ? Label(page.Value) : "all settings";
-            string message = page == Section.World
+            string message = page == Section.Graphics
                 ? "Restore the PS5 Pro profile, its graphics choices and the other settings on this page." :
                 page.HasValue ? "Restore the original choices for this page." :
                 "Restore all gameplay settings and clear advanced switches. Keep your storage mode, profiles, colour, folders and local preferences.";
@@ -232,10 +232,6 @@ namespace Vint.Launcher
 
         void SystemRows()
         {
-            Heading("Shaders");
-            Line();
-            PipelineRow();
-            Row("Renderer", "Check the cache, prepare files and adjust renderer graphics.", ButtonFor("Open setup", OpenFullRenderer));
             Heading("Diagnostics");
             Line();
             Row("Logs", "Inspect local launch logs.", ButtonFor("Open folder", () => Open("logs"), icon:"Open", trail:true));

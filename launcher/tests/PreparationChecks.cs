@@ -140,13 +140,13 @@ namespace Vint.Launcher.Tests
             EqualBars("100%");
             shell.Navigate(Section.Display);
             shell.PadAction(Pad.Next);
-            Assert(shell.Current == Section.Picture && !Find<ToggleButton>(shell, "RayRegeneration").IsEnabled,
+            Assert(shell.Current == Section.Graphics && !Find<ToggleButton>(shell, "RayRegeneration").IsEnabled,
                 "Controller page navigation stays active while edits are locked.");
             shell.Search.Text = "Resolution";
             shell.Navigate(Section.Search);
             Assert(Find<ComboBox>(shell, "Resolution").IsEnabled == false, "Searching cannot edit a running job.");
             shell.PadAction(Pad.Cancel);
-            Assert(shell.Current == Section.Picture && shell.PrepBar.Value == .25, "Back keeps the active job.");
+            Assert(shell.Current == Section.Graphics && shell.PrepBar.Value == .25, "Back keeps the active job.");
             shell.PadAction(Pad.Start);
             Assert(shell.Running && !shell.Busy && shell.Shade.Visibility != Visibility.Visible,
                 "Start cannot launch a second operation during conversion.");
@@ -157,10 +157,10 @@ namespace Vint.Launcher.Tests
             Assert(shell.PrepAction.TranslatePoint(new Point(shell.PrepAction.ActualWidth, 0), shell.Root).X <= shell.Root.ActualWidth
                 && shell.Scroll.ViewportHeight > 120, "Stop and the page fit on a compact display.");
             shell.PrepCheck.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert(shell.PageTitle.Text == "Renderer", "Details returns to the active preparation.");
+            Assert(shell.PageTitle.Text == "System", "Details returns to the active preparation.");
             shell.Search.Text = "Resolution";
             shell.PadAction(Pad.Cancel);
-            Assert(shell.PageTitle.Text == "Renderer", "Search remembers the setup subpage.");
+            Assert(shell.PageTitle.Text == "System", "Search remembers System.");
             shell.ProgressFixture(@"{""stage"":""textures"",""done"":12,""total"":10}");
             Assert(shell.PrepSegments.Visibility == Visibility.Collapsed && shell.PrepBar.Value == 1,
                 "An older runner can still report a current group.");
@@ -190,7 +190,7 @@ namespace Vint.Launcher.Tests
             Assert(shell.Current == Section.Tools && shell.PageHost.IsEnabled && Position(shell.Scroll) == tools &&
                 (string)primary.Content == "Dismiss", "Finishing away from setup leaves the current page in place.");
             secondary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert(shell.PageTitle.Text == "Renderer" && (string)primary.Content == "Resume",
+            Assert(shell.PageTitle.Text == "System" && (string)primary.Content == "Resume",
                 "Details reuses the same actions after the job finishes.");
         }
     }

@@ -26,30 +26,35 @@ namespace Vint.Launcher.Tests
     {
         static async Task VerifyNativeGraphicsPage(Shell shell)
         {
+            shell.Navigate(Section.Graphics);
             await Shot(shell, "native-graphics", 1110, 768, 1, () =>
             {
-                // Capture the same group even as new setup rows are added.
-                var heading = shell.ContentStack.Children.OfType<FrameworkElement>().Single(e => Equals(e.Tag, "World and textures"));
-                shell.Scroll.ScrollToVerticalOffset(heading.TranslatePoint(new Point(), shell.ContentStack).Y - 6);
+                var terrain = Find<ComboBox>(shell, "title.terrain");
+                shell.Scroll.ScrollToVerticalOffset(terrain.TranslatePoint(new Point(), shell.ContentStack).Y - 100);
             });
             Assert(shell.Scroll.VerticalOffset > 0 && shell.Scroll.VerticalOffset < shell.Scroll.ScrollableHeight,
-                "The graphics capture is inside the page, below setup and above the last group.");
-            var ids = Tree(shell.ContentStack).OfType<Control>().Select(AutomationProperties.GetAutomationId)
-                .Where(id => !string.IsNullOrEmpty(id)).ToArray();
-            Assert(ids.Distinct(StringComparer.OrdinalIgnoreCase).Count() == ids.Length,
-                "Every Full renderer control has a unique ID. Duplicates " +
-                string.Join(", ", ids.GroupBy(id => id).Where(g => g.Count() > 1).Select(g => g.Key)));
+                "The graphics capture is inside the page, at the world detail controls.");
             Assert(NativeGraphics.Options.Select(o => o.Key).Distinct().Count() == NativeGraphics.Options.Length,
                 "Native graphics keys are unique.");
-            foreach (var option in NativeGraphics.Options)
+            foreach (var page in NativeGraphics.Options.GroupBy(o => o.Page))
             {
-                var control = Find<Control>(shell, option.Key);
-                var y = control.TranslatePoint(new Point(), shell.ContentStack).Y;
-                Assert(option.Page == Section.FullRenderer && !Option.ByKey.ContainsKey(option.Key) && control.IsEnabled &&
-                    control.Focusable && control.Visibility == Visibility.Visible && control.ActualHeight > 0 &&
-                    y >= 0 && y + control.ActualHeight <= shell.Scroll.ExtentHeight + 1 &&
-                    (option.IsToggle ? control is ToggleButton : control is ComboBox c && c.Items.Count == option.Values.Length),
-                    "Reachable native setting with its complete choices: " + option.Key);
+                shell.Navigate(page.Key);
+                shell.Root.UpdateLayout();
+                var ids = Tree(shell.ContentStack).OfType<Control>().Select(AutomationProperties.GetAutomationId)
+                    .Where(id => !string.IsNullOrEmpty(id)).ToArray();
+                Assert(ids.Distinct(StringComparer.OrdinalIgnoreCase).Count() == ids.Length,
+                    "Every control on " + page.Key + " has a unique ID. Duplicates " +
+                    string.Join(", ", ids.GroupBy(id => id).Where(g => g.Count() > 1).Select(g => g.Key)));
+                foreach (var option in page)
+                {
+                    var control = Find<Control>(shell, option.Key);
+                    var y = control.TranslatePoint(new Point(), shell.ContentStack).Y;
+                    Assert(!Option.ByKey.ContainsKey(option.Key) && control.IsEnabled &&
+                        control.Focusable && control.Visibility == Visibility.Visible && control.ActualHeight > 0 &&
+                        y >= 0 && y + control.ActualHeight <= shell.Scroll.ExtentHeight + 1 &&
+                        (option.IsToggle ? control is ToggleButton : control is ComboBox c && c.Items.Count == option.Values.Length),
+                        "Reachable native setting with its complete choices: " + option.Key);
+                }
             }
         }
 
@@ -80,11 +85,15 @@ namespace Vint.Launcher.Tests
                 .Replace("present = tearing", "present = vsync"));
             var reopened = new Shell();
             await reopened.LoadState(store, store.Load(), hw);
-            reopened.Navigate(Section.FullRenderer);
-            Assert((string)Find<ComboBox>(reopened, "title.terrain").SelectedItem == "Low" &&
-                (string)Find<ComboBox>(reopened, "present").SelectedItem == "V-Sync" &&
-                Find<ToggleButton>(reopened, "effect_aim_vignette").IsChecked == true,
-                "A fresh launcher reads post-write F10 values from disk.");
+            reopened.Navigate(Section.Graphics);
+            Assert((string)Find<ComboBox>(reopened, "title.terrain").SelectedItem == "Low",
+                "A fresh launcher reads F10 terrain from disk.");
+            reopened.Navigate(Section.Display);
+            Assert((string)Find<ComboBox>(reopened, "present").SelectedItem == "V-Sync",
+                "A fresh launcher reads F10 presentation from disk.");
+            reopened.Navigate(Section.Picture);
+            Assert(Find<ToggleButton>(reopened, "effect_aim_vignette").IsChecked == true,
+                "A fresh launcher reads F10 picture effects from disk.");
             renderer.WriteFixtureSettings(reopened.Settings, hw);
             native = FullRenderer.ReadNative(File.ReadAllText(ini));
             Assert(native["title.terrain"] == "low" && native["present"] == "vsync" &&
@@ -116,7 +125,9 @@ namespace Vint.Launcher.Tests
                     "A native console resets every title choice separately from the saved choice: " + name);
             }
             Assert(Current(quality) == "Custom", "A console has individual levels, not one uniform quality.");
+            shell.Navigate(Section.Picture);
             Select("title.taa", "Reduced");
+            shell.Navigate(Section.Graphics);
             Select("D_lod_scale", "1.5");
             foreach (var level in FullRenderer.QualityLevels)
             {
@@ -139,11 +150,7 @@ namespace Vint.Launcher.Tests
                     Assert(Current("D_directional_shadow_quality") == "Medium" && Current("title.terrain") == "Low",
                         "F10 Low selects the smaller Medium sun cascade maps.");
             }
-            await Shot(shell, "native-presets", 1110, 768, 1, () =>
-            {
-                var heading = shell.ContentStack.Children.OfType<FrameworkElement>().Single(e => Equals(e.Tag, "Graphics profile"));
-                shell.Scroll.ScrollToVerticalOffset(heading.TranslatePoint(new Point(), shell.ContentStack).Y - 6);
-            });
+            await Shot(shell, "native-presets", 1110, 768, 1, () => shell.Scroll.ScrollToTop());
             Select("D_reflection_quality", "Medium");
             Assert(Current(quality) == "Custom" && merged(s)["title.terrain"] == "ultra" &&
                 merged(s)["title.reflections"] == "medium", "One shared edit makes the quality custom.");
@@ -160,10 +167,10 @@ namespace Vint.Launcher.Tests
                 merged(s).Keys.All(k => !k.StartsWith("title.")) && merged(s)["present"] == "tearing" &&
                 SameBacking(s),
                 "Reapplying the same profile clears custom title rows and leaves presentation and standard VINT alone.");
-            shell.Search.Text = "All quality levels";
+            shell.Search.Text = Shell.QualityRow.Label;
             await Task.Delay(160);
             Select(quality, "High");
-            shell.Navigate(Section.FullRenderer);
+            shell.Navigate(Section.Graphics);
             Assert(Current(quality) == "High" && Current("title.terrain") == "High", "The preset control works in search.");
         }
 
@@ -192,16 +199,16 @@ namespace Vint.Launcher.Tests
             await Reset(Section.Picture);
             Assert(shell.DisplaySettings["D_motion_blur"] == "Profile" && store.Load()["D_motion_blur"] == "on",
                 "Reset Picture removes a native detail override without changing the saved motion blur.");
-            await Reset(Section.World);
+            await Reset(Section.Graphics);
             var persisted = store.Load();
             var native = FullRenderer.NativeOptions(persisted, Radeon());
             Assert(shell.DisplaySettings["D_volumetrics_quality"] == "Profile" &&
                 !native.ContainsKey("title.volumetrics_lighting") && !native.ContainsKey("title.volumetrics_raymarch") &&
                 persisted["D_volumetrics_quality"] == "high",
-                "Reset World restores both native fog controls without replacing the saved fog level.");
+                "Reset Graphics restores both native fog controls without replacing the saved fog level.");
             Assert(shell.DisplaySettings["Console"] == "PS5 Pro" && shell.DisplaySettings["D_reflection_quality"] == "Profile" &&
                 persisted["Console"] == "Series S" && persisted["D_reflection_quality"] == "low" && persisted["D_motion_blur"] == "on",
-                "Reset World restores only the profile and native graphics choices.");
+                "Reset Graphics restores only the profile and native graphics choices.");
             shell.Navigate(Section.Profiles);
             var undo = Tree(shell.ContentStack).OfType<Button>().Single(b => AutomationProperties.GetName(b) == "Undo");
             undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -251,20 +258,24 @@ namespace Vint.Launcher.Tests
             }
             Values Merged(Values values) => FullRenderer.ReadNative(FullRenderer.MergeSettings(
                 saved, original, FullRenderer.NativeOptions(values, hw)));
-            shell.Navigate(Section.World);
+            shell.Navigate(Section.Graphics);
             Assert((string)Choice("Console").SelectedItem == "Series S" && (string)Choice("D_particle_quality").SelectedItem == "Ultra" &&
                 !Choice("D_rt_directional_shadows").Items.Contains("Ultra"), "F10 profile and supported Ultra rows appear on shared pages.");
             Assert(shell.DisplaySettings["FrameRate"] == "59.94" && shell.DisplaySettings["Overlay"] == "Expanded" &&
                 shell.DisplaySettings["FgScheduler"] == "Immediate" && shell.DisplaySettings["D_motion_blur"] == "title" &&
                 shell.DisplaySettings["UpscaleQuality"] == "Ultra Quality" && shell.DisplaySettings["D_upscaler_sharpening"] == "0.7",
                 "F10 display, profile resets, overlay and sharpness project without rounding a missing scale.");
-            await Shot(shell, "native-f10-world", 1110, 768, 1);
-            shell.Navigate(Section.FullRenderer);
+            await Shot(shell, "native-f10-graphics", 1110, 768, 1);
             await VerifyNativeGraphicsPage(shell);
+            shell.Navigate(Section.Display);
             Assert(Find<TextBox>(shell, "FrameRateInput").Text == "59.94", "A fractional F10 cap survives display and navigation.");
-            Assert(Switch("effect_heat_haze").IsChecked == true && Switch("DepthOfField").IsChecked == true &&
-                (string)Choice("present").SelectedItem == "V-Sync" && (string)Choice("texture_detail").SelectedItem == "80%" &&
-                (string)Choice("fsr4_model").SelectedItem == "INT8 Lite", "Shared and extra controls show actual native values.");
+            Assert((string)Choice("present").SelectedItem == "V-Sync" && (string)Choice("fsr4_model").SelectedItem == "INT8 Lite",
+                "Display shows actual native presentation and FSR values.");
+            shell.Navigate(Section.Graphics);
+            Assert((string)Choice("texture_detail").SelectedItem == "80%", "Graphics shows actual native texture detail.");
+            shell.Navigate(Section.Picture);
+            Assert(Switch("effect_heat_haze").IsChecked == true && Switch("DepthOfField").IsChecked == true,
+                "Picture shows actual native effects.");
             Assert(Preferences.Export(s).Serialize() == normal.Serialize() && Slot.From(s, true).Settings["Console"] == "PS5 Pro" &&
                 File.ReadAllText(ini) == saved && File.ReadAllText(snapshot) == original,
                 "Browsing F10 settings changes neither saved preferences nor the launcher/native snapshot.");
@@ -291,13 +302,16 @@ namespace Vint.Launcher.Tests
             Assert(shell.Current == Section.Search && (string)Choice("title.terrain").SelectedItem == "Low",
                 "Search finds a full renderer setting with its inherited level.");
             Choice("title.terrain").SelectedItem = "Ultra";
-            shell.Navigate(Section.FullRenderer);
+            shell.Navigate(Section.Graphics);
             Assert((string)Choice("title.terrain").SelectedItem == "Ultra", "Native search edits appear on the full page.");
+            shell.Navigate(Section.Picture);
             Flip("effect_heat_haze");
             Flip("effect_aim_vignette");
+            shell.Navigate(Section.Display);
             Choice("present").SelectedItem = "VRR / tearing";
-            Choice("texture_detail").SelectedItem = "90%";
             Choice("fsr4_model").SelectedItem = "INT8";
+            shell.Navigate(Section.Graphics);
+            Choice("texture_detail").SelectedItem = "90%";
             Choice("title.hair").SelectedIndex = 0;
             Assert(await shell.Flush(), "Native controls persist before the next launcher startup.");
             await VerifyNextSnapshot(store.Load(), hw);
@@ -308,7 +322,7 @@ namespace Vint.Launcher.Tests
             Assert(after["effect_heat_haze"] == "off" && after["present"] == "tearing" && after["texture_detail"] == "90" &&
                 after["fsr4_model"] == "int8" && !after.ContainsKey("title.hair") && after["vint_profile"] == "series-s" &&
                 after["title.reflections"] == "ultra", "Explicit native edits and profile reset keep the F10 console and sibling rows.");
-            shell.Navigate(Section.World);
+            shell.Navigate(Section.Graphics);
             Choice("D_reflection_quality").SelectedIndex = 0;
             Assert(!Merged(s).ContainsKey("title.reflections") && Merged(s)["title.particles"] == "ultra",
                 "Auto removes an F10 override even when the launcher already has Auto.");
@@ -319,7 +333,7 @@ namespace Vint.Launcher.Tests
             var regular = new Values(s);
             Slot.From(profile, true).Apply(regular, true);
             Assert(Merged(regular)["title.reflections"] == "low", "A later user profile supersedes a full-only Ultra selection.");
-            shell.Navigate(Section.FullRenderer);
+            shell.Navigate(Section.Graphics);
             Choice("Console").SelectedItem = "PS5 Pro";
             after = Merged(s);
             Assert(after["vint_profile"] == "ps5-pro" && !after.ContainsKey("title.particles") &&

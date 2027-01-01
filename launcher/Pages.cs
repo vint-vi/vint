@@ -119,9 +119,6 @@ namespace Vint.Launcher
             buttons.Children.Add(play);
             if (Game != null)
             {
-                var warmup = PipelineButton("Warm up pipelines", "TextButton");
-                warmup.Margin = new Thickness(0,6,0,0);
-                buttons.Children.Add(warmup);
                 var change = ButtonFor("Change folder", PickGame, "TextButton");
                 change.Margin = new Thickness(0,6,0,0);
                 change.IsEnabled = !Running;
@@ -141,7 +138,7 @@ namespace Vint.Launcher
                 ButtonFor("Open setup", OpenFullRenderer, "TextButton", "Arrow", true));
             Heading("Quick settings", ButtonFor("Display settings", () => Navigate(Section.Display), "TextButton", "Arrow", true));
             Line();
-            foreach (string key in new[] { "Console", "Resolution", "FrameGen", "Upscaler", "UpscaleQuality", "FrameRate", "FgScheduler" })
+            foreach (string key in SettingLayout.Quick)
                 Setting(Option.ByKey[key]);
             var summary = new DockPanel { Margin = new Thickness(0, 15,0,0) };
             var picture = ButtonFor("Picture settings", () => Navigate(Section.Picture), "TextButton","Arrow",true);
@@ -172,32 +169,26 @@ namespace Vint.Launcher
             Spec("Primary display", Machine.Width + " × " + Machine.Height, Machine.Hdr ? "Windows HDR on" : "Windows HDR off");
         }
 
-        // Links to each section, for pages too long to scan.
-        void Contents(IEnumerable<string> groups)
-        {
-            var links = new WrapPanel { Margin = new Thickness(-7, Current == Section.FullRenderer ? 12 : -4, 0, 14) };
-            foreach (var group in groups)
-            {
-                var link = ButtonFor(group, () =>
-                {
-                    var target = ContentStack.Children.OfType<FrameworkElement>().First(x => Equals(x.Tag, group));
-                    Scroll.ScrollToVerticalOffset(target.TranslatePoint(new Point(), PageHost).Y);
-                }, "TextButton");
-                AutomationProperties.SetName(link, "Go to " + group);
-                links.Children.Add(link);
-            }
-            ContentStack.Children.Add(links);
-        }
-
         void SettingsPage()
         {
-            var groups = Option.All.Where(o => o.Page == Current).GroupBy(o => o.Group).ToArray();
+            if (Current == Section.System) RendererPage();
+            var groups = VisibleOptions.Where(o => o.Page == Current).GroupBy(o => o.Group).ToArray();
             foreach (var group in groups)
             {
                 bool first = group == groups[0];
-                Heading(group.Key, first ? ButtonFor("Reset page", () => Reset(Current), "TextButton", "Refresh") : null, first);
-                Line();
+                if (first && Current == Section.Graphics) RendererHeading(group.Key);
+                else
+                {
+                    Heading(group.Key, first ? ButtonFor("Reset page", () => Reset(Current), "TextButton", "Refresh") : null,
+                        first && Current != Section.System);
+                    Line();
+                }
                 foreach (var option in group) Setting(option);
+            }
+            if (Current == Section.Graphics)
+            {
+                ContentStack.Children.Add(LabelText("More experimental options are in F10 under Advanced.", 14, "Muted", wrap: true));
+                ContentStack.Children.Add(ButtonFor("Reset page", () => Reset(Section.Graphics), "TextButton", "Refresh"));
             }
             if (Current == Section.System) SystemRows();
         }
@@ -205,7 +196,7 @@ namespace Vint.Launcher
         void SearchResults()
         {
             refreshQuality = null;
-            var options = Option.All.Concat(NativeGraphics.Options).Concat(new[] { AllQuality });
+            var options = VisibleOptions;
             var matches = options.Where(o => o.Matches(Search.Text.Trim())).ToArray();
             if (matches.Length > 12)
             {
@@ -329,8 +320,6 @@ namespace Vint.Launcher
             bool missing = opt.Key == "RayRegeneration" &&
                 !System.IO.File.Exists(System.IO.Path.Combine(Files.Bin, "native", "amd_fidelityfx_denoiser_dx12.dll"));
             string help = missing ? "Missing the denoiser DLL in bin\\native." : opt.Help;
-            if (opt.Key == "FgScheduler" && Current == Section.Overview)
-                help = "Smooth and Smooth+ can add input delay. Smooth+ needs a restart. EngineHook uses the FPS cap before input.";
             control.ToolTip = help;
             AutomationProperties.SetHelpText(control, help);
             var description = Row(opt.Label, help, control, missing);
@@ -513,13 +502,13 @@ namespace Vint.Launcher
             if (!local) Settings[option.Key] = next;
             FullRenderer.RecordEdit(Settings, option.Key, local ? next : null);
             ProjectNative();
-            if (local && (Current == Section.FullRenderer || Current == Section.Search)) refreshQuality?.Invoke();
+            if (local && (Current == Section.Graphics || Current == Section.Search)) refreshQuality?.Invoke();
             if (option.Key == "FrameRate" || option.Key == "FrameGen")
             {
                 if (CurrentTiming != null) CurrentTiming.Text = TimingText(DisplaySettings);
             }
             if (Current == Section.Overview) UpdateSummary();
-            if (Current == option.Page && Current != Section.Mods && Current != Section.FullRenderer)
+            if (Current == option.Page && Current != Section.Mods && Current != Section.System)
                 pages[Current] = (ContentStack, PageStamp());
             Changed();
         }

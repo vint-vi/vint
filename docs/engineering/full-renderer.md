@@ -109,7 +109,7 @@ Most pipelines are made before the game process starts. [The running game](../..
 - Pressing Skip during preparation leaves the walk unfinished. Nothing is then listed for the running game, so the menu does not impose the skipped work again. The next launch resumes it.
 - F9, F10, F11, Alt+Enter and closing the window keep working.
 
-The menu is recognised by the title's front end flag without a player. [Tests](../../native/crates/enginehook-contract/src/menu_hold_tests.rs) cover the release rules, input muting and the queue without the game. As of 1 January 2027 the flag, the notice and the skip have not been confirmed in the running game.
+The hold applies to the title's start screen, the one that offers the account picker and the player. It is the only menu before the last save loads, with or without the intro. The title's front end flag stays off there, so the [input thread](../../native/crates/enginehook-hle/src/mousehook/menu_state.rs) takes the absence of a player as the sign. [Tests](../../native/crates/enginehook-contract/src/menu_hold_tests.rs) cover the release rules, input muting and the queue without the game. Private runs on 1 January 2027 on a Radeon RX 9070 XT confirmed that the hold starts, the panel shows, the hold ends by itself and Backspace ends it early. With a warm driver cache the hold lasted about one second, so the longer runs limited the game to a few processors. It always ended before the start screen's prompts appeared. Blocked input on a visible prompt and the gamepad skip have not been seen in the running game.
 
 ### Texture read concurrency
 

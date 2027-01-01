@@ -135,6 +135,7 @@
         "native/crates/enginehook-d3d12/src/pipeline/prepare/used_first.rs": "",
         "native/crates/enginehook-contract/src/menu_hold.rs": "",
         "native/crates/enginehook-settings/src/hud.rs": "",
+        "native/crates/enginehook-hle/src/mousehook/menu_state.rs": "",
         "native/crates/enginehook-contract/src/menu_hold_tests.rs": "",
         "native/crates/enginehook-adapter/src/dstorage/texture_store/prewarm.rs": "",
         "native/apps/enginehook/src/convert.rs": "",

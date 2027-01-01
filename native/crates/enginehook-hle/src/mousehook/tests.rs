@@ -114,14 +114,12 @@ fn a_look_at_objects_the_title_freed_finds_nothing() {
     let base = image.at() as usize;
     let [player, manager, table, part, vtable, modal] = std::array::from_fn(|_| Pages::new(0x1000));
     let on_foot = Now::default();
-    let none_yet = Now { menu: true, main_menu: false, ..on_foot };
-    assert_eq!(look_at(base, false), none_yet, "no player yet");
-
-    image.put(UI_FRONTEND_ACTIVE, 1u8);
-    assert_eq!(look_at(base, false), Now { main_menu: true, ..none_yet });
+    let none_yet = Now { menu: true, main_menu: true, ..on_foot };
+    assert_eq!(look_at(base, false), none_yet, "no player yet, and the start screen sets no front end");
 
     image.put(LOCAL_PLAYER, player.at());
     player.put(0x30, ENTITY_TYPE_PED);
+    image.put(UI_FRONTEND_ACTIVE, 1u8);
     assert!(!look_at(base, false).main_menu, "a player is there");
     image.put(UI_FRONTEND_ACTIVE, 0u8);
     assert_eq!(look_at(base, false), on_foot);

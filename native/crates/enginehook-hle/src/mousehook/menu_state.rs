@@ -23,7 +23,9 @@ pub(super) struct Now {
     pub(super) wheel: bool,
     /// The screen of the pause menu itself.
     pub(super) pause_screen: bool,
-    /// The title's front end without a player: its main menu.
+    /// No player yet: the title's start screen, from which it loads the last
+    /// save. VINT, 2027-01-01: seen in the game, where the front end's flag
+    /// stays off on that screen.
     pub(super) main_menu: bool,
     /// None in a menu.
     pub(super) seat: VehicleSeat,
@@ -100,7 +102,7 @@ pub(super) fn look_at(base: usize, map: bool) -> Now {
         paused: map || player != 0 && (paused || extra || pause_menu),
         wheel: !(map || stopped || pause_menu || shop) && wheel,
         pause_screen: pause_menu,
-        main_menu: front_end && player == 0,
+        main_menu: player == 0,
         seat: if menu { VehicleSeat::None } else { vehicle_seat_for_player(base, player) },
     }
 }

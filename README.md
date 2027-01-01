@@ -1,15 +1,17 @@
 <h1><img src="assets/vint-wordmark.png" width="300" alt="VINT"></h1>
 
 An Xbox Series compatibility layer for Windows, for AMD Radeon cards only (RX 6000 and newer).
-It offers FSR upscaling, FSR Frame Generation and FSR Ray Regeneration. XeSS Frame Generation is optional.
+It offers FSR 4 upscaling, FSR Frame Generation and FSR Ray Regeneration.
 
-New installations from the [full ZIP](https://github.com/vint-vi/vint/releases/latest) start with the [full renderer](docs/engineering/full-renderer.md) in **Direct** mode. It reads the original game archives as you play. Keep the game installed. The standard ZIP starts with the standard renderer. Both renderers share your saves.
+VINT reads the original game archives as you play, so keep the game installed. You need a processor with AVX2
+and Resizable BAR turned on. HDR10 uses the same tone mapper and brightness controls for original and generated
+frames. Enable HDR in Windows before starting. Ray Regeneration, temporal masks and the bundled VISE and Kerosene
+menus are experimental.
 
-The full renderer offers experimental FSR 4 upscaling with 2× frame generation, temporal masks, Ray Regeneration and Beer. HDR10 uses the same tone mapper and brightness controls for original and generated frames. Enable HDR in Windows before starting. The bundled VISE and Kerosene menus are experimental on this renderer.
-
-The [engineering guide](docs/engineering/README.md) covers the source map, profiling counters and five-step performance investigation.
+The [engineering guide](docs/engineering/README.md) covers the source map, builds, settings and checks.
 See [release instructions](docs/engineering/releases.md) for pinned dependencies and release tags.
-The full ZIP includes the [separately built EngineHook runtime](docs/engineering/runtime.md#package-the-full-renderer-separately).
+The renderer is [VINT's build of EngineHook](docs/engineering/full-renderer.md).
+The results below are from VINT's first renderer, which has been removed. The current one has not run that track yet.
 
 ## Performance
 
@@ -84,46 +86,21 @@ Measured on 2026.12.29.4, on 29 December 2026.
 ### Recommended starting point
 
 Start with the defaults: **Smooth** pacing and the **60 FPS cap**. The cap counts generated frames, so 2×
-frame generation gives 30 real frames per second. At 3× and 4× it leaves 20 and 15, so raise the cap for those.
-The launcher's recommended settings use a 40 FPS cap on CPUs with fewer than 12 threads. Starting `vint.exe`
-directly does not set the cap. Try Smooth+ if you prefer to play without one.
-
-### Known issues
-
-We have seen occasional graphics card hangs in ordinary play on earlier builds. They may share the cause fixed in
-this release, but we have not confirmed that.
-
-The graphics card can also reset while the game is still loading, which closes the game. This happened in one of our
-three benchmark starts of 2026.12.29.4, all at 4K with FSR Balanced, and we have seen it on earlier builds too. We do
-not know the cause. Starting the game again worked.
+frame generation gives 30 real frames per second. Try Smooth+ if you prefer to play without one.
 
 ## Playing a packaged build
 
 Extract `vint-v<version>-full.zip` from [VINT releases](https://github.com/vint-vi/vint/releases/latest)
-into a new writable folder outside the source tree. It includes both renderers and CPU training.
-
-For a smaller install, extract `vint-v<version>.zip` instead. To add the full renderer later,
-extract the matching `vint-v<version>-native.zip` into **the same folder** as the launcher.
-Leave `vint-native.exe` and its DLLs together in `bin/native/`.
-
-Run `vint-launcher.exe` or `Vint Launcher.cmd` and select the game folder containing
-`MicrosoftGame.Config`. Keep the launcher beside `bin`. A fresh extraction has its own
+into a new writable folder outside the source tree. Run `vint-launcher.exe` or `Vint Launcher.cmd` and select
+the game folder containing `MicrosoftGame.Config`. Keep the launcher beside `bin`. A fresh extraction has its own
 `data` folder. Back up existing saves before migrating any data.
 
-**Tools → VINT updates** controls the automatic startup check. The launcher
-updates the package from public GitHub releases, including any installed
-EngineHook runtime and training sources. Reopen VINT after an update.
-You can play offline. See [how updates are verified](docs/engineering/releases.md#package-updates).
-
-For the full renderer, open **Full renderer** and make sure **Use the full renderer** is on.
-Under **Preparation and storage**, choose a cache folder and **Conversion mode**.
-Select **Check**, then **Prepare** or **Resume** if needed. Select **Play game** when ready.
-Turn off **Use the full renderer** to play with the standard renderer. Updates keep your
-renderer and storage choices, even if you stay on the standard renderer.
+Open **Renderer → Preparation and storage** and choose a cache folder. Select **Check**, then **Prepare** or
+**Resume** if needed. Select **Play game** when ready.
 
 | Conversion mode | Free space for setup | What it does |
 |---|---:|---|
-| **Direct** | 6 GiB | Builds a small index and reads the original archives during play. |
+| **Direct** (default) | 6 GiB | Builds a small index and reads the original archives during play. |
 | **Full** | 190 GiB | Converts textures, geometry and CPU data before play. |
 | **Selective** | 150 GiB | Converts textures and geometry, then reads CPU data from the game archives during play. |
 
@@ -132,51 +109,35 @@ time and run at lower frame rates than Full conversion. Switching modes keeps ea
 In Direct mode, **Clear & rebuild** only rebuilds Direct data. After a successful Direct session,
 the launcher may offer **Remove old files**. Removing converted data requires confirmation.
 
-For the experimental full renderer menus, turn on **Mods → VISE loader**. **Insert**
-opens VISE 1.2.2. Enable **Kerosene menu** for **F7** to open Kerosene 0.15.0-alpha.
-Use the bundled versions of both menus. Enable **Custom VISE plugins and scripts**
-to include trusted ASI plugins and Luau scripts from Mods. With either menu enabled, the extra in-game Graphics tab is
-hidden. Press **F10** for graphics settings.
+**Tools → VINT updates** controls the automatic startup check. The launcher updates the whole package from
+public GitHub releases. Reopen VINT after an update. You can play offline.
+See [how updates are verified](docs/engineering/releases.md#package-updates).
 
-For the tested RX 9070 XT picture settings, choose **2560 × 1440**, **FSR 4.1**,
-**Quality** and **frame generation off**. F10 opens Picture in game. Overview,
-Display and F10 share one **FSR preset**. Native AA renders at full resolution.
-Optional [FSR Frame Generation](docs/engineering/frame-generation.md) has its
-own version selector. F10 shows the active provider.
+To use the experimental menus, turn on **Mods → VISE loader**. **Insert** opens VISE 1.2.2. Enable
+**Kerosene menu** for **F7** to open Kerosene 0.15.0-alpha. Use the bundled versions of both. Enable
+**Custom VISE plugins and scripts** to include trusted ASI plugins and Luau scripts from Mods.
 
-Ray Regeneration is optional and off by default. Auto covers eligible opaque and glass reflections.
-Water is experimental and can look softer or darker. Shadows keep the game denoiser.
-Scene TAA controls half-resolution scene history and leaves FSR temporal processing active.
+Press **F10** for settings in game and **F9** for the performance display. Overview, Display and F10 share one
+**FSR preset**. Native AA renders at full resolution.
 
-**Smooth** is the default pipeline mode. Both modes [learn from gameplay](docs/engineering/pipeline-counts.md)
-and prepare previously used pipelines at startup. New states can still cause a hitch.
-Complete waits for missing pipelines. Smooth can defer some draws until they are ready.
+VINT [learns from play](docs/engineering/pipeline-counts.md) which pipelines the game uses and prepares them at
+the next start. New areas can still cause a hitch.
 
 ## Building from source
 
-VINT is a development fork of [Jaxe](https://git.gtahub.st/MrEikka/jaxe). Build the CLI with
-`cargo build --locked --release -p vint`, build the desktop launcher with
-`./tools/build-launcher.ps1` and check `target/release/vint.exe --help`.
-See the [launcher](docs/engineering/launcher.md), [Picture controls](docs/engineering/picture-menu.md)
-and [Ray Regeneration checks](docs/engineering/ray-regeneration.md).
-The first launch builds shaders and pipelines. See [runtime setup](docs/engineering/runtime.md).
-On this Radeon test machine, changing the executable name triggered a [cold driver cache](docs/engineering/lighting.md)
-even though the previous pipeline files were available. Allow for a warmup before comparing performance.
-The [standard benchmark](docs/engineering/capture.md) needs a separate save copy in `bench/save`.
-Direct runs its own city route without a player save. Compare results only within the same benchmark.
-See the [indoor frame budget](docs/engineering/indoor.md) for the RX 9070 XT results and optional upload and CPU placement settings for the launcher.
+VINT is a development fork of [Jaxe](https://git.gtahub.st/MrEikka/jaxe). Build the renderer with
+`python -B tools/build_native.py` and the desktop launcher with `./tools/build-launcher.ps1`.
+See the [build and source map](docs/engineering/runtime.md) and the [launcher](docs/engineering/launcher.md).
 
 Use `vint.ini` for launcher choices, `VINT_*` for switches and `vint-*` for the internal crates.
-For an existing installation, set **Cache folder** to the folder that already contains `pipelines`.
-Keep game and save folders separate from source. See the [cache and build map](docs/engineering/runtime.md).
+Keep game and save folders separate from source.
 
 ## Record a performance problem
 
-Use **F10 → HUD** or **Shift+F9** to start and stop. Press **Ctrl+F9** after a hitch.
-**System → Performance captures** opens the folder. See the [play session guide](docs/engineering/gameplay.md)
-for markers, partial captures and analysis.
+Press **F6** in game to start and stop a frame log. **System → Frame logs** lists the recordings.
+**System → City benchmark** flies two city laps without using your saves. Compare only runs of this benchmark.
 
 No game files are included. VINT is licensed under the GNU General Public License v3.0 or later
-(see [LICENSE](LICENSE)). The [EngineHook 3.2.0 build](native/UPSTREAM.md) includes GPL v3-only
+(see [LICENSE](LICENSE)). The renderer, built from [EngineHook 3.2.0](native/UPSTREAM.md), includes GPL v3-only
 files and is distributed under GPL v3. Bundled third-party components keep their own licences.
-See `bin/fsr`, `bin/licenses` and `bin/native/licenses` for component notices.
+See `bin/licenses` and `bin/native/licenses` for component notices.

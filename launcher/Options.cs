@@ -198,7 +198,7 @@ namespace Vint.Launcher
             group = "Weather";
             Add("Weather", "Dynamic weather", "Seasonal applies VINT's cycle fixes. Varied uses Beer weather spells outside missions. Off leaves the story schedule intact.", "Seasonal|Varied|Off");
             Add("WeatherVariance", "Weather variance", "Choose the variation in Beer weather spells. Only applies to Varied.", "Low|Medium|High|Extreme");
-            Add("RainFix", "Rain fix", "Restore missing rain during wet weather in free roam. Toggle live in F10 under Picture.");
+            Add("RainFix", "Rain fix", "Restore missing rain during wet weather in free roam.");
 
             page = Section.Controls;
             group = "Input";

@@ -130,6 +130,7 @@
         "native/crates/enginehook-d3d12/examples/pipeline_list.rs": "",
         "native/docs/asset-policy.md": "",
         "tools/package_vint.py": "",
+        "native/pipelines.list": "",
         "native/crates/enginehook-d3d12/src/pipeline/prepare/precreate/shipped/take.rs": "",
         "native/crates/enginehook-d3d12/src/pipeline/prepare/used_first.rs": "",
         "native/crates/enginehook-contract/src/menu_hold.rs": "",

@@ -46,7 +46,7 @@ title's shaders, never a shader or a part of one, the graphics states as D3D12
 numbers, and the parameters of EngineHook's own root signatures. It names the
 title's executable by the hash this repository already holds. The tool that makes
 it refuses by name what it does not know to be so, and leaves out everything about
-the PC the runs were made on. The file is not kept in the repository.
+the PC the runs were made on. VINT keeps the merged list at `native/pipelines.list`.
 
 ## Tests and fixtures
 

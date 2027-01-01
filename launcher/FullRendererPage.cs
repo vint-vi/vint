@@ -11,7 +11,7 @@ using System.Windows.Input;
 
 namespace Vint.Launcher
 {
-    // Only an explicit Check, Prepare, Play or file action can start a child.
+    // Background status is read-only. Foreground actions drain it before taking the renderer lock.
     internal partial class Shell
     {
         enum FullAction { Check, Verify, Prepare, WarmPipelines, Play, Benchmark, Recover, Remove, RemoveLegacy, Rebuild }
@@ -39,7 +39,7 @@ namespace Vint.Launcher
         {
             FullState = fullProgress = null;
             fullError = fullLog = saveIssue = fileCheck = null;
-            fullStopped = fullSummary = false;
+            fullStopped = fullSummary = resumeSetup = false;
             legacySaves = false;
         }
 
@@ -136,9 +136,10 @@ namespace Vint.Launcher
         {
             // Keep the result in place while reading another page. The player
             // can dismiss it or return to setup without losing the page offset.
-            if (FullPage) fullSummary = false;
-            Preparation.Visibility = Shown(FullPage || Preparing || fullSummary);
+            if (FullPage || FullReady) fullSummary = false;
+            Preparation.Visibility = Shown(FullPage || Preparing || fullSummary && Current != Section.Overview);
             if (Preparation.Visibility != Visibility.Visible) return;
+            PrepAction.Visibility = Shown(!FullPage || FullWorking || !FullReady);
             PrepProgress.Visibility = Shown(FullWorking);
             PrepSummary.Visibility = Shown(!FullWorking);
             bool installed = FullWorking || RendererPresent;
@@ -156,9 +157,9 @@ namespace Vint.Launcher
             }
 
             bool checking = FullState == null || fullError != null;
-            bool resume = !checking && FullState.CanPrepare && FullState.UsedBytes > 0;
+            bool resume = !checking && ResumeSetup;
             if (!FullPage) SetupButton(PrepAction, "Dismiss", "Dismiss", true);
-            else if (FullReady) SetupButton(PrepAction, "Play", "Play game", installed && Game != null && !Running);
+            else if (FullReady) SetupButton(PrepAction, "Play", "Play", false);
             else SetupButton(PrepAction, "Prepare", resume ? "Resume" : "Prepare",
                 installed && Game != null && !Running && !checking && FullState.CanPrepare);
             if (Preparation.IsKeyboardFocused && !PrepAction.IsEnabled && PrepCheck.IsEnabled)
@@ -169,13 +170,13 @@ namespace Vint.Launcher
             PrepTitle.Text = "VINT   /   RENDERER";
             PrepStage.Text = fullError != null ? "Renderer stopped"
                 : !installed ? "Renderer needed" : Game == null ? "Choose a game"
-                : fullStopped ? "Preparation stopped" : FullReady ? "Ready to play" : checking ? "Check your setup"
+                : CheckingFirst ? "Checking your setup" : fullStopped ? "Preparation stopped" : FullReady ? "Ready to play" : checking ? "Check your setup"
                 : resume ? "Resume preparation" : FullState.CanPrepare ? "Ready to prepare" : "More space needed";
-            PrepSummary.Text = fullError ?? (!installed ? "Choose Download renderer, or extract the full VINT package over this folder."
+            PrepSummary.Text = CheckingFirst ? checkingReason : fullError ?? (!installed ? "Choose Download renderer, or extract the full VINT package over this folder."
                 : Game == null ? "Select the folder containing MicrosoftGame.Config."
-                : fullStopped ? "Check setup to resume from the last saved item."
+                : fullStopped ? "Resume to continue where you stopped."
                 : checking ? "Check game support, hardware and free space. This does not convert any files."
-                : FullState.Message);
+                : FullReady && FullState.Stage == "ready" ? SetupLine() : FullState.Message);
             PrepSummary.ToolTip = PrepSummary.Text;
         }
 
@@ -274,37 +275,14 @@ namespace Vint.Launcher
                             catch (Exception error) { Notify(error.Message, true); }
                         }, "TextButton"));
             }
-            RendererHeading("Preparation and storage");
+            RendererHeading("Storage");
             DrawConversionMode();
-            var verify = FullButton("Verify", "Check game files", () => StartFull(FullAction.Verify));
-            verify.IsEnabled &= Game != null && RendererPresent;
-            Row("Game file integrity", fileCheck ?? "Optional. Read the original archives to check for damage. This can take time and leaves the game files unchanged.", verify);
-            PipelineRow();
             var folder = FullButton("Choose", "Choose", ChooseFullFolder, icon: "Folder");
             Row("Cache folder", FullFolder, folder);
-            string space = FullState == null ? "Allow " + Space(RebuildBytes) + " of free space for initial setup."
+            string space = FullState?.Type == "remembered" ? Space(FullState.UsedBytes) + " used at the last check." : FullState == null ? "Allow " + Space(RebuildBytes) + " of free space for initial setup."
                 : Space(FullState.AvailableBytes) + " free   ·   " + Space(FullState.UsedBytes) + " used   ·   " +
                   Space(FullState.RemainingBytes) + " still needed";
-            var remove = FullButton("Remove", "Remove files", () => StartFull(FullAction.Remove));
-            remove.IsEnabled &= FullState?.UsedBytes > 0;
-            var rebuild = FullButton("Rebuild", "Clear & rebuild", () => StartFull(FullAction.Rebuild));
-            rebuild.IsEnabled &= CanRebuild;
-            if (!CanRebuild && FullState?.UsedBytes > 0)
-                rebuild.ToolTip = "Rebuilding needs " + Space(RebuildBytes) + " including space freed by removing these files.";
-            else rebuild.ToolTip = DirectMode ? "Rebuild Direct only. Full and Selective files stay in place."
-                : "Permanently remove the converted files and start a new conversion.";
-            ToolTipService.SetShowOnDisabled(rebuild, true);
-            rebuild.Margin = new Thickness(0,6,0,0);
-            var storage = new StackPanel { Width = 168 };
-            storage.Children.Add(remove);
-            storage.Children.Add(rebuild);
-            Row("Storage", space, storage);
-            if (CanRemoveLegacy)
-            {
-                var legacy = FullButton("RemoveLegacy", "Remove old files", () => StartFull(FullAction.RemoveLegacy));
-                Row("Earlier conversions", Space(FullState.LegacyBytes) + " in " + EarlierFolder +
-                    ". Remove only if you no longer need Full or Selective.", legacy);
-            }
+            Row("Cache space", space, LabelText(Settings["ConversionMode"], 14, "Muted"));
             var details = LabelText(DirectMode
                 ? "Prepare checks the archives, builds a small index and prepares shaders and known pipelines. You can stop and resume."
                 : "The first conversion can take a long time and uses the CPU heavily. You can stop and resume it.",
@@ -314,11 +292,51 @@ namespace Vint.Launcher
             if (Machine.Ram > 0 && Machine.Ram < 32)
                 ContentStack.Children.Add(LabelText("You have " + Machine.Ram + " GB of RAM. We recommend at least 32 GB.", 14, "Error", wrap: true));
 
-            RendererHeading("Compatibility");
-            Row("Experimental features", "FSR 2× uses FSR 4 upscaling. Frame generation and Ray Regeneration are experimental. HDR follows the primary Windows display.",
-                FullButton("Display", "Display settings", () => Navigate(Section.Display), "TextButton"));
-            Row("VISE and Kerosene", "Insert opens VISE and F7 opens Kerosene. With either menu active, use F10 for graphics.",
-                LabelText(Settings["ModMenu"] == "On" ? "Loader on" : "Loader off", 14, "Muted"));
+            RendererHeading("Shaders");
+            PipelineRow();
+        }
+
+        void SaveAndMaintenanceRows()
+        {
+            RendererHeading("Saves");
+            Row("Saves and backups", "Open your game saves and automatic backups.",
+                ButtonFor("Open folder", () => Open("data"), icon:"Open", trail:true));
+            if (saveIssue != null) ContentStack.Children.Add(LabelText(saveIssue, 14, "Error", wrap: true));
+            var recover = FullButton("Import", "Recover earlier saves", () => StartFull(FullAction.Recover));
+            recover.IsEnabled &= legacySaves;
+            Row("VINT profile", legacySaves
+                ? "An older version of this renderer has different story slots. Recover them only if you want to replace matching VINT slots."
+                : "Your player, setup and story saves. VINT backs them up before Play.", recover);
+
+            MoreGroup("Maintenance", ShowMaintenance, () => !DirectMode && Settings["TextureReaders"] != "1" ? 1 : 0);
+        }
+
+        void ShowMaintenance()
+        {
+            if (!DirectMode) DrawReaders();
+            var verify = FullButton("Verify", "Check game files", () => StartFull(FullAction.Verify));
+            verify.IsEnabled &= Game != null && RendererPresent;
+            Row("Game file integrity", fileCheck ?? "Optional. Read the original archives to check for damage. This can take time and leaves the game files unchanged.", verify);
+            var remove = FullButton("Remove", "Remove files", () => StartFull(FullAction.Remove));
+            remove.IsEnabled &= FullState?.Type == "status" && FullState.UsedBytes > 0;
+            var rebuild = FullButton("Rebuild", "Clear & rebuild", () => StartFull(FullAction.Rebuild));
+            rebuild.IsEnabled &= CanRebuild;
+            if (!CanRebuild && FullState?.Type == "status" && FullState.UsedBytes > 0)
+                rebuild.ToolTip = "Rebuilding needs " + Space(RebuildBytes) + " including space freed by removing these files.";
+            else rebuild.ToolTip = DirectMode ? "Rebuild Direct only. Full and Selective files stay in place."
+                : "Permanently remove the converted files and start a new conversion.";
+            ToolTipService.SetShowOnDisabled(rebuild, true);
+            rebuild.Margin = new Thickness(0,6,0,0);
+            var storage = new StackPanel { Width = 168 };
+            storage.Children.Add(remove);
+            storage.Children.Add(rebuild);
+            Row("Prepared files", "Remove this mode’s files or start again with the current renderer.", storage);
+            if (CanRemoveLegacy)
+            {
+                var legacy = FullButton("RemoveLegacy", "Remove old files", () => StartFull(FullAction.RemoveLegacy));
+                Row("Earlier conversions", Space(FullState.LegacyBytes) + " in " + EarlierFolder +
+                    ". Remove only if you no longer need Full or Selective.", legacy);
+            }
             customViseStatus = Row("Custom VISE plugins and scripts", CustomViseStatus(),
                 FullButton("Mods", "Manage mods", () => { Navigate(Section.Mods); Scroll.ScrollToTop(); }, "TextButton"));
             AutomationProperties.SetAutomationId(customViseStatus, "CustomViseStatus");
@@ -327,18 +345,6 @@ namespace Vint.Launcher
                 Row("Your unavailable choices", unavailable, unavailable == LooseModWarning
                     ? FullButton("LooseMods", "Mods settings", () => Navigate(Section.Mods), "TextButton")
                     : FullButton("Picture", "Picture settings", () => Navigate(Section.Picture), "TextButton"), true);
-            var evidence = LabelText("On a Ryzen 9 5950X and RX 9070 XT, Direct averaged 47.2 FPS and Full averaged 49.6 FPS across two city flights each at 1440p FSR Quality. Direct used under 1 GiB after play. Driver caches are separate.",
-                13.5, "Muted", wrap: true);
-            evidence.Margin = new Thickness(0,12,0,0);
-            ContentStack.Children.Add(evidence);
-
-            RendererHeading("Saves");
-            if (saveIssue != null) ContentStack.Children.Add(LabelText(saveIssue, 14, "Error", wrap: true));
-            var recover = FullButton("Import", "Recover earlier saves", () => StartFull(FullAction.Recover));
-            recover.IsEnabled &= legacySaves;
-            Row("VINT profile", legacySaves
-                ? "An older version of this renderer has different story slots. Recover them only if you want to replace matching VINT slots."
-                : "Your player, setup and story saves. VINT backs them up before Play.", recover);
         }
 
         async void ChooseFullFolder()
@@ -355,6 +361,7 @@ namespace Vint.Launcher
                 ClearFullState();
                 Changed();
                 Draw(true);
+                BeginCheck(forget: true, reason: "Your cache folder changed. Checking.");
                 if (await Flush()) Notify("Folder selected. Existing files stay in place.");
             }
             catch (Exception e) { Notify(e.Message, true); }
@@ -372,7 +379,7 @@ namespace Vint.Launcher
         void ShowFullProgress()
         {
             if (!FullWorking) return;
-            PrepTitle.Text = "ENGINEHOOK   /   " + (fullTask ?? "Preparing files").ToUpperInvariant();
+            PrepTitle.Text = "VINT   /   " + (fullTask ?? "Preparing files").ToUpperInvariant();
             var step = fullProgress;
             string stage = (step?.Stage ?? "").Replace('_', ' ').Replace('-', ' ').Trim();
             if (stage.Length > 0) stage = char.ToUpperInvariant(stage[0]) + stage.Substring(1);
@@ -408,6 +415,7 @@ namespace Vint.Launcher
                 : fullTask == BenchmarkTask ? "Stopping the city benchmark…"
                 : "Finishing the current item. Progress will be saved.";
             PrepStep.ToolTip = PrepStep.Text;
+            if (Current == Section.Overview && setupSummary != null) setupSummary.Text = SetupLine();
             PrepBar.IsIndeterminate = !(step?.Total > 0);
             PrepBar.Value = step?.GroupFraction ?? 0;
             PrepCount.Text = step?.Total > 0 ? $"{step.Done:N0} / {step.Total:N0}" : "";
@@ -418,20 +426,24 @@ namespace Vint.Launcher
             if (!FullWorking || !fullStoppable || fullStopping) return;
             fullStopping = true;
             fullJob.Stop();
+            UpdatePlay();
             UpdateSetupHeader();
         }
 
         async void StartFull(FullAction action) => await RunFullRenderer(action);
 
-        async Task ReadFullSaves(FullRenderer renderer, Values snapshot)
+        async Task ReadFullSaves(FullRenderer renderer, Values snapshot, System.Threading.CancellationTokenSource check = null)
         {
             try
             {
-                legacySaves = await Task.Run(() => renderer.HasLegacyProgress(snapshot));
+                bool found = await Task.Run(() => renderer.HasLegacyProgress(snapshot));
+                if (check != null && check != confirming) return;
+                legacySaves = found;
                 saveIssue = null;
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
+                if (check != null && check != confirming) return;
                 legacySaves = false;
                 saveIssue = e.Message;
             }
@@ -472,16 +484,17 @@ namespace Vint.Launcher
                     "Keep the game in focus and leave menus closed. Use Stop in the launcher to cancel.",
                     "Run benchmark")) return;
             }
-            else if (!FullPage) OpenFullRenderer();
+            else if (!FullPage && action != FullAction.Play && action != FullAction.Prepare) OpenFullRenderer();
             if (action == FullAction.Prepare)
             {
                 if (FullState?.CanPrepare != true) return;
                 if (!await Ask("Prepare the renderer?",
-                    FullFolder + "\n\nAllow " + Space(FullState.RemainingBytes) + " more space. " +
+                    FullFolder + "\n\n" + (FullState.Type == "remembered" ? "Free space will be checked first. " :
+                        "Allow " + Space(FullState.RemainingBytes) + " more space. ") +
                     (DirectMode ? "Direct reads your original archives during play and may use more CPU time. Earlier conversions stay in place. "
                         : "This can take a long time and uses the CPU heavily. ") +
                     "Stop or close VINT to save progress and resume later. Keep the original game installed.",
-                    FullState.UsedBytes > 0 ? "Resume" : "Prepare files")) return;
+                    ResumeSetup ? "Resume" : "Prepare")) return;
             }
             long rebuildSize = 0;
             if (action == FullAction.Rebuild)
@@ -510,7 +523,7 @@ namespace Vint.Launcher
                 string folder = EarlierFolder;
                 legacySize = checkedState.LegacyBytes;
                 if (!await Ask("Remove earlier conversions?",
-                    folder + "\n\nPermanently delete " + Space(legacySize) + " of Full and Selective files from the pieces and assets folders and their recognized versions. " +
+                    folder + "\n\nPermanently delete " + Space(legacySize) + " of Full and Selective files from the earlier storage folders and their recognized versions. " +
                     "This cannot be undone. Switching back will require preparation again. Direct files, saves, settings and the original game stay in place.",
                     "Remove old files")) return;
                 if (!CanRemoveLegacy || FullState != checkedState || FullState.LegacyBytes != legacySize || EarlierFolder != folder)
@@ -521,7 +534,7 @@ namespace Vint.Launcher
             }
             if (action == FullAction.Remove)
             {
-                if (FullState == null || FullState.UsedBytes <= 0) return;
+                if (FullState?.Type != "status" || FullState.UsedBytes <= 0) return;
                 var checkedState = FullState;
                 string folder = PreparedFolder;
                 if (!await Ask("Remove " + PreparedFiles + "?",
@@ -546,6 +559,8 @@ namespace Vint.Launcher
             Running = true;
             var snapshot = new Values(Settings);
             var previousState = WindowState;
+            bool played = false;
+            Task startedReceipt = Task.CompletedTask;
             try
             {
                 var renderer = new FullRenderer(Files, FullFolder);
@@ -571,8 +586,12 @@ namespace Vint.Launcher
                     Preparation.Focus();
                 }
                 SetBusy(false);
+                if (Current == Section.Overview) Draw(true);
                 UpdateSetupHeader();
+                await StopCheck();
                 if (!await Flush() || closeAfterFull) return;
+                if (action == FullAction.Rebuild || action == FullAction.Remove)
+                    await FullRenderer.ForgetAsync(Files);
                 Status.Text = fullTask;
                 if (action == FullAction.Rebuild)
                 {
@@ -615,6 +634,7 @@ namespace Vint.Launcher
                 if (action == FullAction.Check)
                 {
                     FullState = await renderer.Status(snapshot, Machine);
+                    await renderer.RememberAsync(snapshot, Machine, FullState);
                     await ReadFullSaves(renderer, snapshot);
                     return;
                 }
@@ -637,7 +657,8 @@ namespace Vint.Launcher
                     if (step == null || fullJob != renderer || fullStarted || closed) return;
                     if (action == FullAction.Play && step.Type == "started")
                     {
-                        fullStarted = true;
+                        fullStarted = played = true;
+                        startedReceipt = renderer.RememberAsync(snapshot, Machine, renderer.LastCheck);
                         fullStoppable = false;
                         Status.Text = "Game running";
                         SetBusy(false);
@@ -649,6 +670,7 @@ namespace Vint.Launcher
                     display.Update(step, ShowFullProgress, Files.Logs);
                 });
                 fullStoppable = true;
+                UpdatePlay();
                 UpdateSetupHeader();
                 if (action == FullAction.Benchmark)
                 {
@@ -681,6 +703,7 @@ namespace Vint.Launcher
                     if (result.Type != "stopped")
                     {
                         FullState = result;
+                        await renderer.RememberAsync(snapshot, Machine, result);
                         await ReadFullSaves(renderer, snapshot);
                         return;
                     }
@@ -690,23 +713,36 @@ namespace Vint.Launcher
                     if (!closed)
                     {
                         await ReadFullSaves(renderer, snapshot);
-                        if (!closed && DirectMode && snapshot["ConversionMode"] == "Direct")
-                            FullState = await renderer.Status(snapshot, Machine);
+                        played = true;
                         if (!closed) Notify("Game closed.");
                     }
                     return;
                 }
-                FullState = null;
                 fullStopped = true;
+                if (action == FullAction.Prepare || action == FullAction.Rebuild)
+                {
+                    var paused = new FullRendererStatus { Type = "stopped", UsedBytes = FullState?.UsedBytes ?? 0 };
+                    await renderer.RememberAsync(snapshot, Machine, paused);
+                    resumeSetup = true;
+                }
             }
             catch (Exception e)
             {
+                if (action == FullAction.Play && fullJob?.LastCheck is FullRendererStatus state && !state.Ready)
+                {
+                    FullState = state;
+                    fullError = null;
+                    await fullJob.RememberAsync(snapshot, Machine, state);
+                    OpenFullRenderer();
+                    return;
+                }
                 fullError = e.Message;
                 fullLog = fullJob?.LogPath;
                 if (action != FullAction.Benchmark) FullState = null;
             }
             finally
             {
+                await startedReceipt;
                 if (fullStarted && WindowState == WindowState.Minimized && !closed) WindowState = previousState;
                 fullJob = null;
                 Running = fullStarted = fullStoppable = fullStopping = false;
@@ -714,11 +750,13 @@ namespace Vint.Launcher
                 {
                     SetBusy(false);
                     if (revision == persisted) Status.Text = "Settings loaded";
-                    fullSummary = !FullPage && !closeAfterFull &&
+                    fullSummary = !FullPage && !closeAfterFull && (!FullReady || fullError != null) &&
                         (fullError != null || action == FullAction.Check || action == FullAction.Prepare ||
                             action == FullAction.Rebuild || action == FullAction.WarmPipelines || fullStopped);
                     ReloadNative();
                     Draw(true);
+                    if (!closeAfterFull && (played || fullStopped || action == FullAction.Remove))
+                        BeginCheck(recall: fullStopped || played);
                     if (closeAfterFull)
                     {
                         closeAfterFull = false;

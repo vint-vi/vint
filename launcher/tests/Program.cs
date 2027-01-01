@@ -204,6 +204,7 @@ namespace Vint.Launcher.Tests
             shell.Navigate(Section.Overview);
             await VerifyQuickSettings(shell, store);
             await VerifyMore(new Shell());
+            await VerifyReadinessUi();
             Assert(!Tree(shell.ContentStack).OfType<Image>().Any(), "Overview has no backdrop artwork.");
             Assert(shell.Rail.Background is SolidColorBrush rail && rail.Color == Color.FromRgb(0x26,0x26,0x3d)
                 && rail.Opacity == 1, "Opaque navy sidebar.");

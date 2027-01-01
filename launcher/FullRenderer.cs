@@ -73,6 +73,7 @@ namespace Vint.Launcher
         readonly object gate = new object();
         Process preparing;
         bool stopping, active;
+        internal FullRendererStatus LastCheck { get; private set; }
         internal string LogPath { get; private set; }
 
         internal static string DefaultFolder(Store s) => Path.Combine(s.Root, "native-cache");
@@ -167,7 +168,7 @@ namespace Vint.Launcher
                         if (direct && status.Ready) status.LegacyBytes = OfferedLegacyBytes();
                         return status;
                     }
-                    var check = Check();
+                    var check = LastCheck = Check();
                     if (action == "status" || action == "prewarm" && SkipWarmup(check, pipelinesOnly)) return check;
                     if (action == "play" && !check.Ready)
                         throw new IOException("Prepare the renderer files before playing.");

@@ -184,9 +184,11 @@ namespace Vint.Launcher
                 "The previous session ended unexpectedly. The enabled mods will be tried again on your next Direct Play.", "Resume")) return;
             var store = Files;
             var settings = new Values(Settings);
+            bool retry = confirming != null || retrySetup;
             SetBusy(true);
             try
             {
+                await StopCheck();
                 directReport = await Task.Run(() => FullRenderer.ReviewMods(store, settings, action, id));
                 directReportStore = store;
                 lastModStart = action == "last";
@@ -194,7 +196,7 @@ namespace Vint.Launcher
                 HideNotice();
             }
             catch (Exception e) { Notify(e.Message, true); }
-            finally { SetBusy(false); }
+            finally { SetBusy(false); if (retry) BeginCheck(recall: true); }
         }
     }
 }

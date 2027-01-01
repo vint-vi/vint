@@ -75,7 +75,7 @@ namespace Vint.Launcher
                     AutomationProperties.SetName(load, "Load slot " + index);
                     AutomationProperties.SetName(save, "Save slot " + index);
                     actions.Children.Add(load); actions.Children.Add(save);
-                    Row("Slot " + index, note, actions);
+                    Row("Slot " + index, selectedSetup == index ? "Selected  ·  " + note : note, actions);
                 }
             }
             Heading("Ready-made setups");
@@ -99,6 +99,7 @@ namespace Vint.Launcher
             {
                 var copy = FullRenderer.CaptureSetup(Settings, DisplaySettings, nativeValues);
                 slots = await Task.Run(() => Files.SaveSlot(number, copy));
+                selectedSetup = number;
                 Draw(true);
                 Notify("Saved your current setup to slot " + number + ".");
             }
@@ -114,6 +115,7 @@ namespace Vint.Launcher
                 return;
             try
             {
+                selectedSetup = number;
                 ChangeSetup(() => slot.Apply(Settings, true, nativeValues));
                 Notify("Loaded slot " + number + ".");
             }
@@ -212,10 +214,10 @@ namespace Vint.Launcher
             Heading("Game and launcher", first: true);
             Line();
             Row("Game folder", Game?.Directory ?? "Select the folder containing MicrosoftGame.Config.", ButtonFor("Choose", PickGame));
-            Row("Saves and backups", "Open this game’s data and automatic backups.", ButtonFor("Open folder", () => Open("data"), icon:"Open", trail:true));
             Row("Reload preferences", "Read the settings file and profile slots again.", ButtonFor("Reload", Reload));
             OldCacheRow();
             RunnerControls();
+            DiagnosticsRows();
             Heading("Advanced switches");
             ContentStack.Children.Add(LabelText("Enter NAME=value pairs separated by semicolons. VINT_DATA_DIR sets the save location. VINT_OWNED_ADDONS overrides both content switches. VINT_DS_TRIGGER_STRENGTH accepts a percentage from 0 to 100.",
                 13.5, "Muted", null, true));
@@ -230,7 +232,7 @@ namespace Vint.Launcher
             ContentStack.Children.Add(text);
         }
 
-        void SystemRows()
+        void DiagnosticsRows()
         {
             Heading("Diagnostics");
             Line();

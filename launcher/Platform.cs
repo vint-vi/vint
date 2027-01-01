@@ -48,6 +48,7 @@ namespace Vint.Launcher
 
     internal sealed class Hardware
     {
+        internal string DriverVersion = "";
         internal string Gpu = "Unknown GPU", Cpu = "Unknown CPU";
         internal int Width = 1920, Height = 1080, Threads = Environment.ProcessorCount, Ram, Vram;
         internal bool Hdr;
@@ -122,7 +123,7 @@ namespace Vint.Launcher
             // so prefer the matching driver's 64-bit memory value.
             try
             {
-                using var query = new ManagementObjectSearcher("SELECT Name, AdapterRAM FROM Win32_VideoController");
+                using var query = new ManagementObjectSearcher("SELECT Name, AdapterRAM, DriverVersion FROM Win32_VideoController");
                 query.Options.Timeout = TimeSpan.FromSeconds(3);
                 using var adapters = query.Get();
                 foreach (ManagementObject gpu in adapters)
@@ -135,6 +136,7 @@ namespace Vint.Launcher
                             && !name.EndsWith("Graphics", StringComparison.OrdinalIgnoreCase);
                         if (hw.Gpu != "Unknown GPU" && !discrete) continue;
                         hw.Gpu = name.Trim();
+                        hw.DriverVersion = gpu["DriverVersion"] as string ?? "";
                         hw.Vram = Gigabytes(Convert.ToUInt64(gpu["AdapterRAM"] ?? 0));
                         if (discrete) break;
                     }
@@ -154,6 +156,7 @@ namespace Vint.Launcher
                     raw is byte[] b && b.Length >= 8 ? Gigabytes(BitConverter.ToUInt64(b, 0)) : 0;
                 if (gb <= hw.Vram) continue;
                 hw.Gpu = name; hw.Vram = gb;
+                if (fallback || hw.DriverVersion.Length == 0) hw.DriverVersion = driver.GetValue("DriverVersion") as string ?? "";
             }
             return hw;
         }

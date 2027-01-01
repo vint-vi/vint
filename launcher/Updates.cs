@@ -130,7 +130,11 @@ namespace Vint.Launcher
                 installing = true;
                 SetBusy(true);
                 RunnerStatus("Installing VINT " + update.Version + "…");
+                await StopCheck();
                 await Task.Run(update.Install);
+                RendererPresent = FullRenderer.Enabled(store);
+                ClearFullState();
+                BeginCheck(recall: true);
                 updatedLauncher = update.LauncherDigest;
                 if (checkButton != null) checkButton.Content = "Restart launcher";
                 result = "Updated VINT to " + update.Version + ". Reopen the launcher to use the new version.";

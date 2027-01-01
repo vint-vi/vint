@@ -70,10 +70,38 @@ namespace Vint.Launcher
         }
 
         internal Button overviewPlay;
+        TextBlock setupSummary, setupName;
+        Grid setupLink;
+        UIElement setupRule;
+        StackPanel setupStatus;
+
+        // Keep focus, partial FPS input and open dropdowns intact across a quiet check.
+        void RefreshOverview()
+        {
+            if (Current != Section.Overview || overviewPlay == null || setupLink == null) return;
+            bool ready = Game != null && RendererPresent && FullReady;
+            bool anonymous = Game != null && Game.Name == System.IO.Path.GetFileNameWithoutExtension(Game.Executable);
+            setupStatus.Children.Clear();
+            var signal = Art.Icon("Dot", 15, Running ? "MochaBlue" : ready ? "MochaGreen" : "MochaPeach");
+            signal.Margin = new Thickness(-2,0,7,0);
+            setupStatus.Children.Add(signal);
+            string state = Preparing ? "PREPARING" : Running ? "RUNNING" : ready ? anonymous ? "LOCAL GAME" : "READY"
+                : Game == null || RendererPresent ? "SETUP" : "RENDERER NEEDED";
+            setupStatus.Children.Add(LabelText(state, 11.5, ready ? "Accent" : "Muted", FontWeights.Bold));
+            setupName.Text = Game == null ? "Connect your game" : anonymous && ready ?
+                Running && !Preparing ? "Game in progress" : "Ready to play" : Game.Name;
+            setupSummary.Text = SetupLine();
+            string caption = PlayCaption();
+            overviewPlay.Content = WithIcon(Game == null ? "Folder" : "Play", caption, 16, 8);
+            AutomationProperties.SetName(overviewPlay, caption);
+            overviewPlay.IsEnabled = MainEnabled;
+            setupRule.Visibility = setupLink.Visibility = Shown(Game != null && RendererPresent && !FullReady &&
+                !Preparing && !CheckingFirst && MayPrepare);
+        }
+
         internal void Overview()
         {
             bool compact = twoColumns;
-            bool ready = Game != null && RendererPresent && FullReady;
             var header = new Grid();
             header.ColumnDefinitions.Add(new ColumnDefinition());
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -81,40 +109,24 @@ namespace Vint.Launcher
             {
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0,0,20,0)
             };
-            var readiness = new StackPanel { Orientation = Orientation.Horizontal };
-            var signal = Art.Icon("Dot", 15, Running ? "MochaBlue" : ready ? "MochaGreen" : "MochaPeach");
-            signal.Margin = new Thickness(-2,0,7,0);
-            readiness.Children.Add(signal);
-            bool anonymous = Game != null && Game.Name == System.IO.Path.GetFileNameWithoutExtension(Game.Executable);
-            string state = Preparing ? "PREPARING" : Running ? "RUNNING" : ready ? anonymous ? "LOCAL GAME" : "READY"
-                : Game == null || RendererPresent ? "SETUP" : "RENDERER NEEDED";
-            readiness.Children.Add(LabelText(state, 11.5, ready ? "Accent" : "Muted", FontWeights.Bold));
-            info.Children.Add(readiness);
-            var name = LabelText(Game == null ? "Connect your game" : anonymous && ready ? Running && !Preparing ? "Game in progress" : "Ready to play" : Game.Name,
-                compact ? 28 : wide ? 40 : 35, "Ink", FontWeights.SemiBold);
+            setupStatus = new StackPanel { Orientation = Orientation.Horizontal };
+            info.Children.Add(setupStatus);
+            var name = setupName = LabelText("", compact ? 28 : wide ? 40 : 35, "Ink", FontWeights.SemiBold, true);
             name.Margin = new Thickness(-1,9,0,7);
             name.ToolTip = Game?.Name;
             info.Children.Add(name);
-            string location = Game == null ? "Select the folder with MicrosoftGame.Config." : Game.Directory;
-            var path = new DockPanel();
-            if (Game != null)
-            {
-                var folder = Art.Icon("Folder",17,"Muted");
-                folder.Margin = new Thickness(0,1,8,0);
-                DockPanel.SetDock(folder, Dock.Left);
-                path.Children.Add(folder);
-            }
-            var pathText = LabelText(location, 14, "Muted", null, Game == null);
-            pathText.ToolTip = location;
-            path.Children.Add(pathText);
-            info.Children.Add(path);
+            string location = SetupLine();
+            var line = setupSummary = LabelText(location, 14, "Muted", null, true);
+            line.ToolTip = Game?.Directory;
+            AutomationProperties.SetAutomationId(line, "SetupSummary");
+            info.Children.Add(line);
             var buttons = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             var play = ButtonFor(Game == null && !Running ? "Choose game folder" : PlayCaption(), Play, "Primary", Game == null ? "Folder" : "Play");
             overviewPlay = play;
             play.ToolTip = "Ctrl Enter";
             play.Background = BrushOf("MochaPeach");
             play.Foreground = BrushOf("Paper");
-            play.IsEnabled = !Running;
+            play.IsEnabled = !Running && !CheckingFirst;
             play.MinWidth = compact ? 136 : 164;
             buttons.Children.Add(play);
             if (Game != null)
@@ -133,9 +145,11 @@ namespace Vint.Launcher
                 Child = header
             });
 
-            Row("Renderer", !RendererPresent ? "This installation has no renderer yet. Download it once to play." :
-                FullReady ? "Files checked. Uses your VINT profile." : "Check the files and review your settings before playing.",
+            var setup = Row("Setup", "Review your cache folder and storage mode before preparing.",
                 ButtonFor("Open setup", OpenFullRenderer, "TextButton", "Arrow", true));
+            setupLink = (Grid)((StackPanel)setup.Parent).Parent;
+            setupRule = ContentStack.Children[ContentStack.Children.Count - 1];
+            RefreshOverview();
             Heading("Quick settings", ButtonFor("Display settings", () => Navigate(Section.Display), "TextButton", "Arrow", true));
             Line();
             foreach (string key in SettingLayout.Quick)
@@ -190,7 +204,7 @@ namespace Vint.Launcher
                 ContentStack.Children.Add(LabelText("More experimental options are in F10 under Advanced.", 14, "Muted", wrap: true));
                 ContentStack.Children.Add(ButtonFor("Reset page", () => Reset(Section.Graphics), "TextButton", "Refresh"));
             }
-            if (Current == Section.System) SystemRows();
+            if (Current == Section.System) SaveAndMaintenanceRows();
         }
 
         void SearchResults()
@@ -422,6 +436,7 @@ namespace Vint.Launcher
             input.TextChanged += (_, _) =>
             {
                 if (syncing) return;
+                pendingPlay = false;
                 // A partially typed number must never reach the debounced INI writer.
                 commitRate = Commit;
                 var value = EditableCap(input.Text);
@@ -545,6 +560,7 @@ namespace Vint.Launcher
             {
                 "Off" => "Upscaling off", "Game" => "Game renderer", _ => "FSR 4"
             };
+            if (setupSummary != null) setupSummary.Text = SetupLine();
             launchSummary.Text = scaling + "  ·  " + DisplaySettings["FgScheduler"] + " pacing";
         }
     }

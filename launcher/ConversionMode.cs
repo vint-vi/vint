@@ -29,20 +29,18 @@ namespace Vint.Launcher
                 Settings["ConversionMode"] = mode;
                 ClearFullState();
                 Changed();
-                Draw(true);
+                BeginCheck(forget: true, reason: "Your storage mode changed. Checking.");
                 if (keepFocus && FullPage && IsActive) conversionChoice.Focus();
             };
-            string description = Settings["ConversionMode"] switch {
-                "Direct" => "Direct reads the game's archives as you play and may use more CPU time. Your earlier conversions stay in place.",
-                "Selective" => "Selective reads CPU data from the original archives as you play. It saves space and may use more CPU time. Allow " + Space(RebuildBytes) + " for setup.",
-                _ => "Full converts textures, geometry and CPU data before play. Allow " + Space(RebuildBytes) + " for setup. Switching modes keeps existing files."
-            };
-            Row("Conversion mode", description, choice);
+            Row("Storage mode", "Direct is recommended (6 GiB). It reads the original archives as you play. Full converts all assets (190 GiB). Selective keeps some data in the originals (150 GiB).", choice);
+        }
 
+        void DrawReaders()
+        {
             // Reader count affects the next texture pass only. A different
             // scheduling choice does not change any stored data or readiness.
             var readers = new ComboBox {
-                Width = choice.Width, ItemsSource = new[] { "1", "2", "4", "8" },
+                Width = 144, ItemsSource = new[] { "1", "2", "4", "8" },
                 SelectedItem = Settings["TextureReaders"], IsEnabled = !Running && !DirectMode
             };
             AutomationProperties.SetAutomationId(readers, "TextureReaders");
@@ -54,7 +52,7 @@ namespace Vint.Launcher
                 Settings["TextureReaders"] = value;
                 Changed();
             };
-            Row("Texture readers", DirectMode ? "Direct skips texture conversion. Your reader count is saved for Full and Selective." : "Experimental. Use 1 for the default. Try 2 or 4 on an SSD to read several texture blocks at once. More readers may slow other disk activity. Applies on the next Prepare or Resume.", readers);
+            Row("Texture readers", "Experimental. Use 1 for the default. Try 2 or 4 on an SSD to read several texture blocks at once. More readers may slow other disk activity. Applies on the next Prepare or Resume.", readers);
         }
     }
 }

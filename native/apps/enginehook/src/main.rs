@@ -161,6 +161,8 @@ enum Command {
         /// Report progress and results as one JSON object per line.
         #[arg(long)]
         progress_json: bool,
+        #[command(flatten)]
+        preview: supervision::status::Preview,
     },
     Inspect {
         file: PathBuf,

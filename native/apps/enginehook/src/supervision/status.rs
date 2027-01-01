@@ -7,6 +7,7 @@ use enginehook_adapter::dstorage::piece_store::{convert, pieces};
 use enginehook_adapter::dstorage::texture_store::{stamp, stored};
 use enginehook_d3d12::pipeline::{Inspection, Unprepared};
 use enginehook_host::layout;
+use enginehook_settings::effects::{Effect, Effects};
 use enginehook_settings::model::StorageMode;
 
 use super::{Event, Inputs, play, precompile};
@@ -74,8 +75,37 @@ impl Status {
     }
 }
 
-pub(super) fn show(exe: &Path, json: bool) -> Result<()> {
-    let status = inspect(&Inputs::checked(Some(exe))?)?;
+// VINT, 2027-01-01. Only status may preview launcher choices that have
+// not reached the settings file. Preparing and playing still use disk.
+#[derive(clap::Args, Default, Clone, Copy)]
+pub(crate) struct Preview {
+    #[arg(long, hide = true, value_parser = parse_mode)]
+    storage_mode: Option<StorageMode>,
+    #[arg(long, hide = true, value_parser = parse_effects)]
+    effects: Option<Effects>,
+}
+
+fn parse_mode(value: &str) -> Result<StorageMode, String> {
+    StorageMode::ALL.into_iter().find(|mode| mode.key() == value)
+        .ok_or_else(|| "expected direct, selective or full".to_owned())
+}
+
+// The four shader effects in launcher order. The aim vignette is a boot
+// patch and never contributes to the preparation check.
+fn parse_effects(value: &str) -> Result<Effects, String> {
+    let fields = [Effect::DepthOfField, Effect::Vignette, Effect::DarkEdges, Effect::HeatHaze];
+    if value.len() != fields.len() || !value.bytes().all(|x| matches!(x, b'0' | b'1')) {
+        return Err("expected four effect switches".to_owned());
+    }
+    let mut effects = Effects::default();
+    for (field, bit) in fields.into_iter().zip(value.bytes()) {
+        effects.set(field, bit == b'1');
+    }
+    Ok(effects)
+}
+
+pub(super) fn show(exe: &Path, json: bool, preview: Preview) -> Result<()> {
+    let status = inspect_with(&Inputs::checked(Some(exe))?, preview)?;
     if json {
         status.event("status").send()?;
     } else {
@@ -85,6 +115,10 @@ pub(super) fn show(exe: &Path, json: bool) -> Result<()> {
 }
 
 pub(super) fn inspect(inputs: &Inputs) -> Result<Status> {
+    inspect_with(inputs, Preview::default())
+}
+
+fn inspect_with(inputs: &Inputs, preview: Preview) -> Result<Status> {
     let config = &inputs.config;
     let _lock = play::hold(&config.data_dir)?;
     let cache = config.cache_dir.join(layout::CONVERTED);
@@ -92,15 +126,17 @@ pub(super) fn inspect(inputs: &Inputs) -> Result<Status> {
     let title = &inputs.title;
     let settings = enginehook_settings::file::load(&config.data_dir.join(enginehook_settings::file::FILE_NAME))
         .map_err(|e| anyhow!("Invalid renderer settings: {e}"))?;
+    let effects = preview.effects.unwrap_or(settings.effects);
+    let mode = preview.storage_mode.unwrap_or(settings.storage_mode);
     let mut inspection = enginehook_adapter::device::inspect_preparation(
-        &cache, &precompile::stamp(&title.sources, &title.image_hash), precompile::left_out(&settings.effects),
+        &cache, &precompile::stamp(&title.sources, &title.image_hash), precompile::left_out(&effects),
     ).map_err(|e| anyhow!("{e}"))?;
     // VINT, 2027-01-01. The start asks the same.
     if !matches!(inspection, Inspection::Missing(_)) && crate::prewarm::shipped_list(&title.image_hash).is_some_and(|list| list.waits(&cache)) {
         inspection = Inspection::Missing(Unprepared::NewList);
     }
-    let stores = Stores::inspect(&cache, folder, &title.image_hash, settings.storage_mode)?;
-    Ok(Status::for_mode(stores, inspection, settings.storage_mode))
+    let stores = Stores::inspect(&cache, folder, &title.image_hash, mode)?;
+    Ok(Status::for_mode(stores, inspection, mode))
 }
 
 // Shared by status and the pipeline-only worker. Recheck under the worker's
@@ -162,6 +198,34 @@ fn payload(dir: Option<&Path>) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_status_previews_storage_and_effects() {
+        use clap::Parser;
+        let args = |verb, mode, mask| crate::Cli::try_parse_from([
+            "vint-native", verb, "game.exe", "--progress-json", "--storage-mode", mode, "--effects", mask,
+        ]);
+        for verb in ["prewarm", "play", "benchmark", "check-game-files"] {
+            assert!(args(verb, "direct", "1001").is_err());
+        }
+        for bad in ["", "111", "00001", "10x0", "1234"] {
+            assert!(args("status", "full", bad).is_err());
+        }
+        assert!(args("status", "other", "0000").is_err());
+        for mode in StorageMode::ALL {
+            let command = args("status", mode.key(), "1010").unwrap().command;
+            let crate::Command::Status { preview, progress_json, .. } = command else { panic!("expected status") };
+            assert!(progress_json);
+            assert_eq!(preview.storage_mode, Some(mode));
+            let effects = preview.effects.unwrap();
+            assert!(effects.on(Effect::DepthOfField) && effects.on(Effect::DarkEdges));
+            assert!(!effects.on(Effect::Vignette) && !effects.on(Effect::HeatHaze));
+            assert_eq!(effects.on(Effect::AimVignette), Effect::AimVignette.default_on());
+        }
+        let command = crate::Cli::try_parse_from(["vint-native", "status", "game.exe"]).unwrap().command;
+        let crate::Command::Status { preview, .. } = command else { panic!("expected status") };
+        assert!(preview.storage_mode.is_none() && preview.effects.is_none());
+    }
 
     #[test]
     fn direct_needs_no_texture_store_but_still_requires_current_shaders() {

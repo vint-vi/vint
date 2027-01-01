@@ -29,7 +29,7 @@ pub(crate) fn requested(args: impl Iterator<Item = OsString>) -> bool {
 pub(crate) fn run(command: &Command) -> Option<Result<()>> {
     match command {
         Command::CheckGameFiles { exe, progress_json } => Some(check_game_files(exe, *progress_json)),
-        Command::Status { exe, progress_json } => Some(status::show(exe, *progress_json)),
+        Command::Status { exe, progress_json, preview } => Some(status::show(exe, *progress_json, *preview)),
         Command::Play(options) if options.launcher.progress_json => {
             Some(supervise(Kind::Play, options.exe.as_deref(), &options.title_args, options.vint_data_mods, options.vint_vise, options.vint_saves.as_deref()))
         }

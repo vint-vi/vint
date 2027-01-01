@@ -43,6 +43,7 @@ namespace Vint.Launcher.Tests
         {
             string home = Environment.GetEnvironmentVariable("ENGINEHOOK_HOME");
             if (home == null || Path.GetFileName(home) != "native-data" || !File.Exists(args[1])) return 2;
+            if (args[0] == "status" && IsQuietFixture(home)) return QuietFixture(args, home);
             if (Environment.GetEnvironmentVariable("ENGINEHOOK_CACHE_DIR") != Path.Combine(Path.GetDirectoryName(home), "resumable") ||
                 Environment.GetEnvironmentVariable("ENGINEHOOK_GAME_DIR") != Path.GetDirectoryName(args[1])) return 14;
             string partial = Path.Combine(home, "partial"), complete = Path.Combine(home, "complete");
@@ -125,6 +126,17 @@ namespace Vint.Launcher.Tests
             Check(stopped.Type == "stopped" && !stopped.Ready, "request stop via standard input");
             var ready = resume.Prepare(s, hw, null).GetAwaiter().GetResult();
             Check(ready.Type == "status" && ready.Ready, "verify stores again after resuming");
+            // Losing the prepared store after the launcher has shown Play must
+            // fail at the foreground status check, before the fake game child.
+            resume.RememberAsync(s, hw, ready).GetAwaiter().GetResult();
+            string complete = Path.Combine(store.Root, "native-data", "complete");
+            File.Delete(complete);
+            Check(resume.RecallAsync(s, hw).GetAwaiter().GetResult().State?.Ready == true, "receipt alone cannot see removed cache");
+            Refuses(() => System.Threading.Tasks.Task.Run(() => resume.Play(s, hw)).GetAwaiter().GetResult());
+            Check(resume.LastCheck?.Ready == false, "Play performs a fresh check and exposes the setup reason");
+            resume.RememberAsync(s, hw, resume.LastCheck).GetAwaiter().GetResult();
+            Check(resume.RecallAsync(s, hw).GetAwaiter().GetResult().State == null, "failed preflight removes stale receipt");
+            File.WriteAllText(complete, "");
             string shared = Path.Combine(store.Data, Profile);
             string oldRoot = Path.Combine(store.Root, "native-data", "saves", Profile);
             string input = Directory.CreateDirectory(Path.Combine(oldRoot, Story, "v3")).FullName;
@@ -290,6 +302,7 @@ namespace Vint.Launcher.Tests
             var s = Preferences.Defaults();
             s["GameDir"] = game;
             var hw = new Hardware { Gpu = "AMD", Height = 1440, Ram = 32, Vram = 16 };
+            CheckReadiness(root, game, hw);
             CheckContent(store, hw);
             var title = Title.Read(game);
             // New complete and standard-only packages exercise the real loader.

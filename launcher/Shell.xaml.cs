@@ -85,7 +85,8 @@ namespace Vint.Launcher
             Search.LostKeyboardFocus += (_, _) => Shortcut.Visibility = Shown(padLayer == null && Search.Text.Length == 0 && !mini);
             PreviewKeyDown += OnShortcut;
             Closing += OnClosing;
-            Closed += (_, _) => { closed = true; CancelRunnerCheck(); };
+            checkRetry.Tick += RetryCheck;
+            Closed += (_, _) => { closed = true; _ = StopCheck(); CancelRunnerCheck(); SaveView(); };
             Activated += (_, _) =>
             {
                 if (!firstLoad && !Busy && !Running && answer == null && revision == persisted) RefreshGame();
@@ -169,6 +170,7 @@ namespace Vint.Launcher
         // Store and hardware are injected by the offline render harness.
         internal async Task LoadState(Store store, Values settings, Hardware hardware)
         {
+            await StopCheck();
             var state = await Task.Run(() =>
             {
                 string error = null, profileError = null;
@@ -184,11 +186,18 @@ namespace Vint.Launcher
                 Dictionary<string,Slot> saved = null;
                 try { saved = store.ReadSlots(); }
                 catch (Exception e) { profileError = e.Message; }
-                return (title, error, saved, profileError, hasEngine: File.Exists(store.Engine),
+                return (title, error, saved, profileError, view: ReadView(store), hasEngine: File.Exists(store.Engine),
                     hasRenderer: FullRenderer.Enabled(store));
             });
+            // File metadata only. Put a matching Play button in the first
+            // rendered page without waiting for the native status process.
+            var remembered = state.title != null && state.hasRenderer
+                ? await FullRenderer.ReadStartupAsync(store, settings, hardware)
+                : new RendererRecall();
             rootFolder = store.Root;
             ClearFullState();
+            FullState = remembered.State;
+            resumeSetup = remembered.Resume;
             Files = store; Settings = settings; Machine = hardware; Game = state.title;
             foreach (var page in pages.Values) PageHost.Children.Remove(page.Panel);
             pages.Clear();
@@ -202,9 +211,10 @@ namespace Vint.Launcher
             ShowVersion();
             Status.Text = "Settings loaded";
             SetBusy(false);
-            if (firstLoad) Navigate(Section.Overview);
+            if (firstLoad) RestoreView(state.view);
             else Draw();
             firstLoad = false;
+            BeginCheck(reason: remembered.Reason.Length == 0 ? null : remembered.Reason);
             if (!EnginePresent) Notify(@"Missing bin\vint.exe. Use the launcher in the extracted VINT package.", true, true);
             else if (!RendererPresent) Notify("This installation has no renderer yet. Choose Download renderer.", true);
             else if (gameError != null) Notify(gameError, true);
@@ -213,7 +223,7 @@ namespace Vint.Launcher
         void RefreshGame()
         {
             if (Running || Settings == null) return;
-            if (ReloadNative()) Draw(true);
+            if (ReloadNative()) { Draw(true); WatchEffects(); }
         }
 
         internal void Resize(double width, double height)
@@ -276,6 +286,7 @@ namespace Vint.Launcher
         {
             if (Busy || Settings == null || answer != null) return;
             commitRate?.Invoke();
+            if (section != Current) pendingPlay = false;
             if (Current != Section.Search) pageOffsets[(Current, FullPage)] = Scroll.VerticalOffset;
             if (section != Section.Search && Search.Text.Length > 0)
             {
@@ -327,7 +338,7 @@ namespace Vint.Launcher
             }
             switch (Current)
             {
-                case Section.Overview: Overview(); break;
+                case Section.Overview: Overview(); UpdatePlay(); break;
                 case Section.Mods: ModsPage(); break;
                 case Section.Profiles: Profiles(); break;
                 case Section.Tools: Tools(); break;
@@ -384,6 +395,7 @@ namespace Vint.Launcher
                 pageOffsets[(Current, FullPage)] = Scroll.VerticalOffset;
                 previous = Current;
             }
+            pendingPlay = false;
             Current = Section.Search;
             findDelay.Start();
         }
@@ -397,7 +409,9 @@ namespace Vint.Launcher
 
         internal void Changed()
         {
+            pendingPlay = false;
             revision++;
+            if (!Running && !firstLoad && Game != null) { ProjectNative(); WatchEffects(); }
             Status.Text = "Saving changes…";
             saving.Stop(); saving.Start();
         }
@@ -444,10 +458,11 @@ namespace Vint.Launcher
                 if (answer != null) EndDialog(false);
                 return;
             }
-            if (revision == persisted) return;
+            if (revision == persisted && lastCheck.IsCompleted) return;
             e.Cancel = true;
             closing = true;
             SetBusy(true);
+            await StopCheck();
             bool saved = await Flush();
             SetBusy(false);
             if (saved || await Ask("Close without saving?", "Changes could not be saved. Closing now discards those changes.", "Discard"))
@@ -465,17 +480,27 @@ namespace Vint.Launcher
             SearchPanel.IsEnabled = Nav.IsEnabled = ready;
             // Browsing, scrolling and the stop action remain available. Never
             // change the job's inputs or start a second action from another page.
-            PageHost.IsEnabled = ready && !Preparing;
             Preparation.IsEnabled = ready;
             Retry.IsEnabled = !value && !Running;
             UpdatePlay();
         }
 
-        string PlayCaption() => Preparing ? "Preparing" : Running ? "Running" : Game == null ? "Choose folder"
-            : !RendererPresent ? "Download renderer" : !FullReady ? "Review setup" : "Play game";
+        string PlayCaption() => Preparing ? (fullStoppable ? "Stop" : "Checking") : Running ? "Running"
+            : Game == null ? "Choose game folder" : !RendererPresent ? "Download renderer"
+            : FullReady || CheckingFirst ? "Play" : MayPrepare ? ResumeSetup ? "Resume" : "Prepare" : "Open setup";
+
+        bool MainEnabled => !Busy && (Preparing ? fullStoppable && !fullStopping : !Running && !CheckingFirst);
 
         void UpdatePlay()
         {
+            PageHost.IsEnabled = !Busy && Settings != null && (!Preparing || Current == Section.Overview);
+            if (Current == Section.Overview)
+            {
+                // During preparation only the Stop button in the header is interactive.
+                if (Preparing && ContentStack == transient)
+                    foreach (UIElement item in ContentStack.Children.Cast<UIElement>().Skip(1)) item.IsEnabled = false;
+                RefreshOverview();
+            }
             string caption = PlayCaption();
             string icon = Game == null ? "Folder" : "Play";
             RailPlay.Content = WithIcon(icon, caption, mini ? 14 : 16, mini ? 5 : 8);
@@ -483,7 +508,7 @@ namespace Vint.Launcher
             RailPlay.Visibility = Shown(Current != Section.Overview);
             RailPlay.ToolTip = caption + "  ·  Ctrl Enter";
             AutomationProperties.SetName(RailPlay, caption);
-            RailPlay.IsEnabled = !Busy && !Running;
+            RailPlay.IsEnabled = MainEnabled;
         }
 
         internal void Notify(string text, bool error = false, bool reload = false)

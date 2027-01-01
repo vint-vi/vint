@@ -17,7 +17,7 @@ namespace Vint.Launcher
             try
             {
                 Machine = await Task.Run(Hardware.Detect);
-                Draw(true); Notify("Hardware details updated.");
+                Draw(true); BeginCheck(recall: true); Notify("Hardware details updated.");
             }
             catch (Exception e) { Notify(e.Message, true); }
             finally { SetBusy(false); Status.Text = "Settings loaded"; }
@@ -36,6 +36,7 @@ namespace Vint.Launcher
                 Game = title; Settings["GameDir"] = title.Directory; gameError = null;
                 HideNotice();
                 Changed(); Draw(true);
+                BeginCheck(recall: true);
                 if (await Flush()) Notify("Game folder updated.");
             }
             catch (Exception e) { Notify(e.Message, true); }
@@ -44,11 +45,14 @@ namespace Vint.Launcher
 
         void Play()
         {
+            if (Preparing) { StopFullRenderer(); return; }
             if (Busy || Running || Settings == null || answer != null) return;
             commitRate?.Invoke();
             if (RestartForUpdate()) return;
             if (Game == null) PickGame();
             else if (!RendererPresent) DownloadRenderer();
+            else if (CheckingFirst) pendingPlay = true;
+            else if (MayPrepare) StartFull(FullAction.Prepare);
             else if (!FullReady) OpenFullRenderer();
             else StartFull(FullAction.Play);
         }

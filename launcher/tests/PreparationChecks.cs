@@ -122,7 +122,7 @@ namespace Vint.Launcher.Tests
             Stable("Preparing");
             Assert(shell.Preparation.Visibility == Visibility.Visible && shell.PrepBar.IsIndeterminate &&
                 shell.PrepAction.IsEnabled && !shell.PageHost.IsEnabled && shell.Nav.IsEnabled &&
-                shell.SearchPanel.IsEnabled && !shell.RailPlay.IsEnabled && !Find<Button>(shell, "FullRendererRebuild").IsEnabled &&
+                shell.SearchPanel.IsEnabled && shell.RailPlay.IsEnabled && !Find<Button>(shell, "FullRendererRebuild").IsEnabled &&
                 !Find<ComboBox>(shell, "ConversionMode").IsEnabled, "Only browsing and Stop stay available.");
             shell.ProgressFixture(@"{""type"":""progress"",""stage"":""textures"",""message"":""Converting texture files"",
                 ""stage_index"":2,""stage_count"":4,""group_index"":3,""group_count"":5,
@@ -147,6 +147,10 @@ namespace Vint.Launcher.Tests
             Assert(Find<ComboBox>(shell, "Resolution").IsEnabled == false, "Searching cannot edit a running job.");
             shell.PadAction(Pad.Cancel);
             Assert(shell.Current == Section.Graphics && shell.PrepBar.Value == .25, "Back keeps the active job.");
+            shell.Navigate(Section.Overview);
+            Assert(shell.overviewPlay.IsEnabled && System.Windows.Automation.AutomationProperties.GetName(shell.overviewPlay) == "Stop"
+                && !Find<ComboBox>(shell, "Console").IsEnabled, "Overview permits Stop but no setup edits.");
+            shell.Navigate(Section.Graphics);
             shell.PadAction(Pad.Start);
             Assert(shell.Running && !shell.Busy && shell.Shade.Visibility != Visibility.Visible,
                 "Start cannot launch a second operation during conversion.");

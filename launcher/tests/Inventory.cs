@@ -56,7 +56,7 @@ namespace Vint.Launcher.Tests
             await shell.LoadState(store, store.Load(), Radeon());
             shell.Game = new Title(@"D:\Games\Sample", @"D:\Games\Sample\Sample.exe", "012345AB", "Coastal Drive");
             shell.Settings["FullRendererFolder"] = @"D:\Games\VINT\native-cache";
-            shell.FullState = new FullRendererStatus { Type = "status", Ready = true, Message = "Ready to play.",
+            shell.FullState = new FullRendererStatus { Type = "status", Ready = true, Stage = "ready", Message = "Ready to play.",
                 AvailableBytes = 244L << 30, UsedBytes = 640L << 20 };
             var options = Option.All.Where(o => !o.Legacy).Concat(NativeGraphics.Options).Append(Shell.QualityRow)
                 .ToDictionary(o => o.Key, StringComparer.OrdinalIgnoreCase);

@@ -185,8 +185,10 @@ namespace Vint.Launcher.Tests
             Find<ComboBox>(shell, "FgScheduler").SelectedIndex = oldPacing;
             SetSwitch(shell, "FrameGen", oldGeneration);
             shell.Navigate(Section.System);
+            bool HasReaders() => Tree(shell.ContentStack).OfType<ComboBox>().Any(b =>
+                AutomationProperties.GetAutomationId(b) == "TextureReaders");
             var storageMode = Find<ComboBox>(shell, "ConversionMode");
-            Assert((string)storageMode.SelectedItem == "Direct" && !Find<ComboBox>(shell, "TextureReaders").IsEnabled,
+            Assert((string)storageMode.SelectedItem == "Direct" && !HasReaders(),
                 "Setup starts on Direct without a conversion.");
             storageMode.SelectedItem = "Full";
 
@@ -194,7 +196,7 @@ namespace Vint.Launcher.Tests
             {
                 var state = new FullRendererStatus { Type = "status", Ready = ready, RemainingBytes = 20L << 30, Message = "Synthetic status" };
                 state.CheckSpace(available, 100L << 30);
-                shell.FullState = state;
+                shell.SyntheticStatus(state, !ready);
                 shell.Navigate(Section.System);
             }
             SetStatus(false, 1);
@@ -234,13 +236,13 @@ namespace Vint.Launcher.Tests
                 AutomationProperties.GetAutomationId(b) == "FullRendererRemoveLegacy");
             string setup = string.Join(" ", Tree(shell.ContentStack).OfType<TextBlock>().Select(t => t.Text));
             Assert(shell.FullState == null && !shell.PrepAction.IsEnabled && Find<Button>(shell, "FullRendererVerify").IsEnabled &&
-                !Find<ComboBox>(shell, "TextureReaders").IsEnabled && !HasLegacyAction() && setup.Contains("6 GiB") &&
-                setup.Contains("more CPU time") && !setup.Contains("190 GiB") && !setup.Contains("150 GiB"),
+                !HasReaders() && !HasLegacyAction() && setup.Contains("6 GiB") &&
+                setup.Contains("recommended") && setup.Contains("190 GiB") && setup.Contains("150 GiB"),
                 "Direct shows its own requirements. Checking the game is optional and previous conversions are protected.");
             Assert(await shell.Flush() && store.Load()["ConversionMode"] == "Direct", "Direct survives a launcher save.");
             var direct = new FullRendererStatus { Type = "status", Ready = true, Message = "Direct ready" };
             direct.CheckSpace(6L << 30, 8L << 20, "Direct");
-            shell.FullState = direct;
+            shell.SyntheticStatus(direct, false);
             shell.Navigate(Section.System);
             Assert(!HasLegacyAction(), "A prepared Direct cache alone does not authorize removing previous conversions.");
             Click(Find<Button>(shell, "FullRendererRebuild"));
@@ -253,7 +255,7 @@ namespace Vint.Launcher.Tests
             direct.LegacyBytes = 121L << 30;
             shell.Navigate(Section.System);
             Click(Find<Button>(shell, "FullRendererRemoveLegacy"));
-            Assert(shell.Description.Text.Contains("121 GiB") && shell.Description.Text.Contains("pieces and assets") &&
+            Assert(shell.Description.Text.Contains("121 GiB") && shell.Description.Text.Contains("earlier storage folders") &&
                 shell.Description.Text.Contains("cannot be undone") && shell.Description.Text.Contains("Direct files") &&
                 shell.Description.Text.Contains(Path.Combine(FullRenderer.DefaultFolder(store), "enginehook")),
                 "Old conversion cleanup requires separate, sized consent after successful Direct play.");
@@ -279,13 +281,13 @@ namespace Vint.Launcher.Tests
             await Dispatcher.Yield(DispatcherPriority.Background);
             SetStatus(true, 1);
             await VerifyFullWarmup(shell);
-            Assert(Find<Button>(shell, "FullRendererPlay").IsEnabled && !shell.Running &&
+            Assert(shell.RailPlay.IsEnabled && shell.PrepAction.Visibility == Visibility.Collapsed && !shell.Running &&
                 !Directory.Exists(FullRenderer.DefaultFolder(store)), "Only checked stores show Play. Cancel made no files.");
             string oldFrameGen = shell.Settings["FrameGen"];
             shell.Settings["FrameGen"] = "FSR 2x";
             FullRenderer.RecordEdit(shell.Settings, "FrameGen");
             shell.Settings["Extra"] = "VINT_UNKNOWN=1";
-            Click(Find<Button>(shell, "FullRendererPlay"));
+            Click(shell.RailPlay);
             Assert(shell.Shade.Visibility == Visibility.Visible && !shell.Running &&
                 shell.Description.Text.Contains("Missing the frame generation DLL") &&
                 !shell.Description.Text.Contains("VINT_UNKNOWN"), "Play asks only about missing files.");

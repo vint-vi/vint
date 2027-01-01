@@ -87,14 +87,16 @@ namespace Vint.Launcher
             if (Busy || Running) return;
             if (!await Ask("Remove the old shader cache?", string.Join("\n", folders) + "\n\nPermanently delete " + Space(size) +
                 ". Your saves, settings and renderer files stay in place. An earlier VINT version would have to build it again.", "Remove")) return;
+            bool retry = confirming != null || retrySetup;
             SetBusy(true);
             try
             {
+                await StopCheck();
                 await Task.Run(() => OldCache.Remove(folders));
                 Notify("Removed the old shader cache.");
             }
             catch (Exception e) { Notify(e.Message, true); }
-            finally { SetBusy(false); Draw(true); }
+            finally { SetBusy(false); if (retry) BeginCheck(recall: true); Draw(true); }
         }
     }
 }

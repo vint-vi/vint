@@ -98,5 +98,5 @@ fn message(error: &anyhow::Error) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW};
     let text = canvas::wide(&format!("{error:#}"));
     // SAFETY: terminated texts that outlive the call.
-    unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), canvas::wide("EngineHook").as_ptr(), MB_ICONERROR) };
+    unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), canvas::wide(words::program_name()).as_ptr(), MB_ICONERROR) };
 }

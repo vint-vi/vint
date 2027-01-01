@@ -43,7 +43,7 @@ fn main() {
     eprintln!("{message}");
     if window {
         let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
-        let (message, title) = (wide(message), wide("VINT"));
+        let (message, title) = (wide(message), wide("VINT Runner"));
         // SAFETY: both strings are terminated and outlive the call. No owner window.
         unsafe {
             use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MessageBoxW};

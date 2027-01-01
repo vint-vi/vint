@@ -99,6 +99,9 @@ fn play_has_a_borderless_nonactivating_splash_without_controls() {
         assert_eq!(style & (wm::WS_CAPTION | wm::WS_SYSMENU | wm::WS_THICKFRAME | wm::WS_VISIBLE), 0);
         assert_eq!(extended & (splash::EXTENDED | wm::WS_EX_APPWINDOW), splash::EXTENDED);
         assert!(wm::GetWindow(hwnd, wm::GW_CHILD).is_null());
+        let mut title = [0u16; 64];
+        let chars = wm::GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32);
+        assert_eq!(String::from_utf16_lossy(&title[..chars as usize]), "VINT Runner");
         let mut client = std::mem::zeroed();
         let mut outer = std::mem::zeroed();
         assert_ne!(wm::GetClientRect(hwnd, &mut client), 0);

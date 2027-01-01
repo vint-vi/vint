@@ -137,6 +137,7 @@ class Publish(unittest.TestCase):
 
 class Build(unittest.TestCase):
     def test_identity(self):
+        self.assertEqual(release.IDENTITY["FileDescription"], "VINT Runner")
         good = dict(release.IDENTITY, ProductVersion=VERSION, FileVersion=VERSION)
         release.check_stamp(good, VERSION)
         for key in good:

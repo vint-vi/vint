@@ -10,9 +10,9 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, IsProcessorFeatur
 use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW};
 use windows_sys::core::{PCWSTR, w};
 
-const TITLE: PCWSTR = w!("EngineHook");
+const TITLE: PCWSTR = w!("VINT Runner");
 const NO_AVX2: PCWSTR = w!(
-    "EngineHook needs a processor with AVX2: an Intel Core from 2013 (Haswell), an AMD Ryzen, or newer.\n\n\
+    "VINT Runner needs a processor with AVX2: an Intel Core from 2013 (Haswell), an AMD Ryzen, or newer.\n\n\
      Windows says that this one does not have it. In a virtual machine, AVX2 may have to be turned on in the machine's settings."
 );
 

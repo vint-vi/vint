@@ -89,7 +89,7 @@ BEGIN
  BEGIN
   BLOCK "040904B0"
   BEGIN
-   VALUE "FileDescription", "VINT\0"
+   VALUE "FileDescription", "VINT Runner\0"
    VALUE "FileVersion", "{version}\0"
    VALUE "InternalName", "vint.windows-x64.2\0"
    VALUE "OriginalFilename", "vint.exe\0"

@@ -18,7 +18,7 @@ use std::fmt::Display;
 use enginehook_host::layout;
 
 pub(super) fn program_name() -> &'static str {
-    "EngineHook"
+    "VINT Runner"
 }
 
 // The rail.

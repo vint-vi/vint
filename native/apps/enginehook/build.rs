@@ -131,7 +131,7 @@ fn resources() {
     entry(&mut res, 0, 0, &[]);
     // The game window loads group 1 from this same executable.
     res.extend(icon().expect("invalid VINT launcher icon"));
-    entry(&mut res, 16, 1, &version("EngineHook", "EngineHook: native PC host for console titles"));
+    entry(&mut res, 16, 1, &version("VINT", "VINT Runner"));
     let out = std::path::Path::new(&std::env::var("OUT_DIR").expect("cargo sets OUT_DIR")).join("enginehook.res");
     std::fs::write(&out, res).expect("the .res is written into OUT_DIR");
     println!("cargo:rustc-link-arg-bins={}", out.display());

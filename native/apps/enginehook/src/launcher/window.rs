@@ -36,7 +36,6 @@ use super::scene::{BODY, Family, Id, Scene};
 use super::ui::{Do, Place, Ui, Wanted};
 use super::words;
 
-const TITLE: &str = "EngineHook";
 const CLASS: &str = "EngineHookLauncher";
 const STYLE: u32 = wm::WS_CAPTION | wm::WS_SYSMENU | wm::WS_MINIMIZEBOX | wm::WS_MAXIMIZEBOX | wm::WS_THICKFRAME | wm::WS_CLIPCHILDREN;
 /// The window over the whole screen: no frame.
@@ -162,7 +161,7 @@ fn open(cell: &RefCell<Window>, dpi: Option<u32>) -> Result<HWND> {
         let hwnd = wm::CreateWindowExW(
             wm::WS_EX_APPWINDOW,
             class.as_ptr(),
-            wide(TITLE).as_ptr(),
+            wide(words::program_name()).as_ptr(),
             STYLE,
             wm::CW_USEDEFAULT,
             wm::CW_USEDEFAULT,

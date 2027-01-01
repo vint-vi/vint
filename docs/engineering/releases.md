@@ -2,7 +2,7 @@
 id: "releases"
 title: "Windows releases"
 kind: "runbook"
-revision: "7be1dbea45dd49e9443eab9bcd9542f17ed8d515e6a8b10d033cd1a9a5db8dbc"
+revision: "958ab86091aea6b8c89c4c671173a8335d991285f92d92980ebec36b52fe8af0"
 tags: ["Windows","releases","packaging","SHA-256","automatic updates","launcher","rollback"]
 symbols: ["VINT_BUILD_VERSION","release_date","release_assets","version_resource","training_source","RUNTIME","VENDORED","RunnerAsset","RunnerUpdate","ReleaseFeed","AutoUpdate","CheckRunnerAsync"]
 ---
@@ -39,7 +39,8 @@ The [GitHub release](https://github.com/vint-vi/vint/releases/latest) contains f
 `bin/vint.exe` was the first renderer. It is now a [small program](../../apps/vint/src/main.rs) that never starts the game. The launcher still checks its identity before it installs a release, so every release needs this shape.
 
 - `vint-v<version>-windows-x64.exe` is a release asset, identical to `bin/vint.exe` in the ZIP and listed in the notes' checksums.
-- [Its metadata](../../apps/vint/build.rs) carries the product name VINT, the exact version and the compatibility ID `vint.windows-x64.2`. A release build without `rc.exe` stops.
+- The Windows file description is **VINT Runner** for both the compatibility executable and the [native executable](../../native/apps/enginehook/build.rs). The product name is VINT. The WPF launcher keeps its own display name.
+- [The compatibility executable’s metadata](../../apps/vint/build.rs) carries the product name VINT, the exact version and the compatibility ID `vint.windows-x64.2`. A release build without `rc.exe` stops.
 - The full ZIP holds `tools/pgo-source.zip`. It now contains a note instead of compiler training sources.
 - The ZIP has no paths outside the [package list](../../launcher/PackageFiles.cs) those launchers know.
 

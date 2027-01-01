@@ -5,7 +5,7 @@
       "id": "full-renderer",
       "title": "Renderer in the VINT launcher",
       "kind": "source",
-      "revision": "7be1dbea45dd49e9443eab9bcd9542f17ed8d515e6a8b10d033cd1a9a5db8dbc",
+      "revision": "5f07e2f569cd1f9e9800fb88937e208eaf43d9e5bd815c9a5d18fbd9601cfd66",
       "tags": [
         "EngineHook",
         "Direct",
@@ -618,7 +618,7 @@
       "id": "releases",
       "title": "Windows releases",
       "kind": "runbook",
-      "revision": "7be1dbea45dd49e9443eab9bcd9542f17ed8d515e6a8b10d033cd1a9a5db8dbc",
+      "revision": "958ab86091aea6b8c89c4c671173a8335d991285f92d92980ebec36b52fe8af0",
       "tags": [
         "Windows",
         "releases",
@@ -667,6 +667,7 @@
         "tools/package_vint.py": "",
         "tools/package_full.py": "",
         "apps/vint/src/main.rs": "",
+        "native/apps/enginehook/build.rs": "",
         "apps/vint/build.rs": "",
         "launcher/PackageFiles.cs": "",
         "tools/release.py": "",

@@ -19,7 +19,6 @@ use super::scene::{Hot, Id, Scene};
 use super::{splash, window};
 use crate::progress::{self, Snapshot};
 
-const TITLE: &str = "EngineHook: preparing the game";
 const CLASS: &str = "EngineHookPreparation";
 const STYLE: u32 = wm::WS_CAPTION | wm::WS_SYSMENU | wm::WS_MINIMIZEBOX;
 const EDGE: i32 = 20;
@@ -227,14 +226,14 @@ fn make(cell: &RefCell<State>, dpi: Option<u32>) -> bool {
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let passive = cell.borrow().splash.is_some();
-        let (class, title, style, extended) = if passive {
-            ("VintBootSplash", "VINT", splash::STYLE, splash::EXTENDED)
+        let (class, style, extended) = if passive {
+            ("VintBootSplash", splash::STYLE, splash::EXTENDED)
         } else {
-            (CLASS, TITLE, STYLE, wm::WS_EX_APPWINDOW)
+            (CLASS, STYLE, wm::WS_EX_APPWINDOW)
         };
         window::register(class, proc);
         let instance = GetModuleHandleW(std::ptr::null());
-        let (class, title) = (wide(class), wide(title));
+        let (class, title) = (wide(class), wide(super::words::program_name()));
         let hwnd = wm::CreateWindowExW(extended, class.as_ptr(), title.as_ptr(), style, wm::CW_USEDEFAULT, wm::CW_USEDEFAULT, WIDTH, HEIGHT, std::ptr::null_mut(), std::ptr::null_mut(), instance, std::ptr::null());
         if hwnd.is_null() {
             return false;

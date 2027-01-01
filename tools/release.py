@@ -31,7 +31,8 @@ MIRROR = "https://lucia.st/git/vint/vint/"
 NOTES = ("For a new installation, extract the full ZIP into a writable folder. The separate Windows x64 "
          "executable lets earlier launchers find this update. Keep your data directory. "
          "No game files are included.")
-IDENTITY = {"ProductName": "VINT", "InternalName": "vint.windows-x64.2", "OriginalFilename": "vint.exe"}
+IDENTITY = {"ProductName": "VINT", "InternalName": "vint.windows-x64.2",
+            "OriginalFilename": "vint.exe", "FileDescription": "VINT Runner"}
 POWERSHELL = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
 
 

@@ -18,7 +18,7 @@ namespace Vint.Launcher
         internal bool Legacy => Key == "D_volumetrics_quality";
         internal readonly string Group, Key, Label, Help;
         internal readonly string[] Values;
-        internal bool IsToggle => Values.Length == 2 && Values.Contains("Off") && Values.Contains("On");
+        internal bool IsToggle => Key is "FrameGen" or "DsHaptics" || Values.Length == 2 && Values.Contains("Off") && Values.Contains("On");
         internal bool IsSlider => Key == "FrameRate" || Key == "D_upscaler_sharpening" || Key == "D_exposure";
         internal bool Exportable => Key != "MenuGuide" && Key != "FullRendererCustomMods" && Key != "DirectDataMods";
         internal bool Portable => Exportable && Key != "Theme" && Key != "Language";
@@ -72,7 +72,7 @@ namespace Vint.Launcher
                 if (raw == "30 game, 60 shown") return "60";
                 if (int.TryParse(raw, System.Globalization.NumberStyles.None,
                     System.Globalization.CultureInfo.InvariantCulture, out int rate) && rate <= 1000)
-                    return rate == 0 ? "Uncapped" : rate.ToString();
+                    return rate == 0 ? "Uncapped" : Math.Max(20, rate).ToString();
             }
 
             return Values.FirstOrDefault(x => string.Equals(raw, x, StringComparison.OrdinalIgnoreCase));
@@ -84,7 +84,7 @@ namespace Vint.Launcher
             {
                 if (Key == "texture_detail") return value + "%";
                 return value switch {
-                    "Profile" => "Use profile", "title" => "Game default", "auto" => "Auto",
+                    "Profile" => "Auto", "title" => "Game default", "auto" => "Auto",
                     "int8" => "INT8", "int8-lite" => "INT8 Lite", "tearing" => "VRR / tearing", "vsync" => "V-Sync",
                     _ => string.IsNullOrEmpty(value) ? value : char.ToUpperInvariant(value[0]) + value.Substring(1)
                 };

@@ -183,7 +183,7 @@ namespace Vint.Launcher
                         first && Current != Section.System);
                     Line();
                 }
-                foreach (var option in group) Setting(option);
+                ShowSettings(group);
             }
             if (Current == Section.Graphics)
             {
@@ -210,7 +210,7 @@ namespace Vint.Launcher
                     var section = group.Key;
                     string examples = string.Join(", ", group.Select(x => x.Label).Take(4)) + (group.Count() > 4 ? "…" : "");
                     Row(Label(section) + " (" + group.Count() + ")", examples,
-                        ButtonFor("Open page", () => Navigate(section), "TextButton","Arrow",true));
+                        ButtonFor("Open page", () => OpenSetting(group.First()), "TextButton","Arrow",true));
                 }
                 return;
             }
@@ -221,8 +221,7 @@ namespace Vint.Launcher
             }
             foreach (var group in matches.GroupBy(x => x.Page))
             {
-                Heading(Label(group.Key), ButtonFor("Open page", () => Navigate(group.Key), "TextButton", "Arrow", true),
-                    group.Key == matches[0].Page);
+                Heading(Label(group.Key), first: group.Key == matches[0].Page);
                 Line();
                 foreach (var opt in group) Setting(opt);
             }
@@ -282,8 +281,9 @@ namespace Vint.Launcher
             }
             else if (opt.IsToggle && opt.Read(Selected(opt)) != null)
             {
-                var toggle = new ToggleButton { Style = StyleOf("Switch"), IsChecked = Selected(opt) == "On" };
-                toggle.Click += (_, _) => Edit(opt, toggle.IsChecked == true ? "On" : "Off");
+                string on = opt.Key == "FrameGen" ? "FSR 2x" : "On";
+                var toggle = new ToggleButton { Style = StyleOf("Switch"), IsChecked = Selected(opt) == on };
+                toggle.Click += (_, _) => Edit(opt, toggle.IsChecked == true ? on : "Off");
                 control = toggle;
             }
             else if (opt.IsSlider && opt.Read(Selected(opt)) != null)
@@ -323,6 +323,21 @@ namespace Vint.Launcher
             control.ToolTip = help;
             AutomationProperties.SetHelpText(control, help);
             var description = Row(opt.Label, help, control, missing);
+            var textPanel = (StackPanel)description.Parent;
+            var row = new SettingRow { Option = opt, Description = description, Control = control, Help = help };
+            ((Grid)textPanel.Parent).Tag = row;
+            UpdateRow(row);
+            if (Current == Section.Search)
+            {
+                var jump = ButtonFor("Show in " + Label(opt.Page), () => OpenSetting(opt), "TextButton", "Arrow", true);
+                jump.HorizontalAlignment = HorizontalAlignment.Left;
+                AutomationProperties.SetName(jump, "Show " + opt.Label + " in " + Label(opt.Page));
+                AutomationProperties.SetAutomationId(jump, "Show." + opt.Key);
+                textPanel.Children.Add(jump);
+            }
+            string timing = FullRenderer.Timing(opt);
+            if (Running && timing.Length > 0)
+                textPanel.Children.Add(LabelText(timing, 12, "Dim", FontWeights.SemiBold));
             if (opt.Key == "FrameRate" && Current != Section.Overview)
             {
                 var text = (StackPanel)description.Parent;
@@ -379,11 +394,16 @@ namespace Vint.Launcher
             }
             ShowRate(Selected(opt), true);
             slider.PreviewMouseWheel += ForwardWheel;
+            string EditableCap(string text)
+            {
+                if (int.TryParse(text, out int rate) && rate > 0 && rate < 20) return null;
+                return opt.Read(text);
+            }
             void Commit()
             {
                 if (commitRate != Commit) return;
                 commitRate = null;
-                var value = opt.Read(input.Text);
+                var value = EditableCap(input.Text);
                 if (value != null) Edit(opt, value);
                 ShowRate(Selected(opt), true);
                 if (CurrentTiming != null) CurrentTiming.Text = TimingText(DisplaySettings);
@@ -392,7 +412,9 @@ namespace Vint.Launcher
             {
                 if (syncing) return;
                 commitRate = null;
-                var value = opt.Read(Math.Round(e.NewValue).ToString());
+                double rate = Math.Round(e.NewValue);
+                if (rate > 0 && rate < 20) rate = e.OldValue >= 20 ? 0 : 20;
+                var value = opt.Read(rate.ToString());
                 ShowRate(value, true);
                 Edit(opt, value);
             };
@@ -402,7 +424,7 @@ namespace Vint.Launcher
                 if (syncing) return;
                 // A partially typed number must never reach the debounced INI writer.
                 commitRate = Commit;
-                var value = opt.Read(input.Text);
+                var value = EditableCap(input.Text);
                 if (value == null)
                 {
                     input.BorderBrush = BrushOf("Error");
@@ -439,6 +461,7 @@ namespace Vint.Launcher
                 if (!NativeGraphics.Advanced(field))
                     options.AddRange(NativeGraphics.Choices(field).Except(options).ToArray());
             }
+            if (opt.Key.StartsWith("title.", StringComparison.Ordinal)) field = opt.Key;
             bool extra = !options.Contains(value);
             if (extra) options.Insert(1, value);
             var combo = new ComboBox();
@@ -452,7 +475,7 @@ namespace Vint.Launcher
                 if (choice == "Profile" && field != null)
                 {
                     string level = NativeGraphics.ProfileValue(field, FullRenderer.Profile(nativeValues));
-                    if (level != "title") return "Auto (" + opt.Caption(level) + ")";
+                    return "Auto (" + (level == "title" ? "Game default" : opt.Caption(level)) + ")";
                 }
                 return opt.Caption(choice);
             }
@@ -494,6 +517,7 @@ namespace Vint.Launcher
             if (FullRenderer.NativeOnly(option.Key))
             {
                 SetNativeSetting(option.Key, next);
+                RefreshDependencies();
                 if (next == "Profile") Draw(true);
                 else refreshQuality?.Invoke();
                 return;
@@ -507,6 +531,7 @@ namespace Vint.Launcher
             {
                 if (CurrentTiming != null) CurrentTiming.Text = TimingText(DisplaySettings);
             }
+            RefreshDependencies();
             if (Current == Section.Overview) UpdateSummary();
             if (Current == option.Page && Current != Section.Mods && Current != Section.System)
                 pages[Current] = (ContentStack, PageStamp());

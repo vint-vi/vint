@@ -189,7 +189,7 @@ namespace Vint.Launcher
             FullRenderer.RebuildSpace(FullState.AvailableBytes, FullState.UsedBytes, RebuildBytes);
 
         static readonly Option AllQuality = new Option("FullQuality",
-            "All quality levels", "Set the same quality rows as F10. Game default leaves those rows to the game. Other controls stay unchanged.",
+            "Quality level", $"Sets {NativeGraphics.PresetFields.Count()} detail settings at once. Rows you change afterwards make this Custom.",
             string.Join("|", FullRenderer.QualityLevels));
 
         // The selected level is a readout of the actual individual choices,
@@ -236,7 +236,7 @@ namespace Vint.Launcher
             if (group == AllQuality.Group)
             {
                 string console = DisplaySettings["Console"];
-                action = ButtonFor("Reapply profile", () => ApplyConsole(console), "TextButton", "Refresh");
+                action = ButtonFor("Use profile for all", () => ApplyConsole(console), "TextButton", "Refresh");
                 AutomationProperties.SetAutomationId(action, "FullReapplyProfile");
                 action.IsEnabled = console is "PS5" or "PS5 Pro" or "Series S" or "Series X";
             }
@@ -535,7 +535,7 @@ namespace Vint.Launcher
                 if (!FullReady) return;
                 ReloadNative();
                 ProjectNative();
-                var unsupported = FullLimitations();
+                var unsupported = FullLimitations().Where(item => item.StartsWith("Missing ", StringComparison.Ordinal)).ToArray();
                 if (unsupported.Length > 0 && !await Ask("Play without these settings?",
                     DisplaySettings["Console"] + " is the starting profile. Supported overrides and saved F10 edits still apply.\n\n" +
                     "•  " + string.Join("\n•  ", unsupported), "Play game")) return;

@@ -55,6 +55,9 @@ namespace Vint.Launcher.Tests
             var shell = new Shell();
             await shell.LoadState(store, store.Load(), Radeon());
             shell.Game = new Title(@"D:\Games\Sample", @"D:\Games\Sample\Sample.exe", "012345AB", "Coastal Drive");
+            shell.Settings["FullRendererFolder"] = @"D:\Games\VINT\native-cache";
+            shell.FullState = new FullRendererStatus { Type = "status", Ready = true, Message = "Ready to play.",
+                AvailableBytes = 244L << 30, UsedBytes = 640L << 20 };
             var options = Option.All.Where(o => !o.Legacy).Concat(NativeGraphics.Options).Append(Shell.QualityRow)
                 .ToDictionary(o => o.Key, StringComparer.OrdinalIgnoreCase);
             var routes = new List<string> { "Page\tGroup\tKey\tDelivery" };
@@ -68,6 +71,7 @@ namespace Vint.Launcher.Tests
                 if (page == Section.Search) shell.Search.Text = "HDR";
                 shell.Navigate(page);
                 await Shot(shell, "page-" + page, 1110, 768, 1);
+                await Shot(shell, "compact-" + page, 680, 510, 1);
                 if (page == Section.Search) continue;
                 var ids = Tree(shell.ContentStack).OfType<Control>().Select(AutomationProperties.GetAutomationId)
                     .Where(id => !string.IsNullOrEmpty(id) && options.ContainsKey(id)).ToArray();

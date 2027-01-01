@@ -203,6 +203,7 @@ namespace Vint.Launcher.Tests
                 "Cancel discards the keyboard draft and returns to the original page.");
             shell.Navigate(Section.Overview);
             await VerifyQuickSettings(shell, store);
+            await VerifyMore(new Shell());
             Assert(!Tree(shell.ContentStack).OfType<Image>().Any(), "Overview has no backdrop artwork.");
             Assert(shell.Rail.Background is SolidColorBrush rail && rail.Color == Color.FromRgb(0x26,0x26,0x3d)
                 && rail.Opacity == 1, "Opaque navy sidebar.");
@@ -215,10 +216,12 @@ namespace Vint.Launcher.Tests
                 "Focus selections use white to dark grey with a light border.");
             shell.Navigate(Section.Graphics);
             await Shot(shell, "graphics",1110,768,1);
+            ExpandSetting(shell, "RayRegeneration");
             var rr = Find<ToggleButton>(shell, "RayRegeneration");
             Assert(rr.IsChecked == false, "Ray Regeneration starts off.");
             rr.IsChecked = true;
             rr.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            SetSwitch(shell, "RayRaw", true);
             var broad = Find<ToggleButton>(shell, "RayRough");
             Assert(broad.IsChecked == false && s["FsrMasks"] == "Off", "Temporal experiments start off.");
             broad.IsChecked = true;
@@ -248,6 +251,7 @@ namespace Vint.Launcher.Tests
             double pictureRow = RowHeight(shell, "D_motion_blur");
             Assert(rayHeight >= pictureRow, "Ray Regeneration can wrap at larger type sizes.");
             shell.Navigate(Section.Display);
+            ExpandSetting(shell, "FsrMasks");
             Find<ComboBox>(shell, "FsrMasks").SelectedIndex = 3;
             Assert(await shell.Flush() && store.Load()["FsrMasks"] == "Both", "Temporal choices persist.");
             await Shot(shell, "display",1110,768,1);
@@ -410,7 +414,7 @@ namespace Vint.Launcher.Tests
             shell.Navigate(Section.Overview);
             Assert(Find<ComboBox>(shell, "Console").SelectedIndex == 0 && await shell.Flush()
                 && shell.DisplaySettings["Console"] == "PS5 Pro", "Overview follows Graphics.");
-            foreach (string key in new[] { "Upscaler", "UpscaleQuality", "FrameGen" })
+            foreach (string key in new[] { "Upscaler", "UpscaleQuality" })
             {
                 var opt = Option.ByKey[key];
                 string original = shell.Settings[key];
@@ -486,7 +490,7 @@ namespace Vint.Launcher.Tests
             input.Text = "117";
             input.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
             Assert(slider.Value == 117 && shell.Settings["FrameRate"] == "117", "Custom FPS updates slider.");
-            foreach (var bad in new[] { "", "1.5", "-1", "1001", "no" })
+            foreach (var bad in new[] { "", "1.5", "-1", "19", "1001", "no" })
             {
                 input.Text = bad;
                 Assert(slider.Value == 117 && shell.Settings["FrameRate"] == "117", "Invalid FPS ignored.");
@@ -506,19 +510,28 @@ namespace Vint.Launcher.Tests
             Find<TextBox>(shell, "FrameRateInput").Text = "60";
             shell.Navigate(Section.Overview);
             Assert(Find<Slider>(shell, "FrameRate").Value == 60, "Search follows the same model.");
-            var gen = Find<ComboBox>(shell, "FrameGen");
-            gen.SelectedIndex = 1;
+            SetSwitch(shell, "FrameGen", true);
+            Assert(await shell.Flush() && store.Load()["FrameGen"] == "FSR 2x", "On saves the supported provider.");
             Assert(Find<TextBlock>(shell, "FrameTiming").Text.StartsWith("FSR 2× requested"), "Live 2x summary.");
             await Shot(shell, "generation-compact", 700, 520, 1.5);
             await Shot(shell, "generation", 1110, 768, 1);
-            gen = Find<ComboBox>(shell, "FrameGen");
+            shell.Navigate(Section.Display);
+            Assert(Find<ToggleButton>(shell, "FrameGen").IsChecked == true, "Display follows Overview generation.");
+            SetSwitch(shell, "FrameGen", false);
+            shell.Search.Text = Option.ByKey["FrameGen"].Label;
+            shell.Navigate(Section.Search);
+            Assert(Find<ToggleButton>(shell, "FrameGen").IsChecked == false, "Search follows Display generation.");
+            SetSwitch(shell, "FrameGen", true);
+            shell.Navigate(Section.Overview);
+            Assert(Find<ToggleButton>(shell, "FrameGen").IsChecked == true, "Overview follows search generation.");
             var upscaler = Find<ComboBox>(shell, "Upscaler");
             upscaler.SelectedIndex = Array.IndexOf(Option.ByKey["Upscaler"].Values, "Off");
             Assert(upscaler.SelectedItem.Equals("Off") &&
                 Find<TextBlock>(shell, "LaunchSummary").Text.StartsWith("FSR 4"),
                 "Explain the launch override without changing the requested upscaler.");
-            gen.SelectedIndex = 0;
-            upscaler.SelectedIndex = Array.IndexOf(Option.ByKey["Upscaler"].Values, "FSR");
+            SetSwitch(shell, "FrameGen", false);
+            Assert(await shell.Flush() && store.Load()["FrameGen"] == "Off", "Off clears frame generation.");
+            Find<ComboBox>(shell, "Upscaler").SelectedIndex = Array.IndexOf(Option.ByKey["Upscaler"].Values, "FSR");
             Assert(await shell.Flush(), "Restore the test preset.");
         }
 

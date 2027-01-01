@@ -172,10 +172,10 @@ namespace Vint.Launcher.Tests
             await VerifyApplicability(shell);
             shell.Navigate(Section.Display);
             var scheduler = Find<ComboBox>(shell, "FgScheduler");
-            var generator = Find<ComboBox>(shell, "FrameGen");
-            int oldPacing = scheduler.SelectedIndex, oldGeneration = generator.SelectedIndex;
+            int oldPacing = scheduler.SelectedIndex;
+            bool oldGeneration = Find<ToggleButton>(shell, "FrameGen").IsChecked == true;
             scheduler.SelectedIndex = Array.IndexOf(Option.ByKey["FgScheduler"].Values, "EngineHook");
-            generator.SelectedIndex = Array.IndexOf(Option.ByKey["FrameGen"].Values, "FSR 2x");
+            SetSwitch(shell, "FrameGen", true);
             shell.Navigate(Section.Overview);
             Assert(Find<TextBlock>(shell, "LaunchSummary").Text.Contains("EngineHook pacing") &&
                 Find<TextBlock>(shell, "FrameTiming").Text.Contains("FSR 2× requested"),
@@ -183,7 +183,7 @@ namespace Vint.Launcher.Tests
             await Shot(shell, "overview-generation", 1110, 1320, 1);
             shell.Navigate(Section.Display);
             Find<ComboBox>(shell, "FgScheduler").SelectedIndex = oldPacing;
-            Find<ComboBox>(shell, "FrameGen").SelectedIndex = oldGeneration;
+            SetSwitch(shell, "FrameGen", oldGeneration);
             shell.Navigate(Section.System);
             var storageMode = Find<ComboBox>(shell, "ConversionMode");
             Assert((string)storageMode.SelectedItem == "Direct" && !Find<ComboBox>(shell, "TextureReaders").IsEnabled,
@@ -281,29 +281,21 @@ namespace Vint.Launcher.Tests
             await VerifyFullWarmup(shell);
             Assert(Find<Button>(shell, "FullRendererPlay").IsEnabled && !shell.Running &&
                 !Directory.Exists(FullRenderer.DefaultFolder(store)), "Only checked stores show Play. Cancel made no files.");
-            // Many overrides can make the disclosure taller than the smallest launcher window.
-            var extra = new Values {
-                ["RayRegeneration"] = "Off", ["RayScope"] = "Water",
-                ["RayRaw"] = "Off", ["RayResolution"] = "Full", ["UpscaleQuality"] = "Performance",
-                ["UiScale"] = "150%", ["FrameRate"] = "5", ["FsrMasks"] = "Both", ["Upscaler"] = "Off",
-                ["OverlayBlur"] = "On", ["Ultrawide"] = "Auto (this monitor)", ["Hdr"] = "On" };
-            var overrides = Option.All.Where(o => o.Key.StartsWith("D_") || extra.ContainsKey(o.Key))
-                .ToDictionary(o => o.Key, o => shell.Settings[o.Key]);
-            foreach (var key in overrides.Keys)
-                shell.Settings[key] = extra.ContainsKey(key) ? extra[key] : Option.ByKey[key].Values.Last();
+            string oldFrameGen = shell.Settings["FrameGen"];
+            shell.Settings["FrameGen"] = "FSR 2x";
+            FullRenderer.RecordEdit(shell.Settings, "FrameGen");
             shell.Settings["Extra"] = "VINT_UNKNOWN=1";
             Click(Find<Button>(shell, "FullRendererPlay"));
-            Assert(shell.Shade.Visibility == Visibility.Visible && !shell.Running, "Unsupported choices require consent.");
+            Assert(shell.Shade.Visibility == Visibility.Visible && !shell.Running &&
+                shell.Description.Text.Contains("Missing the frame generation DLL") &&
+                !shell.Description.Text.Contains("VINT_UNKNOWN"), "Play asks only about missing files.");
             await Shot(shell, "full-renderer-consent", 700, 520, 1.5);
-            Assert(shell.DescriptionScroll.ScrollableHeight > 0 &&
-                shell.Accept.TranslatePoint(new Point(0, shell.Accept.ActualHeight), shell.Root).Y < shell.Root.ActualHeight,
-                $"Long disclosures keep the choices visible ({shell.DescriptionScroll.ScrollableHeight}, {shell.Dialog.RenderSize}, {shell.Root.RenderSize}).");
-            shell.PadAction(Pad.Down);
-            shell.Root.UpdateLayout();
-            Assert(shell.DescriptionScroll.VerticalOffset > 0, "The D-pad can read the whole disclosure.");
+            Assert(shell.Accept.TranslatePoint(new Point(0, shell.Accept.ActualHeight), shell.Root).Y < shell.Root.ActualHeight,
+                "The missing file prompt fits a compact window.");
             shell.PadAction(Pad.Cancel);
             await Dispatcher.Yield(DispatcherPriority.Background);
-            foreach (var item in overrides) shell.Settings[item.Key] = item.Value;
+            shell.Settings["FrameGen"] = oldFrameGen;
+            FullRenderer.RecordEdit(shell.Settings, "FrameGen");
             shell.Settings["Extra"] = "";
             shell.HideNotice();
         }

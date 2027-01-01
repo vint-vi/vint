@@ -82,7 +82,14 @@ namespace Vint.Launcher.Tests
                 "Both content choices are available.");
             await Shot(shell, "native-system", 700, 520, 1.5);
             shell.Navigate(Section.Graphics);
-            Assert(Option.All.Where(o => o.Page == Section.Graphics && !o.Legacy).All(o => Find<Control>(shell, o.Key).IsEnabled), "Every Graphics option works.");
+            foreach (var option in Option.All.Where(o => o.Page == Section.Graphics && !o.Legacy))
+            {
+                ExpandSetting(shell, option.Key);
+                var control = Find<Control>(shell, option.Key);
+                bool dependent = option.Key is "RayScope" or "RayRaw" or "RayResolution" or "RayRough";
+                Assert(control.IsEnabled || dependent && control.ToolTip != null,
+                    "Graphics offers the row or explains its reflection dependency: " + option.Key);
+            }
             await Shot(shell, "native-graphics-options", 1110, 768, 1);
             shell.Search.Text = "Vintage Vice City";
             await Task.Delay(160);

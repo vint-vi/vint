@@ -339,7 +339,7 @@ namespace Vint.Launcher
 
         string PageStamp() => twoColumns + "|" + Running + "|" + RendererPresent + "|" +
             (Current == Section.System ? "" + (Game != null) + (FullState?.CanWarm != false) : "") + "|" +
-            FullRenderer.Profile(nativeValues) + "|" +
+            FullRenderer.Profile(nativeValues) + "|" + DisplaySettings["Upscaler"] + "|" + DisplaySettings["FrameGen"] + "|" +
             string.Join("|", Option.All.Concat(NativeGraphics.Options).Where(x => x.Page == Current).Select(Selected));
 
         void OnShortcut(object sender, KeyEventArgs e)

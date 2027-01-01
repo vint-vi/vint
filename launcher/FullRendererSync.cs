@@ -231,11 +231,9 @@ namespace Vint.Launcher
             {
                 string field = NativeField(option);
                 string value = native[field];
-                if (value.Length == 0 && field.StartsWith("title.", StringComparison.Ordinal))
-                {
-                    value = NativeGraphics.ProfileValue(field, Profile(native));
-                    if (value == "title") value = "Profile";
-                }
+                if (field.StartsWith("title.", StringComparison.Ordinal) &&
+                    (value.Length == 0 || !wanted.ContainsKey(field) && value == NativeGraphics.ProfileValue(field, Profile(native))))
+                    value = "Profile";
                 view[option.Key] = value.Length == 0 ? option.Values[0] : option.Read(value) ?? value;
             }
             string lighting = native[FogFields[0]], march = native[FogFields[1]];

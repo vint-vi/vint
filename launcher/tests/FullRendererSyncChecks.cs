@@ -39,6 +39,7 @@ namespace Vint.Launcher.Tests
             foreach (var page in NativeGraphics.Options.GroupBy(o => o.Page))
             {
                 shell.Navigate(page.Key);
+                foreach (var option in page) ExpandSetting(shell, option.Key);
                 shell.Root.UpdateLayout();
                 var ids = Tree(shell.ContentStack).OfType<Control>().Select(AutomationProperties.GetAutomationId)
                     .Where(id => !string.IsNullOrEmpty(id)).ToArray();
@@ -49,7 +50,8 @@ namespace Vint.Launcher.Tests
                 {
                     var control = Find<Control>(shell, option.Key);
                     var y = control.TranslatePoint(new Point(), shell.ContentStack).Y;
-                    Assert(!Option.ByKey.ContainsKey(option.Key) && control.IsEnabled &&
+                    bool needsParent = option.Key == "first_person_fov" && shell.DisplaySettings["FirstPerson"] != "On";
+                    Assert(!Option.ByKey.ContainsKey(option.Key) && control.IsEnabled == !needsParent &&
                         control.Focusable && control.Visibility == Visibility.Visible && control.ActualHeight > 0 &&
                         y >= 0 && y + control.ActualHeight <= shell.Scroll.ExtentHeight + 1 &&
                         (option.IsToggle ? control is ToggleButton : control is ComboBox c && c.Items.Count == option.Values.Length),
@@ -159,9 +161,9 @@ namespace Vint.Launcher.Tests
             Select("title.terrain", "Game default");
             Assert(Current(quality) == "Custom" && merged(s)["title.terrain"] == "title",
                 "A native edit can explicitly defer to the title.");
-            Select("title.terrain", "Use profile");
-            Assert(Current("title.terrain") == "Medium" && !merged(s).ContainsKey("title.terrain"),
-                "Use profile restores PS5 terrain instead of pinning Game default.");
+            Choice("title.terrain").SelectedIndex = 0;
+            Assert(Current("title.terrain") == "Auto (Medium)" && !merged(s).ContainsKey("title.terrain"),
+                "Auto restores PS5 terrain instead of pinning Game default.");
             Find<Button>(shell, "FullReapplyProfile").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert(Current("Console") == "PS5" && Current(quality) == "Custom" &&
                 merged(s).Keys.All(k => !k.StartsWith("title.")) && merged(s)["present"] == "tearing" &&
@@ -299,7 +301,7 @@ namespace Vint.Launcher.Tests
             Assert(later["DepthOfField"] == "On", "After a successful write, the next F10 edit wins again.");
             shell.Search.Text = "Terrain";
             await Task.Delay(160);
-            Assert(shell.Current == Section.Search && (string)Choice("title.terrain").SelectedItem == "Low",
+            Assert(shell.Current == Section.Search && (string)Choice("title.terrain").SelectedItem == "Auto (Low)",
                 "Search finds a full renderer setting with its inherited level.");
             Choice("title.terrain").SelectedItem = "Ultra";
             shell.Navigate(Section.Graphics);
@@ -316,8 +318,8 @@ namespace Vint.Launcher.Tests
             Assert(await shell.Flush(), "Native controls persist before the next launcher startup.");
             await VerifyNextSnapshot(store.Load(), hw);
             Choice("title.terrain").SelectedIndex = 0;
-            Assert((string)Choice("title.terrain").SelectedItem == "Low" && !Merged(s).ContainsKey("title.terrain"),
-                "Use profile removes the terrain override and shows the active console default.");
+            Assert((string)Choice("title.terrain").SelectedItem == "Auto (Low)" && !Merged(s).ContainsKey("title.terrain"),
+                "Auto removes the terrain override and shows the active console default.");
             after = Merged(s);
             Assert(after["effect_heat_haze"] == "off" && after["present"] == "tearing" && after["texture_detail"] == "90" &&
                 after["fsr4_model"] == "int8" && !after.ContainsKey("title.hair") && after["vint_profile"] == "series-s" &&
@@ -339,7 +341,7 @@ namespace Vint.Launcher.Tests
             Assert(after["vint_profile"] == "ps5-pro" && !after.ContainsKey("title.particles") &&
                 !after.ContainsKey("title.reflections") && after["effect_heat_haze"] == "off" &&
                 ((string)Choice("D_particle_quality").SelectedItem).Contains("High") &&
-                (string)Choice("title.terrain").SelectedItem == "Medium",
+                (string)Choice("title.terrain").SelectedItem == "Auto (Medium)",
                 "Choosing the original profile reapplies its preset and redraws the shared controls without resetting effects.");
             Choice("Console").SelectedItem = "Series X";
             Choice("Console").SelectedItem = "PS5 Pro";

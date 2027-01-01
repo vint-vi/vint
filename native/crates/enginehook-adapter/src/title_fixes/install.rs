@@ -14,7 +14,8 @@ use crate::cpu_heaps::far_jump;
 use super::buffers::{self, TitleLock};
 use super::{
     SEAM, WEATHER_UPDATE, broken_halves, detail, draw_search, empty_request, exposure, file_type, fog, frame_pool,
-    full_reflections, missing_part, model_key, rain, record_sets, reflections, reset_pass, save_wait, script_end, unsubscribe, weather,
+    full_reflections, missing_part, model_key, rain, record_sets, reflections, reset_pass, road_detail, save_wait, script_end, unsubscribe,
+    weather,
 };
 
 const ROWS: &str = include_str!("../../sites/title-fixes.toml");
@@ -246,6 +247,11 @@ impl Sites<'_, '_> {
         if self.base + ours == self.at(named)? { Ok(()) } else { Err(BAD_ROW) }
     }
 
+    // VINT, 2027-01-01. The rule reads the title's motion state by its "driving" byte.
+    fn road_detail(&self) -> Result<usize, Refusal> {
+        self.at("road_motion")?.checked_sub(road_detail::DRIVING).ok_or(BAD_ROW)
+    }
+
     fn rain(&self) -> Result<rain::At, Refusal> {
         Ok(rain::At {
             on_mission: self.at("on_mission")?,
@@ -287,6 +293,7 @@ fn shape(rows: &[Row<'_>]) -> Result<(), Refusal> {
     sites.empty_request()?;
     sites.at("no_model_key")?;
     sites.full_reflections()?;
+    sites.road_detail()?;
     let writes = |fix: Fix| rows.iter().filter(|row| row.form.writes() && row.fixes.contains(&fix)).count();
     let expected = Fix::ALL.map(|fix| match fix {
         Fix::RainFog | Fix::FullReflections => 3,
@@ -406,6 +413,9 @@ fn install_selected(
     if fixes.on(Fix::FullReflections) {
         full_reflections::AT.set(sites.full_reflections()?).map_err(|_| PATCH_FAILED)?;
     }
+    if fixes.on(Fix::RoadDetail) {
+        road_detail::MOTION.store(sites.road_detail()?, std::sync::atomic::Ordering::Release);
+    }
     if fixes.on(Fix::Weather) {
         weather::AT.set(sites.weather()?).map_err(|_| PATCH_FAILED)?;
     }
@@ -493,6 +503,10 @@ unsafe fn write(sites: &Sites<'_, '_>, row: &Row<'_>) -> Result<(), Refusal> {
             (Form::Stub, "empty_request") => jump_stub(at, row.bytes, &sites.empty_request()?).map(|_| ()),
             (Form::Stub, "reflection_filter_list") => {
                 call_stub(at, row.bytes, &full_reflections::stub(full_reflections::list as *const () as usize))
+            }
+            // The whole function: nothing after the jump is reached again.
+            (Form::Stub, "road_detail") => {
+                jump_stub(at, row.bytes, &far_jump(road_detail::level as *const () as usize)).map(|_| ())
             }
             (Form::Stub, "save_wait_begin" | "save_wait_over") => {
                 call_stub(at, row.bytes, &far_jump(save_wait::ticks as *const () as usize))

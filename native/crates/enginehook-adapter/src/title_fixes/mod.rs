@@ -23,6 +23,7 @@
 //! - empty request: [`empty_request`];
 //! - no model key: [`model_key`];
 //! - full reflections: [`full_reflections`];
+//! - road detail: [`road_detail`];
 //! - weather and dry rain share one detour of the weather update, once a
 //!   frame on the title's own update thread: [`weather`] looks before the
 //!   title's update, [`rain`] after it.
@@ -44,6 +45,7 @@ mod rain;
 mod record_sets;
 mod reflections;
 mod reset_pass;
+mod road_detail;
 mod save_wait;
 mod script_end;
 #[cfg(test)]

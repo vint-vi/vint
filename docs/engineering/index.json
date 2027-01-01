@@ -184,6 +184,7 @@
         "native/crates/enginehook-d3d12/src/present/compose.rs": "",
         "native/crates/enginehook-d3d12/shaders/compose.hlsl": "",
         "native/crates/enginehook-d3d12/src/descriptor/sampler.rs": "",
+        "native/crates/enginehook-adapter/src/title_fixes/road_detail.rs": "",
         "native/crates/enginehook-adapter/src/title_fixes/install.rs": "",
         "crates/vint-weather/src/seasonal.rs": "",
         "crates/vint-weather/src/lib.rs": "",

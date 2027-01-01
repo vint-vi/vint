@@ -235,6 +235,12 @@ The renderer reads **Graphics → Textures** at startup. The [launcher](../../la
 
 Standalone native files with no entries keep the original Game filtering and quantized console bias. The [launcher defaults](../../launcher/Preferences.cs) select 16x and Off.
 
+### Texture detail at driving speed
+
+In a land vehicle at 28 m/s (about 100 km/h) or more, the title lowers every texture level that would rise. Large surfaces ahead stop one level short of the finest. `fix_road_detail` replaces [that rule](../../native/crates/enginehook-adapter/src/title_fixes/road_detail.rs) so they keep the level their distance asks for. Small or unsized requests and turned-away views follow the title's rule. Distances, the memory budget and the upgrade limit still apply. It is on by default. Set `fix_road_detail = off` in the native settings file to restore the title's rule at the next launch. The log reports the first time it keeps a level.
+
+On 30 December 2026 the same rule in the removed standard renderer ran on one drive each way. The player saw less road blur. Frame rate (33.6 with it, 33.9 without) and video memory were about the same. The Direct version has not run in the game.
+
 ### Dynamic weather and rain
 
 **Picture → Weather** selects a single schedule for the next launch. The [native installer](../../native/crates/enginehook-adapter/src/title_fixes/install.rs) checks the supported image before enabling a VINT schedule. The launcher keeps EngineHook's separate save-writing `fix_weather` off. A native file enabling it alongside either VINT schedule stops startup.

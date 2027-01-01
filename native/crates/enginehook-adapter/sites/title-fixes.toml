@@ -1782,3 +1782,36 @@ fix = "fix_full_reflections"
 operand = 3
 tail = 0
 target_rva = 0x876e720
+
+[[site]]
+seam = "policy/title-fixes"
+name = "road_detail"
+rva = 0x4fcab50
+bytes = "38d1770389c8c3"
+blake3 = "10ad318651cc3966ac26391783fb67677d1aecd5d3f26c5678e35fd019bbd0da"
+kind = "patch"
+point = "patch"
+injection = "bytes"
+flags = ["whole-instructions", "writes-code", "reviewed"]
+
+[site.fields]
+form = "stub"
+fix = "fix_road_detail"
+
+[[site]]
+seam = "policy/title-fixes"
+name = "road_motion"
+rva = 0x4fcab57
+bytes = "803dbfcc900401"
+blake3 = "77df2f89d4386739ea4b57ba4f677a33730b047258eba9a87a85ee3607104208"
+kind = "patch"
+point = "probe"
+injection = "bytes"
+flags = ["whole-instructions", "reviewed"]
+
+[site.fields]
+form = "reaches"
+fix = "fix_road_detail"
+operand = 2
+tail = 1
+target_rva = 0x98d781d

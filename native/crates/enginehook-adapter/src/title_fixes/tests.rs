@@ -112,6 +112,17 @@ fn one_fix_writes_its_own_rows_only() {
 }
 
 #[test]
+fn road_detail_replaces_the_rule_and_reads_its_motion_state() {
+    let table = table();
+    let image = FakeImage::new(&table);
+    install_table(&table, image.base, &table.image, Fixes::NONE.with(Fix::RoadDetail)).expect("installed");
+    assert_eq!(image.changed(&table), ["road_detail"]);
+    assert_eq!(image.at(0x4FC_AB50, 7)[0], 0xE9);
+    assert_eq!(image.at(0x4FC_AB55, 2), [0x90, 0x90]);
+    assert_eq!(super::road_detail::MOTION.load(Ordering::Acquire), image.base + 0x98D_7800);
+}
+
+#[test]
 fn a_mismatch_counts_only_for_a_fix_that_is_on() {
     let table = table();
     let image = FakeImage::new(&table);

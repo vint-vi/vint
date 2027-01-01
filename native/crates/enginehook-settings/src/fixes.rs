@@ -56,10 +56,11 @@ pub enum Fix {
     ScriptTime,
     UnsureTiming,
     TiringPrompt,
+    RoadDetail,
 }
 
 impl Fix {
-    pub const ALL: [Fix; 51] = [
+    pub const ALL: [Fix; 52] = [
         Fix::MixerLock,
         Fix::FastTurns,
         Fix::RainFog,
@@ -111,6 +112,7 @@ impl Fix {
         Fix::ScriptTime,
         Fix::UnsureTiming,
         Fix::TiringPrompt,
+        Fix::RoadDetail,
     ];
 
     /// The fixes that are off without a key: not proven to be a mistake of the
@@ -192,6 +194,7 @@ impl Fix {
             Fix::ScriptTime => "fix_script_time",
             Fix::UnsureTiming => "fix_unsure_timing",
             Fix::TiringPrompt => "fix_tiring_prompt",
+            Fix::RoadDetail => "fix_road_detail",
         }
     }
 
@@ -254,6 +257,7 @@ impl Fix {
             Fix::ScriptTime => "Steady mission timing",
             Fix::UnsureTiming => "Steady timing in more places",
             Fix::TiringPrompt => "Prompts that do not tire",
+            Fix::RoadDetail => "Sharp roads at speed",
         }
     }
 
@@ -357,6 +361,7 @@ impl Fix {
                 "In one fight challenge each button prompt starts as easy as the first",
                 "Off at first: this may be intended by the game",
             ],
+            Fix::RoadDetail => &["Large surfaces ahead keep their full texture detail while driving fast, above about 100 km/h"],
         }
     }
 

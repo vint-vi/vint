@@ -313,3 +313,40 @@ fn reflections_as_large_as_the_picture_get_its_tiles_and_groups() {
     // The slot (`edx`) is there after it, in `r15` too.
     assert_eq!([filter(0, 0x200), filter(1, 0x200)], [0x1_0000_0400, 0x1_0000_0401]);
 }
+
+#[test]
+fn at_speed_only_what_is_large_and_ahead_keeps_its_level() {
+    use super::super::road_detail::{level, rising};
+    #[repr(align(16))]
+    struct Block([u8; 0x100]);
+    impl Block {
+        fn put(&mut self, at: usize, value: f32) {
+            self.0[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+    }
+    let run = |speed: f32, driving: u8, turned: u8, size: Option<f32>, new: u8| {
+        let (mut motion, mut record) = (Block([0; 0x100]), Block([0; 0x100]));
+        motion.put(0x10, speed);
+        motion.put(0x30, 28.0);
+        (motion.0[0x1D], motion.0[0x20]) = (driving, turned);
+        record.put(0xC8, size.unwrap_or_default());
+        let record = size.map_or(0, |_| record.0.as_ptr() as usize);
+        // SAFETY: both blocks live through the call and hold every field.
+        unsafe { rising(motion.0.as_ptr() as usize, new, record) }
+    };
+    for new in 1..=3 {
+        let asked = u32::from(new);
+        assert_eq!(run(28.0, 1, 0, Some(7.0), new), asked, "large and ahead");
+        assert_eq!(run(40.0, 1, 1, Some(40.0), new), 1, "the camera is turned");
+        for small in [None, Some(6.99), Some(f32::NAN)] {
+            assert_eq!(run(40.0, 1, 0, small, new), 0);
+            assert_eq!(run(40.0, 1, 1, small, new), 0);
+            // Slow, no speed, on foot or in the air: the rule does not apply.
+            for (speed, driving) in [(27.9, 1), (f32::NAN, 1), (40.0, 0), (40.0, 2)] {
+                assert_eq!(run(speed, driving, 1, small, new), asked);
+            }
+        }
+    }
+    // What does not rise is passed on; the motion state, not set here, is not read.
+    assert_eq!((level(1, 3, 0), level(2, 2, 0)), (1, 2));
+}

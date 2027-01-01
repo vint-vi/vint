@@ -51,10 +51,16 @@ namespace Vint.Launcher.Tests
                     var control = Find<Control>(shell, option.Key);
                     var y = control.TranslatePoint(new Point(), shell.ContentStack).Y;
                     bool needsParent = option.Key == "first_person_fov" && shell.DisplaySettings["FirstPerson"] != "On";
+                    string selected = shell.DisplaySettings[option.Key];
+                    bool unknown = option.Read(selected) == null;
+                    if (unknown)
+                        Assert(control is ComboBox list && (string)list.SelectedItem == selected,
+                            "Display an unrecognised F10 choice exactly as saved: " + option.Key);
                     Assert(!Option.ByKey.ContainsKey(option.Key) && control.IsEnabled == !needsParent &&
                         control.Focusable && control.Visibility == Visibility.Visible && control.ActualHeight > 0 &&
                         y >= 0 && y + control.ActualHeight <= shell.Scroll.ExtentHeight + 1 &&
-                        (option.IsToggle ? control is ToggleButton : control is ComboBox c && c.Items.Count == option.Values.Length),
+                        (option.IsToggle && !unknown ? control is ToggleButton :
+                            control is ComboBox c && c.Items.Count == option.Values.Length + (unknown ? 1 : 0)),
                         "Reachable native setting with its complete choices: " + option.Key);
                 }
             }

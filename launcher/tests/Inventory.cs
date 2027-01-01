@@ -17,7 +17,7 @@ namespace Vint.Launcher
     {
         internal static string Delivery(Option row)
         {
-            if (NativeOnly(row.Key)) return row.Key;
+            if (NativeOnly(row.Key)) return NativeField(row);
             if (SharedFields.TryGetValue(row.Key, out string name)) return name;
             return TitleField(row.Key) ?? row.Key switch
             {

@@ -51,6 +51,7 @@ namespace Vint.Launcher
 
         static IEnumerable<Option> Additional()
         {
+            foreach (var option in ControlRows()) yield return option;
             yield return new Option("present", "Presentation",
                 "V-Sync waits for the display. VRR allows tearing when variable refresh is unavailable.", "tearing|vsync");
             yield return new Option("fsr4_model", "FSR 4 model",

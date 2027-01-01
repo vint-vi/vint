@@ -50,7 +50,7 @@ namespace Vint.Launcher
 
         internal static string FrameLogHelp(string key)
         {
-            if (key == "off") return "Recording is off. Set frame_log_key in enginehook-settings.ini to enable it. The default is F6.";
+            if (key == "off") return "Recording is off. Choose a frame log key under Controls to enable it. The default is F6.";
             string binding = Regex.IsMatch(key ?? "", @"\A[fF]([1-6]|12)\z") ? key.ToUpperInvariant() : "F6";
             return $"Press {binding} in game to start or stop a CSV recording. VINT keeps the last 20 frame logs.";
         }

@@ -50,10 +50,11 @@ namespace Vint.Launcher
             Add(Section.Picture, "Weather", "Weather WeatherVariance RainFix");
 
             Add(Section.Controls, "Input", "Controls Prompts");
-            Add(Section.Controls, "First person", "FirstPerson");
+            Add(Section.Controls, "First person", "FirstPerson first_person_fov");
             Add(Section.Controls, "DualSense", "DsStrength DsHaptics");
-            Add(Section.Controls, "Panels in the game", "Overlay OverlayOpacity OverlayBlur Theme");
-            Add(Section.Controls, "Language", "Language");
+            Add(Section.Controls, "Panels in the game", "Overlay OverlayOpacity OverlayBlur Theme",
+                "overlay_corner counter_size overlay_scale frame_log_key");
+            Add(Section.Controls, "Language", "Language game_language subtitles");
             Add(Section.Controls, "Starting the game", "MenuGuide Intro");
             Add(Section.Mods, "Mods", "ModMenu FullRendererCustomMods DirectDataMods");
             Add(Section.System, "Content", "Ultimate VintageViceCity");

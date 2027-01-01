@@ -303,6 +303,7 @@ namespace Vint.Launcher.Tests
             s["GameDir"] = game;
             var hw = new Hardware { Gpu = "AMD", Height = 1440, Ram = 32, Vram = 16 };
             CheckReadiness(root, game, hw);
+            CheckNativeControls(hw);
             CheckContent(store, hw);
             var title = Title.Read(game);
             // New complete and standard-only packages exercise the real loader.

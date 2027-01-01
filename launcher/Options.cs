@@ -80,6 +80,7 @@ namespace Vint.Launcher
 
         internal string Caption(string value)
         {
+            if (NativeGraphics.ControlCaption(Key, value) is string caption) return caption;
             if (Key == "FullQuality" || FullRenderer.NativeOnly(Key))
             {
                 if (Key == "texture_detail") return value + "%";
@@ -117,6 +118,7 @@ namespace Vint.Launcher
             var haystack = string.Join(" ", Page, Group, Label, Key.Replace('_', ' '), Help, string.Join(" ", Values));
             string field = FullRenderer.TitleField(Key) ?? Key;
             haystack += " " + NativeGraphics.SearchName(field) + " " + field.Replace('_', ' ');
+            if (Key == "Language") haystack += " Menu language";
             if (Key == "FullQuality") haystack += " All quality levels Graphics profile";
             if (Key == "FrameRate") haystack += " frame rate limit";
             if (Key == "FgScheduler") haystack += " frame pacer";
@@ -197,7 +199,7 @@ namespace Vint.Launcher
             Add("FirstPerson", "First-person view", "Enable the first-person camera.");
             Add("DsStrength", "DualSense trigger strength", "Scale adaptive trigger resistance and vibration. Off releases the triggers.", "Strong|Medium|Weak|Off");
             Add("DsHaptics", "DualSense haptics", "Auto and Off keep ordinary rumble. On enables experimental audio haptics over USB or Bluetooth. USB needs a four-channel 48 kHz endpoint and takes priority.", "Auto|Off|On");
-            Add("Language", "Menu language", "Choose the language of VINT’s in-game menus. The game's own language is unchanged.",
+            Add("Language", "VINT menus", "Choose the language of VINT’s in-game menus. The game's own language is unchanged.",
                 string.Join("|", GameLink.For("Language").Map.Keys));
             Add("Overlay", "Performance overlay", "On shows the compact panel. Expanded opens the full panel. Cycle with F9.", "Off|On|Expanded");
             Add("OverlayOpacity", "Background opacity", "F9, F10 and status panels. Text stays sharp.", "100%|90%|80%|70%|60%|50%|40%|30%|20%|10%|0%");

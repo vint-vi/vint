@@ -7,8 +7,8 @@ use windows_sys::Win32::Security::{
     GetSecurityDescriptorControl, GetSecurityDescriptorDacl, SE_DACL_PROTECTED,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    BY_HANDLE_FILE_INFORMATION, DELETE, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-    FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_SHARE_WRITE, GetFileInformationByHandle,
+    BY_HANDLE_FILE_INFORMATION, DELETE, FILE_FLAG_OPEN_REPARSE_POINT,
+    FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, GetFileInformationByHandle,
 };
 
 pub(super) const INI: &[u8] = b"[vise]\ntick_hz = 60\ngame_tick = frame\nenable_plugin_watch = false\nenable_luau_watch = true\nscripts_dir = selected/scripts\nupdate_reminder = false\n";
@@ -80,20 +80,7 @@ fn sealed(file: &File) -> bool {
 }
 
 pub(super) fn directory(path: &Path, seal: bool) -> Result<File> {
-    let file = File::options()
-        .read(true)
-        .share_mode(if seal {
-            FILE_SHARE_READ
-        } else {
-            FILE_SHARE_READ | FILE_SHARE_WRITE
-        })
-        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(path)?;
-    let meta = file.metadata()?;
-    ensure!(
-        meta.is_dir() && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
-        "VISE refuses linked directories"
-    );
+    let file = enginehook_host::data_folder::pin_directory(path, !seal)?;
     ensure!(
         !seal || sealed(&file),
         "Luau selection needs locked script folders"

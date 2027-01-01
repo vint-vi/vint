@@ -115,7 +115,18 @@ namespace Vint.Launcher.Tests
             Fails<InvalidDataException>(() => Mods.Check(Script("text.asi", "not a plugin")), "text renamed to asi");
             Fails<InvalidDataException>(() => Mods.Check(Asi("binary.luau", 1)), "binary script");
             Fails<InvalidDataException>(() => Mods.Check(Asi("VISE-Menu.asi", 1)), "VISE's own plugin");
-            Fails<InvalidDataException>(() => mods.Add(Asi("Kerosene.asi", 1)), "Kerosene without data");
+            Fails<InvalidDataException>(() => Mods.Check(Asi("Kerosene.asi", 1)), "Kerosene without data");
+            string duplicate = Asi("Duplicate.asi", 1);
+            Fails<InvalidDataException>(() => Mods.Check(duplicate, duplicate), "duplicate destination");
+            using (var input = File.OpenRead(duplicate))
+            {
+                long total = 256L << 20;
+                Fails<InvalidDataException>(() => Mods.ReadSelected(input, ref total), "VISE selection limit");
+            }
+            Directory.CreateDirectory(Path.Combine(scripts, "Blocked.luau"));
+            var batch = Mods.Check(Script("First.luau", "-- one"), Script("Blocked.luau", "-- two"));
+            Fails<IOException>(() => mods.Add(batch), "blocked script in a batch");
+            Assert(!mods.Installed("First.luau"), "A failed batch rolls back the first script.");
 
             var adding = shell.AddMods(new[] { Asi("Traffic.asi", 1) });
             Assert(!adding.IsCompleted && !File.Exists(Path.Combine(plugins, "Traffic.asi")) && shell.Description.Text.Contains("full Windows access"),
@@ -125,11 +136,13 @@ namespace Vint.Launcher.Tests
             await adding;
             Assert(!mods.Installed("Traffic.asi"), "Cancel adds nothing.");
             adding = shell.AddMods(new[] { Asi("Traffic.asi", 1) });
+            Asi("Traffic.asi", 9);
             shell.EndDialog(true);
             await adding;
-            Assert(mods.State("Traffic.asi") == true, "Trusted plugin added.");
+            Assert(mods.State("Traffic.asi") == true && File.ReadAllBytes(Path.Combine(plugins, "Traffic.asi"))[2047] == 1,
+                "Only the plugin checked before the trust prompt is installed.");
             Flip("Mod:Traffic.asi");
-            mods.Add(Asi("Traffic.asi", 2));
+            mods.Add(Mods.Check(Asi("Traffic.asi", 2)));
             string saved = Directory.GetFiles(Path.Combine(store.Root, "backups", "mods"), "Traffic.asi", SearchOption.AllDirectories).Single();
             Assert(mods.State("Traffic.asi") == false && File.ReadAllBytes(Path.Combine(plugins, ".disabled", "Traffic.asi"))[2047] == 2
                 && File.ReadAllBytes(saved)[2047] == 1, "An update keeps the switch and saves the old version.");

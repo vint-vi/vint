@@ -27,12 +27,7 @@ impl Clock {
     /// what our own queue held this frame up by: it is not the game's work
     /// and must not feed back into the reserve. None after a stall: show it
     /// now.
-    pub fn due(
-        &mut self,
-        start: Instant,
-        ready: Instant,
-        blocked: Duration,
-    ) -> Option<Instant> {
+    pub fn due(&mut self, start: Instant, ready: Instant, blocked: Duration) -> Option<Instant> {
         let work = ready.saturating_duration_since(start);
         let Some(last) = self.last.replace(start) else {
             self.learn(work.saturating_sub(blocked));

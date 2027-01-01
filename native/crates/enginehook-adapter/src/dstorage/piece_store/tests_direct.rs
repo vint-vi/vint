@@ -52,6 +52,27 @@ fn only_supported_buffer_loads_keep_the_archive_offset() {
 }
 
 #[test]
+fn a_valid_checksum_cannot_make_a_truncated_bvh_table_ready() {
+    let root = source_tree();
+    let output = tempfile::tempdir().unwrap();
+    let cache = output.path();
+    let catalog = Catalog::scan(root.path(), false).unwrap();
+    let text = catalog.stamp("test").unwrap();
+    let id = catalog.archives()[0];
+    let store = AssetStore::open_write(cache, KIND, &identity()).unwrap();
+    store.put_wait(pieces::facts_key(id), pieces::KIND_FACTS, 1, vec![0]).unwrap();
+    store.finish().unwrap();
+    let mark = store.dir().join(STAMP);
+    fs::write(&mark, &text).unwrap();
+    drop(store);
+
+    assert!(!finished(cache, &text));
+    assert_eq!(fs::read_to_string(&mark).unwrap(), text, "inspection is read-only");
+    assert!(install(cache, root.path(), &text).is_err());
+    assert!(!mark.exists(), "play invalidates damaged facts for the next preparation");
+}
+
+#[test]
 fn only_finished_facts_count_and_interruption_keeps_them() {
     let root = source_tree();
     let output = tempfile::tempdir().unwrap();

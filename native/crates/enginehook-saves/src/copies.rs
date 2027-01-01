@@ -181,6 +181,17 @@ fn real_dir(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
 }
 
+fn inventory(root: &Path) -> io::Result<Vec<(PathBuf, u64)>> {
+    let mut files = Vec::new();
+    for part in PARTS {
+        if real_dir(&root.join(part)) {
+            files_of(root, Path::new(part), &mut files)?;
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
 /// Every file under `from`, as its path from there and its length. Staging
 /// folders of the save store and links are no part of a copy.
 fn files_of(from: &Path, under: &Path, out: &mut Vec<(PathBuf, u64)>) -> io::Result<()> {
@@ -200,12 +211,17 @@ fn files_of(from: &Path, under: &Path, out: &mut Vec<(PathBuf, u64)>) -> io::Res
 
 /// Copies the listed files of `from` into `to`, each flushed.
 fn copy_files(from: &Path, to: &Path, files: &[(PathBuf, u64)]) -> io::Result<()> {
-    for (file, _) in files {
+    for (file, len) in files {
         let target = to.join(file);
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        put_file(&target, &std::fs::read(from.join(file))?)?;
+        let mut source = std::fs::File::open(from.join(file))?;
+        let mut output = std::fs::File::create_new(target)?;
+        if io::copy(&mut source, &mut output)? != *len {
+            return Err(io::Error::other("save file changed while copying"));
+        }
+        output.sync_all()?;
     }
     Ok(())
 }
@@ -221,6 +237,9 @@ fn info_text(kind: Kind, made: u64, program: &str, files: &[(PathBuf, u64)]) -> 
 
 /// The copy in `dir`, and the files it lists; `None` when it is not whole.
 fn read_info(dir: &Path) -> Option<(Copy, Vec<(PathBuf, u64)>)> {
+    if !real_dir(dir) || !std::fs::symlink_metadata(dir.join(INFO)).ok()?.is_file() {
+        return None;
+    }
     let text = std::fs::read_to_string(dir.join(INFO)).ok()?;
     let field = |key: &str| text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('='));
     let files: Vec<(PathBuf, u64)> = text
@@ -236,7 +255,8 @@ fn read_info(dir: &Path) -> Option<(Copy, Vec<(PathBuf, u64)>)> {
         bytes: field("bytes")?.parse().ok()?,
         files: field("files")?.parse().ok()?,
     };
-    (copy.files == files.len() as u64).then_some((copy, files))
+    let bytes = files.iter().try_fold(0u64, |sum, (_, len)| sum.checked_add(*len))?;
+    (copy.files == files.len() as u64 && copy.bytes == bytes).then_some((copy, files))
 }
 
 /// The whole copies, newest first.
@@ -258,16 +278,10 @@ pub fn make(place: &Place, kind: Kind, program: &str, _alone: &Alone) -> Result<
 }
 
 fn make_at(place: &Place, kind: Kind, program: &str, made: u64) -> Result<Copy, Failed> {
-    let mut files = Vec::new();
-    for part in PARTS {
-        if real_dir(&place.title.join(part)) {
-            files_of(&place.title, Path::new(part), &mut files)?;
-        }
-    }
+    let files = inventory(&place.title)?;
     if files.is_empty() {
         return Err(Failed::NothingToCopy);
     }
-    files.sort();
     std::fs::create_dir_all(&place.copies)?;
     let base = format!("{}-{}", stamp(made), kind.name());
     let name = (1u32..).map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") }).find(|n| !place.copies.join(n).exists());
@@ -276,7 +290,7 @@ fn make_at(place: &Place, kind: Kind, program: &str, made: u64) -> Result<Copy, 
     if staged.exists() {
         std::fs::remove_dir_all(&staged)?;
     }
-    std::fs::create_dir_all(&staged)?;
+    std::fs::create_dir(&staged)?;
     step()?;
     copy_files(&place.title, &staged, &files)?;
     step()?;
@@ -298,7 +312,7 @@ pub fn prune(place: &Place, _alone: &Alone) -> Vec<String> {
     let mut gone = Vec::new();
     let (mut kept, mut bytes) = (0usize, 0u64);
     for copy in automatic {
-        if kept >= 1 && (kept >= AUTO_KEEP || bytes + copy.bytes > AUTO_BYTES) {
+        if kept >= 1 && (kept >= AUTO_KEEP || bytes.saturating_add(copy.bytes) > AUTO_BYTES) {
             if remove(place, &copy.name).is_ok() {
                 gone.push(copy.name);
             }
@@ -348,14 +362,18 @@ pub fn before_new_version(place: &Place, program: &str, alone: &Alone) -> Result
 /// are staged beside the live ones, a mark is written, and from the mark on
 /// the work goes forward, here or at the next [`settle`].
 pub fn restore(place: &Place, name: &str, program: &str, alone: &Alone) -> Result<Option<Copy>, Failed> {
+    if name.is_empty() || name.contains(['.', '/', '\\', ':']) {
+        return Err(Failed::NoSuchCopy);
+    }
     settle(place, alone)?;
     let dir = place.copies.join(name);
-    let (_, files) = (!name.contains('.')).then(|| read_info(&dir)).flatten().ok_or(Failed::NoSuchCopy)?;
-    // The copy is checked whole before anything is touched.
-    for (file, len) in &files {
-        if !std::fs::symlink_metadata(dir.join(file)).is_ok_and(|m| m.is_file() && m.len() == *len) {
-            return Err(Failed::CopyDamaged);
-        }
+    let (_, mut expected) = read_info(&dir).ok_or(Failed::NoSuchCopy)?;
+    // copy.txt is a checklist, never a source of paths for staging. Use the same
+    // walk as make_at so a copied manifest cannot redirect a read or write.
+    expected.sort();
+    let files = inventory(&dir)?;
+    if files.is_empty() || files != expected {
+        return Err(Failed::CopyDamaged);
     }
     let before = match make(place, Kind::BeforeRestore, program, alone) {
         Ok(copy) => Some(copy),
@@ -380,7 +398,7 @@ fn stage_and_swap(place: &Place, copy: &Path, files: &[(PathBuf, u64)]) -> io::R
     for part in &parts {
         let own: Vec<(PathBuf, u64)> = files.iter().filter(|(f, _)| f.starts_with(part)).map(|(f, len)| (f.strip_prefix(part).expect("under the part").to_owned(), *len)).collect();
         let staged = place.title.join(format!("{part}.{STAGED}"));
-        std::fs::create_dir_all(&staged)?;
+        std::fs::create_dir(&staged)?;
         copy_files(&copy.join(part), &staged, &own)?;
         step()?;
     }

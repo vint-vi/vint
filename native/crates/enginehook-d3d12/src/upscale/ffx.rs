@@ -34,6 +34,12 @@ pub const LOADER_DLL: &str = "amd_fidelityfx_loader_dx12.dll";
 /// The effect DLL with the FSR 4 / 3.1 / 2 upscaler providers.
 pub const UPSCALER_DLL: &str = "amd_fidelityfx_upscaler_dx12.dll";
 
+/// The signed DLLs selected by the build for D3D12 and adapter tests.
+#[cfg(any(test, feature = "test-vendor-ags"))]
+pub fn test_dll_dir() -> PathBuf {
+    PathBuf::from(env!("FIDELITYFX_TEST_DIR"))
+}
+
 /// The loader DLL is not in the chosen folder or does not load.
 pub const LOADER_MISSING: Refusal = Refusal::new("fsr4-loader-missing");
 /// The upscaler DLL is not in the chosen folder or does not load.

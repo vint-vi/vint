@@ -106,6 +106,8 @@ fn put(folder: &Path, name: &str, text: &str) {
 
 #[test]
 fn a_run_starts_without_a_save_and_the_players_files_stay() {
+    use enginehook_contract::privacy::write_new_file;
+
     let data = tempfile::tempdir().unwrap();
     let player = data.path();
     let ini = enginehook_settings::file::FILE_NAME;
@@ -116,11 +118,88 @@ fn a_run_starts_without_a_save_and_the_players_files_stay() {
     put(&folders.run, ini, "fps_cap = 30\n");
     put(&folders.run, layout::KEYS, "the last run's");
     put(&folders.logs(), "a.log", "kept");
-    folders.make_ready(player).unwrap();
+    let held = folders.make_ready(player).unwrap();
     let read = |path: std::path::PathBuf| std::fs::read_to_string(path).unwrap();
     assert_eq!(read(folders.run.join(ini)), "fps_cap = 60\n");
     assert!(!folders.run.join("saves").exists() && !folders.run.join(layout::KEYS).exists());
     assert_eq!(read(folders.logs().join("a.log")), "kept");
     assert_eq!(read(player.join("saves/1/storage/save")), "mine");
     assert_eq!(read(player.join(ini)), "fps_cap = 60\n");
+    assert!(std::fs::rename(&folders.run, player.join("moved")).is_err());
+    for folder in [&folders.run, &folders.logs(), &folders.results] {
+        let state = folder.join("state");
+        enginehook_contract::durable::save(&state, b"first").unwrap();
+        enginehook_contract::durable::save(&state, b"updated").unwrap();
+        assert_eq!(read(state), "updated");
+    }
+    let report = folders.results.join("flight.txt");
+    write_new_file(&report, "complete").unwrap();
+    assert_eq!(write_new_file(&report, "collision").unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!(read(report), "complete");
+    drop(held);
+    std::fs::rename(&folders.run, player.join("moved")).unwrap();
+}
+
+#[test]
+fn benchmark_cleanup_keeps_configured_inputs_out_of_the_run() {
+    let data = tempfile::tempdir().unwrap();
+    let mut player = enginehook_host::Config {
+        data_dir: data.path().join("data"),
+        program_dir: data.path().to_owned(),
+        cache_dir: data.path().join("cache"),
+        file: data.path().join("enginehook.toml"),
+        ..Default::default()
+    };
+    let folders = Folders::of(&player.data_dir);
+    folders.checked_config(&player, None).unwrap();
+    let nested = folders.run.join("game");
+    assert!(folders.checked_config(&player, Some(&nested.join("game.exe"))).is_err());
+    player.game_dir = Some(nested);
+    assert!(folders.checked_config(&player, None).is_err());
+    let alternate = data.path().join("alternate/game.exe");
+    if cfg!(windows) && !Path::new(r"Q:\").exists() {
+        player.game_dir = Some(r"Q:\game".into());
+        folders.checked_config(&player, Some(&alternate)).unwrap();
+    }
+    player.game_dir = None;
+    player.cache_dir = folders.run.join("cache");
+    assert!(folders.checked_config(&player, None).is_err());
+    player.cache_dir = player.data_dir.join(layout::BENCHMARK);
+    assert!(folders.checked_config(&player, None).is_err());
+    assert!(!folders.run.exists());
+    let game = folders.run.join("installed");
+    std::fs::create_dir_all(&game).unwrap();
+    player.cache_dir = data.path().join("cache");
+    player.game_dir = Some(game);
+    assert!(folders.checked_config(&player, Some(&alternate)).is_err());
+}
+
+#[test]
+fn benchmark_junctions_are_refused_before_cleanup() {
+    for path in ["benchmark", r"benchmark\run", r"benchmark\run\logs", r"benchmark\results"] {
+        let data = tempfile::tempdir().unwrap();
+        let player = data.path();
+        let outside = player.join("outside");
+        let link = player.join(path);
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::fs::create_dir(&outside).unwrap();
+        let made = std::process::Command::new("cmd")
+            .current_dir(player)
+            .args(["/d", "/c", "mklink", "/J", path, "outside"])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let folders = Folders::of(player);
+        // Put the sentinel at the real location even on systems where following
+        // a junction is disabled for the current test process.
+        let run = match path {
+            "benchmark" => outside.join("run"),
+            r"benchmark\run" => outside,
+            _ => folders.run.clone(),
+        };
+        put(&run, "previous", "keep");
+        assert!(folders.make_ready(player).is_err(), "{path}");
+        assert_eq!(std::fs::read(run.join("previous")).unwrap(), b"keep");
+        std::fs::remove_dir(link).unwrap();
+    }
 }

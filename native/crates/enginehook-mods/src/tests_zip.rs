@@ -126,6 +126,29 @@ fn data_only_unpacks_the_enabled_zips_after_order_resolution() {
 }
 
 #[test]
+fn unreadable_manifests_do_not_enable_mods_by_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let mods = dir.path();
+    let data = "data/common/a.xml";
+    let oversized = vec![b' '; crate::json::MAX_BYTES + 1];
+    for (folder, bytes) in [("large", oversized.as_slice()), ("bad-encoding", b"{\"id\":\"\xff\"}".as_slice())] {
+        let root = mods.join(folder);
+        std::fs::create_dir_all(root.join("data/common")).unwrap();
+        std::fs::write(root.join("mod.json"), bytes).unwrap();
+        std::fs::write(root.join(data), "file").unwrap();
+        make_zip(&mods.join(format!("{folder}-zip.zip")), &[
+            entry("mod.json", bytes, false),
+            entry(data, b"file", false),
+        ]);
+    }
+    let scan = scan(mods, &target(), &Mode { unpack: true, no_mods: false, served: &Layer::ALL });
+    assert_eq!(scan.mods.len(), 4);
+    assert!(scan.mods.iter().all(|m| m.status == Status::Unreadable));
+    assert!(scan.index.is_empty());
+    assert!(!mods.join(crate::OWN_DIR).exists());
+}
+
+#[test]
 fn a_zip_outside_the_limits_is_refused_in_plain_words() {
     let dir = tempfile::tempdir().unwrap();
     let refused = |name: &str, entries: &[Made]| -> String {
@@ -152,6 +175,8 @@ fn a_zip_outside_the_limits_is_refused_in_plain_words() {
     bytes[at] ^= 0xff;
     std::fs::write(&path, bytes).unwrap();
     let dest = dir.path().join("out");
+    // The user may have cleared the cached folder without the adjacent marker.
+    std::fs::write(dir.path().join("out.complete"), "1").unwrap();
     assert!(Archive::open(&path).unwrap().unpack(&dest).unwrap_err().0.contains("damaged"));
     assert!(!crate::zip::unpacked(&dest), "a folder without its mark is not an unpacked zip");
 

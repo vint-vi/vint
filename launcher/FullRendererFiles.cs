@@ -129,18 +129,18 @@ namespace Vint.Launcher
 
         // A rebuild is stricter than removal. Never clear a recognized store
         // alongside something which would cause preparation to reject the folder.
-        internal Task<long> Remove(Values settings, long? expectedBytes = null)
+        internal Task<long> Remove(Values settings, long expectedBytes, bool rebuild = false)
         {
             var copy = new Values(settings);
             return Task.Run(() =>
             {
                 Runtime.CheckIdle();
                 ValidateFolders(copy, Title.Read(copy["GameDir"]));
-                var files = Stores(preparing: expectedBytes.HasValue, direct: copy["ConversionMode"] == "Direct");
+                var files = Stores(preparing: rebuild, direct: copy["ConversionMode"] == "Direct");
                 long bytes = files.Sum(f => f.Length);
-                if (expectedBytes.HasValue)
+                if (bytes != expectedBytes || bytes <= 0) throw new IOException("The converted files changed. Check setup again.");
+                if (rebuild)
                 {
-                    if (bytes != expectedBytes.Value) throw new IOException("The converted files changed. Check setup again.");
                     var available = new DriveInfo(Path.GetPathRoot(folder)).AvailableFreeSpace;
                     var required = FullRendererStatus.InitialBytes(copy["ConversionMode"]);
                     if (!RebuildSpace(available, bytes, required))
@@ -151,12 +151,30 @@ namespace Vint.Launcher
             });
         }
 
-        static void DeleteChecked(List<FileInfo> files)
+        // Enumerate children before their parent so every directory deletion
+        // stays non-recursive. Never descend through a junction or a checkout.
+        internal static IEnumerable<FileSystemInfo> PlainTree(string folder)
         {
-            foreach (var f in files)
+            Plain(folder);
+            var dir = new DirectoryInfo(folder);
+            foreach (var item in dir.EnumerateFileSystemInfos())
             {
-                Plain(f.FullName);
-                f.Delete();
+                if ((item.Attributes & FileAttributes.ReparsePoint) != 0 ||
+                    item.Name.Equals(".vint-root", StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("Unexpected link or source tree in " + folder);
+                if (item is DirectoryInfo)
+                    foreach (var child in PlainTree(item.FullName)) yield return child;
+                else yield return item;
+            }
+            yield return dir;
+        }
+
+        internal static void DeleteChecked(IEnumerable<FileSystemInfo> entries)
+        {
+            foreach (var entry in entries)
+            {
+                Plain(entry.FullName);
+                entry.Delete();
             }
         }
 
@@ -422,20 +440,8 @@ namespace Vint.Launcher
                         Directory.Move(Versions(slot).Single().FullName, Path.Combine(to.FullName, "v" + next));
                     }
                 }
-                finally { CleanTransfer(new DirectoryInfo(work)); }
+                finally { DeleteChecked(PlainTree(work).ToArray()); }
             });
-        }
-
-        static void CleanTransfer(DirectoryInfo dir)
-        {
-            Plain(dir.FullName);
-            foreach (var item in dir.EnumerateFileSystemInfos())
-            {
-                if ((item.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("Unexpected link in transfer folder.");
-                if (item is DirectoryInfo child) CleanTransfer(child);
-                else item.Delete();
-            }
-            dir.Delete();
         }
     }
 }

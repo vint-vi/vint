@@ -111,16 +111,13 @@ pub fn sources(dir: &Path) -> Result<Vec<(PathBuf, [u8; 32], u8)>, String> {
     Ok(out)
 }
 
-/// The pinned compiler for the tests (the build script knows its folder):
-/// `vendor/dxc/pkg` of the repository, or of the workspace above it
-/// (`build_vendor.rs`), whose `dxc.exe` loads the `dxcompiler.dll` and the signing `dxil.dll` of its own
-/// folder. `None` when it is not there: the caller fails by name, never
-/// with another compiler.
+/// The compiler used for the embedded table, provided its compiler and
+/// signing DLLs are still beside it when the test runs.
+#[cfg(test)]
 pub fn find_dxc() -> Option<PathBuf> {
-    let relative = "vendor/dxc/pkg/build/native/bin/x64/dxc.exe";
-    let dxc = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().skip(1).map(|root| root.join(relative)).find(|path| path.exists())?;
+    let dxc = PathBuf::from(env!("DXC_TEST_EXE"));
     let folder = dxc.parent()?;
-    (dxc.exists() && folder.join("dxcompiler.dll").exists() && folder.join("dxil.dll").exists()).then_some(dxc)
+    (dxc.is_file() && folder.join("dxcompiler.dll").is_file() && folder.join("dxil.dll").is_file()).then_some(dxc)
 }
 
 /// `dxc.exe` is a Windows program: on Linux Wine runs it.

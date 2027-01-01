@@ -1,5 +1,6 @@
-//! Varied weather, built into vint (`VINT_WEATHER=varied`): more, and more varied, weather for the
-//! Xbox Series build 1.0.2.1.
+//! [Dynamic weather](../../../docs/engineering/full-renderer.md#dynamic-weather-and-rain)
+//! for Xbox Series build 1.0.2.1. The renderer selects [`seasonal`] or the
+//! Beer scheduler (`dynamic_weather = varied`) before starting the title.
 //!
 //! Ported from Beer 0.13.0 by Foxhound (`crates/beer-weather`, GPL-3.0-or-later), which vendored
 //! GPL-3.0-or-later source at its version 0.1.1 and modified it to run inside the host process:
@@ -25,12 +26,12 @@
 
 #![cfg_attr(not(windows), allow(dead_code))]
 
-#[cfg(windows)]
-pub mod seasonal;
 pub mod brain;
 mod game;
 mod hook;
 mod runtime;
+#[cfg(windows)]
+pub mod seasonal;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

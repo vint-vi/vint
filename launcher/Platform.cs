@@ -18,6 +18,15 @@ namespace Vint.Launcher
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern uint GetFinalPathNameByHandle(SafeFileHandle handle, StringBuilder path, uint chars, uint flags);
 
+        // File.Exists can silently report a missing marker beyond MAX_PATH.
+        // Only add the Windows prefix after resolving relative components.
+        internal static string Extended(string full)
+        {
+            if (full.Length < 260 || full.StartsWith(@"\\?\", StringComparison.Ordinal) ||
+                full.StartsWith(@"\\.\", StringComparison.Ordinal)) return full;
+            return full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full.Substring(2) : @"\\?\" + full;
+        }
+
         // Mirror vint-core's marker policy before producing any data. Check both
         // the path as typed and the nearest existing ancestor after junctions.
         internal static void CheckOutput(string name)
@@ -25,9 +34,9 @@ namespace Vint.Launcher
             string full = Path.GetFullPath(name);
             CheckMarker(full);
             string ancestor = full;
-            while (!Directory.Exists(ancestor) && !File.Exists(ancestor))
+            while (!Directory.Exists(Extended(ancestor)) && !File.Exists(Extended(ancestor)))
                 ancestor = Path.GetDirectoryName(ancestor) ?? throw new DirectoryNotFoundException("Output volume unavailable.");
-            using var handle = CreateFile(ancestor, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
+            using var handle = CreateFile(Extended(ancestor), 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
             if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
             var path = new StringBuilder(32768);
             var count = GetFinalPathNameByHandle(handle, path, (uint)path.Capacity, 0);
@@ -41,7 +50,7 @@ namespace Vint.Launcher
         static void CheckMarker(string folder)
         {
             for (var dir = folder; dir != null; dir = Path.GetDirectoryName(dir))
-                if (File.Exists(Path.Combine(dir, ".vint-root")))
+                if (File.Exists(Extended(Path.Combine(dir, ".vint-root"))))
                     throw new IOException("Run the packaged launcher outside the source tree. Select output paths outside the repository.");
         }
     }

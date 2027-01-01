@@ -226,13 +226,14 @@ namespace Vint.Launcher
             if (paths.Length == 0) return;
             var mods = ModFiles;
             // Check everything before the first question, so one bad file changes nothing.
-            var names = paths.Select(Mods.Check).ToArray();
+            var pending = Mods.Check(paths);
+            var names = pending.Select(file => file.File).ToArray();
             string list = string.Join(", ", names);
             if (names.Any(n => n.EndsWith(".asi", StringComparison.OrdinalIgnoreCase)) && !await TrustNative(list)) return;
             var present = names.Where(mods.Installed).ToArray();
             if (present.Length > 0 && !await Ask("Replace " + string.Join(", ", present) + "?",
                 @"The current version moves to backups\mods in the VINT folder.", "Replace")) return;
-            foreach (string path in paths) mods.Add(path);
+            mods.Add(pending);
             Draw(true);
             string hint = Settings["ModMenu"] != "On" ? " Turn on the VISE loader to use these files." : "";
             if (Settings["FullRendererCustomMods"] != "On")

@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering}
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use vint_game::hooks::{Function, Weather};
+use vint_game::hooks::{Function, Weather, weather_for_build};
 
 const MAX_WEATHER_TYPES: usize = 256;
 const MAX_SUBSEASONS: usize = 8;
@@ -1540,7 +1540,7 @@ pub fn installed_ranges() -> Vec<(usize, usize)> {
 }
 
 /// Installs the dynamic weather and season fixes in the mapped image at `base`
-/// if this build has a weather hook table (`vint_game::hooks::Hooks::weather`).
+/// if this build has a weather hook table ([`weather_for_build`]).
 ///
 /// # Safety
 /// The matching title is mapped at base for the process lifetime. Call once
@@ -1551,7 +1551,7 @@ pub unsafe fn install(
     base: usize,
     after_update: unsafe fn(),
 ) -> Result<(), String> {
-    let Some(w) = vint_game::hooks::hooks(blake3_hex).and_then(|h| h.weather) else {
+    let Some(w) = weather_for_build(blake3_hex) else {
         return Err("no hook table for this build".to_owned());
     };
 
@@ -1671,13 +1671,14 @@ mod tests {
         watchdog_policy,
     };
 
+    fn weather_table() -> super::Weather {
+        super::weather_for_build("b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93")
+            .expect("weather hook table")
+    }
+
     #[test]
     fn monitored_weather_sites_are_exactly_the_installed_set() {
-        let weather = vint_game::hooks::hooks(
-            "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93",
-        )
-        .and_then(|h| h.weather)
-        .expect("weather hook table");
+        let weather = weather_table();
         assert!(super::installed_ranges().is_empty());
         let ranges = super::monitored_ranges(Some(weather));
         assert_eq!(ranges.len(), 11);
@@ -1704,11 +1705,7 @@ mod tests {
     /// left unset.
     #[test]
     fn partial_detour_failure_rolls_back_all_sites_and_leaves_at_unset() {
-        let w = vint_game::hooks::hooks(
-            "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93",
-        )
-        .and_then(|h| h.weather)
-        .expect("weather hook table");
+        let w = weather_table();
         let origs: [AtomicUsize; 10] = std::array::from_fn(|_| AtomicUsize::new(0));
         let detours = [
             (

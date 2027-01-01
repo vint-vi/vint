@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -38,12 +37,7 @@ namespace Vint.Launcher
         }
 
         // Replaced by the offline tests, which must not depend on what the PC is running.
-        internal static Func<bool> GameRunning = () =>
-        {
-            var found = Process.GetProcessesByName("vint").Concat(Process.GetProcessesByName("vint-native")).ToArray();
-            foreach (var process in found) process.Dispose();
-            return found.Length != 0;
-        };
+        internal static Func<bool> GameRunning = Runtime.GameRunning;
 
         static string FolderOf(string file) => file.EndsWith(".asi", StringComparison.OrdinalIgnoreCase) ? "plugins" : "scripts";
         static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
@@ -99,8 +93,7 @@ namespace Vint.Launcher
         void Guard(string file)
         {
             Paths.CheckOutput(bin);
-            if (Directory.Exists(bin) && File.GetAttributes(bin).HasFlag(FileAttributes.ReparsePoint))
-                throw new IOException("Mods cannot be changed through a linked bin folder.");
+            FullRenderer.Plain(bin);
             if (FolderOf(file) == "plugins" && GameRunning())
                 throw new InvalidOperationException("Close the game before changing plugins.");
         }
@@ -108,22 +101,42 @@ namespace Vint.Launcher
         internal bool Installed(string file) => File.Exists(Active(file)) || File.Exists(Inactive(file)) ||
             FolderOf(file) == "scripts" && File.Exists(Renamed(file));
 
-        // Returns the file name after checking that VISE could load it.
-        internal static string Check(string path)
+        internal static byte[] ReadSelected(FileStream input, ref long total)
         {
-            string file = Path.GetFileName(path);
-            var info = new FileInfo(path);
-            if (!info.Exists) throw new FileNotFoundException("Cannot find " + file + ".");
-            if (info.Length == 0 || info.Length > MaxFile) throw new InvalidDataException(file + " is empty or too large.");
-            if (file.EndsWith(".luau", StringComparison.OrdinalIgnoreCase))
+            long length = input.Length;
+            if (length > MaxFile || (total += length) > MaxArchive)
+                throw new InvalidDataException("The selected VISE files exceed 128 MiB per file or 256 MiB in total.");
+            using var reader = new BinaryReader(input, Encoding.UTF8, leaveOpen: true);
+            byte[] bytes = reader.ReadBytes((int)length);
+            if (bytes.Length != length) throw new EndOfStreamException("A VISE file changed during staging.");
+            return bytes;
+        }
+
+        // Keep the checked bytes across the trust prompt. Reopening a path
+        // afterwards could install a different plugin under the same name.
+        internal static List<(string File, byte[] Data)> Check(params string[] paths)
+        {
+            var pending = new List<(string, byte[])>();
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            long total = 0;
+            foreach (string path in paths)
             {
-                if (File.ReadAllBytes(path).Contains((byte)0)) throw new InvalidDataException(file + " is not a text script.");
-                return file;
+                string file = Path.GetFileName(path);
+                if (!names.Add(file)) throw new InvalidDataException("Only select one copy of " + file + ".");
+                if (Same(file, Kerosene)) throw new InvalidDataException("Use the bundled Kerosene menu option.");
+                if (BuiltIn.Any(x => Same(x, file))) throw new InvalidDataException(file + " is part of VISE. VINT installs its own tested copy.");
+                using var input = File.OpenRead(path);
+                if (input.Length == 0) throw new InvalidDataException(file + " is empty.");
+                byte[] bytes = ReadSelected(input, ref total);
+                if (file.EndsWith(".luau", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (bytes.Contains((byte)0)) throw new InvalidDataException(file + " is not a text script.");
+                }
+                else if (file.EndsWith(".asi", StringComparison.OrdinalIgnoreCase)) CheckPlugin(bytes, file);
+                else throw new InvalidDataException("Choose an .asi or .luau file.");
+                pending.Add((file, bytes));
             }
-            if (!file.EndsWith(".asi", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Choose an .asi or .luau file.");
-            if (BuiltIn.Any(x => Same(x, file))) throw new InvalidDataException(file + " is part of VISE. VINT installs its own tested copy.");
-            CheckPlugin(File.ReadAllBytes(path), file);
-            return file;
+            return pending;
         }
 
         static void CheckPlugin(byte[] data, string file)
@@ -136,15 +149,17 @@ namespace Vint.Launcher
         }
 
         // A mod that is already here keeps its on or off state.
-        internal string Add(string path)
+        internal void Add(IEnumerable<(string File, byte[] Data)> pending)
         {
-            string file = Check(path);
-            if (Same(file, Kerosene)) throw new InvalidDataException("Kerosene needs its data folder too. Add its ZIP with the Kerosene menu option.");
-            Guard(file);
-            string target = File.Exists(Active(file)) ? Active(file) : File.Exists(Inactive(file)) ? Inactive(file)
-                : FolderOf(file) == "scripts" && File.Exists(Renamed(file)) ? Renamed(file) : Active(file);
-            Write(new List<(string, byte[])> { (target, File.ReadAllBytes(path)) });
-            return file;
+            var files = new List<(string, byte[])>();
+            foreach (var (file, data) in pending)
+            {
+                Guard(file);
+                string target = File.Exists(Active(file)) ? Active(file) : File.Exists(Inactive(file)) ? Inactive(file)
+                    : FolderOf(file) == "scripts" && File.Exists(Renamed(file)) ? Renamed(file) : Active(file);
+                files.Add((target, data));
+            }
+            Write(files);
         }
 
         // A file from VINT's own verified bundle. Never replaces one that is here.
@@ -220,8 +235,9 @@ namespace Vint.Launcher
                     if (Directory.Exists(path)) throw new IOException("A folder is in the way of " + path + ".");
                     if (File.Exists(path))
                     {
-                        if (File.ReadAllBytes(path).SequenceEqual(data)) continue;
+                        if (new FileInfo(path).Length == data.Length && File.ReadAllBytes(path).SequenceEqual(data)) continue;
                         string saved = Path.Combine(backups, path.Substring(bin.Length + 1));
+                        FullRenderer.Plain(saved);
                         Directory.CreateDirectory(Path.GetDirectoryName(saved));
                         File.Move(path, saved);
                         undo.Push(() => File.Move(saved, path));

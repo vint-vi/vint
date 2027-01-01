@@ -1,6 +1,6 @@
 // VINT, 2026-12-30. Ported from VINT's first renderer.
 //! Read the title viewport on the thread recording the FSR dispatch.
-//! Offsets are from the matching viewports entry in crates/vint-game/src/hooks.rs.
+//! The offsets below apply only to BUILD. See the viewports table at 934ba8c in crates/vint-game/src/hooks.rs.
 use std::sync::OnceLock;
 
 use enginehook_d3d12::framegen::{self, Camera};

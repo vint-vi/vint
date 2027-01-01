@@ -11,7 +11,15 @@ use std::net::TcpListener;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use build_vendor::{File, LIBRARIES, Library, provide, sha256, tool};
+use build_vendor::{File, LIBRARIES, Library, provide_with_policy, sha256, tool};
+
+/// Exercise the downloader only against the private server started by `serve`.
+/// Cargo's process-wide offline setting stays in force for real dependencies.
+fn provide(library: &Library, vendor: &Path) -> Result<bool, String> {
+    let port = library.url.strip_prefix("http://127.0.0.1:").and_then(|s| s.strip_suffix("/a.zip"));
+    assert!(port.is_some_and(|s| s.parse::<u16>().is_ok()), "expected the loopback fixture");
+    provide_with_policy(library, vendor, false)
+}
 
 /// What the server does with a request.
 #[derive(Clone, Copy, PartialEq)]
@@ -77,6 +85,17 @@ fn library(tmp: &Path) -> (Library, Server) {
 }
 
 #[test]
+fn offline_requires_verified_files_before_any_request() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (library, server) = library(tmp.path());
+    let vendor = tmp.path().join("vendor");
+    let error = provide_with_policy(&library, &vendor, true).unwrap_err();
+    assert!(error.contains("offline build needs verified"), "{error}");
+    assert!(server.asked.lock().unwrap().is_empty());
+    assert!(!vendor.exists());
+}
+
+#[test]
 fn downloads_once_and_leaves_nothing_else() {
     let tmp = tempfile::tempdir().unwrap();
     let (library, server) = library(tmp.path());
@@ -84,7 +103,7 @@ fn downloads_once_and_leaves_nothing_else() {
     assert_eq!(provide(&library, &vendor), Ok(true));
     assert_eq!(std::fs::read_to_string(vendor.join("one/LICENSE.txt")).unwrap(), "text");
     assert!(!vendor.join("download/one").exists());
-    assert_eq!(provide(&library, &vendor), Ok(false), "present and right: no network");
+    assert_eq!(provide_with_policy(&library, &vendor, true), Ok(false), "present and right: no network");
     assert_eq!(server.asked.lock().unwrap().len(), 1);
     // A damaged file is not used.
     std::fs::write(vendor.join("one/bin/a.dll"), "damaged").unwrap();

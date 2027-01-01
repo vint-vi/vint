@@ -25,7 +25,6 @@ namespace Vint.Launcher
             ? (GroupIndex - 1 + GroupFraction) / GroupCount : GroupFraction;
         internal bool HasStages => StageCount > 0 && StageCount <= 32 && StageIndex > 0 && StageIndex <= StageCount;
 
-
         internal static FullRendererStatus Read(string line)
         {
             var obj = new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(line);
@@ -33,9 +32,13 @@ namespace Vint.Launcher
             string Text(string key) => obj.TryGetValue(key, out var v) ? v as string ?? "" : "";
             long Count(string key, long fallback = 0) => obj.TryGetValue(key, out var v) &&
                 (v is long || v is int) && Convert.ToInt64(v) >= 0 ? Convert.ToInt64(v) : fallback;
+            // Both status paths need an explicit answer before recommending
+            // preparation or retiring a Ready record. See docs/engineering/launcher.md#setup-and-play.
+            string type = Text("type");
+            obj.TryGetValue("ready", out var ready);
+            if (type == "status" && ready is not bool) throw new ArgumentException("Missing or invalid renderer readiness.");
             return new FullRendererStatus {
-                Type = Text("type"), Stage = Text("stage"), Message = Text("message"), Log = Text("log"),
-                Ready = obj.TryGetValue("ready", out var ready) && ready is true,
+                Type = type, Stage = Text("stage"), Message = Text("message"), Log = Text("log"), Ready = ready is true,
                 Done = Count("done"), Total = Count("total"), RemainingBytes = Count("remaining_bytes", -1),
                 StageIndex = Count("stage_index"), StageCount = Count("stage_count"),
                 GroupIndex = Count("group_index"), GroupCount = Count("group_count"),

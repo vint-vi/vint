@@ -197,14 +197,18 @@ impl Archive {
         Ok(bytes)
     }
 
-    /// Unpacks everything into `dest`, which must not exist: into
-    /// A folder counts as unpacked only with its mark ([`unpacked`]), written
-    /// last: one found without it is of an unpacking that did not end, and is
-    /// made anew.
+    /// Rebuilds the cached folder. Only a successful extraction publishes
+    /// its completion mark ([`unpacked`]).
     pub fn unpack(&self, dest: &Path) -> Result<(), Refused> {
         let io = |e: std::io::Error| Refused(format!("its files cannot be written: {e}"));
         if dest.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink() || crate::layout::is_reparse_point(&m)) {
             return refused("its unpacking folder is a link or junction");
+        }
+        let mark = mark_of(dest);
+        match std::fs::remove_file(&mark) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(io(e)),
         }
         if dest.exists() {
             std::fs::remove_dir_all(dest).map_err(io)?;
@@ -217,10 +221,10 @@ impl Archive {
             if let Some(parent) = to.parent() {
                 std::fs::create_dir_all(parent).map_err(io)?;
             }
-            let mut out = File::create(&to).map_err(io)?;
+            let mut out = File::create_new(&to).map_err(io)?;
             out.write_all(&bytes).and_then(|()| out.sync_all()).map_err(io)?;
         }
-        enginehook_contract::durable::save(&mark_of(dest), self.entries.len().to_string()).map_err(io)
+        enginehook_contract::durable::save(&mark, self.entries.len().to_string()).map_err(io)
     }
 }
 

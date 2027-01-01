@@ -14,6 +14,7 @@ namespace Vint.Launcher
     internal static class OldCache
     {
         static readonly string[] Parts = { "shaders", "images", "dstorage", "pipelines" };
+        static string Marker(string root) => Path.Combine(root, "pipelines", "created-pipelines.bin");
 
         // The marked folders. A new renderer folder must never overlap one.
         internal static string[] Roots(Store store, Values settings, string shared = null)
@@ -26,40 +27,36 @@ namespace Vint.Launcher
                 try { roots.Add(Path.GetFullPath(Path.Combine(store.Root, chosen))); }
                 catch (Exception e) when (e is ArgumentException || e is NotSupportedException || e is PathTooLongException) { }
             }
-            return roots.Distinct(StringComparer.OrdinalIgnoreCase)
-                .Where(root => File.Exists(Path.Combine(root, "pipelines", "created-pipelines.bin")) && !Linked(root)).ToArray();
+            return roots.Distinct(StringComparer.OrdinalIgnoreCase).Where(root => File.Exists(Marker(root))).ToArray();
         }
 
         internal static string[] Find(Store store, Values settings, string shared = null) =>
             Roots(store, settings, shared).SelectMany(root => Parts.Select(part => Path.Combine(root, part)))
-                .Where(path => Directory.Exists(path) && !Linked(path)).ToArray();
-
-        static bool Linked(string path) => File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint);
+                .Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
         static IEnumerable<FileSystemInfo> Entries(string folder)
         {
-            foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos())
-            {
-                if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                    throw new IOException("The old cache contains a link. Remove it in Explorer. " + entry.FullName);
-                if (entry is DirectoryInfo)
-                    foreach (var child in Entries(entry.FullName)) yield return child;
-                yield return entry;
-            }
+            string marker = Marker(Path.GetDirectoryName(folder));
+            FullRenderer.Plain(marker);
+            if (!Parts.Contains(Path.GetFileName(folder)) || !File.Exists(marker))
+                throw new IOException("The old cache changed. Check again.");
+            return FullRenderer.PlainTree(folder);
         }
 
         internal static long Size(IEnumerable<string> folders) =>
             folders.SelectMany(Entries).OfType<FileInfo>().Sum(file => file.Length);
 
-        internal static void Remove(IEnumerable<string> folders)
+        internal static void Remove(string[] folders, long expectedBytes)
         {
             Runtime.CheckIdle();
-            foreach (string folder in folders)
-            {
-                // Read the whole tree before deleting any of it, so a link stops the removal early.
-                foreach (var entry in Entries(folder).ToArray()) entry.Delete();
-                Directory.Delete(folder);
-            }
+            // The confirmation may have been open for minutes. Recheck every
+            // root before touching the first one, then delete only this list.
+            foreach (string folder in folders) Paths.CheckOutput(folder);
+            var entries = folders.SelectMany(Entries).ToArray();
+            if (entries.OfType<FileInfo>().Sum(file => file.Length) != expectedBytes)
+                throw new IOException("The old cache changed. Check again.");
+            Runtime.CheckIdle();
+            FullRenderer.DeleteChecked(entries);
         }
     }
 
@@ -92,7 +89,7 @@ namespace Vint.Launcher
             try
             {
                 await StopCheck();
-                await Task.Run(() => OldCache.Remove(folders));
+                await Task.Run(() => OldCache.Remove(folders, size));
                 Notify("Removed the old shader cache.");
             }
             catch (Exception e) { Notify(e.Message, true); }

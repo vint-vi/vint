@@ -32,6 +32,9 @@ namespace Vint.Launcher.Tests
                 case "broken":
                     Console.WriteLine("{\"type\":\"status\"}");
                     return 0;
+                case "wrong-type":
+                    Console.WriteLine("{\"type\":\"status\",\"ready\":\"false\"}");
+                    return 0;
                 case "damaged":
                     Console.WriteLine("{\"type\":\"error\",\"message\":\"Damaged game archive: test\"}");
                     return 45;
@@ -156,10 +159,11 @@ namespace Vint.Launcher.Tests
                 Inventory().SequenceEqual(before) && File.ReadAllText(ini) == current, "unsaved changes are previewed only");
 
             Remember(ready);
-            foreach (string failure in new[] { "busy", "broken" })
+            foreach (string failure in new[] { "busy", "broken", "wrong-type" })
             {
                 Response(failure);
                 Check(Probe().State == null && Recall().State?.Ready == true, "a failed check keeps the receipt " + failure);
+                Refuses(() => renderer.Status(settings, hw).GetAwaiter().GetResult());
             }
             foreach (string failure in new[] { "damaged", "unsupported", "gpu" })
             {

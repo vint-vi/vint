@@ -23,6 +23,29 @@ pub fn open_for(title: Option<&Path>) -> Result<Config> {
     open_with(Config::load()?, title)
 }
 
+/// Hold one ordinary directory against replacement. Call in path order, keeping
+/// each parent open while using its children. Only the last component is checked.
+#[cfg(windows)]
+pub fn pin_directory(path: &Path, share_write: bool) -> Result<std::fs::File> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_SHARE_READ, FILE_SHARE_WRITE,
+    };
+    let file = std::fs::File::options()
+        .read(true)
+        .share_mode(if share_write { FILE_SHARE_READ | FILE_SHARE_WRITE } else { FILE_SHARE_READ })
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .with_context(|| format!("opening {}", path.display()))?;
+    let meta = file.metadata()?;
+    anyhow::ensure!(
+        meta.is_dir() && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+        "expected an ordinary directory without links at {}", path.display()
+    );
+    Ok(file)
+}
+
 fn open_with(config: Config, title: Option<&Path>) -> Result<Config> {
     check_place_for(&config, title)?;
     make_writable(&config)?;
@@ -53,18 +76,19 @@ pub fn in_game(config: &Config, game: &Path) -> Result<Option<InGame>> {
         }
         let from = config.chosen(folder);
         let settings_in_game = policy::in_game_folder(&config.file, game)?;
-        let by = if *from == Chosen::Default { String::new() } else { format!(" ({from})") };
-        let mut text = format!("the {what} folder is in the game folder, where EngineHook writes nothing: {}{by}. ", dir.display());
+        // The launcher wraps this message in a fixed-height alert. Keep the
+        // unbounded path in the command-line diagnostic below.
+        let mut text = format!("VINT stopped because the {what} folder is in the game folder. ");
         match from {
             Chosen::Env(name) => text += &format!("Name another folder in {name}, or remove that variable."),
             _ if settings_in_game => {
-                text += "Move EngineHook (enginehook.exe and all that came with it, and enginehook.toml) out of the game folder, to a folder of its own.";
+                text += "Move vint-native.exe, its bundled files and enginehook.toml to a separate folder.";
             }
             _ => text += &format!("Choose another one in the launcher, or with `{}` under [paths] in {}.", folder.key(), layout::CONFIG),
         }
         let there: Vec<&str> = ours.into_iter().filter(|name| dir.join(name).exists()).collect();
         if !there.is_empty() {
-            text += &format!(" Then move what EngineHook made ({}) into the new {what} folder yourself, and leave the game's own files: nothing was moved or deleted.", there.join(", "));
+            text += &format!(" Then move the VINT folders ({}) to the new {what} folder and leave the game's own files in place. Nothing was moved or deleted.", there.join(", "));
         }
         text += &format!(" [{IN_GAME}]");
         return Ok(Some(InGame { folder, can_choose: !matches!(from, Chosen::Env(_)) && !settings_in_game, text }));
@@ -75,7 +99,7 @@ pub fn in_game(config: &Config, game: &Path) -> Result<Option<InGame>> {
 /// Refuses a folder of ours inside the game folder `game`.
 pub(crate) fn outside_game(config: &Config, game: &Path) -> Result<()> {
     match in_game(config, game)? {
-        Some(found) => bail!("{}", found.text),
+        Some(found) => bail!("{} ({})", found.text, config.folder(found.folder).display()),
         None => Ok(()),
     }
 }

@@ -2,7 +2,7 @@
 id: "launcher"
 title: "VINT desktop launcher"
 kind: "source"
-revision: "5f07e2f569cd1f9e9800fb88937e208eaf43d9e5bd815c9a5d18fbd9601cfd66"
+revision: "934ba8cb5bc31e7a2d4b9983052a6f68a5b951d8df0df28e16ddd34d4aec4e69"
 tags: ["launcher","Windows","WPF","Kumbh Sans","profiles","readiness","Direct","F10","graphics","VISE","No Filter","ASI","Luau","window frame","controller","motion","migration"]
 symbols: ["Vint.Launcher.Shell","LaunchPlan","FullRenderer","FullRendererSettings","ViseNative","RateEditor","Retired","MigrationNotice","OldCache","UpdateSetupHeader","SettingLayout","CaptureSetup","QuietStatusAsync","RecallAsync","ClearForRebuild","MotionEffects","PadPrompts","WheelGoal"]
 ---
@@ -26,6 +26,8 @@ The launcher finds the game, prepares the [renderer](full-renderer.md), writes i
 | XeSS or DLSS upscaling | FSR |
 
 An installation without `bin/native/vint-native.exe` offers to download the renderer as part of the package. [Tools](../../launcher/OldCache.cs) can remove the old renderer's shader cache after confirmation. The [tests](../../launcher/tests/Checks.cs) load files from several earlier builds.
+
+[Old cache cleanup](../../launcher/OldCache.cs) checks the pipeline marker and scans every selected tree again after confirmation. A changed total size, a link or a source marker stops removal. The [prepared file check](../../launcher/FullRendererFiles.cs) also compares the confirmed size on **Remove files** and **Clear & rebuild**. These checks do not detect a same-size content change.
 
 ## Displayed FPS and pacing
 
@@ -65,6 +67,8 @@ The [More button](../../launcher/SettingRows.cs) announces the group, expansion 
 
 ## Setup and Play
 
+The [output check](../../launcher/Platform.cs) looks for `.vint-root` in the chosen path and its resolved ancestors. For long Windows paths it uses the extended form for both the marker lookup and the directory handle. Otherwise a marker can appear to be missing beyond `MAX_PATH`.
+
 The main [Overview action](../../launcher/Actions.cs) follows the current setup. Choose the game folder, download the renderer if missing, then **Prepare** or **Resume** when prompted. Preparation requires confirmation. **Stop** keeps completed work. Open **System → Setup** for details, including the manual **Check** and any compatibility problems. Keep the original game installed. **System → Saves → Recover earlier saves** imports progress from early builds that kept separate saves. [Profiles and portable settings](../../launcher/Preferences.cs) cannot move the cache.
 
 The [readiness record](../../launcher/RendererReadiness.cs) in the launcher data folder lets Overview offer **Play** while a matching setup is being checked. `renderer-readiness.json` carries a format number, Ready or Resume result, used space, game and cache folders, executable and manifest identities, storage mode, renderer version and file identity, GPU and driver, and four shader effects. Changing an unrelated graphics option leaves readiness intact. Missing, malformed or newer records require a check. Saving replaces the record atomically. Only a confirmed Ready result can support immediate Play on reopening.
@@ -72,6 +76,8 @@ The [readiness record](../../launcher/RendererReadiness.cs) in the launcher data
 The launcher checks on startup, after an update installs and when the game closes. Changing the game folder, cache folder, storage mode or a shader effect also triggers a check.
 
 The [background check](../../launcher/RendererProbe.cs) reads the same merged settings as Play. It passes pending storage and effect changes directly to [native status](../../native/apps/enginehook/src/supervision/status.rs) and creates no settings, snapshots, logs or directories. A busy renderer or temporary read failure leaves a previous result intact for a retry. A definite negative replaces or removes it. A stopped or partial setup can offer Resume. The [coordinator](../../launcher/RendererConfirmation.cs) discards superseded results. Play, Prepare and the local installation stage of an update cancel the check and wait for it to release the native lock.
+
+The foreground and background checks share the [status parser](../../launcher/FullRenderer.cs). Only a JSON boolean in `ready` counts as a decision. A missing or malformed value leaves the previous readiness record intact.
 
 Without a matching record, **Play** stays disabled while checking. Ctrl+Enter or the controller Play button queues one request. Another page, a settings edit or any result other than Ready cancels it. A queued request can never start preparation. Even with a matching record, [Play](../../launcher/FullRenderer.cs) inspects the current files before running the game. A stale record leads back to setup.
 
@@ -137,7 +143,7 @@ Use the [packager](../../tools/package_vint.py) to place the launcher at the arc
 
 ## Interface and files
 
-The [startup worker](../../launcher/Shell.xaml.cs) reads the local package, [hardware](../../launcher/Platform.cs#L113), MicrosoftGame.Config and existing profiles. The UI uses [Kumbh Sans controls](../../launcher/Theme.xaml), [custom caption buttons](../../launcher/Shell.xaml) and [vector icons](../../launcher/Art.cs). Ctrl K searches settings. Ctrl Enter invokes the main action. [Navigation](../../launcher/Shell.xaml.cs) reuses visited pages until their values or layout change. The desktop UI is English. The three buttons route to Windows system commands. The [maximised frame](../../launcher/WindowFrame.cs) compensates for the actual monitor work area and DPI while preserving native dragging and resizing. The compositor controls the resize border and shadow. The launcher asks Windows 11 for square corners. The hidden-window test asserts the native frame contract. Offscreen UI images show only the client area.
+The [startup worker](../../launcher/Shell.xaml.cs) reads the local package, [hardware](../../launcher/Platform.cs#L122), MicrosoftGame.Config and existing profiles. The UI uses [Kumbh Sans controls](../../launcher/Theme.xaml), [custom caption buttons](../../launcher/Shell.xaml) and [vector icons](../../launcher/Art.cs). Ctrl K searches settings. Ctrl Enter invokes the main action. [Navigation](../../launcher/Shell.xaml.cs) reuses visited pages until their values or layout change. The desktop UI is English. The three buttons route to Windows system commands. The [maximised frame](../../launcher/WindowFrame.cs) compensates for the actual monitor work area and DPI while preserving native dragging and resizing. The compositor controls the resize border and shadow. The launcher asks Windows 11 for square corners. The hidden-window test asserts the native frame contract. Offscreen UI images show only the client area.
 
 [Writes](../../launcher/Shell.xaml.cs) are debounced, serialized and checked for external edits. Portable INI exports exclude private paths, credentials and advanced switches. Fresh installations leave VISE off.
 
@@ -150,6 +156,8 @@ The [city benchmark](../../launcher/NativeBenchmark.cs) supervises both laps, us
 ## VISE, ASI and No Filter
 
 The [renderer](full-renderer.md#vise-and-kerosene) reads the VISE and Kerosene switches and uses its own [isolated installation](../../launcher/ViseNative.cs). The bundled menus work without custom extensions. To run your own code, turn on **VISE loader** and **Custom VISE plugins and scripts**, then enable the ASI plugins and Luau scripts you trust. [Mods](../../launcher/ModsPage.cs) counts selected files separately from the bundled menus. Turning off the loader prevents staging and preserves the custom-file preference. Loose DLL and ASI files in `bin\mods` are not loaded. The page says so when any are present.
+
+[Custom imports](../../launcher/Mods.cs) keep the checked bytes through the trust and replacement prompts. Names must be unique within the selection, ignoring case. The same size limits apply at import and staging, 128 MiB per file and 256 MiB total. The launcher rolls back the batch together if a write fails. These checks do not establish whether a plugin is trustworthy.
 
 The [packager](../../tools/package_vint.py) pins the original [VISE v1.2.2 runner archive](https://github.com/letilav0/VISE/releases/tag/v1.2.2), [No Filter](https://github.com/keiranross/nofilter) and its GPL text.
 

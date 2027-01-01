@@ -172,8 +172,8 @@ pub(super) fn convert(store: &AssetStore, file: &std::fs::File, identity: u64, r
     Ok(structures)
 }
 
-/// The table of `archives`, each of which has an entry (boot).
-pub(super) fn read(store: &AssetStore, archives: Vec<u64>) -> Result<Table, Refusal> {
+/// Validate every archive, including empty tables, for both inspection and play.
+pub(super) fn load(store: &AssetStore, archives: Vec<u64>) -> Result<Table, Refusal> {
     let mut table = Table::default();
     let mut entry = Vec::new();
     for archive in archives {
@@ -182,6 +182,11 @@ pub(super) fn read(store: &AssetStore, archives: Vec<u64>) -> Result<Table, Refu
             _ => return Err(table::TABLE),
         }
     }
+    Ok(table)
+}
+
+pub(super) fn read(store: &AssetStore, archives: Vec<u64>) -> Result<Table, Refusal> {
+    let table = load(store, archives)?;
     let (resources, structures) = table.len();
     tracing::info!(resources, structures, "packed BVH: what the title reads of them is in memory");
     Ok(table)

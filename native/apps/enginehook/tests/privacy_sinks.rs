@@ -64,6 +64,8 @@ fn with_fake_machine(mut command: Command, place: &Place) -> Command {
         command.env_remove(name);
     }
     command
+        // An inherited filter can suppress the info events this fixture checks.
+        .env_remove("RUST_LOG")
         .current_dir(&place.logs)
         .env("USERPROFILE", &place.home)
         .env("LOCALAPPDATA", place.home.join("AppData").join("Local"));
@@ -314,6 +316,7 @@ const UNFILTERED: &[(&str, &str)] = &[
     ("loader/src/report/sampler/roles.rs", "a fixed header; the rows are scrubbed"),
     ("d3d12/src/measure/gpu_time/", "pass and shader ids and numbers"),
     ("d3d12/src/present/screen_watch.rs", "sizes, counts and process numbers, no names of programs"),
+    ("d3d12/src/present/frame_log.rs", "scrubbed header followed by frame counters"),
     ("adapter/src/descriptors/arena_census.rs", "fixed names and numbers"),
     ("d3d12/src/machine/memory/memory_detail.rs", "a fixed header; the rows are scrubbed"),
     ("d3d12/src/resource/alloc/trace.rs", "binary records of numbers"),
@@ -377,7 +380,8 @@ const UNFILTERED: &[(&str, &str)] = &[
 /// [`UNFILTERED`]; a line without a writer goes.
 #[test]
 fn every_other_writer_is_listed_with_its_reason() {
-    const RAW: [&str; 16] = [
+    const RAW: [&str; 17] = [
+        "File::create_new(",
         "fs::write(", "File::create(", "OpenOptions::new(", "io::stderr(", "io::stdout(", "std::print", "std::eprint", "set_hook(",
         "MessageBoxW(", "MessageBoxA(", "SetWindowTextW(", "OutputDebugStringW(", "MiniDumpWriteDump(", "dbg!(",
         "durable::save(", "durable::replace(",

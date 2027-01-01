@@ -8,7 +8,7 @@
 //! ```
 //!
 //! The relay and the copy lie in a page of ours within reach of a 32-bit
-//! jump of the function (as the TLS thunks do, `crate::tls`); the hook may
+//! jump of the function. The hook may
 //! lie anywhere. Calling `original` runs the function as it was: no
 //! register is touched on either way, and from the end of the displaced
 //! instructions on the function's frame and unwind data are its own (a
@@ -30,7 +30,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
 use windows_sys::Win32::System::Memory::{
-    PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, VirtualProtect,
+    MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_READWRITE,
+    VirtualAlloc, VirtualProtect,
 };
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
@@ -44,7 +45,7 @@ const MAX_DISPLACED: usize = 19;
 const SLOT: usize = (JUMP_LEN + MAX_DISPLACED + JUMP_LEN).next_multiple_of(16);
 const PAGE: usize = 0x1000;
 /// How far from a function a page of an earlier detour may lie to serve it
-/// too. A new page lies within 1 GiB (`crate::tls::near`), and a 32-bit
+/// too. A new page lies within 1 GiB, and a 32-bit
 /// displacement reaches 2 GiB: the rest is for what the displaced
 /// instructions address, elsewhere in the function's image.
 const REACH: usize = 0x6000_0000;
@@ -94,6 +95,34 @@ pub unsafe fn detour(
     unsafe { detour_in(&PAGES, target, displaced, rip_relative, hook, original) }
 }
 
+/// Search one GiB on either side of the function. The title can call any
+/// installed relay until process exit, so the pool owns its pages for life.
+fn allocate_near(target: usize) -> Result<usize, DetourError> {
+    const GRANULE: usize = 0x1_0000;
+    let above = target.next_multiple_of(GRANULE);
+    for offset in (0..1 << 30).step_by(GRANULE) {
+        for hint in [target.checked_sub(GRANULE + offset), Some(above + offset)] {
+            // A null hint lets Windows choose an arbitrary address outside jump range.
+            let Some(address) = hint.filter(|&addr| addr >= GRANULE) else {
+                continue;
+            };
+            // SAFETY: reserve a new page at a free address or get null.
+            let page = unsafe {
+                VirtualAlloc(
+                    address as *const _,
+                    PAGE,
+                    MEM_COMMIT | MEM_RESERVE,
+                    PAGE_READWRITE,
+                )
+            };
+            if !page.is_null() {
+                return Ok(page as usize);
+            }
+        }
+    }
+    Err(DetourError::NoRoom(target))
+}
+
 /// Find an available slot without committing it until the write succeeds.
 fn page_for(pages: &mut Vec<(usize, usize)>, target: usize) -> Result<usize, DetourError> {
     if let Some(index) = pages
@@ -102,8 +131,7 @@ fn page_for(pages: &mut Vec<(usize, usize)>, target: usize) -> Result<usize, Det
     {
         return Ok(index);
     }
-    let page = crate::tls::near(target, 0).map_err(|_| DetourError::NoRoom(target))?;
-    pages.push((page as usize, 0));
+    pages.push((allocate_near(target)?, 0));
     Ok(pages.len() - 1)
 }
 
@@ -211,14 +239,7 @@ fn reach(target: usize, hook: usize) -> Result<i32, DetourError> {
     let mut code = [0u8; JUMP_LEN];
     code[..JUMP.len()].copy_from_slice(&JUMP);
     code[JUMP.len()..].copy_from_slice(&(hook as u64).to_le_bytes());
-    place_stub(target, &code)
-}
 
-/// A private slot for a relay or a caller-supplied stub.
-fn place_stub(target: usize, code: &[u8]) -> Result<i32, DetourError> {
-    if code.len() > SLOT {
-        return Err(DetourError::Length(code.len()));
-    }
     let mut pages = PAGES.lock().unwrap_or_else(|e| e.into_inner());
     let index = page_for(&mut pages, target)?;
     let (page, used) = pages[index];
@@ -292,41 +313,6 @@ pub unsafe fn replace(target: usize, entry: &[u8], hook: usize) -> Result<(), De
     Ok(())
 }
 
-/// Makes the call at `target` (the five bytes `old`: `E8` and a 32-bit
-/// displacement) call `hook` in place of the function it named; the
-/// arguments and the return are the instruction's own, so `hook` has the
-/// signature of the function it stands in for at this one site. On an error
-/// the code is as it was.
-///
-/// # Safety
-/// `target` is a direct call in mapped code whose bytes are `old`; `hook`
-/// may be called there and lives as long as the process; no thread is
-/// executing those bytes (they go in before the title runs).
-pub unsafe fn call_site(target: usize, old: &[u8; 5], hook: usize) -> Result<(), DetourError> {
-    if old[0] != 0xE8 {
-        return Err(DetourError::OtherCode(target));
-    }
-    // SAFETY: mapped code, by contract.
-    if unsafe { std::slice::from_raw_parts(target as *const u8, 5) } != old {
-        return Err(DetourError::OtherCode(target));
-    }
-    let to = reach(target, hook)?;
-    let mut new = [0xE8u8; 5];
-    new[1..].copy_from_slice(&to.to_le_bytes());
-    // SAFETY: as this function's contract.
-    unsafe { patch(target, old, &new) }
-}
-
-/// `len` zeroed, writable bytes of ours that a 32-bit displacement in code
-/// near `target` reaches, for a table of the title's moved out of its
-/// image ([`patch`] then aims the instructions that address it). Never
-/// freed.
-pub fn near_data(target: usize, len: usize) -> Result<usize, DetourError> {
-    crate::tls::near_block(target, 0, len)
-        .map(|p| p as usize)
-        .map_err(|_| DetourError::NoRoom(target))
-}
-
 /// Writes `new` over the bytes `old` of title code at `target` (whole
 /// instructions of the same length). On an error the code is as it was.
 ///
@@ -356,44 +342,13 @@ pub unsafe fn patch(target: usize, old: &[u8], new: &[u8]) -> Result<(), DetourE
     Ok(())
 }
 
-/// Puts `stub` (position-independent code that ends in `ret` and leaves
-/// every register the title's code at `target` still needs) in a page of
-/// ours near `target` and writes a call to it over the instructions `old`
-/// there (whole instructions, five bytes or more; what is left of them
-/// becomes no-ops). The stub does what `old` did, and more. On an error the
-/// code is as it was.
-///
-/// # Safety
-/// `target` is mapped code whose bytes `old` are whole instructions that no
-/// branch enters but at their first; `stub` may run in their place; no
-/// thread is executing those bytes (stubs go in before the title runs).
-pub unsafe fn call_stub(target: usize, old: &[u8], stub: &[u8]) -> Result<(), DetourError> {
-    if !(5..=MAX_DISPLACED).contains(&old.len()) {
-        return Err(DetourError::Length(old.len()));
-    }
-    if stub.len() > SLOT {
-        return Err(DetourError::Length(stub.len()));
-    }
-    // SAFETY: the caller supplied the mapped instructions. Reject mismatches
-    // before reserving a permanent slot, then recheck at the write.
-    if unsafe { std::slice::from_raw_parts(target as *const u8, old.len()) } != old {
-        return Err(DetourError::OtherCode(target));
-    }
-    let to = place_stub(target, stub)?;
-    let mut new = vec![0x90u8; old.len()];
-    new[0] = 0xE8;
-    new[1..5].copy_from_slice(&to.to_le_bytes());
-    // SAFETY: as this function's contract.
-    unsafe { patch(target, old, &new) }
-}
-
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Memory::{
-        CreateFileMappingW, FILE_MAP_READ, FILE_MAP_WRITE, MEM_COMMIT, MEM_RELEASE, MEM_RESERVE,
-        MapViewOfFile, PAGE_READWRITE, UnmapViewOfFile, VirtualAlloc, VirtualFree,
+        CreateFileMappingW, FILE_MAP_READ, FILE_MAP_WRITE, MEM_RELEASE, MapViewOfFile,
+        UnmapViewOfFile, VirtualFree,
     };
 
     #[test]

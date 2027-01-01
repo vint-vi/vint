@@ -6,7 +6,8 @@
 //! ([`manifest`], [`order`]). This crate knows no fact of the title and
 //! installs nothing: the seams that serve a replaced file take the finished
 //! [`Index`]. With no mod in use the index is empty and no seam is installed.
-//! The design: `docs/modding.md`.
+//! See [layouts](../../../docs/modding.md) and the launcher's
+//! [Direct data mods](../../../../docs/engineering/full-renderer.md#direct-data-mods).
 
 pub mod check;
 pub mod held;
@@ -26,6 +27,7 @@ mod tests_order;
 mod tests_zip;
 
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 pub use layout::{FileEntry, Layer, Shape};
@@ -246,6 +248,37 @@ impl Scan {
     }
 }
 
+fn manifest_fault(folder: &str, what: impl Into<String>) -> Said {
+    Said::new(texts::MANIFEST_NOT_READ)
+        .with("mod", manifest::stem(folder))
+        .with("line", "1")
+        .with("what", what)
+}
+
+// A missing manifest allows the folder defaults. An unreadable one may
+// contain an opt-out or a target restriction, so the mod must stay off.
+fn read_manifest(
+    folder: &str,
+    size: u64,
+    read: impl FnOnce() -> Result<Vec<u8>, String>,
+) -> Result<Manifest, Said> {
+    if size > json::MAX_BYTES as u64 {
+        return Err(manifest_fault(folder, "the file is too large"));
+    }
+    let bytes = read().map_err(|e| manifest_fault(folder, e))?;
+    let text = std::str::from_utf8(&bytes)
+        .map_err(|_| manifest_fault(folder, "the file is not UTF-8"))?;
+    Manifest::parse(text, folder)
+}
+
+fn manifest_entry<T>(entries: &[T], path: impl Fn(&T) -> &str, depth: usize) -> Option<&T> {
+    entries
+        .iter()
+        .filter(|e| layout::stream_name(path(e)).eq_ignore_ascii_case(manifest::FILE))
+        .min_by_key(|e| path(e).matches('/').count())
+        .filter(|e| path(e).matches('/').count() <= depth)
+}
+
 pub(crate) fn read_mod(mods_dir: &Path, folder: &str, path: &Path, is_zip: bool) -> Mod {
     let parked = folder.to_ascii_lowercase().ends_with(PARKED);
     let mut m = Mod {
@@ -264,7 +297,7 @@ pub(crate) fn read_mod(mods_dir: &Path, folder: &str, path: &Path, is_zip: bool)
         has_scripts: false,
     };
     let shown = m.shown();
-    let (tree, skipped, manifest_text) = if is_zip {
+    let (tree, skipped, manifest) = if is_zip {
         let archive = match zip::Archive::open(path) {
             Ok(a) => a,
             Err(zip::Refused(what)) => {
@@ -283,12 +316,14 @@ pub(crate) fn read_mod(mods_dir: &Path, folder: &str, path: &Path, is_zip: bool)
         m.root = dest;
         let tree = archive.tree();
         // `mod.json` at the top, or inside the one folder that wraps everything.
-        let entry = archive.entries.iter().filter(|e| e.rel.rsplit('/').next().is_some_and(|n| n.eq_ignore_ascii_case(manifest::FILE))).min_by_key(|e| e.rel.matches('/').count());
-        let text = entry.filter(|e| e.size <= json::MAX_BYTES as u64).and_then(|e| {
-            let mut file = std::fs::File::open(path).ok()?;
-            archive.read(&mut file, e).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
+        let entry = manifest_entry(&archive.entries, |e| &e.rel, layout::MAX_DEPTH);
+        let manifest = entry.map(|e| {
+            read_manifest(folder, e.size, || {
+                let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+                archive.read(&mut file, e).map_err(|e| e.0)
+            })
         });
-        (tree, layout::Skipped::default(), text)
+        (tree, layout::Skipped::default(), manifest)
     } else {
         let (tree, skipped) = match layout::walk(path) {
             Ok(t) => t,
@@ -297,18 +332,33 @@ pub(crate) fn read_mod(mods_dir: &Path, folder: &str, path: &Path, is_zip: bool)
                 return m;
             }
         };
-        let entry = tree.iter().filter(|f| f.rel.rsplit('/').next().is_some_and(|n| n.eq_ignore_ascii_case(manifest::FILE)) && f.rel.matches('/').count() <= 1).min_by_key(|f| f.rel.matches('/').count());
-        let text = entry.filter(|f| f.size <= json::MAX_BYTES as u64).and_then(|f| std::fs::read(f.rel.split('/').fold(path.to_path_buf(), |p, part| p.join(part))).ok()).map(|b| String::from_utf8_lossy(&b).into_owned());
-        (tree, skipped, text)
-    };
-    if let Some(text) = manifest_text {
-        match Manifest::parse(&text, folder) {
-            Ok(manifest) => m.manifest = manifest,
-            Err(said) => {
-                m.leave_out(Status::Unreadable, said);
-                return m;
-            }
+        let entry = manifest_entry(&tree, |f| &f.rel, 1);
+        // The walk deliberately omits links. A linked manifest must not
+        // silently opt the mod in. A regular top-level manifest takes priority
+        // over a file of the same name inside a subfolder.
+        let depth = usize::from(entry.is_none_or(|f| f.rel.contains('/')));
+        if let Some(link) = manifest_entry(&skipped.links, String::as_str, depth) {
+            m.leave_out(Status::Unreadable, manifest_fault(folder, format!("{link} is a link")));
+            return m;
         }
+        let manifest = entry.map(|f| {
+            read_manifest(folder, f.size, || {
+                let mut bytes = Vec::new();
+                std::fs::File::open(path.join(&f.rel))
+                    .and_then(|file| file.take(json::MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
+                    .map_err(|e| e.to_string())?;
+                Ok(bytes)
+            })
+        });
+        (tree, skipped, manifest)
+    };
+    match manifest {
+        Some(Ok(manifest)) => m.manifest = manifest,
+        Some(Err(said)) => {
+            m.leave_out(Status::Unreadable, said);
+            return m;
+        }
+        None => {}
     }
     let shown = m.shown();
     let collected = layout::collect(&shown, &m.manifest, &tree, &skipped);
@@ -427,8 +477,8 @@ pub fn scan(mods_dir: &Path, target: &Target, mode: &Mode) -> Scan {
                 out.mods[i].said.push(said);
             }
         }
-        let root = out.mods[i].root.clone();
-        for file in out.mods[i].files.clone() {
+        let root = &out.mods[i].root;
+        for file in &out.mods[i].files {
             if !mode.served.contains(&file.layer) {
                 continue;
             }

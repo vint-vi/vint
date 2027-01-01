@@ -39,10 +39,23 @@ impl Said {
 
 /// `template` with each `{name}` replaced; a name that is not given stays.
 pub fn fill(template: &str, with: &[(&'static str, String)]) -> String {
-    let mut out = template.to_owned();
-    for (name, value) in with {
-        out = out.replace(&format!("{{{name}}}"), value);
+    // A manifest value can itself contain placeholders. Scan the template
+    // once so those stay literal and cannot multiply later replacements.
+    let mut rest = template;
+    let mut out = String::with_capacity(template.len());
+    while let Some((before, after)) = rest.split_once('{') {
+        let Some((name, tail)) = after.split_once('}') else { break };
+        out.push_str(before);
+        if let Some((_, value)) = with.iter().find(|(key, _)| *key == name) {
+            out.push_str(value);
+        } else {
+            out.push('{');
+            out.push_str(name);
+            out.push('}');
+        }
+        rest = tail;
     }
+    out.push_str(rest);
     out
 }
 

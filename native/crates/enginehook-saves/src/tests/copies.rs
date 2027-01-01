@@ -78,6 +78,31 @@ fn a_copy_that_is_not_whole_is_not_put_back() {
     assert_eq!(list(&place).len(), 1, "no copy was made for a restore that did not begin");
 }
 
+#[test]
+fn restore_only_stages_files_found_in_the_selected_copy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let place = Place::of(tmp.path(), "7952987A");
+    fill(&place, "old");
+    let copy = make(&place, Kind::Manual, "3.0", &alone()).unwrap();
+    let dir = place.copies.join(&copy.name);
+    fill(&place, "new");
+
+    let info = dir.join("copy.txt");
+    let original = std::fs::read_to_string(&info).unwrap();
+    put(&dir.join("other"), "old");
+    for path in ["saves/../other", "other", "saves/U/C/Player~1/v1/0"] {
+        put(&info, &original.replace("storage/settings/settings.xml", path));
+        assert!(matches!(restore(&place, &copy.name, "3.0", &alone()), Err(Failed::CopyDamaged)));
+    }
+    put(&info, &original);
+    std::fs::create_dir(place.copies.join("nested")).unwrap();
+    let nested = format!("nested/{}", copy.name);
+    std::fs::rename(dir, place.copies.join(&nested)).unwrap();
+    assert!(matches!(restore(&place, &nested, "3.0", &alone()), Err(Failed::NoSuchCopy)));
+    assert_eq!(generation(&place), "new");
+    assert!(list(&place).is_empty(), "no restore reached the backup step");
+}
+
 /// A restore cut after each of its steps, as a crash would: after the next
 /// start's `settle` the saves are all the old ones or all the new ones.
 #[test]

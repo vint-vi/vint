@@ -1,6 +1,6 @@
 [package]
 name = "vint-weather"
-description = "Varied weather (VINT_WEATHER=varied), ported from Beer 0.13.0 (Foxhound) and its vendored GPL-3.0-or-later source"
+description = "Seasonal weather fixes and varied weather ported from Beer 0.13.0 (Foxhound) and its vendored GPL-3.0-or-later source"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

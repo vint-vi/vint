@@ -9,6 +9,8 @@ mod build;
 #[allow(dead_code, reason = "shared with the tests that run it")]
 #[path = "common/pictures.rs"]
 mod pictures;
+#[path = "../../enginehook-cache/build_workspace.rs"]
+mod workspace;
 
 use enginehook_decompiler::clean::{Clean, RootKind, RootSlot, Sampler};
 use enginehook_decompiler::engine::{self, Card, Driver, Samplers, layout};
@@ -16,7 +18,6 @@ use enginehook_decompiler::savings::Savings;
 use enginehook_decompiler::write::dxil::{BindingClass, Writer};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// A slot for each sampler a program holds, in the order it asks.
@@ -33,13 +34,6 @@ impl Samplers for Book {
         });
         Ok(layout::TITLE_SAMPLERS + n as u32)
     }
-}
-
-/// `vendor/dxc/pkg` of the repository, or of the workspace above it.
-fn compiler() -> PathBuf {
-    let relative = "vendor/dxc/pkg/build/native/bin/x64/dxc.exe";
-    let found = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().skip(1).map(|root| root.join(relative)).find(|path| path.exists());
-    found.expect("the pinned compiler, vendor/dxc: see docs/building.md")
 }
 
 /// A register as a root signature names it: the class, the number, the space.
@@ -79,7 +73,8 @@ fn programs() -> Vec<(String, Clean)> {
 
 #[test]
 fn the_text_names_the_registers_of_the_products_dxil_and_compiles() {
-    let compiler = compiler();
+    let compiler = workspace::dxc();
+    assert!(compiler.is_file(), "the pinned compiler, vendor/dxc: see docs/building.md");
     let folder = std::env::temp_dir().join(format!("enginehook-pc-text-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     // AMD's driver has a register for a view at a known entry of a table,

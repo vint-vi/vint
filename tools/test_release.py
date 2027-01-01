@@ -26,7 +26,7 @@ class FakeOpener:
         url, method = request.full_url, request.get_method()
         self.calls.append((method, url, request.get_header("Authorization")))
         if self.fail and self.fail in url and method != "DELETE":
-            raise HTTPError(url, 500, "error", {}, io.BytesIO(b"no"))
+            raise HTTPError(url, 500, "error", {}, io.BytesIO(TOKEN.encode()))
         if "/assets?name=" in url:
             head, _, rest = request.data.partition(b"\r\n\r\n")
             mark = head.split(b"\r\n")[0]
@@ -133,6 +133,22 @@ class Publish(unittest.TestCase):
 
     def test_redirects_are_errors(self):
         self.assertIsNone(release.NoRedirect().redirect_request(None, None, 302, "", {}, "https://example.invalid"))
+
+    def test_closes_http_errors_including_handled_responses(self):
+        for code in (302, 404, 500):
+            with self.subTest(code=code):
+                body = io.BytesIO(TOKEN.encode())
+                error = HTTPError(release.FILES, code, "error", {"Location": release.MIRROR}, body)
+                server = release.Server(TOKEN)
+                with patch.object(server, "open", side_effect=[error, io.BytesIO(b"file")]):
+                    if code == 500:
+                        with self.assertRaisesRegex(ValueError, "HTTP 500") as caught:
+                            server.request("GET", release.API)
+                        self.assertNotIn(TOKEN, str(caught.exception))
+                    else:
+                        result = server.request("GET", release.FILES, signed=False)
+                        self.assertEqual(result, b"file" if code == 302 else None)
+                self.assertTrue(body.closed)
 
 
 class Build(unittest.TestCase):

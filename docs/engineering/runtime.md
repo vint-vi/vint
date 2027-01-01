@@ -2,7 +2,7 @@
 id: "runtime"
 title: "Build and source map"
 kind: "source"
-revision: "c807add0fd98afae3258c9a4e8603b9f2016bd8659ccff8c064215378321b71e"
+revision: "934ba8cb5bc31e7a2d4b9983052a6f68a5b951d8df0df28e16ddd34d4aec4e69"
 tags: ["architecture","build","windows","rust","EngineHook","packaging","VISE"]
 symbols: ["build_native","package_vint","vint-native","VINT_NATIVE_TARGET_DIR","check_native_mod_sites"]
 ---
@@ -15,7 +15,7 @@ VINT has two Cargo workspaces and a C# launcher in one checkout. The game runs o
 |---|---|
 | [`native/`](../../native/Cargo.toml) | The renderer and game host. Crates keep the upstream `enginehook-*` names. |
 | [`launcher/`](../../launcher/VintLauncher.csproj) | The [desktop launcher](launcher.md), a .NET Framework 4.8 WPF program. |
-| [`crates/`](../../Cargo.toml) | Shared libraries. The native workspace uses [the overlay painter](../../crates/vint-osd/src/lib.rs), [pacing clocks](../../crates/vint-pacing/src/lib.rs) and [weather](../../crates/vint-weather/src/lib.rs) by path, and reads [the PS5 Pro table](../../crates/vint-game/src/ps5_pro.rs) by source path. The others support those crates. |
+| [`crates/`](../../Cargo.toml) | The renderer uses [OSD](../../crates/vint-osd/src/lib.rs), [pacing](../../crates/vint-pacing/src/lib.rs), [weather](../../crates/vint-weather/src/lib.rs) and [title data](../../crates/vint-game/src/lib.rs) through Cargo path dependencies. The root workspace also tests output policy and locale catalogs. |
 | [`apps/vint`](../../apps/vint/src/main.rs) | A small program whose [identity the updater checks](releases.md#why-vintexe-still-ships). It never starts the game. |
 | [`shaders/`](../../shaders/renodx/SOURCE.txt) | HDR shader code compiled into the native renderer. |
 
@@ -31,7 +31,20 @@ cargo test --locked --workspace
 ./tools/test-launcher.ps1
 ```
 
-The [loader tests](../../crates/vint-loader/src/callhook.rs) exercise callbacks, return slots and register preservation. The shared callback saves the original stack pointer, aligns its call per the [Windows x64 ABI](https://learn.microsoft.com/en-us/cpp/build/stack-usage?view=msvc-170) and restores that exact pointer. A callback inside a frame can start eight bytes away from the alignment seen on function entry.
+### Trace the renderer with Graphify
+
+[Image loading](../../native/crates/enginehook-loader/src/lib.rs), [PE parsing](../../native/crates/enginehook-pe/src/lib.rs) and [format decoding](../../native/crates/enginehook-formats/src/lib.rs) belong to the native workspace. The root [patch helpers](../../crates/vint-loader/src/detour.rs) support [weather](full-renderer.md#dynamic-weather-and-rain). Seasonal checks the [build digest and site table](../../crates/vint-game/src/hooks.rs) before installing any patch. The [settings](../../native/crates/enginehook-settings/src/profiles.rs) and [offline store](../../native/crates/enginehook-hle/src/modules/xstore.rs) crates use `vint-game` directly for the PS5 Pro preset and add-on choices.
+
+Run these queries in the [Graphify worktree](../../AGENTS.md). Its graph tracks `origin/main`. Check the commit in `graphify-out/GRAPH_REPORT.md` and confirm callers in the current checkout, particularly for trait calls and functions passed as callbacks.
+
+```powershell
+graphify def FullRendererStatus
+graphify callers installed_ranges
+graphify def install_all_atomic
+graphify callers store.rs:read_stored
+```
+
+For unpushed changes, run `cargo tree --locked --offline -p enginehook-adapter --depth 2` in `native/` to verify the compiled dependencies. The first renderer's source is linked from the [engineering guide](README.md).
 
 ## Build the renderer
 
@@ -40,6 +53,8 @@ The [EngineHook 3.2.0 source](../../native/UPSTREAM.md) is a [separate Cargo wor
 On Windows x64 install the Rust version in [the native toolchain file](../../native/rust-toolchain.toml), MSVC and the Windows SDK. Use a populated offline Cargo cache and place the verified SDK files listed in [the vendor manifest](../../native/crates/enginehook-d3d12/build_vendor.rs) under `native/vendor/`. Keep this folder local. From the VINT root run `python -B tools/build_native.py` with Python 3.11 or newer.
 
 The [helper](../../tools/build_native.py) selects the pinned compiler, clears both Rust flag overrides so Cargo reads [the native CPU flags](../../native/.cargo/config.toml), and builds the locked standard release offline. It refuses missing or mismatched SDK files before any download. The default output is `native/target/release/vint-native.exe` with its own runtime DLLs and notices. The helper isolates the DLLs from shared Cargo target and build directories. To use another location, set `VINT_NATIVE_TARGET_DIR` to a dedicated folder. Keep the complete runtime together.
+
+For a shared SDK, set `ENGINEHOOK_WORKSPACE` to the absolute directory containing `vendor/`. The [workspace lookup](../../native/crates/enginehook-cache/build_workspace.rs) also looks for `game/title/` there. The [D3D12 build](../../native/crates/enginehook-d3d12/build.rs) passes the selected compiler and signed FidelityFX folder to its tests. [SDK download tests](../../native/crates/enginehook-d3d12/tests/vendor_download.rs) use a loopback fixture and check that offline mode refuses an incomplete SDK before any request.
 
 Run the three [upstream checks](../../native/tools/README.md) inside `native/`. Use `cargo test --locked --offline` there for the application and `cargo test --locked --offline -p enginehook-host` for [output isolation](../../native/crates/enginehook-host/src/policy.rs). Set `CARGO_NET_OFFLINE=true` when invoking Cargo directly to prevent SDK downloads too. Use a dedicated `ENGINEHOOK_HOME` for test data and an existing prepared `ENGINEHOOK_CACHE_DIR` outside both source trees. Use copied saves for tests. The benchmark uses a separate new game. For comparison keep the game, driver, settings, cache state and camera route fixed, with profiling and pictures disabled during scored flights.
 

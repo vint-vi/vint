@@ -13,9 +13,9 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [workspace.dependencies]
-# VINT, 2026-12-30. Share the embedded fonts and palette with the VINT renderer.
+# Shared VINT libraries. See docs/engineering/runtime.md in the repository root.
+vint-game = { path = "../crates/vint-game" }
 vint-osd = { path = "../crates/vint-osd" }
-# VINT, 2026-12-30. Shared presentation and frame cap clocks.
 vint-pacing = { path = "../crates/vint-pacing" }
 vint-weather = { path = "../crates/vint-weather" }
 enginehook-host = { path = "crates/enginehook-host" }

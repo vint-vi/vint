@@ -11,15 +11,21 @@ namespace Vint.Launcher
     // game, its save folder and the last three automatic backups.
     internal static class Runtime
     {
-        internal static void CheckIdle()
+        internal static bool GameRunning()
         {
             foreach (string name in new[] { "vint", "vint-native", "enginehook" })
             {
                 var existing = Process.GetProcessesByName(name);
                 foreach (var process in existing) process.Dispose();
-                if (existing.Length != 0) throw new InvalidOperationException(
-                    "The renderer is running. Close the game or finish preparation first.");
+                if (existing.Length != 0) return true;
             }
+            return false;
+        }
+
+        internal static void CheckIdle()
+        {
+            if (GameRunning()) throw new InvalidOperationException(
+                "The renderer is running. Close the game or finish preparation first.");
         }
 
         // The game holds the same exclusive file during play, including

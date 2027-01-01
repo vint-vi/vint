@@ -614,6 +614,7 @@ namespace Vint.Launcher.Tests
             string compacted = Path.Combine(side, "store-2.data"), checkpoint = Path.Combine(side, "store.checkpoint");
             File.WriteAllText(compacted, "data");
             File.WriteAllText(checkpoint, "checkpoint");
+            long confirmedBytes = native.Stores().Sum(f => f.Length);
             var outside = Path.Combine(root, "outside");
             Directory.CreateDirectory(outside);
             File.WriteAllText(Path.Combine(outside, "store.data"), "outside");
@@ -623,8 +624,12 @@ namespace Vint.Launcher.Tests
                 link.WaitForExit();
                 Check(link.ExitCode == 0, "create fixture junction");
             }
-            Refuses(() => native.Remove(s).GetAwaiter().GetResult());
+            Refuses(() => native.Remove(s, confirmedBytes).GetAwaiter().GetResult());
             Check(File.Exists(payload) && File.Exists(Path.Combine(outside, "store.data")), "preflight before removing anything");
+            string outsideMarker = Path.Combine(Directory.CreateDirectory(Path.Combine(outside, "pipelines")).FullName, "created-pipelines.bin");
+            File.WriteAllText(outsideMarker, "list");
+            Refuses(() => OldCache.Remove(new[] { Path.Combine(pieces, "pipelines") }, 4));
+            Check(File.Exists(outsideMarker), "an ancestor junction cannot redirect old shader cleanup");
             Directory.Delete(pieces);
             string away = Path.Combine(root, "unrelated.txt");
             File.Move(keep, away);
@@ -642,7 +647,11 @@ namespace Vint.Launcher.Tests
             Check(native.StartMarker() == null && native.OfferedLegacyBytes() == 0, "two Direct generations cannot share a play receipt");
             Check(File.Exists(payload) && File.Exists(stampFile), "ambiguous generations preserve both stores");
             File.Move(away, keep);
-            Check(native.Remove(s).GetAwaiter().GetResult() > 0 && File.Exists(keep) && !File.Exists(payload)
+            File.AppendAllText(payload, "more");
+            Refuses(() => native.Remove(s, confirmedBytes).GetAwaiter().GetResult());
+            Check(File.Exists(marker) && File.Exists(payload) && File.Exists(compacted), "changed stores require fresh confirmation");
+            File.WriteAllText(payload, "test");
+            Check(native.Remove(s, confirmedBytes).GetAwaiter().GetResult() == confirmedBytes && File.Exists(keep) && !File.Exists(payload)
                 && !File.Exists(marker) && !File.Exists(compacted) && !File.Exists(checkpoint) && File.Exists(Path.Combine(outside, "store.data")), "only marked converted files removed");
             Check(File.Exists(stampFile), "legacy removal must preserve Direct");
             VerifyTransfer(s, store, native, hw);

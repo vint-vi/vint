@@ -155,6 +155,11 @@ pub fn write_file(path: impl AsRef<std::path::Path>, text: impl AsRef<str>) -> s
     std::fs::write(path, scrub(text.as_ref()).as_bytes())
 }
 
+/// As [`write_file`], but refuse a name already taken by a file or link.
+pub fn write_new_file(path: impl AsRef<std::path::Path>, text: impl AsRef<str>) -> std::io::Result<()> {
+    std::fs::File::create_new(path)?.write_all(scrub(text.as_ref()).as_bytes())
+}
+
 /// A host name for a log line. A public name stays (it says which service was
 /// asked); this computer's is [`PC`], one of the home or office network
 /// [`HOST`], a numeric one [`IP`].

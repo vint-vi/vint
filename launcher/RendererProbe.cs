@@ -1,12 +1,10 @@
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Web.Script.Serialization;
 
 namespace Vint.Launcher
 {
@@ -141,10 +139,7 @@ namespace Vint.Launcher
                     result.Problem = "VINT doesn't support this version of the game.";
                 return null;
             }
-            // Missing/malformed ready is not a definite negative. The shared
-            // progress parser deliberately defaults absent booleans to false.
-            var json = new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(text);
-            return json.TryGetValue("ready", out object ready) && ready is bool ? state : null;
+            return state;
         }
     }
 }

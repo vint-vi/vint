@@ -17,6 +17,8 @@ VINT's first renderer was removed on 1 January 2027. Its source, measurements an
 
 ## Search from the repository root
 
+Use the [Graphify queries](runtime.md#trace-the-renderer-with-graphify) to follow calls across the Rust and launcher code. Check the current checkout for edits made since the graph was built.
+
 ```powershell
 $kb = Get-Content -Raw docs/engineering/index.json | ConvertFrom-Json
 $kb.articles | Where-Object { $_.switches -contains 'VINT_OWNED_ADDONS' } | Select-Object path,kind

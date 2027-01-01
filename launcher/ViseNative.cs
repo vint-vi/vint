@@ -94,17 +94,7 @@ namespace Vint.Launcher
                 if (name.Length > 512 || name.Any(char.IsControl) || ++count > 1024)
                     throw new InvalidDataException("Invalid VISE filename or too many selected files.");
                 using var input = OpenNativeFile(Target(bin, name));
-                if (input.Length > (128L << 20) || (total += input.Length) > (256L << 20))
-                    throw new InvalidDataException("The selected VISE files exceed 128 MiB per file or 256 MiB in total.");
-                var data = new byte[checked((int)input.Length)];
-                using var reader = new BinaryReader(input);
-                int at = 0;
-                while (at < data.Length)
-                {
-                    int read = reader.Read(data, at, data.Length - at);
-                    if (read == 0) throw new EndOfStreamException("A VISE file changed during staging.");
-                    at += read;
-                }
+                var data = Mods.ReadSelected(input, ref total);
                 files.Add(name.StartsWith("scripts/", StringComparison.Ordinal) ? "selected/" + name : name, data);
             }
             void Libraries(string name, int depth)
@@ -130,10 +120,7 @@ namespace Vint.Launcher
                 files["vise.ini"] = Encoding.ASCII.GetBytes(NativeScriptIni);
                 // Always obtain the interpreter from the verified VINT archive.
                 using var zip = new ZipArchive(new MemoryStream(Verified(root, Bundle, BundleSha), false), ZipArchiveMode.Read);
-                using var input = zip.GetEntry(Prefix + "plugins/vise-luau.asi").Open();
-                using var payload = new MemoryStream();
-                input.CopyTo(payload);
-                files.Add("plugins/vise-luau.asi", payload.ToArray());
+                files.Add("plugins/vise-luau.asi", ReadBundleEntry(zip.GetEntry(Prefix + "plugins/vise-luau.asi")));
                 foreach (var script in scripts) Include("scripts/" + script.File);
                 Libraries("scripts/lib", 0);
                 // Scripts share VISE's own libraries. A copy in bin takes precedence.
@@ -143,10 +130,7 @@ namespace Vint.Launcher
                         !entry.Name.EndsWith(".luau", StringComparison.OrdinalIgnoreCase)) continue;
                     string library = "selected/" + entry.FullName.Substring(Prefix.Length);
                     if (files.ContainsKey(library)) continue;
-                    using var source = entry.Open();
-                    using var copy = new MemoryStream();
-                    source.CopyTo(copy);
-                    files.Add(library, copy.ToArray());
+                    files.Add(library, ReadBundleEntry(entry));
                 }
             }
             var list = new StringBuilder();
@@ -270,13 +254,6 @@ namespace Vint.Launcher
                 ["vise.ini"] = Encoding.ASCII.GetBytes(NativeIni),
                 ["ViceHook.ini"] = Encoding.ASCII.GetBytes("[keys]\nreload_key=145\n")
             };
-            byte[] Read(ZipArchiveEntry entry)
-            {
-                using var input = entry.Open();
-                using var output = new MemoryStream();
-                input.CopyTo(output);
-                return output.ToArray();
-            }
 
             // The pinned archive also authenticates its nested Kerosene ZIP.
             using var zip = new ZipArchive(new MemoryStream(Verified(root, Bundle, BundleSha), false), ZipArchiveMode.Read);
@@ -288,16 +265,16 @@ namespace Vint.Launcher
                     name == "profiles/1.0.2.1.json" || name == "profiles/natives.1.0.2.1.json" ||
                     name.StartsWith("licenses/", StringComparison.Ordinal) ||
                     menu && (name == "plugins/vise-menu.asi" || name.StartsWith("plugins/locales/", StringComparison.Ordinal)))
-                    files.Add(name, Read(entry));
+                    files.Add(name, ReadBundleEntry(entry));
             }
             if (kerosene)
             {
-                using var nested = new ZipArchive(new MemoryStream(Read(zip.GetEntry(Prefix + "optional/kerosene.zip")), false), ZipArchiveMode.Read);
+                using var nested = new ZipArchive(new MemoryStream(ReadBundleEntry(zip.GetEntry(Prefix + "optional/kerosene.zip")), false), ZipArchiveMode.Read);
                 foreach (var entry in nested.Entries)
                 {
                     if (entry.Name.Length == 0 || !(entry.FullName == "mods/Kerosene.asi" ||
                         entry.FullName.StartsWith("mods/Kerosene/", StringComparison.Ordinal))) continue;
-                    files.Add("plugins/" + entry.FullName.Substring("mods/".Length), Read(entry));
+                    files.Add("plugins/" + entry.FullName.Substring("mods/".Length), ReadBundleEntry(entry));
                 }
                 files.Add("plugins/Kerosene/settings.ini", Mods.KeroseneDefaults("F7"));
             }

@@ -2,7 +2,7 @@
 id: "releases"
 title: "Windows releases"
 kind: "runbook"
-revision: "958ab86091aea6b8c89c4c671173a8335d991285f92d92980ebec36b52fe8af0"
+revision: "934ba8cb5bc31e7a2d4b9983052a6f68a5b951d8df0df28e16ddd34d4aec4e69"
 tags: ["Windows","releases","packaging","SHA-256","automatic updates","launcher","rollback"]
 symbols: ["VINT_BUILD_VERSION","release_date","release_assets","version_resource","training_source","RUNTIME","VENDORED","RunnerAsset","RunnerUpdate","ReleaseFeed","AutoUpdate","CheckRunnerAsync"]
 ---
@@ -74,6 +74,8 @@ python -B tools/release.py build --version 2026.12.30.3 --output C:/releases/202
 ```
 
 [release.py](../../tools/release.py) refuses uncommitted changes. It runs the [engineering check](../../tools/kb.py), Python, launcher and root workspace tests, builds the launcher and the updater program, checks the version stamp, stages the pinned runtime and packages the outputs with a `source.txt` that names the commit. That file is not uploaded. A release that contains the path of the checkout or home folder is refused. Inherited `VINT_*` settings are dropped. It does not need game files or exercise a GPU. Use `--checks-only` to run the tests without a build.
+
+The [local publisher](../../tools/release.py) closes failed HTTP responses before following a public download redirect. Its errors report the request method, URL without the query and HTTP status. Server responses can echo credentials, so the [release tests](../../tools/test_release.py) check that error bodies stay out of the log.
 
 ## Package updates
 

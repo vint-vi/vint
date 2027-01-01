@@ -104,8 +104,3 @@ pub(crate) fn draw_list(index: u32) -> Name {
         _ => find(&made().lists, index).unwrap_or_else(|| Name::numbered("draw list 0x", index, TITLE)),
     }
 }
-
-#[cfg(test)]
-pub(super) fn table() -> &'static [(u32, &'static str)] {
-    DRAW_LISTS
-}

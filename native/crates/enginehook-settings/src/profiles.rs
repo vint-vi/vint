@@ -1,16 +1,14 @@
-//! VINT, 2026-12-30. Start with the title's console table. For PS5 Pro
-//! use the same choices as regular VINT for members the two paths share.
+//! Apply VINT's PS5 Pro overrides on top of the title's console table.
 
 use std::sync::LazyLock;
+
+use vint_game::ps5_pro;
 
 use crate::knobs::{KNOB_COUNT, KNOBS};
 use crate::model::Settings;
 
 #[path = "profiles_table.rs"]
 mod table;
-
-#[path = "../../../../crates/vint-game/src/ps5_pro.rs"]
-mod ps5_pro;
 
 /// A console the title has a preset for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,8 +117,7 @@ fn value(profile: Profile, index: usize) -> Option<u32> {
     BY_KNOB.get(index)?[profile as usize]
 }
 
-/// Build the shared profile once. Keep native-only controls, and skip
-/// standard-only entries such as the launcher-managed FSR preset.
+/// Leave unmapped rows at their console defaults. The launcher selects FSR separately.
 static PS5_PRO: LazyLock<[Option<u32>; KNOB_COUNT]> = LazyLock::new(|| {
     let mut rows = std::array::from_fn(|index| value(Profile::Ps5Pro, index));
     for &(_, key, text) in ps5_pro::PROFILE {

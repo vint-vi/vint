@@ -1,4 +1,4 @@
-//! Shared PS5 Pro choices. VINT and EngineHook both run the Series X title.
+//! [PS5 Pro choices](../../../docs/engineering/full-renderer.md#console-profiles-and-overrides) for the Series X title.
 //! Keep the title's shipped console tables separate from this user preset.
 //! Each entry has the VINT key, native adjustable key (empty when absent)
 //! and VINT value. Explicit launcher and in-game settings take precedence.

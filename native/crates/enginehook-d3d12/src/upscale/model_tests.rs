@@ -21,7 +21,7 @@ fn a_later_model_gives_the_other_slots_back_to_the_dll() {
 #[test]
 fn a_model_the_device_cannot_run_is_refused_and_writes_nothing() {
     let device = crate::texture::gpu_detile::tests::warp_device();
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/fidelityfx-sdk-2.4.0/Kits/FidelityFX/signedbin");
+    let dir = super::super::ffx::test_dll_dir();
     let sdk = super::super::ffx::Sdk::load(&dir).expect("the vendored DLLs load");
     let build = build_of(&sdk.upscaler_blake3).expect("the known build");
     // SAFETY: the module just loaded from that file.
@@ -132,7 +132,7 @@ because "FSR 4 runs on RDNA 3 and later";
 /// The vendored signed DLL is the known row, and on the real adapter the
 /// DLL's own checks and a forced Lite create.
 fn the_vendored_dll_is_the_known_build_and_lite_can_be_forced() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../vendor/fidelityfx-sdk-2.4.0/Kits/FidelityFX/signedbin");
+    let dir = super::super::ffx::test_dll_dir();
     let hash = file_blake3(&dir.join(super::super::ffx::UPSCALER_DLL)).expect("the file");
     let build = build_of(&hash).expect("the known build");
     let sdk = super::super::ffx::Sdk::load(&dir).expect("loads");
@@ -158,7 +158,7 @@ fn the_vendored_dll_is_the_known_build_and_lite_can_be_forced() {
 #[test]
 fn the_first_start_asks_the_dll_and_a_missing_dll_is_a_refusal() {
     let device = crate::texture::gpu_detile::tests::warp_device();
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/fidelityfx-sdk-2.4.0/Kits/FidelityFX/signedbin");
+    let dir = super::super::ffx::test_dll_dir();
     let answer = offer(&dir, &device);
     println!("software device: {answer:?}");
     assert!(matches!(answer, Ok(Offer::Shipped { .. })), "{answer:?}");

@@ -514,15 +514,15 @@ namespace Vint.Launcher
                     "Stop or close VINT to save progress and resume later. Keep the original game installed.",
                     ResumeSetup ? "Resume" : "Prepare")) return;
             }
-            long rebuildSize = 0;
+            long confirmedBytes = 0;
             if (action == FullAction.Rebuild)
             {
                 if (!CanRebuild) return;
                 var checkedState = FullState;
-                rebuildSize = checkedState.UsedBytes;
+                confirmedBytes = checkedState.UsedBytes;
                 string mode = Settings["ConversionMode"], folder = FullFolder;
                 if (!await Ask("Clear and rebuild " + PreparedFiles + "?",
-                    PreparedFolder + "\n\nPermanently delete " + Space(rebuildSize) + " of " + PreparedFiles +
+                    PreparedFolder + "\n\nPermanently delete " + Space(confirmedBytes) + " of " + PreparedFiles +
                     ", then start " + mode + " setup again. This cannot be undone. Allow " + Space(RebuildBytes) +
                     " after clearing. " + DirectScope +
                     "Saves, settings and the original game stay in place. You can stop and resume preparation.",
@@ -533,18 +533,17 @@ namespace Vint.Launcher
                     return;
                 }
             }
-            long legacySize = 0;
             if (action == FullAction.RemoveLegacy)
             {
                 if (!CanRemoveLegacy) return;
                 var checkedState = FullState;
                 string folder = EarlierFolder;
-                legacySize = checkedState.LegacyBytes;
+                confirmedBytes = checkedState.LegacyBytes;
                 if (!await Ask("Remove earlier conversions?",
-                    folder + "\n\nPermanently delete " + Space(legacySize) + " of Full and Selective files from the earlier storage folders and their recognized versions. " +
+                    folder + "\n\nPermanently delete " + Space(confirmedBytes) + " of Full and Selective files from the earlier storage folders and their recognized versions. " +
                     "This cannot be undone. Switching back will require preparation again. Direct files, saves, settings and the original game stay in place.",
                     "Remove old files")) return;
-                if (!CanRemoveLegacy || FullState != checkedState || FullState.LegacyBytes != legacySize || EarlierFolder != folder)
+                if (!CanRemoveLegacy || FullState != checkedState || FullState.LegacyBytes != confirmedBytes || EarlierFolder != folder)
                 {
                     Notify("Setup changed. Check the folder and conversion mode again.", true);
                     return;
@@ -554,9 +553,10 @@ namespace Vint.Launcher
             {
                 if (FullState?.Type != "status" || FullState.UsedBytes <= 0) return;
                 var checkedState = FullState;
+                confirmedBytes = checkedState.UsedBytes;
                 string folder = PreparedFolder;
                 if (!await Ask("Remove " + PreparedFiles + "?",
-                    folder + "\n\nRemove " + Space(FullState.UsedBytes) + " of " + PreparedFiles +
+                    folder + "\n\nRemove " + Space(confirmedBytes) + " of " + PreparedFiles +
                     ". You will need to prepare them again before using this mode. " +
                     DirectScope + "Saves and settings stay in place.", "Remove files")) return;
                 if (FullState != checkedState || PreparedFolder != folder) return;
@@ -618,11 +618,11 @@ namespace Vint.Launcher
                         Status.Text = fullTask = title;
                         UpdateSetupHeader();
                     }
-                    FullState = await FullRenderer.ClearForRebuild(rebuildSize, RebuildBytes,
+                    FullState = await FullRenderer.ClearForRebuild(confirmedBytes, RebuildBytes,
                         () => renderer.Status(snapshot, Machine), async expected =>
                         {
                             Report("Clearing files");
-                            var removed = await renderer.Remove(snapshot, expected);
+                            var removed = await renderer.Remove(snapshot, expected, rebuild: true);
                             FullState = null;
                             Report("Checking cleared folder");
                             return removed;
@@ -632,16 +632,16 @@ namespace Vint.Launcher
                 }
                 if (action == FullAction.Remove)
                 {
-                    var removed = await renderer.Remove(snapshot);
+                    var removed = await renderer.Remove(snapshot, confirmedBytes);
                     ClearFullState();
                     Notify("Removed " + Space(removed) + " of " + PreparedFiles + ".");
                     return;
                 }
                 if (action == FullAction.RemoveLegacy)
                 {
-                    await renderer.RemoveLegacy(snapshot, legacySize);
+                    await renderer.RemoveLegacy(snapshot, confirmedBytes);
                     FullState = await renderer.Status(snapshot, Machine);
-                    Notify("Removed " + Space(legacySize) + " of earlier conversions.");
+                    Notify("Removed " + Space(confirmedBytes) + " of earlier conversions.");
                     return;
                 }
                 if (action == FullAction.Recover)

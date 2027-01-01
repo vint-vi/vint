@@ -101,7 +101,7 @@ because "FSR 4 runs on RDNA 3 and later";
 /// provider is FSR 4.x. Needs an RDNA 3+ GPU and the SDK at
 /// `vendor/fidelityfx-sdk-2.4.0`.
 fn the_signed_sdk_creates_an_fsr4_context() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../vendor/fidelityfx-sdk-2.4.0/Kits/FidelityFX/signedbin");
+    let dir = test_dll_dir();
     let sdk = Sdk::load(&dir).expect("the signed DLLs load");
     let device = crate::device::open(crate::device::AdapterRequest::Default, crate::device::DeviceRequirements::NATIVE) // card-check: allow(inside the card test)
         .expect("a device");

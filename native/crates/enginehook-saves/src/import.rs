@@ -194,11 +194,33 @@ pub fn usual_places(local: &Path) -> Vec<(&'static str, PathBuf)> {
     places.collect()
 }
 
+// Backups skip links. Refuse to replace a slot through a link, even with
+// --replace, since that would discard a version the backup never saw.
+fn check_destination(path: &Path) -> std::io::Result<()> {
+    let meta = match path.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        result => result?,
+    };
+    let plain = meta.is_dir();
+    #[cfg(windows)]
+    let plain = plain && std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 == 0;
+    if !plain {
+        return Err(std::io::Error::other(format!(
+            "expected a save folder without links at {}",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
 /// The folder our title's containers are in: `<saves>/<user>/<config>`, made
 /// by the game at its first start. `user` is the id of the player the title
 /// saves for.
 pub fn our_tree(place: &Place, user: u64) -> Result<PathBuf, Refusal> {
-    let user = place.title.join(enginehook_host::layout::CONNECTED_STORAGE).join(format!("{user:016X}"));
+    let saves = place.title.join(enginehook_host::layout::CONNECTED_STORAGE);
+    let user = saves.join(format!("{user:016X}"));
+    check_destination(&saves)?;
+    check_destination(&user)?;
     let mut configs = real_dirs(&user);
     configs.sort();
     match configs.len() {
@@ -208,10 +230,18 @@ pub fn our_tree(place: &Place, user: u64) -> Result<PathBuf, Refusal> {
     }
 }
 
-/// The names of `wanted` that our store already holds a save for.
+fn slot_dirs(tree: &Path, name: &str) -> [PathBuf; 2] {
+    [store::container_dir(tree, name), tree.join(store::file_name(name))]
+}
+
+/// A slot that cannot be read or decoded still needs the player's consent
+/// and a backup. Only a missing or empty directory is free.
 pub fn in_use(ours: &Path, wanted: &[String]) -> Vec<String> {
-    let held = |name: &&String| versioned(&store::container_dir(ours, name)).is_some() || flat(&ours.join(store::file_name(name))).is_some();
-    wanted.iter().filter(held).cloned().collect()
+    let occupied = |dir: PathBuf| match std::fs::read_dir(dir) {
+        Ok(mut entries) => entries.next().is_some(),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    };
+    wanted.iter().filter(|name| slot_dirs(ours, name).into_iter().any(occupied)).cloned().collect()
 }
 
 /// What an import did.
@@ -225,11 +255,22 @@ pub struct Imported {
 /// Brings the saves `wanted` of the source folder `tree` into our store. All
 /// of them are read and checked first; one refusal and nothing is written.
 pub fn import(tree: &Path, wanted: &[String], replace: bool, place: &Place, user: u64, program: &str, alone: &Alone) -> Result<Imported, Refusal> {
+    // Check the two title roots before settling a previous restore.
+    for root in [&place.title, &place.copies] {
+        if let Some(parent) = root.parent() {
+            check_destination(parent)?;
+        }
+        check_destination(root)?;
+    }
     copies::settle(place, alone).map_err(Refusal::Work)?;
     let ours = our_tree(place, user)?;
+    check_destination(&ours)?;
     let mut ready = Vec::new();
     for name in wanted {
-        let dir = [store::container_dir(tree, name), tree.join(store::file_name(name))].into_iter().find_map(|dir| container(&dir));
+        for slot in slot_dirs(&ours, name) {
+            check_destination(&slot)?;
+        }
+        let dir = slot_dirs(tree, name).into_iter().find_map(|dir| container(&dir));
         let (name, display, blobs) = dir.filter(|(found, ..)| found == name).ok_or_else(|| Refusal::NotFound(name.clone()))?;
         let (found, pair) = judge(name, display, &blobs);
         match (found.verdict, pair) {
@@ -248,9 +289,8 @@ pub fn import(tree: &Path, wanted: &[String], replace: bool, place: &Place, user
     }
     for (name, display, header, data) in &ready {
         let _saves = store::saves_lock();
-        let dir = store::container_dir(&ours, name);
+        let [dir, old] = slot_dirs(&ours, name);
         // A folder of the older layout becomes a version first, as at every start of the game.
-        let old = ours.join(store::file_name(name));
         if old.is_dir() && store::migrate(&ours, name, &old).is_none() {
             return Err(Refusal::Work(Failed::Disk(std::io::Error::other("the slot's older folder could not be converted"))));
         }

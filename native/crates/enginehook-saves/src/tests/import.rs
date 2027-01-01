@@ -84,6 +84,70 @@ fn walk(dir: &Path) -> Vec<(PathBuf, u64)> {
 }
 
 #[test]
+fn incomplete_slots_are_occupied_and_an_exhausted_slot_is_readable() {
+    let tmp = tempfile::tempdir().unwrap();
+    let tree = tmp.path();
+    let names = ["SARC0000".to_owned(), "SARC0001".to_owned()];
+    let slot = store::container_dir(tree, &names[0]);
+    std::fs::create_dir_all(slot.join("v1")).unwrap();
+    std::fs::create_dir(tree.join(&names[1])).unwrap();
+    std::fs::write(tree.join(&names[1]).join(".display"), "Mine").unwrap();
+    assert_eq!(in_use(tree, &names), names);
+
+    let (header, data) = made_up(&names[0], TYPE_STORY, "Mine", 50, &[9; 40]);
+    versioned(tree, &names[0], 2, &header, &data, &[]);
+    std::fs::create_dir(slot.join(format!("v{}", u64::MAX))).unwrap();
+    assert!(store::to_replace(&slot).is_err());
+    assert_eq!(blobs_of(tree, &names[0]), (u64::MAX, header, data));
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn replace_refuses_linked_destinations_before_writing_any_slot() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (place, tree) = ours(&tmp.path().join("data"));
+    let source = tmp.path().join("other");
+    let names = ["SARC0005".to_owned(), "SARC0000".to_owned()];
+    for name in &names {
+        let (header, data) = made_up(name, TYPE_STORY, "Theirs", 100, &[1; 40]);
+        versioned(&source, name, 1, &header, &data, &[]);
+    }
+    let (header, data) = made_up(&names[1], TYPE_STORY, "Mine", 50, &[9; 40]);
+    let slot = versioned(&tree, &names[1], 2, &header, &data, &[]);
+    let old = tree.join(&names[1]);
+    std::fs::create_dir(&old).unwrap();
+    std::fs::write(old.join(".display"), "Mine").unwrap();
+    let outside = tmp.path().join("outside");
+    for link in [tree.parent().unwrap(), &slot, &old] {
+        std::fs::rename(link, &outside).unwrap();
+        #[cfg(windows)]
+        assert!(std::process::Command::new("cmd")
+            .args(["/d", "/c", "mklink", "/J"])
+            .arg(link)
+            .arg(&outside)
+            .output()
+            .unwrap()
+            .status
+            .success());
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, link).unwrap();
+        let result = import(&source, &names, true, &place, USER, "3.0", &alone());
+        assert!(
+            matches!(result, Err(Refusal::Work(crate::copies::Failed::Disk(_)))),
+            "{result:?}"
+        );
+        assert!(!place.copies.exists());
+        #[cfg(windows)]
+        std::fs::remove_dir(link).unwrap();
+        #[cfg(unix)]
+        std::fs::remove_file(link).unwrap();
+        std::fs::rename(&outside, link).unwrap();
+        assert!(!store::container_dir(&tree, &names[0]).exists());
+        assert_eq!(blobs_of(&tree, &names[1]).2, data);
+    }
+}
+
+#[test]
 fn an_import_writes_the_titles_bytes_and_never_over_a_save_unasked() {
     let tmp = tempfile::tempdir().unwrap();
     let source = tmp.path().join("other");

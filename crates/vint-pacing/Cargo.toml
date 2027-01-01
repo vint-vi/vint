@@ -1,6 +1,6 @@
 [package]
 name = "vint-pacing"
-description = "Frame cap and presentation clocks shared by the VINT renderers."
+description = "Frame cap and presentation clocks for VINT."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

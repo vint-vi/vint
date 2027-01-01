@@ -447,7 +447,7 @@ mod tests {
             let device = crate::device::open(crate::device::AdapterRequest::Default, crate::device::DeviceRequirements::NATIVE) // card-check: allow(inside the card test)
                 .expect("a device");
             let device = device.device();
-            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/fidelityfx-sdk-2.4.0/Kits/FidelityFX/signedbin");
+            let dir = crate::upscale::ffx::test_dll_dir();
             let up = crate::upscale::ffx::Sdk::load(&dir).expect("signed upscaler");
             let plan = crate::upscale::ffx::CreatePlan {
                 flags: 1 | 8, max_render: (1280, 720), max_upscale: (1920, 1080), version: 0x0100_1001,

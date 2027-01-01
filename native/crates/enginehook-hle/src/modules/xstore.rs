@@ -2,6 +2,8 @@
 
 use std::ffi::{c_char, c_void};
 
+use vint_game::addons;
+
 use super::xasync::{self, AsyncBlock, E_ILLEGAL_METHOD_CALL, E_INVALIDARG};
 use super::xgameruntime::{
     Guid, HRESULT, Interface, Methods, Object, S_OK, add_ref, missing, put, put_string, text,
@@ -9,10 +11,6 @@ use super::xgameruntime::{
 };
 use super::xpackage;
 use crate::runtime;
-
-// VINT, 2026-12-31. Keep the same title-specific choices on both save paths.
-#[path = "../../../../../crates/vint-game/src/addons.rs"]
-mod addons;
 
 pub const PROVIDER: Guid = Guid::new(
     0x0dd1_12ac,

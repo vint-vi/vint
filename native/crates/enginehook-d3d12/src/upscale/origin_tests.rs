@@ -1,12 +1,6 @@
-use std::path::PathBuf;
-
-use super::super::ffx::{LOADER_DLL, Sdk, UPSCALER_DLL};
+use super::super::ffx::{LOADER_DLL, Sdk, UPSCALER_DLL, test_dll_dir};
 use super::super::model::file_blake3;
 use super::*;
-
-fn vendored() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vendor/fidelityfx-sdk-2.4.0/Kits/FidelityFX/signedbin")
-}
 
 /// A PE header with one section: `0x40` bytes at RVA `0x1000`, file `0x200`.
 fn small_file(code: &[u8]) -> Vec<u8> {
@@ -24,9 +18,10 @@ fn small_file(code: &[u8]) -> Vec<u8> {
 
 #[test]
 fn the_shipped_files_are_the_known_ones_and_load_unchanged() {
-    assert_eq!(file_blake3(&vendored().join(LOADER_DLL)).as_deref(), Some(SHIPPED_LOADER));
-    assert!(build_of(&file_blake3(&vendored().join(UPSCALER_DLL)).expect("the file")).is_some());
-    let sdk = Sdk::load(&vendored()).expect("the vendored DLLs load");
+    let dir = test_dll_dir();
+    assert_eq!(file_blake3(&dir.join(LOADER_DLL)).as_deref(), Some(SHIPPED_LOADER));
+    assert!(build_of(&file_blake3(&dir.join(UPSCALER_DLL)).expect("the file")).is_some());
+    let sdk = Sdk::load(&dir).expect("the vendored DLLs load");
     assert_eq!(sdk.origin, Origin::Shipped);
 }
 

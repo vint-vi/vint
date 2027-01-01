@@ -91,12 +91,15 @@ pub(crate) fn start(options: &Benchmark) -> Result<()> {
     let own_console = play::console_is_ours();
     let player = data_folder::open_for(options.exe.as_deref())?;
     let folders = Folders::of(&player.data_dir);
-    // The launcher looks for the log of a failed start there.
-    let own = Config { data_dir: folders.run.clone(), ..player.clone() };
+    crate::progress::link::connect(options.launcher.channel.as_deref())?;
+    // Lock both folders before cleanup. Even a startup error must not write
+    // through an unchecked benchmark path. See docs/engineering/full-renderer.md.
+    let _player = play::hold(&player.data_dir)?;
+    let _run = play::hold(&folders.run)?;
+    let own = folders.checked_config(&player, options.exe.as_deref())?;
+    let _directories = folders.make_ready(&player.data_dir)?;
     let record = |e: &anyhow::Error| play::record_startup_error(&own, play::Log::Game, e);
-    let config = crate::progress::link::connect(options.launcher.channel.as_deref())
-        .and_then(|_| ready(&player, &folders))
-        .inspect_err(record)?;
+    let config = ready(&player, &folders).inspect_err(record)?;
     let play = play::Play { exe: options.exe.clone(), no_mods: true, title_args: Vec::new(), launcher: play::Launcher { channel: None, progress_json: false, vint_launcher: false }, vint_vise: None, vint_data_mods: false, vint_saves: None };
     let ready = play::prepare(&play, &config, crate::run::BENCHMARK).inspect_err(record)?;
     if options.launcher.vint_launcher && crate::progress::link::connected() {
@@ -111,18 +114,14 @@ pub(crate) fn start(options: &Benchmark) -> Result<()> {
         .inspect_err(|e| enginehook_contract::sink::urgent(&format!("Error: {e:#}\n")))
 }
 
-/// Holds the player's folder, makes the run's and makes it this process's
-/// data folder. The cache stays the player's: the same shaders, and nothing is
-/// converted twice.
+/// Use the run's data folder while keeping the player's prepared cache.
 fn ready(player: &Config, folders: &Folders) -> Result<Config> {
-    std::mem::forget(play::hold(&player.data_dir)?);
-    folders.make_ready(&player.data_dir)?;
-    // SAFETY: the start of the program, before its threads.
+    // SAFETY: Windows permits environment updates while the launcher's pipe
+    // threads are running. Set these paths before the game loads its config.
     unsafe {
         std::env::set_var("ENGINEHOOK_HOME", &folders.run);
         std::env::set_var("ENGINEHOOK_CACHE_DIR", &player.cache_dir);
     }
-    play::one_at_a_time()?;
     data_folder::open()
 }
 
@@ -159,8 +158,7 @@ fn write(flown: &Flown) -> Result<PathBuf> {
     let changed = report::changed(&start.settings, &settings);
     let text = report::text(flown, &settings, changed, &report::Pc::asked());
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    std::fs::create_dir_all(&start.results).with_context(|| format!("creating {}", start.results.display()))?;
     let file = start.results.join(report::file_name(&play::stamp(now)));
-    enginehook_contract::privacy::write_file(&file, text).with_context(|| format!("writing {}", file.display()))?;
+    enginehook_contract::privacy::write_new_file(&file, text).with_context(|| format!("writing {}", file.display()))?;
     Ok(file)
 }

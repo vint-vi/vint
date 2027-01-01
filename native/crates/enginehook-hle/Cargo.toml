@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+vint-game.workspace = true
 enginehook-host.workspace = true
 enginehook-keys.workspace = true
 enginehook-pads.workspace = true

@@ -119,26 +119,31 @@ pub fn active_dir(cache_root: &Path) -> Result<PathBuf, Refusal> {
     enginehook_cache::kind_dir(cache_root, KIND, &identity())
 }
 
-/// Launcher check. The locked play open also checks every facts checksum and record.
+fn matches_stamp(dir: &Path, stamp: &str) -> bool {
+    fs::read_to_string(dir.join(STAMP)).is_ok_and(|text| text == stamp)
+}
+
+/// An unrecognized identity must not be opened for play. Preparing a cache
+/// generation with an unreadable identity can clear its directory.
+fn stamped_dir(cache_root: &Path, stamp: &str) -> Option<PathBuf> {
+    let dir = enginehook_cache::current_dir(cache_root, KIND, &identity()).ok()??;
+    (matches_stamp(&dir, stamp) && AssetStore::finished_stamped(cache_root, KIND, &identity())).then_some(dir)
+}
+
+/// Read-only launcher check. Decode the same records as play: a checksum
+/// alone cannot establish that the packed BVH table is usable.
 pub fn finished(cache_root: &Path, stamp: &str) -> bool {
-    let Ok(dir) = active_dir(cache_root) else { return false };
-    if fs::read_to_string(dir.join(STAMP)).ok().as_deref() != Some(stamp) { return false; }
-    // The facts manifest is tiny. Check its records too: an intact header
-    // and a damaged manifest body must not keep a bad store marked ready.
+    let Some(dir) = stamped_dir(cache_root, stamp) else { return false };
     let Ok(store) = AssetStore::open_inspect(&dir) else { return false };
-    // VINT 2026-12-31. Seven MiB on the supported build. Refuse damage
-    // here so that the next prepare repairs the affected archive in place.
-    let mut payload = Vec::new();
-    let mut archives = 0;
-    for line in stamp.lines().filter_map(|line| line.strip_prefix("archive ")) {
-        let Some((hex, _)) = line.split_once(' ') else { return false };
-        let Ok(id) = u64::from_str_radix(hex, 16) else { return false };
-        if !matches!(store.read_stored(pieces::facts_key(id), &mut payload), Ok(Some(e)) if e.kind == pieces::KIND_FACTS) {
-            return false;
-        }
-        archives += 1;
-    }
-    archives != 0 && archives == store.len() && AssetStore::finished_stamped(cache_root, KIND, &identity())
+    let ids = stamp.lines()
+        .filter_map(|line| line.strip_prefix("archive "))
+        .map(|line| u64::from_str_radix(line.split_once(' ')?.0, 16).ok())
+        .collect::<Option<Vec<_>>>();
+    // Inspection holds no writer lock. A preparation starting during the
+    // table walk removes the completion stamp before replacing any entries.
+    store.stamped()
+        && ids.is_some_and(|ids| !ids.is_empty() && ids.len() == store.len() && facts::load(&store, ids).is_ok())
+        && matches_stamp(&dir, stamp)
 }
 
 /// Walk the nested archive indexes. Only packed acceleration structures
@@ -210,10 +215,15 @@ pub fn install(cache_root: &Path, title_dir: &Path, stamp: &str) -> Result<(), R
     let image = stamp.lines().nth(1).and_then(|s| s.strip_prefix("image ")).ok_or(INCOMPLETE)?;
     let catalog = Catalog::scan(title_dir, true)?;
     if catalog.stamp(image)? != stamp { return Err(CHANGED); }
-    if !finished(cache_root, stamp) { return Err(INCOMPLETE); }
+    let dir = stamped_dir(cache_root, stamp).ok_or(INCOMPLETE)?;
     let store = AssetStore::open_read_exact(cache_root, KIND, &identity())?;
-    if !finished(cache_root, stamp) { return Err(INCOMPLETE); }
-    let table = facts::read(&store, catalog.archives()).inspect_err(|_| {
+    // Recheck the generation under the play lock. Read each payload once,
+    // from the exact store whose tables will remain installed.
+    let archives = catalog.archives();
+    if store.dir() != dir || !store.stamped() || store.len() != archives.len() || !matches_stamp(&dir, stamp) {
+        return Err(INCOMPLETE);
+    }
+    let table = facts::read(&store, archives).inspect_err(|_| {
         let _ = stamp::remove(&store.dir().join(STAMP));
     })?;
     crate::packed_bvh::set_table(table)?;

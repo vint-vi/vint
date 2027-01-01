@@ -20,6 +20,8 @@
 //! slot that keeps its capacity.
 
 use std::cell::{RefCell, UnsafeCell};
+use std::os::windows::io::{AsRawHandle, OwnedHandle};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use enginehook_contract::refusal::Refusal;
@@ -27,7 +29,6 @@ use enginehook_d3d12::workers::{self, Job};
 use enginehook_telemetry::reload::{self, Event, Op};
 use enginehook_telemetry::{count, timed};
 use libdeflater::{DecompressionError, Decompressor};
-use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::System::Threading::SetEvent;
 use zlib_rs::Inflate;
 
@@ -76,12 +77,10 @@ impl Outcome {
         Some(result)
     }
 
-    fn report(&self, result: Result<(), Refusal>, wake: HANDLE) {
+    fn report(&self, result: Result<(), Refusal>) {
         // SAFETY: this thread runs the posted task (see `Sync`).
         unsafe { *self.result.get() = result };
         self.state.store(DONE, Ordering::Release);
-        // SAFETY: the owner's event, alive while it has a task posted.
-        unsafe { SetEvent(wake) };
     }
 }
 
@@ -96,10 +95,10 @@ pub struct Task {
     pub posted: u64,
     pub outcome: *const Outcome,
     /// The owner's auto-reset event, set after `outcome` reported.
-    pub wake: HANDLE,
+    pub wake: Arc<OwnedHandle>,
 }
 
-// SAFETY: the pointers name the owner's source buffer, outcome and event and
+// SAFETY: the pointers name the owner's source buffer and outcome and
 // the engine's destination, all kept alive and untouched by the owner until
 // the outcome reported (`super::wave` drains before it returns or unwinds).
 unsafe impl Send for Task {}
@@ -129,7 +128,11 @@ impl Job for Task {
             ..Event::new(Op::Unpacked)
         });
         // SAFETY: the owner's outcome, alive until it reported.
-        unsafe { &*self.outcome }.report(result, self.wake);
+        unsafe { &*self.outcome }.report(result);
+        // SAFETY: publish first so a woken queue sees DONE. The queue may also
+        // observe DONE on another wake and exit before this call. The task's
+        // own Arc keeps the event live without touching its outcome again.
+        unsafe { SetEvent(self.wake.as_raw_handle()) };
     }
 }
 

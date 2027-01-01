@@ -73,7 +73,7 @@ extern "system" fn title_pick() -> u32 {
 fn a_device_without_fsr4_is_refused_by_name() {
     use enginehook_d3d12::device::{AdapterRequest, DeviceRequirements, open};
     let open = open(AdapterRequest::Software, DeviceRequirements::NATIVE).expect("the software device");
-    let vendored = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/fidelityfx-sdk-2.4.0/Kits/FidelityFX/signedbin");
+    let vendored = enginehook_d3d12::upscale::ffx::test_dll_dir();
     let choice = |dll_dir: PathBuf, model| Choice { percent: 67, dll_dir, model, masks: FsrMasks::Off, sharpness: None };
     let ask = |choice: &Choice| {
         check(choice, None, open.device(), (1706, 960), (2560, 1440)).err().map(|r| r.name()).expect("a refusal")

@@ -206,15 +206,15 @@ class Server:
             with self.open(Request(url, data=data, headers=headers, method=method), timeout=300) as response:
                 return response.read()
         except HTTPError as e:
+            # Close before following the public mirror. An error body can echo credentials.
+            e.close()
             if e.code == 404 and method == "GET":
                 return None
             if e.code in (302, 307) and not signed and url.startswith(FILES):
                 target = e.headers.get("Location") or ""
                 if target.startswith(MIRROR):
                     return self.request(method, target, signed=False)
-            with e:
-                detail = e.read(500).decode("utf-8", "replace")
-            raise ValueError(f"{method} {url} returned HTTP {e.code}: {detail}") from None
+            raise ValueError(f"{method} {url.partition('?')[0]} returned HTTP {e.code}") from None
 
     def json(self, method, path, body=None, **kwargs):
         data = None if body is None else json.dumps(body).encode()

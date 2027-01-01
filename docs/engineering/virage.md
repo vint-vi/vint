@@ -2,7 +2,7 @@
 id: "virage"
 title: "VIrage reference benchmark"
 kind: "runbook"
-revision: "dbe16adc41978a7a3e2d9ad8d4b6f13f8e41bbe418d991e550eaeb349acd7c4f"
+revision: "934ba8cb5bc31e7a2d4b9983052a6f68a5b951d8df0df28e16ddd34d4aec4e69"
 tags: ["VIrage","reference track","Steam Hardware Survey","graphics profile","Direct","frame time"]
 symbols: ["camera-bench","Bench::hand_over","vint_profile","Settings::set_profile","fsr4_render"]
 ---
@@ -74,7 +74,7 @@ The benchmark measures the host PC. It cannot predict a particular console's fra
 2. Point `ENGINEHOOK_HOME`, `ENGINEHOOK_CONFIG` and `ENGINEHOOK_CACHE_DIR` at private data, configuration and cache paths.
    Set `ENGINEHOOK_GAME_DIR` to the game directory and `ENGINEHOOK_FULLSCREEN=1`. Keep the live saves and settings out of the run.
    Use a fresh `enginehook-settings.ini` starting with `defaults = 2` and [`vint_profile = series-x`](../../native/crates/enginehook-settings/src/file.rs#L306).
-   Setting only `console_profile` records a name. [Applying the preset](../../native/crates/enginehook-settings/src/profiles.rs#L168)
+   Setting only `console_profile` records a name. [Applying the preset](../../native/crates/enginehook-settings/src/profiles.rs#L169)
    sets the graphics rows and leaves the resolution and cap separate. Remove any stale per-row overrides.
 3. Use Direct storage, `internal_resolution = 1080p`, 16:9, `upscaler = fsr` and `render_scale = 100`,
    matching [the launcher’s Native AA choice](../../launcher/FullRendererSettings.cs#L69).

@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 
 /// The variable that names the workspace explicitly.
 pub const WORKSPACE_VAR: &str = "ENGINEHOOK_WORKSPACE";
+const DXC: &str = "dxc/pkg/build/native/bin/x64/dxc.exe";
 
 /// The directory `relative` of the first workspace candidate that holds every
 /// file of `probe` in it.
@@ -42,7 +43,12 @@ pub fn find(relative: &str, probe: &[&str]) -> Option<PathBuf> {
 /// The folder of the vendored libraries: `vendor` of the checkout, or of a
 /// folder above it that already holds them (checkouts side by side).
 pub fn vendor() -> PathBuf {
-    find("vendor", &["dxc/pkg/build/native/bin/x64/dxc.exe"]).unwrap_or_else(|| checkout().join("vendor"))
+    find("vendor", &[DXC]).unwrap_or_else(|| checkout().join("vendor"))
+}
+
+/// The same compiler for the embedded shaders and the standalone decompiler tests.
+pub fn dxc() -> PathBuf {
+    vendor().join(DXC)
 }
 
 fn checkout() -> PathBuf {

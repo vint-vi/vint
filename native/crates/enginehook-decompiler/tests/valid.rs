@@ -167,6 +167,7 @@ fn an_array_of_the_program_is_valid() {
 
 #[test]
 fn a_ray_query_is_valid() {
+    assert_eq!(validator::validate(&dxil(&queries::behind_each_other())), Ok(()));
     for chosen in [false, true] {
         for limit in [None, Some(3)] {
             for points in [false, true] {

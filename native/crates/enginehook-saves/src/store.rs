@@ -263,6 +263,11 @@ fn tell_damaged(dir: &Path) {
 /// would be refused.
 pub fn to_replace(dir: &Path) -> std::io::Result<Option<Version>> {
     match while_held(|| current(dir)) {
+        // The game and import both commit highest + 1. Keep the last
+        // readable version intact even if a stray folder exhausted the range.
+        Ok(Some(version)) if version.highest == u64::MAX => {
+            Err(std::io::Error::other("no save version number remains"))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) if is_damaged(&e) => {
             let aside = (1u32..).map(|n| dir.with_extension(format!("damaged-{n}"))).find(|to| !to.exists());
@@ -359,21 +364,16 @@ fn stage_and_rename(
         std::fs::remove_dir_all(staged)?;
     }
     std::fs::create_dir_all(staged)?;
-    let write = |path: PathBuf, data: &[u8]| -> std::io::Result<()> {
-        let mut file = std::fs::File::create(path)?;
-        file.write_all(data)?;
-        file.sync_all()
-    };
     let mut written = Vec::with_capacity(blobs.len());
     for (i, (_, source)) in blobs.iter().enumerate() {
         let path = staged.join(i.to_string());
         match source {
             Source::Data(data) => {
-                write(path, data)?;
+                put_file(&path, data)?;
                 written.push((data.len() as u64, xxh3_64(data)));
             }
             Source::Kept(from, hash) => {
-                std::fs::hard_link(from, &path).or_else(|_| write(path, &std::fs::read(from)?))?;
+                std::fs::hard_link(from, &path).or_else(|_| put_file(&path, &std::fs::read(from)?))?;
                 written.push((std::fs::metadata(from)?.len(), *hash));
             }
         }
@@ -382,7 +382,7 @@ fn stage_and_rename(
     // Not flushed: one that a power cut takes says nothing about the save.
     std::fs::write(staged.join(CHECK), check(&written))?;
     let names: Vec<&str> = blobs.iter().map(|(n, _)| *n).collect();
-    write(staged.join(MANIFEST), &manifest(name, display, &names))?;
+    put_file(&staged.join(MANIFEST), &manifest(name, display, &names))?;
     step();
     std::fs::rename(staged, dir.join(format!("v{number}")))?;
     step();

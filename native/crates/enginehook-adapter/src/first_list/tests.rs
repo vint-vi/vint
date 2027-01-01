@@ -164,7 +164,10 @@ fn it_is_asked_once_a_batch_whether_it_may_move() {
 #[test]
 fn words_that_are_no_queue_are_refused() {
     let mut places = [1usize; 128];
-    let mut asked = |read, count| step(&mut places, read, count, &mut Batch::NEW, KIND, |_| 1, || true);
+    let mut asked = |read, count| {
+        let mut batch = Batch::NEW;
+        step(&mut places, read, count, &mut batch, KIND, |_| 1, || true)
+    };
     assert_eq!(asked(128, 1), Err(SHAPE));
     assert_eq!(asked(0, 0), Err(SHAPE), "a take with nothing in the queue");
     assert_eq!(asked(0, 129), Err(SHAPE));

@@ -25,12 +25,14 @@
 //! the issue of its read until the read landed and decoded.
 
 use std::cell::RefCell;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::sync::Arc;
 
 use enginehook_contract::proof::ProofCell;
 use enginehook_contract::refusal::Refusal;
 
 use enginehook_telemetry::{count, timed};
-use windows_sys::Win32::Foundation::{CloseHandle, ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, GetLastError, HANDLE, WAIT_FAILED};
+use windows_sys::Win32::Foundation::{ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, GetLastError, HANDLE, WAIT_FAILED};
 use windows_sys::Win32::Storage::FileSystem::ReadFile;
 use windows_sys::Win32::System::IO::{GetOverlappedResult, OVERLAPPED};
 use windows_sys::Win32::System::Threading::{CreateEventW, INFINITE, WaitForMultipleObjects};
@@ -110,9 +112,9 @@ struct Slot {
 }
 
 struct Context {
-    events: Vec<HANDLE>,
+    events: Vec<OwnedHandle>,
     /// Auto-reset: the pool sets it after a task of this thread reported.
-    wake: HANDLE,
+    wake: Arc<OwnedHandle>,
     overlapped: Box<[OVERLAPPED; WAVE]>,
     outcomes: Box<[Outcome]>,
     slots: Vec<Slot>,
@@ -124,10 +126,15 @@ struct Context {
     urgent: bool,
 }
 
-fn event(manual: bool) -> Result<HANDLE, Refusal> {
+fn event(manual: bool) -> Result<OwnedHandle, Refusal> {
     // SAFETY: an unnamed event, initially unset.
     let event = unsafe { CreateEventW(std::ptr::null(), i32::from(manual), 0, std::ptr::null()) };
-    if event.is_null() { Err(EVENT_FAILED) } else { Ok(event) }
+    if event.is_null() {
+        return Err(EVENT_FAILED);
+    }
+    // SAFETY: CreateEventW returned a fresh handle. Each successful creation
+    // has an owner even if a later event fails during Context::new.
+    Ok(unsafe { OwnedHandle::from_raw_handle(event) })
 }
 
 impl Context {
@@ -139,7 +146,7 @@ impl Context {
         }
         Ok(Context {
             events,
-            wake: event(false)?,
+            wake: Arc::new(event(false)?),
             // SAFETY: OVERLAPPED is plain data; zero is its initial state.
             overlapped: Box::new(unsafe { std::mem::zeroed() }),
             outcomes: (0..WAVE).map(|_| Outcome::default()).collect(),
@@ -186,7 +193,7 @@ impl Context {
         *overlapped = unsafe { std::mem::zeroed() };
         overlapped.Anonymous.Anonymous.Offset = read.offset as u32;
         overlapped.Anonymous.Anonymous.OffsetHigh = (read.offset >> 32) as u32;
-        overlapped.hEvent = self.events[slot];
+        overlapped.hEvent = self.events[slot].as_raw_handle();
         // SAFETY: `target` holds `source_size` bytes (the engine's destination
         // of that size for a plain read, our buffer otherwise, which the slot
         // keeps until the read landed); the OVERLAPPED outlives the read (the
@@ -247,7 +254,7 @@ impl Context {
                     #[cfg(feature = "telemetry")]
                     posted: enginehook_telemetry::stamp(),
                     outcome: &self.outcomes[slot],
-                    wake: self.wake,
+                    wake: Arc::clone(&self.wake),
                 }, self.urgent);
                 self.slots[slot].stage = Stage::Decoding;
                 return;
@@ -303,7 +310,7 @@ impl Context {
             let slot = ordinal % WAVE;
             match self.slots[slot].stage {
                 Stage::Reading => {
-                    handles[count] = self.events[slot];
+                    handles[count] = self.events[slot].as_raw_handle();
                     count += 1;
                 }
                 Stage::Decoding => decoding = true,
@@ -315,7 +322,7 @@ impl Context {
         if decoding && super::decode_pool::help(self.urgent) {
             return;
         }
-        handles[count] = self.wake;
+        handles[count] = self.wake.as_raw_handle();
         count += 1;
         // SAFETY: live events of this thread; `count` <= 64.
         let wait = || unsafe { WaitForMultipleObjects(count as u32, handles.as_ptr(), 0, INFINITE) };
@@ -379,15 +386,6 @@ impl Context {
                 return;
             }
             self.wait();
-        }
-    }
-}
-
-impl Drop for Context {
-    fn drop(&mut self) {
-        for &event in self.events.iter().chain(std::iter::once(&self.wake)) {
-            // SAFETY: events created in `new`, closed once.
-            unsafe { CloseHandle(event) };
         }
     }
 }

@@ -250,7 +250,7 @@ fn load(effect: &str) -> Result<Api, String> {
     #[cfg(not(test))]
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     #[cfg(test)]
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/fidelityfx-sdk-2.4.0/Kits/FidelityFX/signedbin").canonicalize().map_err(|e| e.to_string())?;
+    let root = crate::upscale::ffx::test_dll_dir().canonicalize().map_err(|e| e.to_string())?;
     #[cfg(not(test))]
     let root = exe.parent().ok_or("no executable folder")?;
     let open = |name: &str| {

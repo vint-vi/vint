@@ -32,7 +32,12 @@ namespace Vint.Launcher
         static byte[] Bundled(string root, string name)
         {
             using var zip = new ZipArchive(new MemoryStream(Verified(root, Bundle, BundleSha), false), ZipArchiveMode.Read);
-            using var input = zip.GetEntry(Prefix + name).Open();
+            return ReadBundleEntry(zip.GetEntry(Prefix + name));
+        }
+
+        static byte[] ReadBundleEntry(ZipArchiveEntry entry)
+        {
+            using var input = entry.Open();
             using var output = new MemoryStream();
             input.CopyTo(output);
             return output.ToArray();

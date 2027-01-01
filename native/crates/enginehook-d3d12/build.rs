@@ -57,7 +57,8 @@ fn main() {
     if std::env::var_os("CARGO_FEATURE_SHADER_CAPTURE").is_some() {
         workspace::export("DXC_DIR", "vendor/dxc/pkg/build/native/bin/x64", &["dxcompiler.dll"]);
     }
-    let dxc = workspace::vendor().join("dxc/pkg/build/native/bin/x64/dxc.exe");
+    let dxc = workspace::dxc();
+    println!("cargo:rustc-env=DXC_TEST_EXE={}", dxc.display());
     let bytes = build(&dxc, &dir, &out_dir).unwrap_or_else(|error| panic!("{error}"));
     std::fs::write(out_dir.join("shader_replacements.bin"), bytes).expect("write the replacement table");
     own_shaders(&dxc, &manifest, &out_dir).unwrap_or_else(|error| panic!("{error}"));
@@ -83,6 +84,11 @@ fn libraries() -> Result<(), String> {
         for file in library.files {
             let source = folder.join(library.folder).join(file.path);
             println!("cargo:rerun-if-changed={}", source.display());
+            if file.beside == Some("amd_fidelityfx_loader_dx12.dll") {
+                // Tests use the same verified SDK even when it lives outside this checkout.
+                let dir = source.parent().expect("the loader has a parent directory");
+                println!("cargo:rustc-env=FIDELITYFX_TEST_DIR={}", dir.display());
+            }
             beside.extend(file.beside.map(|path| format!("{}|{path}", source.display())));
         }
     }

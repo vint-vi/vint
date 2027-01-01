@@ -63,6 +63,13 @@ namespace Vint.Launcher.Tests
             Fails<IOException>(() => Paths.CheckOutput(Path.Combine(policy, "new", "sub", "file.txt")), "source marker");
             Fails<IOException>(() => Store.Write(Path.Combine(policy, "new", "output.ini"), "test"), "source write refused");
 
+            string deep = Path.Combine(scratch, new string('a', 130), new string('b', 130));
+            string extended = Paths.Extended(deep);
+            Directory.CreateDirectory(extended);
+            Paths.CheckOutput(deep);
+            File.WriteAllText(Path.Combine(extended, ".vint-root"), "");
+            Fails<IOException>(() => Paths.CheckOutput(deep), "source marker beyond MAX_PATH");
+
             string folder = Path.Combine(scratch, "Sample & Example");
             Directory.CreateDirectory(folder);
             var cfg = Path.Combine(folder, "MicrosoftGame.Config");
@@ -204,7 +211,20 @@ namespace Vint.Launcher.Tests
             Assert(found.Length == 8 && OldCache.Size(found) == 40 && OldCache.Find(store, new Values(), shared).Length == 4,
                 "List the shared and the chosen folder with their size.");
             Assert(Path.GetFileName(found[3]) == "pipelines" && Path.GetFileName(found[7]) == "pipelines", "The marked folder is removed last.");
-            OldCache.Remove(found);
+            string marker = Path.Combine(chosen, @"pipelines\created-pipelines.bin");
+            File.Move(marker, marker + ".old");
+            Fails<IOException>(() => OldCache.Remove(found, 40), "a missing marker in the second cache protects both");
+            File.Move(marker + ".old", marker);
+            string extra = Path.Combine(chosen, "images", "new");
+            File.WriteAllText(extra, "new");
+            Fails<IOException>(() => OldCache.Remove(found, 40), "a changed cache size needs fresh confirmation");
+            File.Delete(extra);
+            string policy = Path.Combine(chosen, ".vint-root");
+            File.WriteAllText(policy, "");
+            Fails<IOException>(() => OldCache.Remove(found, 40), "preserve a source tree");
+            File.Delete(policy);
+            Assert(OldCache.Size(found) == 40, "The first cache stays intact on any preflight error.");
+            OldCache.Remove(found, 40);
             Assert(File.ReadAllText(Path.Combine(shared, "keep.txt")) == "player file" && !Directory.Exists(Path.Combine(shared, "images"))
                 && Directory.Exists(chosen) && OldCache.Find(store, s, shared).Length == 0, "Remove only the old renderer's folders.");
         }

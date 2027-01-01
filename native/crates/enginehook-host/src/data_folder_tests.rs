@@ -204,14 +204,14 @@ fn a_program_in_the_game_folder_is_told_what_to_move_and_nothing_is_touched() {
     let game = Game::new();
     let load = || Config::load_from(&game.dir, None, |_| None).unwrap();
     let text = open_with(load(), None).unwrap_err().to_string();
-    assert!(text.contains("Move EngineHook (enginehook.exe") && !text.contains("Then move"), "{text}");
+    assert!(text.contains("Move vint-native.exe") && !text.contains("Then move"), "{text}");
     fs::create_dir_all(game.dir.join("data/saves")).unwrap();
     fs::create_dir_all(game.dir.join("data/logs")).unwrap();
     let before = game.holds();
     let config = load();
     let found = in_game(&config, &config.game()).unwrap().unwrap();
     assert!(!found.can_choose && found.folder == Folder::Data);
-    assert!(found.text.contains("what EngineHook made (saves, logs)") && found.text.contains("leave the game's own files"), "{}", found.text);
+    assert!(found.text.contains("VINT folders (saves, logs)") && found.text.contains("leave the game's own files"), "{}", found.text);
     assert!(config.logs().is_err() && config.cache_subdir("x").is_err());
     assert_eq!(game.holds(), before);
 }

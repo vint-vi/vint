@@ -122,6 +122,12 @@ pub const LIBRARIES: &[Library] = &[
 /// Makes `library` whole in `vendor`: nothing to do when every file is there
 /// with the right hash, else a download. `Ok(true)`: it was downloaded.
 pub fn provide(library: &Library, vendor: &Path) -> Result<bool, String> {
+    // Cargo offline mode alone cannot stop an external downloader.
+    let offline = std::env::var("CARGO_NET_OFFLINE").as_deref() == Ok("true");
+    provide_with_policy(library, vendor, offline)
+}
+
+pub(super) fn provide_with_policy(library: &Library, vendor: &Path, offline: bool) -> Result<bool, String> {
     let right = |file: &File| {
         let path = vendor.join(library.folder).join(file.path);
         Ok::<_, String>(path.is_file() && sha256(&path)? == file.sha256)
@@ -129,8 +135,7 @@ pub fn provide(library: &Library, vendor: &Path) -> Result<bool, String> {
     if all(library.files, right)? {
         return Ok(false);
     }
-    // VINT, 2026-12-30. Cargo offline mode alone cannot stop an external downloader.
-    if std::env::var("CARGO_NET_OFFLINE").as_deref() == Ok("true") {
+    if offline {
         return Err(format!("offline build needs verified {} files in {}", library.name, vendor.join(library.folder).display()));
     }
     // One cargo at a time: checkouts can share a vendor folder.
@@ -174,7 +179,11 @@ fn download(library: &Library, work: &Path) -> Result<(), String> {
     }
     let begun = archive.is_file();
     let curl = || {
-        tool("curl")
+        let mut command = tool("curl");
+        // Local fixtures must never use an inherited proxy or follow a redirect.
+        #[cfg(test)]
+        command.args(["--disable", "--noproxy", "*", "--max-redirs", "0"]);
+        command
             .current_dir(work)
             .args(["--fail", "--location", "--proto-redir", "=https", "--silent", "--show-error"])
             .args(["--connect-timeout", "30", "--speed-limit", "1000", "--speed-time", "60"])

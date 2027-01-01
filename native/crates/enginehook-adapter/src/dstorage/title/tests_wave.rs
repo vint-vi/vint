@@ -17,6 +17,42 @@ fn deflate(raw: &[u8]) -> Vec<u8> {
     packed.to_vec()
 }
 
+#[test]
+fn last_decoder_can_signal_after_the_queue_releases_its_event() {
+    use enginehook_d3d12::workers::Job;
+    use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+    use windows_sys::Win32::System::Threading::WaitForSingleObject;
+
+    let context = Context::new().unwrap();
+    let observe = context.wake.try_clone().unwrap();
+    let source = deflate(b"done");
+    let mut dest = [0u8; 4];
+    let outcome = Outcome::default();
+    let task = Task {
+        read: Read {
+            codec: Codec::Zlib,
+            offset: 0,
+            source_size: source.len() as u32,
+            destination: dest.as_mut_ptr(),
+            destination_size: dest.len() as u32,
+        },
+        source: source.as_ptr(),
+        source_len: source.len(),
+        #[cfg(feature = "telemetry")]
+        posted: enginehook_telemetry::stamp(),
+        outcome: &outcome,
+        wake: Arc::clone(&context.wake),
+    };
+    // Keep the buffers and outcome outside the context so we can force the
+    // queue's handle release before the signal without racing two threads.
+    drop(context);
+    task.run();
+    // SAFETY: observe owns a separate handle to the same auto-reset event.
+    assert_eq!(unsafe { WaitForSingleObject(observe.as_raw_handle(), 0) }, WAIT_OBJECT_0);
+    assert_eq!(outcome.take(), Some(Ok(())));
+    assert_eq!(&dest, b"done");
+}
+
 fn read_command(file: *mut std::ffi::c_void, req: &ConsoleRequest) -> Command {
     Command::Read { read: decode(req).unwrap(), file: file.cast::<com::File>().cast_const() }
 }

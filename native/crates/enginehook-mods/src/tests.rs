@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::layout::{Layer, Shape, safe_relative};
 use crate::manifest::{Manifest, Target, normalize_id, version_triple};
@@ -15,6 +15,15 @@ fn target() -> Target {
 }
 
 const ALL: Mode<'static> = Mode { unpack: true, no_mods: false, served: &Layer::ALL };
+
+#[test]
+fn mod_names_are_literal_in_reports() {
+    let values = [("mod", "{file}{file}".into()), ("file", "data.xml".into())];
+    assert_eq!(
+        crate::texts::fill("{mod} {file} {unknown} {", &values),
+        "{file}{file} data.xml {unknown} {"
+    );
+}
 
 #[test]
 fn json_reads_what_manifests_hold_and_refuses_the_rest() {
@@ -253,6 +262,39 @@ fn a_link_inside_a_mod_is_not_followed() {
     assert_eq!(s.index.data.len(), 1);
     assert!(s.sentences().iter().any(|l| l.contains("is a link to another place")));
     std::fs::remove_dir(&link).unwrap();
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn a_linked_manifest_is_not_a_missing_manifest() {
+    for root in [PathBuf::from("one"), PathBuf::from("one").join("wrapper")] {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        let mods = dir.path().join("mods");
+        let folder = mods.join(root);
+        put(&folder, "data/common/test.xml", "x");
+        let link = folder.join("Mod.JSON");
+        #[cfg(windows)]
+        {
+            let made = std::process::Command::new("cmd")
+                .current_dir(&folder)
+                .args(["/d", "/c", "mklink", "/J", "Mod.JSON"])
+                .arg(&outside)
+                .output().unwrap();
+            assert!(made.status.success(), "{made:?}");
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        let result = scan(&mods, &target(), &ALL);
+        assert_eq!(result.mods[0].status, Status::Unreadable);
+        assert!(result.index.is_empty());
+        assert!(result.sentences().iter().any(|s| s.contains("Mod.JSON is a link")));
+        #[cfg(windows)]
+        std::fs::remove_dir(&link).unwrap();
+        #[cfg(unix)]
+        std::fs::remove_file(&link).unwrap();
+    }
 }
 
 #[test]

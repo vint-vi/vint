@@ -1,5 +1,4 @@
-//! The two offline add-ons used by shared saves. Both hosts use the same
-//! selection, including the original all-or-nothing launch setting.
+//! Offline add-ons for [shared saves](../../../docs/engineering/full-renderer.md#shared-saves-and-removal).
 
 const ULTIMATE: &str = "9PN4LLBR8RCH";
 const VINTAGE: &str = "9PLVSSH8849X";

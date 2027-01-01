@@ -45,10 +45,18 @@ impl Deadline {
             None => (now, false),
             Some(last) => {
                 let next = last + self.period;
-                if now - next > self.period { (now, true) } else { (next, false) }
+                if now - next > self.period {
+                    (now, true)
+                } else {
+                    (next, false)
+                }
             }
         };
         self.last = Some(deadline);
-        Step { deadline, wait: (deadline - now).max(0), resynced }
+        Step {
+            deadline,
+            wait: (deadline - now).max(0),
+            resynced,
+        }
     }
 }

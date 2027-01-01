@@ -442,7 +442,7 @@ fn run_command() -> Result<()> {
         if options.vint_data_mods {
             anyhow::ensure!(options.launcher.vint_launcher && vise.is_none() && !options.no_mods, "Data mods require Direct Play without VISE");
             let settings = enginehook_settings::file::load(&config.data_dir.join(enginehook_settings::file::FILE_NAME))
-                .map_err(|e| anyhow::anyhow!("Invalid full renderer settings: {e}"))?;
+                .map_err(|e| anyhow::anyhow!("Invalid renderer settings: {e}"))?;
             anyhow::ensure!(settings.storage_mode == enginehook_settings::model::StorageMode::Direct, "Data mods require Direct storage");
         }
         if !options.no_mods && vise.is_none() && (!options.launcher.vint_launcher || options.vint_data_mods) {

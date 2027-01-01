@@ -66,7 +66,7 @@ impl Inputs {
         enginehook_host::ensure_outside_repo(&config.cache_dir)?;
         let title = precompile::Title::of(&exe).context("Cannot read the game executable")?;
         let build = enginehook_game::identify(&title.image_hash)
-            .context("The full renderer doesn't support this version of the game")?;
+            .context("VINT doesn't support this version of the game")?;
         let missing = crate::run::missing_archives(folder, build.archives);
         ensure!(missing.is_empty(), "Game archive missing: {}", missing[0].0);
         if let Some(path) = crate::run::damaged_archives(folder).first() {
@@ -130,7 +130,7 @@ fn supervise(kind: Kind, given: Option<&Path>, title_args: &[String], data_mods:
     let data = &inputs.config.data_dir;
     let direct = matches!(kind, Kind::Prepare | Kind::Clean)
         && enginehook_settings::file::load(&data.join(enginehook_settings::file::FILE_NAME))
-            .map_err(|e| anyhow::anyhow!("Invalid full renderer settings: {e}"))?.storage_mode
+            .map_err(|e| anyhow::anyhow!("Invalid renderer settings: {e}"))?.storage_mode
             == enginehook_settings::model::StorageMode::Direct;
     let logs = if kind == Kind::Benchmark { benchmark::Folders::of(data).logs() } else { data.join(layout::LOGS) };
     let mut command = std::process::Command::new(std::env::current_exe()?);

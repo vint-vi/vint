@@ -192,7 +192,7 @@ fn own_shaders(dxc: &Path, manifest: &Path, out_dir: &Path) -> Result<(), String
             }
         }
     }
-    // VINT, 2026-12-30. Both renderers consume the same PQ and Neutral transforms.
+    // VINT, 2026-12-30. Shared PQ and Neutral transforms.
     for include in ["pq.hlsl", "mapping.hlsl"] {
         println!("cargo:rerun-if-changed={}", manifest.join("../../../shaders/hdr").join(include).display());
     }

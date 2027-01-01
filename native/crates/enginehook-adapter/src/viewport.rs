@@ -1,4 +1,4 @@
-// VINT, 2026-12-30. Same game and camera as apps/vint/src/hooks.rs.
+// VINT, 2026-12-30. Ported from VINT's first renderer.
 //! Read the title viewport on the thread recording the FSR dispatch.
 //! Offsets are from the matching viewports entry in crates/vint-game/src/hooks.rs.
 use std::sync::OnceLock;

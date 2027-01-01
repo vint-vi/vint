@@ -1,5 +1,5 @@
 //! VINT, 2026-12-31. USB DualSense haptics from the community fork
-//! (GPL-3.0), adapted from the standard renderer. The input driver, COM,
+//! (GPL-3.0), adapted for VINT. The input driver, COM,
 //! logging and device discovery are all kept off the title's mixer thread.
 
 mod player;

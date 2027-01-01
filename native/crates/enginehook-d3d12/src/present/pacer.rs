@@ -208,7 +208,7 @@ fn whole_fps(period: i64) -> Option<u32> {
 
 pub use vint_pacing::enginehook::{Deadline, Step};
 
-/// VINT's even frame clock (vint-gpu/src/frame.rs). Small wake-up errors
+/// VINT's even frame clock. Small wake-up errors
 /// stay on the grid. A missed frame rebases the next interval on the actual
 /// start, so it cannot be followed by a short catch-up frame.
 enum Cap {

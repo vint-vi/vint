@@ -1,4 +1,4 @@
-// VINT, 2026-12-30. Port of crates/vint-gpu/src/fsr/masks.hlsl with an embedded root signature.
+// VINT, 2026-12-30. Ported from VINT's first renderer with an embedded root signature.
 /* Estimate unstable shading from the motion-compensated HDR residual.
    This is a confidence hint. There is no opaque-only colour tap here. */
 cbuffer Controls : register(b0) {

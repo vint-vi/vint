@@ -1,4 +1,4 @@
-// VINT, 2026-12-30. Manual FSR 2x from crates/vint-gpu/src/fsrfg.rs.
+// VINT, 2026-12-30. Manual FSR 2x from VINT's first renderer.
 //! The EngineHook lane owns presentation. Generate exactly one intermediate
 //! image on its direct list. UI and OSD are composed after interpolation.
 use std::ffi::c_void;

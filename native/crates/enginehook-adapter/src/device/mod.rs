@@ -350,7 +350,7 @@ pub fn inspect_preparation(
 ) -> Result<enginehook_d3d12::pipeline::Inspection, String> {
     let device = open(ADAPTER, REQUIREMENTS).map_err(|e| e.to_string())?;
     if device.adapter().vendor != 0x1002 {
-        return Err("The full renderer requires an AMD graphics card".to_owned());
+        return Err("VINT requires an AMD graphics card".to_owned());
     }
     read_capabilities(&device).and_then(|caps| check_capabilities(&caps)).map_err(|why| {
         if why == GPU_UPLOAD_REQUIRED {

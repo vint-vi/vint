@@ -157,7 +157,7 @@ pub fn check(
     tried
 }
 
-// VINT uses the same size query and calling convention in both renderers.
+// VINT uses the same size query and calling convention throughout.
 // The original runs first to retain its bookkeeping. Adjust the title's own
 // outputs so all downstream buffers, including motion and depth, agree.
 pub(super) static ORIGINAL_SIZE: AtomicUsize = AtomicUsize::new(0);

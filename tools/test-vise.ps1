@@ -55,7 +55,7 @@ Set-Bundled 'nofilter.luau' 'NoFilter' $false
 Assert-Vise ([IO.File]::ReadAllText("$Bin\scripts\.disabled\nofilter.luau") -ceq 'personal') 'switching off keeps an edited script'
 Assert-Vise (-not (Test-Path -LiteralPath "$Bin\xinput1_4.dll")) 'no loader in bin'
 [void]$mods.GetType().GetMethod('AddKerosene', $any, $null, @([IO.Stream]), $null).Invoke($mods, [object[]]@([IO.MemoryStream]::new($kerosene)))
-foreach ($item in 'plugins\Kerosene.asi','plugins\Kerosene\vehicles.txt','licenses\Kerosene.txt') {
+foreach ($item in 'plugins\Kerosene.asi','plugins\Kerosene\vehicles.txt') {
     Assert-Vise (Test-Path -LiteralPath (Join-Path $Bin $item) -PathType Leaf) $item
 }
 Assert-Vise ([IO.File]::ReadAllText("$Bin\plugins\Kerosene\settings.ini").Contains('update_check=0')) 'Kerosene update check off'

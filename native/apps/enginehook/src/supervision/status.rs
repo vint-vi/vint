@@ -91,7 +91,7 @@ pub(super) fn inspect(inputs: &Inputs) -> Result<Status> {
     let folder = inputs.exe.parent().expect("checked executable");
     let title = &inputs.title;
     let settings = enginehook_settings::file::load(&config.data_dir.join(enginehook_settings::file::FILE_NAME))
-        .map_err(|e| anyhow!("Invalid full renderer settings: {e}"))?;
+        .map_err(|e| anyhow!("Invalid renderer settings: {e}"))?;
     let inspection = enginehook_adapter::device::inspect_preparation(
         &cache, &precompile::stamp(&title.sources, &title.image_hash), precompile::left_out(&settings.effects),
     ).map_err(|e| anyhow!("{e}"))?;

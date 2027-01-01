@@ -492,7 +492,7 @@ pub fn fsr4_scale(percent: u8) -> f32 {
     }
 }
 
-/// As in vint-gpu's preset_size, the scene and its downsampled targets must
+/// The scene and its downsampled targets must
 /// agree on the tile count. A partial tile can leave an unfilled edge.
 pub fn fsr4_render(display: (u32, u32), percent: u8) -> (u32, u32) {
     let scale = f64::from(fsr4_scale(percent));

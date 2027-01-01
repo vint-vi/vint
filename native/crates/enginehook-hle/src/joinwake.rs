@@ -1,6 +1,6 @@
 //! VINT, 2026-12-31. Observe the blocking part of main-thread task graph
-//! joins through the existing wait import. See vint-hle/src/joinwake.rs for
-//! the matching pool layout and queued-work limit. Only the measuring-build
+//! joins through the existing wait import, with
+//! the known pool layout and queued-work limit. Only the measuring-build
 //! trial can ask the adapter to assist through its own worker sleep seam.
 
 use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
@@ -99,7 +99,7 @@ fn pool(at: usize, index: usize, sleep_mask: fn(usize) -> u8) -> Option<Snapshot
         | u64::from(busy.count_ones()) << 16
         | u64::from(asleep.count_ones()) << 8
         | u64::from(eligible.count_ones());
-    // The standard renderer asks for min(busy + queued, workers).
+    // Ask for at most min(busy + queued, workers).
     // Only its incremental count is eligible, and only if marked asleep.
     let limit = queued.min(u64::from(eligible.count_ones())) as u8;
     Some(Snapshot { workers, word, eligible, limit })

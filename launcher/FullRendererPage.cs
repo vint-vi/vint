@@ -18,8 +18,7 @@ namespace Vint.Launcher
         enum FullAction { Check, Verify, Prepare, WarmPipelines, Play, Benchmark, Recover, Remove, RemoveLegacy, Rebuild }
         const string VerifyTask = "Checking game files";
         const string BenchmarkTask = "City benchmark";
-        // The last version that still had the standard renderer.
-        const string LastDualRelease = "https://github.com/vint-vi/vint/releases/tag/v2026.12.31.3";
+        const string Releases = "https://github.com/vint-vi/vint/releases";
 
         bool fullStarted, fullStoppable, fullStopping, closeAfterFull;
         bool legacySaves;
@@ -297,12 +296,12 @@ namespace Vint.Launcher
                 log.Visibility = Shown(File.Exists(fullLog));
                 Row("Renderer stopped", fullError, log, true);
                 if (fullError == FullRenderer.UploadHelp || fullError == FullRenderer.ProcessorHelp)
-                    Row("Hardware compatibility", "If this PC cannot run Direct, use the last release with both renderers in its own folder and turn off updates there.",
+                    Row("Hardware compatibility", "If this PC cannot run Direct, use an earlier release that includes the standard renderer. Extract it to its own folder and turn off updates there.",
                         FullButton("CompatibleReleases", "View releases", () =>
                         {
                             try
                             {
-                                using var opened = Process.Start(new ProcessStartInfo(LastDualRelease) { UseShellExecute = true });
+                                using var opened = Process.Start(new ProcessStartInfo(Releases) { UseShellExecute = true });
                             }
                             catch (Exception error) { Notify(error.Message, true); }
                         }, "TextButton"));

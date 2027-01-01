@@ -4,7 +4,7 @@
 // of its size lands texel for texel). The root signature is made by the compose.
 // VINT, 2026-12-30. HDR composition in linear Rec.2020 light, including
 // independently calibrated UI and the SDR fallback if PQ was refused.
-#include "../../../../crates/vint-gpu/src/hdr/pq.hlsl"
+#include "../../../../shaders/hdr/pq.hlsl"
 
 Texture2D<float4> base_plane : register(t0);
 Texture2D<float4> ui_plane : register(t1);
@@ -103,7 +103,7 @@ float3 light(float3 c, uint space, float gain) {
     }
     return x;
 }
-#include "../../../../crates/vint-gpu/src/hdr/mapping.hlsl"
+#include "../../../../shaders/hdr/mapping.hlsl"
 
 // Scene LUTs have already applied their display mapping before the title's
 // output shader. Only Game brightness and Neutral work on the PQ signal.

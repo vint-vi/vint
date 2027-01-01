@@ -2,7 +2,7 @@
 // The position is clamped before the load: a root view has no bounds.
 // VINT, 2026-12-30. Filter copied background only through translucent pixels.
 #include "hdr10.hlsli"
-#include "../../../../crates/vint-gpu/src/hdr/pq.hlsl"
+#include "../../../../shaders/hdr/pq.hlsl"
 
 ByteAddressBuffer backdrop : register(t0);
 

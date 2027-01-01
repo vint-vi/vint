@@ -194,7 +194,7 @@ fn own_shaders(dxc: &Path, manifest: &Path, out_dir: &Path) -> Result<(), String
     }
     // VINT, 2026-12-30. Both renderers consume the same PQ and Neutral transforms.
     for include in ["pq.hlsl", "mapping.hlsl"] {
-        println!("cargo:rerun-if-changed={}", manifest.join("../../../crates/vint-gpu/src/hdr").join(include).display());
+        println!("cargo:rerun-if-changed={}", manifest.join("../../../shaders/hdr").join(include).display());
     }
     println!("cargo:rerun-if-changed={}", manifest.join("shaders/hdr10.hlsli").display());
     for source in ["shaders/hdr_scene.hlsli", "../../../shaders/renodx", "../../../shaders/replace/9cf35ba02ea589f6.compute.hlsl",

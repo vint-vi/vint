@@ -196,6 +196,7 @@ namespace Vint.Launcher
             RendererPresent = state.hasRenderer; EnginePresent = state.hasEngine;
             gameError = state.error; slots = state.saved; slotsError = state.profileError;
             revision = persisted = 0;
+            undoSettings = null;
             nativeIni = nativeSnapshot = "";
             ReloadNative();
             ShowVersion();
@@ -340,7 +341,7 @@ namespace Vint.Launcher
         string PageStamp() => twoColumns + "|" + Running + "|" + RendererPresent + "|" +
             (Current == Section.System ? "" + (Game != null) + (FullState?.CanWarm != false) : "") + "|" +
             FullRenderer.Profile(nativeValues) + "|" +
-            string.Join("|", Option.All.Where(x => x.Page == Current).Select(Selected));
+            string.Join("|", Option.All.Concat(NativeGraphics.Options).Where(x => x.Page == Current).Select(Selected));
 
         void OnShortcut(object sender, KeyEventArgs e)
         {

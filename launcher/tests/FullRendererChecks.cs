@@ -278,6 +278,7 @@ namespace Vint.Launcher.Tests
 
         internal static void Run(string scratch)
         {
+            CheckSavedSetups();
             CheckDisplayAndMenus(scratch);
             var root = Path.Combine(scratch, "n");
             var store = new Store(Path.Combine(root, "p"));

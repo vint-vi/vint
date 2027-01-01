@@ -183,12 +183,10 @@ namespace Vint.Launcher
             return result;
         }
 
-        internal static Values Export(Values source)
-        {
-            var result = new Values();
-            foreach (var opt in Option.All.Where(x => x.Exportable)) result[opt.Key] = source[opt.Key];
-            return result;
-        }
+        internal static Values Export(Values source) => FullRenderer.SetupChoices(source, false);
+
+        internal static void ApplySetup(Values target, Values changes, Values native = null) =>
+            FullRenderer.ApplySetup(target, changes, native);
 
         internal static Values Import(string text)
         {
@@ -205,6 +203,7 @@ namespace Vint.Launcher
                     result[opt.Key] = value;
             }
             foreach (var entry in UpgradeOptions(source)) result[entry.Key] = entry.Value;
+            FullRenderer.ReadSetupRows(source, result, false);
             return result;
         }
 
@@ -271,10 +270,10 @@ namespace Vint.Launcher
         {
             Saved = DateTime.Now.ToString("s"), Profile = s["Profile"],
             Extra = local ? Preferences.CleanExtra(s["Extra"]) : null,
-            Settings = Option.All.Where(x => x.Portable).ToDictionary(x => x.Key, x => s[x.Key])
+            Settings = FullRenderer.SetupChoices(s, true)
         };
 
-        internal void Apply(Values target, bool local)
+        internal void Apply(Values target, bool local, Values native = null)
         {
             if (Settings == null) throw new InvalidDataException("No launcher settings were found in this profile.");
             var changes = new Values();
@@ -284,12 +283,12 @@ namespace Vint.Launcher
                     changes[opt.Key] = value;
             }
             foreach (var entry in Preferences.UpgradeOptions(Settings)) changes[entry.Key] = entry.Value;
+            FullRenderer.ReadSetupRows(new Values(Settings), changes, true);
             if (changes.Count == 0) throw new InvalidDataException("This profile contains no matching VINT settings.");
             if (new[] { "Auto", "RX 9000", "RX 7000", "RX 6000", "Other" }.Contains(Profile)) changes["Profile"] = Profile;
             if (local) changes["Extra"] = Preferences.SupportedExtra(Extra);
             changes.Serialize(); // validate before applying any key
-            foreach (var change in changes) target[change.Key] = change.Value;
-            Preferences.RecordPreset(target, changes.Keys);
+            Preferences.ApplySetup(target, changes, native);
         }
     }
 

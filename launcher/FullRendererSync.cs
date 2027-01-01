@@ -10,9 +10,11 @@ namespace Vint.Launcher
     {
         // F10 rewrites the INI, expanding a preset into individual title rows.
         // Use the same merge to preview the next run as we do to launch it.
-        // Keep this projection out of the saved settings, exports and slots.
+        // Reading alone never edits the launcher file. Explicit saves take a
+        // snapshot of these choices, including edits made only in F10.
         static readonly Dictionary<string, string> SharedFields = new Dictionary<string, string> {
             ["Language"] = "interface_language",
+            ["Ultrawide"] = "wide_output",
             ["Console"] = "vint_profile", ["Resolution"] = "internal_resolution", ["FrameRate"] = "fps_cap",
             ["Upscaler"] = "upscaler", ["FrameGen"] = "frame_generation", ["UpscaleQuality"] = "render_scale",
             ["D_upscaler_sharpening"] = "fsr_sharpness", ["FsrMasks"] = "fsr_masks", ["FgScheduler"] = "frame_pacing",
@@ -27,6 +29,7 @@ namespace Vint.Launcher
 
         internal static string TitleField(string key) => Graphics.TryGetValue(key, out string name) ? "title." + name : null;
         internal static bool NativeOnly(string key) => NativeGraphics.Options.Any(o => o.Key == key);
+        internal static string NativeField(Option option) => option.Key == "game_language" ? "language" : option.Key;
 
         internal static readonly string[] QualityLevels = { "title", "low", "medium", "high", "ultra" };
         internal static string CurrentQuality(Values native)
@@ -73,7 +76,8 @@ namespace Vint.Launcher
                 foreach (string row in FogFields) RecordEdit(s, row, local);
                 return;
             }
-            string field = NativeOnly(key) ? key : TitleField(key);
+            var direct = NativeGraphics.Options.FirstOrDefault(o => o.Key == key);
+            string field = direct == null ? TitleField(key) : NativeField(direct);
             if (field == null && !SharedFields.TryGetValue(key, out field)) return;
             if (field == "vint_profile")
             {
@@ -102,7 +106,11 @@ namespace Vint.Launcher
                 if (Guid.TryParseExact(s[Token(field)], "N", out var id))
                     wanted[EditPrefix + field] = id.ToString("N");
             }
-            foreach (string field in SharedFields.Values) Revision(field);
+            foreach (string field in SharedFields.Values)
+            {
+                Revision(field);
+                if (ExtraValue(field, s[Local(field)])) wanted[field] = s[Local(field)];
+            }
             foreach (string console in new[] { "Series S", "Series X", "PS5", "PS5 Pro" })
                 if (s[Local("vint_profile")] == console + "|" + s["Console"])
                     wanted["vint_profile"] = ProfileId(console);
@@ -124,7 +132,7 @@ namespace Vint.Launcher
             // the launcher INI can reach the native settings parser.
             foreach (var option in NativeGraphics.Options)
             {
-                string field = option.Key;
+                string field = NativeField(option);
                 Revision(field);
                 if (FogFields.Contains(field))
                 {
@@ -137,7 +145,8 @@ namespace Vint.Launcher
                 }
                 if (!s.ContainsKey(Local(field))) continue;
                 string value = option.Read(s[Local(field)]);
-                if (value != null && value != "Profile") wanted[field] = value.ToLowerInvariant();
+                if (value != null && value != "Profile")
+                    wanted[field] = field == "frame_log_key" ? value : value.ToLowerInvariant();
             }
         }
 
@@ -171,14 +180,14 @@ namespace Vint.Launcher
             if (option.Key == "FrameRate")
             {
                 if (raw == "auto") return "F10 Auto";
-                if (raw.Contains(".") && raw.Length <= 8 && decimal.TryParse(raw, NumberStyles.AllowDecimalPoint,
-                    CultureInfo.InvariantCulture, out var fps) && fps >= 20 && fps <= 1000) return raw;
+                if (ExtraValue("fps_cap", raw)) return raw;
             }
             string value = (option.Key, raw) switch {
                 ("Console", "ps5-pro") => "PS5 Pro", ("Console", "series-x") => "Series X",
                 ("Console", "series-s") => "Series S", ("Console", "ps5") => "PS5",
                 ("Console", "none") => "Game (F10)",
                 ("Resolution", "2160p") => "4K", ("Upscaler", "rockstar") => "Game", ("Upscaler", "native") => "Off",
+                ("Ultrawide", _) => GameLink.For(option.Key).Map.FirstOrDefault(p => p.Value == raw).Key,
                 ("FrameGen", "fsr-2x") => "FSR 2x", ("RayResolution", "on") => "Full", ("RayResolution", "off") => "Half",
                 ("UpscaleQuality", "100") => "Native", ("UpscaleQuality", "77") => "Ultra Quality",
                 ("UpscaleQuality", "67") => "Quality", ("UpscaleQuality", "59") => "Balanced", ("UpscaleQuality", "50") => "Performance",
@@ -191,19 +200,22 @@ namespace Vint.Launcher
                 _ => raw
             };
             if (value != raw && value is "PS5" or "Game (F10)") return value;
-            return option.Read(value);
+            return value == null ? null : option.Read(value);
         }
 
         internal static Values Project(Values s, Hardware hw, string current, string previous, out Values native)
         {
             var wanted = NativeOptions(s, hw);
             native = ReadNative(MergeSettings(current, previous, wanted));
+            // Older F10 files used the overlay scale for both sizes.
+            if (!native.ContainsKey("counter_size") && native.TryGetValue("overlay_scale", out string scale))
+                native["counter_size"] = scale switch { "1" => "small", "3" => "large", _ => "medium" };
             var view = new Values(s);
             foreach (var p in SharedFields)
             {
                 string value = p.Key == "Console" ? Profile(native) : native[p.Value];
-                if (value.Length > 0 && (value != wanted[p.Value] || p.Key == "Console"))
-                    view[p.Key] = FromNative(Option.ByKey[p.Key], value) ?? s[p.Key];
+                if (value.Length > 0 && (value != wanted[p.Value] || p.Key == "Console" || ExtraValue(p.Value, s[Local(p.Value)])))
+                    view[p.Key] = FromNative(Option.ByKey[p.Key], value) ?? value;
             }
             foreach (var p in Graphics)
             {
@@ -213,7 +225,18 @@ namespace Vint.Launcher
                 else if (value.Length == 0 || s[p.Key] == "Profile" &&
                     value == NativeGraphics.ProfileValue(field, Profile(native)) && !wanted.ContainsKey(field))
                     view[p.Key] = "Profile";
-                else if (NativeGraphics.Choices(field).Contains(value)) view[p.Key] = value;
+                else view[p.Key] = value;
+            }
+            foreach (var option in NativeGraphics.Options)
+            {
+                string field = NativeField(option);
+                string value = native[field];
+                if (value.Length == 0 && field.StartsWith("title.", StringComparison.Ordinal))
+                {
+                    value = NativeGraphics.ProfileValue(field, Profile(native));
+                    if (value == "title") value = "Profile";
+                }
+                view[option.Key] = value.Length == 0 ? option.Values[0] : option.Read(value) ?? value;
             }
             string lighting = native[FogFields[0]], march = native[FogFields[1]];
             string profile = Profile(native);
@@ -263,20 +286,6 @@ namespace Vint.Launcher
             }
         }
 
-        string NativeSetting(string field, string fallback)
-        {
-            string value = nativeValues[field];
-            if (value.Length == 0 && field.StartsWith("title.", StringComparison.Ordinal))
-            {
-                value = NativeGraphics.ProfileValue(field, FullRenderer.Profile(nativeValues));
-                if (value == "title") return "Profile";
-            }
-            if (value.Length == 0) return field switch {
-                "present" => "tearing", "texture_detail" => "100", "fsr4_model" => "auto", _ => fallback
-            };
-            return value switch { "on" => "On", "off" => "Off", _ => value };
-        }
-
         void SetNativeSetting(string field, string value)
         {
             FullRenderer.RecordEdit(Settings, field, value);
@@ -284,8 +293,6 @@ namespace Vint.Launcher
             Changed();
         }
 
-        string Selected(Option option) => FullRenderer.NativeOnly(option.Key)
-            ? option.Read(NativeSetting(option.Key, option.Values[0])) ?? option.Values[0]
-            : DisplaySettings[option.Key];
+        string Selected(Option option) => DisplaySettings.TryGetValue(option.Key, out var value) ? value : option.Values[0];
     }
 }

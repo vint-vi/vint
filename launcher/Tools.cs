@@ -12,10 +12,42 @@ namespace Vint.Launcher
 {
     internal partial class Shell
     {
+        // Undo the last batch only while nothing else has been edited. An F10
+        // save or a reload invalidates the old merge basis as well.
+        Values undoSettings;
+        int undoRevision;
+        string undoIni, undoSnapshot;
+        bool CanUndoSetup => undoSettings != null && revision == undoRevision &&
+            nativeIni == undoIni && nativeSnapshot == undoSnapshot;
+
+        void ChangeSetup(Action apply)
+        {
+            var before = new Values(Settings);
+            apply();
+            Changed();
+            undoSettings = before;
+            undoRevision = revision;
+            undoIni = nativeIni;
+            undoSnapshot = nativeSnapshot;
+            Draw(true);
+        }
+
+        void UndoSetup()
+        {
+            if (!CanUndoSetup) return;
+            Settings = undoSettings;
+            undoSettings = null;
+            Changed();
+            Draw(true);
+            Notify("Restored your previous settings.");
+        }
+
         void Profiles()
         {
             Heading("Saved setups", first: true);
             Line();
+            if (CanUndoSetup)
+                Row("Previous settings", "Undo the last setup, import or reset.", ButtonFor("Undo", UndoSetup));
             if (slots == null)
             {
                 Row("Couldn’t open profiles", slotsError, ButtonFor("Reload", () => Initialise(rootFolder)), true);
@@ -65,7 +97,7 @@ namespace Vint.Launcher
             SetBusy(true);
             try
             {
-                var copy = new Values(Settings);
+                var copy = FullRenderer.CaptureSetup(Settings, DisplaySettings, nativeValues);
                 slots = await Task.Run(() => Files.SaveSlot(number, copy));
                 Draw(true);
                 Notify("Saved your current setup to slot " + number + ".");
@@ -77,12 +109,12 @@ namespace Vint.Launcher
         async void LoadSlot(int number, Slot slot)
         {
             if (slot == null) return;
-            if (!await Ask("Load slot " + number + "?", "Replace your current settings and advanced switches with this profile. Your folders stay the same.", "Load"))
+            if (!await Ask("Load slot " + number + "?", "Replace your current settings and advanced switches with this profile. Your folders stay the same." +
+                FullRenderer.ImportNote(slot.Settings), "Load"))
                 return;
             try
             {
-                slot.Apply(Settings, true);
-                Changed(); Draw(true);
+                ChangeSetup(() => slot.Apply(Settings, true, nativeValues));
                 Notify("Loaded slot " + number + ".");
             }
             catch (Exception e) { Notify(e.Message, true); }
@@ -97,7 +129,7 @@ namespace Vint.Launcher
                 Chosen("FrameRate") + ". Also sets frame generation off, Anti-Lag 2 on, Smooth pacing and borderless mode.";
             if (await Ask("Apply hardware recommendations?", summary, "Apply"))
             {
-                Settings = proposed; Changed(); Draw(true);
+                ChangeSetup(() => Settings = proposed);
                 Notify("Applied the recommended settings.");
             }
         }
@@ -106,8 +138,7 @@ namespace Vint.Launcher
         {
             if (!await Ask("Apply 4K Native AA?",
                 "Apply PS5 Pro defaults for streaming, shadows, reflections, global illumination, volumetrics, particles and hair. Use 3840 × 2160, FSR 4.1 Native AA, a 60 FPS cap, Smooth pacing, expanded F9 and 0.2 sharpening. Turn off frame generation, Ray Regeneration, ultrawide, motion blur and vignette. Keep add-ons, folders and advanced switches.", "Apply")) return;
-            Preferences.IndoorNative(Settings);
-            Changed(); Draw(true);
+            ChangeSetup(() => Preferences.IndoorNative(Settings));
             Notify("Applied 4K Native AA.");
         }
 
@@ -115,8 +146,7 @@ namespace Vint.Launcher
         {
             if (!await Ask("Apply 1440p Quality?",
                 "Use 2560 × 1440, FSR 4.1 Quality, a 60 FPS cap and 0.2 sharpening. Turn off frame generation, Ray Regeneration, ultrawide, motion blur and vignette. Keep add-ons, folders and advanced switches.", "Apply")) return;
-            Preferences.IndoorQuality(Settings);
-            Changed(); Draw(true);
+            ChangeSetup(() => Preferences.IndoorQuality(Settings));
             Notify("Applied 1440p Quality.");
         }
 
@@ -128,25 +158,8 @@ namespace Vint.Launcher
                 page.HasValue ? "Restore the original choices for this page." :
                 "Restore all gameplay settings and clear advanced switches. Keep your storage mode, profiles, colour, folders and local preferences.";
             if (!await Ask("Reset " + scope + "?", message, "Reset")) return;
-            var defaults = Preferences.Defaults();
-            foreach (var opt in Option.All.Where(x => page.HasValue
-                ? x.Page == page.Value : x.Portable))
-            {
-                if (page.HasValue && (opt.Key == "Console" || FullRenderer.LocalTitleOption(opt.Key)))
-                {
-                    FullRenderer.RecordEdit(Settings, opt.Key, defaults[opt.Key]);
-                    continue;
-                }
-                Settings[opt.Key] = defaults[opt.Key];
-                FullRenderer.RecordEdit(Settings, opt.Key);
-            }
-            if (!page.HasValue)
-            {
-                foreach (var opt in NativeGraphics.Options) FullRenderer.RecordEdit(Settings, opt.Key, opt.Values[0]);
-                Settings["Extra"] = ""; Settings["Profile"] = defaults["Profile"];
-            }
-            Changed(); Draw(true);
-            Notify("Restored defaults.");
+            ChangeSetup(() => FullRenderer.ResetSetup(Settings, page));
+            Notify("Restored defaults. Undo is available in Saved setups.");
         }
 
         async void Export()
@@ -169,7 +182,7 @@ namespace Vint.Launcher
                 }
                 if (string.Equals(Files.Ini, destination, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("Choose a file other than your active launcher settings.");
-                var data = Preferences.Export(Settings).Serialize();
+                var data = Preferences.Export(FullRenderer.CaptureSetup(Settings, DisplaySettings, nativeValues)).Serialize();
                 await Task.Run(() => Store.Write(destination, data));
                 Notify("Settings exported.");
             }
@@ -186,10 +199,10 @@ namespace Vint.Launcher
                 if (source == null) return;
                 var changes = await Task.Run(() => Preferences.Import(File.ReadAllText(source)));
                 if (changes.Count == 0) throw new InvalidDataException("No matching settings in this file.");
-                if (!await Ask("Import " + changes.Count + " settings?", "Replace matching choices from this file. Folders and advanced switches stay unchanged.", "Import")) return;
-                foreach (var change in changes) Settings[change.Key] = change.Value;
-                Preferences.RecordPreset(Settings, changes.Keys);
-                Changed(); Draw(true); Notify("Imported " + changes.Count + " settings.");
+                if (!await Ask("Import " + changes.Count + " settings?", "Replace matching choices from this file. Folders and advanced switches stay unchanged." +
+                    FullRenderer.ImportNote(changes), "Import")) return;
+                ChangeSetup(() => Preferences.ApplySetup(Settings, changes, nativeValues));
+                Notify("Imported " + changes.Count + " settings.");
             }
             catch (Exception e) { Notify(e.Message, true); }
         }

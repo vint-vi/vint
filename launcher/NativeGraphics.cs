@@ -4,7 +4,8 @@ using System.Linq;
 
 namespace Vint.Launcher
 {
-    // Settings that F10 also offers. They never enter Option.All or portable exports.
+    // Settings that F10 also offers. Saved setups enumerate this catalogue
+    // separately so later native controls participate without a second list.
     internal static partial class NativeGraphics
     {
         sealed class Row

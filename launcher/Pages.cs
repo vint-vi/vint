@@ -289,13 +289,13 @@ namespace Vint.Launcher
                 control = RateEditor(opt);
                 control.Width = twoColumns ? 210 : 270;
             }
-            else if (opt.IsToggle)
+            else if (opt.IsToggle && opt.Read(Selected(opt)) != null)
             {
                 var toggle = new ToggleButton { Style = StyleOf("Switch"), IsChecked = Selected(opt) == "On" };
                 toggle.Click += (_, _) => Edit(opt, toggle.IsChecked == true ? "On" : "Off");
                 control = toggle;
             }
-            else if (opt.IsSlider)
+            else if (opt.IsSlider && opt.Read(Selected(opt)) != null)
             {
                 var grid = new Grid { Width = twoColumns ? 192 : 222 };
                 grid.ColumnDefinitions.Add(new ColumnDefinition());
@@ -321,7 +321,7 @@ namespace Vint.Launcher
                 control = opt == AllQuality ? QualityControl() : Choice(opt);
                 control.Width = twoColumns ? 192 : 222;
             }
-            if (!opt.IsSlider)
+            if (!opt.IsSlider || control is ComboBox)
             {
                 AutomationProperties.SetName(control, opt.Label);
                 AutomationProperties.SetAutomationId(control, opt.Key);
@@ -364,7 +364,8 @@ namespace Vint.Launcher
         {
             var grid = new Grid { ToolTip = opt.Help };
             grid.ColumnDefinitions.Add(new ColumnDefinition());
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(92) });
+            var rateColumn = new ColumnDefinition();
+            grid.ColumnDefinitions.Add(rateColumn);
             var slider = new Slider { Minimum = 0, Maximum = 240, SmallChange = 1, LargeChange = 10,
                 IsSnapToTickEnabled = true, TickFrequency = 1, Margin = new Thickness(0,0,10,0) };
             var input = new TextBox { TextAlignment = TextAlignment.Center, Padding = new Thickness(3,6,3,6) };
@@ -377,11 +378,13 @@ namespace Vint.Launcher
             void ShowRate(string value, bool updateInput)
             {
                 syncing = true;
-                double fps = value is "Profile" or "F10 Auto" ? 60 : value == "Uncapped" ? 0 :
-                    double.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+                double fps = value == "Uncapped" ? 0 : double.TryParse(value, System.Globalization.NumberStyles.AllowDecimalPoint,
+                    System.Globalization.CultureInfo.InvariantCulture, out var cap) && cap >= 0 && cap <= 1000 ? cap : 60;
                 slider.Maximum = Math.Max(slider.Maximum, fps);
                 slider.Value = fps;
-                if (updateInput) input.Text = value == "Profile" ? "Auto" : value;
+                bool recommended = updateInput && value is "Profile" or "60";
+                rateColumn.Width = new GridLength(recommended ? 155 : 92);
+                if (updateInput) input.Text = recommended ? opt.Caption(value) : value;
                 input.ClearValue(Control.BorderBrushProperty);
                 syncing = false;
             }
@@ -414,12 +417,12 @@ namespace Vint.Launcher
                 if (value == null)
                 {
                     input.BorderBrush = BrushOf("Error");
-                    CurrentTiming.Text = "Enter 1–1000, 0 for Uncapped or Auto.";
+                    if (CurrentTiming != null) CurrentTiming.Text = "Enter 20–1000 or 0 for Uncapped.";
                     return;
                 }
                 ShowRate(value, false);
                 var preview = new Values(DisplaySettings) { [opt.Key] = value };
-                CurrentTiming.Text = TimingText(preview);
+                if (CurrentTiming != null) CurrentTiming.Text = TimingText(preview);
             };
             input.LostFocus += (_, _) => Commit();
             input.KeyDown += (_, e) =>
@@ -455,6 +458,7 @@ namespace Vint.Launcher
             // Overview, search, and the full page share one selection and label set.
             string Caption(string choice)
             {
+                if (extra && choice == value && opt.Read(value) == null) return value;
                 if (field != null && choice == "title") return "Game default";
                 if (choice == "Profile" && field != null)
                 {

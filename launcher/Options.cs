@@ -88,6 +88,7 @@ namespace Vint.Launcher
                 };
             }
             if (Key == "Prompts" && value == "PlayStation") return "PS5 (PlayStation)";
+            if (Key == "FrameRate" && value is "Profile" or "60") return "60 (recommended)";
             if (value == "Profile") return "Auto";
             if (Key == "FrameRate" && int.TryParse(value, out _)) return value + " FPS";
             if (Key == "UpscaleQuality" && value == "Native") return "Native AA";
@@ -147,7 +148,7 @@ namespace Vint.Launcher
             Add("FsrMasks", "FSR temporal masks", "FSR 4 can use extra shading and motion information. VINT fills missing masks only. Uses extra VRAM.", "Off|Reactive|Composition|Both");
 
             group = "Frame rate and pacing";
-            Add("FrameRate", "FPS cap", "Includes generated frames. Choose 20–1000 FPS, 0 for uncapped or Auto for 60. F10 Auto follows the display.", "Profile|60|Uncapped");
+            Add("FrameRate", "FPS cap", "Includes generated frames. Choose 20–1000 FPS or 0 for uncapped. We recommend 60. F10 Auto follows the display.", "Profile|60|Uncapped");
             Add("FrameGen", "Frame generation", "FSR 2× prefers FSR 4 and falls back to FSR 3.1. F9 shows the active version and counts extra frames separately.", "Off|FSR 2x");
             Add("FgScheduler", "Frame pacing", "Immediate presents as soon as possible. Smooth evens out delivery. Smooth+ follows game timing and needs a restart. Both can add input delay. EngineHook applies the FPS cap before input with no presentation buffer.", "Immediate|Smooth|Smooth+|EngineHook");
             Add("AntiLag", "AMD Anti-Lag 2", "Available with frame generation off or set to FSR 2×.");

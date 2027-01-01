@@ -227,9 +227,8 @@ namespace Vint.Launcher
             {
                 if (Edited(key)) return true;
                 if (last.TryGetValue(key, out var old)) return old != wanted[key];
-                // Older launchers had no authority over either fog row.
-                // A Standard preference alone must not replace saved F10 values.
-                if (FogFields.Contains(key)) return false;
+                // An older snapshot has no authority over newly added F10 controls.
+                if (NativeGraphics.Options.Any(o => NativeField(o) == key)) return false;
                 if (key == "interface_language") return wanted[key] != "en";
                 return last.Count != 0;
             }
@@ -257,13 +256,21 @@ namespace Vint.Launcher
                 if (key is "defaults" or "vint_profile" or "vint_inherit" or "profile_revision" or "compact_cache" or "storage_mode") continue;
                 if (apply && key == "console_profile") continue;
                 if (key.StartsWith(EditPrefix, StringComparison.Ordinal)) continue;
+                // F10 can introduce a value before the launcher knows how to
+                // emit it. Only a deliberate edit to that row can replace it.
+                if (eq > 0 && !Edited(key) && UnknownChoice(key, saved[key]))
+                {
+                    if (wanted.ContainsKey(key)) edits[key] = saved[key];
+                    else keep.AppendLine(line);
+                    continue;
+                }
                 if (key.StartsWith("title.", StringComparison.Ordinal) && (reset || Removed(key))) continue;
                 if (wanted.ContainsKey(key))
                 {
                     // Generation requires the selected FSR path even after a live F10 upscaler change.
                     if (Changed(key) || large && (key == "render_scale" && saved[key] == "100" ||
                             key == "upscaler" && saved[key] == "native") ||
-                        key is "texture_readers" or "fix_weather" or "wide_output" ||
+                        key is "texture_readers" or "fix_weather" ||
                         (key == "upscaler" && wanted[key] == "fsr" && (wanted["frame_generation"] == "fsr-2x" ||
                             wanted["ray_regeneration"] == "on" || wanted["fsr_masks"] != "off"))) continue;
                     // Preserve unchanged F10 values in the same slot. Expanding

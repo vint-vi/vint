@@ -95,6 +95,7 @@ namespace Vint.Launcher.Tests
         {
             ComboBox Choice(string key) => Find<ComboBox>(shell, key);
             string Current(string key) => (string)Choice(key).SelectedItem;
+            bool SameBacking(Values source) => Option.All.Where(o => o.Exportable).All(o => source[o.Key] == normal[o.Key]);
             void Select(string key, string value)
             {
                 var box = Choice(key);
@@ -129,7 +130,7 @@ namespace Vint.Launcher.Tests
                 Assert(result["title.taa"] == "reduced" && result["title.draw_distance"] == "1.5" &&
                     result["effect_heat_haze"] == "off" && result["texture_detail"] == "90" &&
                     result["vint_profile"] == "ps5" && result["fps_cap"] == "59.94" && Current("Console") == "PS5" &&
-                    Preferences.Export(store.Load()).Serialize() == normal.Serialize(),
+                    SameBacking(store.Load()),
                     "Quality changes only F10 level rows, leaving other settings alone.");
                 if (level == "title")
                     Assert(Current("title.terrain") == "Game default" && Current("D_particle_quality") == "Game default",
@@ -157,7 +158,7 @@ namespace Vint.Launcher.Tests
             Find<Button>(shell, "FullReapplyProfile").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert(Current("Console") == "PS5" && Current(quality) == "Custom" &&
                 merged(s).Keys.All(k => !k.StartsWith("title.")) && merged(s)["present"] == "tearing" &&
-                Preferences.Export(s).Serialize() == normal.Serialize(),
+                SameBacking(s),
                 "Reapplying the same profile clears custom title rows and leaves presentation and standard VINT alone.");
             shell.Search.Text = "All quality levels";
             await Task.Delay(160);
@@ -201,6 +202,13 @@ namespace Vint.Launcher.Tests
             Assert(shell.DisplaySettings["Console"] == "PS5 Pro" && shell.DisplaySettings["D_reflection_quality"] == "Profile" &&
                 persisted["Console"] == "Series S" && persisted["D_reflection_quality"] == "low" && persisted["D_motion_blur"] == "on",
                 "Reset World restores only the profile and native graphics choices.");
+            shell.Navigate(Section.Profiles);
+            var undo = Tree(shell.ContentStack).OfType<Button>().Single(b => AutomationProperties.GetName(b) == "Undo");
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(await shell.Flush() && shell.DisplaySettings["Console"] == "Series S" &&
+                shell.DisplaySettings["D_reflection_quality"] == "low" &&
+                FullRenderer.NativeOptions(store.Load(), Radeon())["title.volumetrics_lighting"] == "high",
+                "Undo restores the prior profile and native choices after a reset.");
         }
 
         static async Task VerifyFullRendererSync()
@@ -331,7 +339,7 @@ namespace Vint.Launcher.Tests
                 var copy = new Values(s);
                 preset(copy);
                 slot.Apply(copy, true);
-                Assert(Preferences.Export(copy).Serialize() == normal.Serialize(),
+                Assert(Preferences.Export(copy).Serialize() == Preferences.Export(s).Serialize(),
                     "A user profile round-trips independently of F10 and built-in presets.");
             }
             await shell.Flush();

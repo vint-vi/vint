@@ -228,3 +228,6 @@ f10-value-double = 2 倍
 # VINT, 2026-12-30. Pipeline jobs and distinct resident pipelines.
 hud-pipelines = パイプラインを準備中
 hud-known-pipelines = 既知のパイプライン
+hud-menu-waits = 準備が終わると操作できます。
+hud-key-skip = Backspace
+hud-hold-to-skip = 長押しでスキップ

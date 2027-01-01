@@ -14,7 +14,8 @@ use enginehook_d3d12::pipeline::prepare::compile_progress;
 use enginehook_d3d12::present::frame_log;
 use enginehook_d3d12::upscale::model::Offer;
 use enginehook_settings::first_start::Found;
-use enginehook_settings::hud::Notice;
+use enginehook_settings::hud::{Notice, hints as hud_hints};
+use enginehook_settings::menu_view::Hints;
 use enginehook_settings::{file, hub};
 
 /// VINT, 2026-12-30. Installed once before the benchmark's first frame.
@@ -242,8 +243,7 @@ pub(super) fn notices(stalled_ms: u32, out: &mut Vec<Notice>) {
     }
     let p = compile_progress::progress();
     if menu_hold::held() {
-        out.push(waiting_notice(menu_hold::progress(), p));
-        out.push(Notice::MenuWaits);
+        out.push(waiting_notice(menu_hold::progress(), p, hud_hints(menu_hold::by_pad())));
     } else {
         out.extend(compile_notice(p, compiling_or_lingering()));
     }
@@ -258,14 +258,15 @@ pub(super) fn notices(stalled_ms: u32, out: &mut Vec<Notice>) {
 
 /// VINT, 2027-01-01. While the main menu waits: the work it waits for, whose
 /// total is known from the start. With none left the title itself compiles.
-const fn waiting_notice((done, total): (u64, u64), p: compile_progress::Progress) -> Notice {
-    if done < total { Notice::Pipelines { done, total, known: p.known } } else { Notice::Pipelines { done: p.done, total: p.total, known: p.known } }
+const fn waiting_notice((done, total): (u64, u64), p: compile_progress::Progress, hints: Hints) -> Notice {
+    let (done, total) = if done < total { (done, total) } else { (p.done, p.total) };
+    Notice::Pipelines { done, total, known: p.known, waits: Some(hints) }
 }
 
 /// Keep the actual final tally visible briefly after a burst, including
 /// work that finished between the present and the worker's next refresh.
 fn compile_notice(p: compile_progress::Progress, visible: bool) -> Option<Notice> {
-    (visible && p.total > 0).then_some(Notice::Pipelines { done: p.done, total: p.total, known: p.known })
+    (visible && p.total > 0).then_some(Notice::Pipelines { done: p.done, total: p.total, known: p.known, waits: None })
 }
 
 /// Whether a last activity at `last` (0: never) still shows at `now`.
@@ -275,7 +276,7 @@ pub fn lingers(last: u64, now: u64) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{LINGER, Notice, compile_notice, lingers};
+    use super::{Hints, LINGER, Notice, compile_notice, lingers};
     use enginehook_d3d12::pipeline::prepare::compile_progress::Progress;
 
     #[test]
@@ -294,17 +295,17 @@ mod tests {
     fn the_panel_preserves_the_tally_until_the_notice_expires() {
         let jobs = Progress { done: 44, total: 100, known: 11 };
         assert_eq!(compile_notice(Progress::default(), true), None);
-        assert_eq!(compile_notice(jobs, true), Some(Notice::Pipelines { done: 44, total: 100, known: 11 }));
+        assert_eq!(compile_notice(jobs, true), Some(Notice::Pipelines { done: 44, total: 100, known: 11, waits: None }));
         let done = Progress { done: 100, ..jobs };
-        assert_eq!(compile_notice(done, true), Some(Notice::Pipelines { done: 100, total: 100, known: 11 }));
+        assert_eq!(compile_notice(done, true), Some(Notice::Pipelines { done: 100, total: 100, known: 11, waits: None }));
         assert_eq!(compile_notice(done, false), None);
     }
 
     #[test]
     fn a_waiting_menu_counts_what_it_waits_for_and_then_what_the_title_compiles() {
         let title = Progress { done: 7, total: 9, known: 11 };
-        assert_eq!(super::waiting_notice((3, 40), title), Notice::Pipelines { done: 3, total: 40, known: 11 });
-        assert_eq!(super::waiting_notice((40, 40), title), Notice::Pipelines { done: 7, total: 9, known: 11 });
+        assert_eq!(super::waiting_notice((3, 40), title, Hints::Xbox), Notice::Pipelines { done: 3, total: 40, known: 11, waits: Some(Hints::Xbox) });
+        assert_eq!(super::waiting_notice((40, 40), title, Hints::Xbox), Notice::Pipelines { done: 7, total: 9, known: 11, waits: Some(Hints::Xbox) });
     }
 
     #[test]

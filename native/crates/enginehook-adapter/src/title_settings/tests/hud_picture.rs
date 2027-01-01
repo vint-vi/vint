@@ -6,7 +6,7 @@
 use enginehook_d3d12::overlay::hud::Drawn;
 use enginehook_d3d12::overlay::panel::canvas::{Canvas, Ink};
 use enginehook_settings::hud::{Corner, Hud, Notice, Size};
-use enginehook_settings::menu_view::Shape;
+use enginehook_settings::menu_view::{Hints, Shape};
 use enginehook_text::Lang;
 
 use super::super::menu_picture::{face, fitted};
@@ -17,7 +17,7 @@ const LANGUAGES: [Lang; 7] = [Lang::En, Lang::It, Lang::Fr, Lang::De, Lang::Es, 
 fn every_notice() -> Vec<Notice> {
     vec![
         Notice::Loading { seconds: 12 },
-        Notice::Pipelines { done: 123_456, total: 200_000, known: 102_411 },
+        Notice::Pipelines { done: 123_456, total: 200_000, known: 102_411, waits: None },
         Notice::Recording { seconds: 754 },
         Notice::Saved("enginehook-frames-20261228-153012.csv".into()),
         Notice::NotSaved,
@@ -27,7 +27,10 @@ fn every_notice() -> Vec<Notice> {
 #[test]
 fn every_notice_fits_in_the_tested_languages() {
     let (mut canvas, mut ink) = (Canvas::default(), Ink::new().expect("a drawing context"));
-    let notices = every_notice();
+    let mut notices = every_notice();
+    for hints in [Hints::Keyboard, Hints::Xbox, Hints::PlayStation] {
+        notices.push(Notice::Pipelines { done: 754, total: 2038, known: 742, waits: Some(hints) });
+    }
     let mut wrong = Vec::new();
     for lang in LANGUAGES {
         for (output, windows) in [((1280, 720), 1.0), ((1920, 1080), 1.0), ((1920, 1080), 1.5), ((3840, 2160), 1.0)] {
@@ -61,7 +64,7 @@ fn pipeline_count_aligns_with_the_caption() {
     let mut state = State::default();
     for (output, windows) in [((1920, 1080), 1.0), ((2560, 1440), 1.25), ((3840, 2160), 1.5)] {
         for size in Size::ALL {
-            let hud = Hud { corner: Corner::TopLeft, size, notices: &[Notice::Pipelines { done: 20_505, total: 93_577, known: 700 }], panel: None };
+            let hud = Hud { corner: Corner::TopLeft, size, notices: &[Notice::Pipelines { done: 20_505, total: 93_577, known: 700, waits: None }], panel: None };
             enginehook_text::in_language(Lang::En, || picture(&mut state, &mut canvas, &mut ink, &hud, (output, windows), true));
             let texts: Vec<_> = state.shown.iter().filter_map(|s| match s {
                 Shape::Text { text, .. } => Some(text.as_ref()),
@@ -148,7 +151,7 @@ fn screen(hud: &Hud<'_>, output: (u32, u32), windows: f32, light: bool) -> Vec<u
 fn the_pictures_are_drawn() {
     let folder = std::env::temp_dir().join("enginehook-counter");
     std::fs::create_dir_all(&folder).expect("a folder");
-    let notices = [Notice::Pipelines { done: 754, total: 2038, known: 742 }, Notice::Recording { seconds: 42 }];
+    let notices = [Notice::Pipelines { done: 754, total: 2038, known: 742, waits: Some(Hints::Keyboard) }, Notice::Recording { seconds: 42 }];
     let outputs = [("1080p", (1920, 1080), 1.0), ("1080p-150", (1920, 1080), 1.5), ("1440p", (2560, 1440), 1.0), ("4k", (3840, 2160), 1.0), ("3440x1440", (3440, 1440), 1.0)];
     for (name, output, windows) in outputs {
         for (i, corner) in Corner::ALL.into_iter().enumerate() {

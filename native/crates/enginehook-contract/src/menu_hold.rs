@@ -111,6 +111,7 @@ static WATCH: OnceLock<fn() -> Work> = OnceLock::new();
 static HOLD: Mutex<Hold> = Mutex::new(Hold::Before);
 static HELD: AtomicBool = AtomicBool::new(false);
 static OFF: AtomicBool = AtomicBool::new(false);
+static BY_PAD: AtomicBool = AtomicBool::new(false);
 static TOTAL: AtomicU64 = AtomicU64::new(0);
 static DONE: AtomicU64 = AtomicU64::new(0);
 
@@ -138,6 +139,17 @@ pub fn turn_off() {
 #[inline]
 pub fn held() -> bool {
     HELD.load(Relaxed)
+}
+
+/// Whether the player's hands are on a pad: the on-screen display names the
+/// skip of the device in use.
+pub fn note_pad(used: bool) {
+    BY_PAD.store(used, Relaxed);
+}
+
+/// See [`note_pad`].
+pub fn by_pad() -> bool {
+    BY_PAD.load(Relaxed)
 }
 
 /// Settled and queued pipelines.

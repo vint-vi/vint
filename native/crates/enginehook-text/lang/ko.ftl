@@ -228,3 +228,6 @@ f10-value-double = 2배
 # VINT, 2026-12-30. Pipeline jobs and distinct resident pipelines.
 hud-pipelines = 파이프라인 준비 중
 hud-known-pipelines = 알려진 파이프라인
+hud-menu-waits = 준비가 끝나면 조작할 수 있습니다.
+hud-key-skip = Backspace
+hud-hold-to-skip = 길게 눌러 건너뛰기

@@ -706,7 +706,7 @@ fn key_width(text: &str) -> f32 {
 
 /// Select one controller family for the help strip, using the same
 /// preference and active pad as the title. The offline menu follows input.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hints {
     Keyboard,
     Xbox,
@@ -719,7 +719,12 @@ pub fn set_hints(select: fn(bool) -> Hints) {
     let _ = HINTS.set(select);
 }
 
-fn pad_label(key: &str, hints: Hints) -> &str {
+/// The family whose keys are named now. `by_pad`: a pad was used last.
+pub(crate) fn hints(by_pad: bool) -> Hints {
+    HINTS.get().map_or(if by_pad { Hints::Xbox } else { Hints::Keyboard }, |pick| pick(by_pad))
+}
+
+pub(crate) fn pad_label(key: &str, hints: Hints) -> &str {
     match key.split_once(',') {
         Some((_, sony)) if hints == Hints::PlayStation => sony.trim(),
         Some((xbox, _)) => xbox.trim(),
@@ -742,7 +747,7 @@ fn keys(view: &MenuView<'_>, s: &mut Scene) {
         return;
     }
     let mut x = PAD + 4.0;
-    let hints = HINTS.get().map_or(if view.menu.by_pad { Hints::Xbox } else { Hints::Keyboard }, |pick| pick(view.menu.by_pad));
+    let hints = hints(view.menu.by_pad);
     let pad = hints != Hints::Keyboard;
     for (key, what) in if pad { PAD_KEYS } else { KEYS } {
         let key = if pad { pad_label(key.get(), hints) } else { key.get() };

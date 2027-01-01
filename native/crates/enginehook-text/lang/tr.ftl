@@ -503,7 +503,9 @@ f10-knob-monitor-about = Oyunun gösterildiği monitör
 ## Over the game: the frame counter and the short notices beside it. Very little room: a few words.
 hud-pipelines = Ardışık düzenler hazırlanıyor
 hud-known-pipelines = Bilinen ardışık düzenler
-hud-menu-waits = Bitince menü açılır. Atlama: Backspace ya da B basılı tut
+hud-menu-waits = Hazırlık bitince kontroller açılacak.
+hud-key-skip = Backspace
+hud-hold-to-skip = atlamak için basılı tut
 hud-loading = Yükleniyor
 hud-recording = Kareler kaydediliyor
 hud-saved = Kare günlüğü kaydedildi

@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 
 use enginehook_text::t;
 
-use crate::menu_view::{Align, Area, Font, Shape, Tone};
+use crate::menu_view::{self, Align, Area, Font, Hints, Shape, Tone};
 
 /// The corner of the output the counter stands in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -132,10 +132,9 @@ pub enum Notice {
     /// VINT, 2026-12-30. Static identification on a benchmark flight only.
     Flight(&'static str),
     /// Pipeline preparation jobs this run and distinct pipelines held.
-    Pipelines { done: u64, total: u64, known: u64 },
-    /// VINT, 2027-01-01. The main menu takes no input until the pipelines are
-    /// prepared, and how to go on without them.
-    MenuWaits,
+    /// VINT, 2027-01-01. `waits`: the main menu takes no input until they are
+    /// done, and whose skip the panel names.
+    Pipelines { done: u64, total: u64, known: u64, waits: Option<Hints> },
     /// No frame of the game for this long.
     Loading { seconds: u32 },
     /// A frame log is being recorded, for this long.
@@ -148,7 +147,7 @@ pub enum Notice {
 
 impl Notice {
     /// Kinds of notice: each keeps the width of its own value.
-    const KINDS: usize = 7;
+    const KINDS: usize = 6;
 
     const fn kind(&self) -> usize {
         match self {
@@ -158,14 +157,13 @@ impl Notice {
             Notice::Saved(_) => 3,
             Notice::NotSaved => 4,
             Notice::Flight(_) => 5,
-            Notice::MenuWaits => 6,
         }
     }
 
     /// The colour of its mark: work going on, done, wrong.
     const fn tone(&self) -> Tone {
         match self {
-            Notice::Pipelines { .. } | Notice::MenuWaits | Notice::Loading { .. } => Tone::Accent,
+            Notice::Pipelines { .. } | Notice::Loading { .. } => Tone::Accent,
             Notice::Flight(_) | Notice::Saved(_) => Tone::Now,
             Notice::Recording { .. } => Tone::Bad,
             Notice::NotSaved => Tone::Warn,
@@ -183,7 +181,6 @@ impl Notice {
                 }
                 t::HUD_PIPELINES
             }
-            Notice::MenuWaits => t::HUD_MENU_WAITS,
             Notice::Loading { seconds } => {
                 let _ = write!(value, "{seconds} s");
                 t::HUD_LOADING
@@ -200,6 +197,12 @@ impl Notice {
         };
         (Cow::Borrowed(label.get()), value)
     }
+}
+
+/// Whose keys a notice names now: as the F10 menu does, for the device used
+/// last.
+pub fn hints(by_pad: bool) -> Hints {
+    menu_view::hints(by_pad)
 }
 
 /// What is drawn on one output.
@@ -356,11 +359,41 @@ fn progress(label: Cow<'static, str>, value: String, done: u64, total: u64, know
     plate
 }
 
+/// Who waits for the progress: a dim line under it, and at its right end the
+/// key that skips, drawn as the F10 menu names its own.
+fn waiting(plate: &mut Plate, hints: Hints, measure: &mut dyn FnMut(Font, &str) -> f32) {
+    const INSET: f32 = 12.0;
+    const ROW: f32 = 24.0;
+    const CHIP: f32 = 20.0;
+    const FONT: Font = Font::Body;
+    let y = plate.tall + 7.0;
+    plate.tall += ROW;
+    let key = match hints {
+        Hints::Keyboard => t::HUD_KEY_SKIP.get(),
+        pad => menu_view::pad_label(t::F10_PAD_B.get(), pad),
+    };
+    let does = t::HUD_HOLD_TO_SKIP.get();
+    let (key_wide, does_wide) = (measure(FONT, key), measure(FONT, does));
+    let right = plate.wide - INSET;
+    let chip = right - does_wide - 6.0 - key_wide - 10.0;
+    plate.shapes.push(Shape::Fill { area: Area::new(chip, y - 15.0, key_wide + 10.0, CHIP), radius: 0.0, tone: Tone::Field });
+    let mut text = |x: f32, align, most, tone, text: &'static str| {
+        plate.shapes.push(Shape::Text { x, y, align, most, font: FONT, tone, text: text.into() });
+    };
+    text(INSET, Align::Left, chip - INSET - 12.0, Tone::Dim, t::HUD_MENU_WAITS.get());
+    text(chip + 5.0, Align::Left, key_wide + 1.0, Tone::Accent, key);
+    text(right, Align::Right, does_wide + 1.0, Tone::Dim, does);
+}
+
 fn notice(notice: &Notice, kept: &mut Kept, measure: &mut dyn FnMut(Font, &str) -> f32) -> Plate {
     const WORDS: f32 = 15.0;
     let (label, value) = notice.words();
-    if let Notice::Pipelines { done, total, known } = *notice {
-        return progress(label, value, done, total, known);
+    if let Notice::Pipelines { done, total, known, waits } = *notice {
+        let mut plate = progress(label, value, done, total, known);
+        if let Some(hints) = waits {
+            waiting(&mut plate, hints, measure);
+        }
+        return plate;
     }
     let mut plate = Plate::new();
     plate.shapes.push(Shape::Fill { area: Area::new(0.0, 0.0, 3.0, PLATE), radius: 0.0, tone: notice.tone() });

@@ -228,3 +228,6 @@ f10-value-double = 两倍
 # VINT, 2026-12-30. Pipeline jobs and distinct resident pipelines.
 hud-pipelines = 正在准备管线
 hud-known-pipelines = 已知管线数
+hud-menu-waits = 准备完成后即可继续操作。
+hud-key-skip = Backspace
+hud-hold-to-skip = 长按跳过

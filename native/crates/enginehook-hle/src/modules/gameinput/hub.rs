@@ -468,6 +468,9 @@ impl Hub {
             padtape::apply(&mut pads);
             let scripted = false;
             let held = enginehook_contract::menu_hold::poll(now() / 1000, main_menu(), skips(&pads));
+            if held {
+                enginehook_contract::menu_hold::note_pad(super::last_used() == super::LastUsed::Pad);
+            }
             let menu_taken = lock(&self.menu_pads).step(&mut pads, held);
             // Only publish buttons available to the game. A settings-menu
             // poll, including the closing press, leaves the bridge neutral.

@@ -638,6 +638,9 @@ f10-knob-monitor-about = Der Monitor, auf dem das Spiel angezeigt wird
 # VINT, 2026-12-30. Pipeline jobs and distinct resident pipelines.
 hud-pipelines = Pipelines vorbereiten
 hud-known-pipelines = Bekannte Pipelines
+hud-menu-waits = Danach ist die Eingabe wieder möglich.
+hud-key-skip = Rücktaste
+hud-hold-to-skip = zum Überspringen halten
 hud-loading = Lädt
 hud-recording = Frames werden aufgezeichnet
 hud-saved = Frame-Protokoll gespeichert

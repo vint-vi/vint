@@ -228,3 +228,6 @@ f10-value-double = Двойной
 # VINT, 2026-12-30. Pipeline jobs and distinct resident pipelines.
 hud-pipelines = Подготовка конвейеров
 hud-known-pipelines = Известные конвейеры
+hud-menu-waits = Управление вернётся после подготовки.
+hud-key-skip = Backspace
+hud-hold-to-skip = удерживайте: пропуск

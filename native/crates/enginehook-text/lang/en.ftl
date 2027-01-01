@@ -716,8 +716,13 @@ hud-pipelines = Preparing pipelines
 # room: 30
 hud-known-pipelines = Known pipelines
 # VINT, 2027-01-01. Under the pipelines' progress while the main menu takes no input.
-# room: 60
-hud-menu-waits = Menu opens when done. Hold Backspace or B / Circle to skip
+# room: 48
+hud-menu-waits = Input resumes when preparation finishes.
+# A keyboard key, as printed on it, or a controller button stands before the next text: that one is held down.
+# room: 12
+hud-key-skip = Backspace
+# room: 28
+hud-hold-to-skip = hold to skip
 # The game shows no picture for a while; the seconds follow.
 # room: 20
 hud-loading = Loading

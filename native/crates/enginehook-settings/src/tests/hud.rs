@@ -79,7 +79,7 @@ fn the_windows_scale_only_keeps_a_small_picture_readable() {
 
 #[test]
 fn notices_centre_or_clear_the_panel_in_all_corners() {
-    let notices = [Notice::Loading { seconds: 3 }, Notice::Pipelines { done: 1, total: 10, known: 4 }, Notice::Recording { seconds: 1 }, Notice::NotSaved];
+    let notices = [Notice::Loading { seconds: 3 }, Notice::Pipelines { done: 1, total: 10, known: 4, waits: None }, Notice::Recording { seconds: 1 }, Notice::NotSaved];
     for corner in Corner::ALL {
         for panel in [None, Some((348, 300)), Some((418, 929))] {
             let (laid, shapes) = laid(&Hud { panel, ..hud(corner, &notices) }, P1080, 1.0);
@@ -107,7 +107,7 @@ fn notices_centre_or_clear_the_panel_in_all_corners() {
 #[test]
 fn progress_uses_only_a_known_total() {
     let bar = |done, total| {
-        let notices = [Notice::Pipelines { done, total, known: 1000 }];
+        let notices = [Notice::Pipelines { done, total, known: 1000, waits: None }];
         let (_, shapes) = laid(&hud(Corner::TopLeft, &notices), P1080, 1.0);
         let mut width = 0.0;
         for shape in shapes {
@@ -125,6 +125,24 @@ fn progress_uses_only_a_known_total() {
     assert!((bar(25, 200).unwrap() - 0.125).abs() < 0.01);
     assert_eq!(bar(100, 100), Some(1.0));
     assert_eq!(bar(120, 100), Some(1.0));
+}
+
+#[test]
+fn a_waiting_menu_is_one_more_line_of_the_same_panel_and_names_one_device() {
+    let texts = |waits| {
+        let notices = [Notice::Pipelines { done: 3, total: 40, known: 11, waits }];
+        let (laid, shapes) = laid(&hud(Corner::TopLeft, &notices), P1080, 1.0);
+        assert_eq!(plates(&laid, &shapes).len(), 1);
+        let texts: Vec<String> = shapes.iter().filter_map(|s| if let Shape::Text { text, .. } = s { Some(text.to_string()) } else { None }).collect();
+        (laid.size, texts)
+    };
+    let (plain, _) = texts(None);
+    for (hints, key) in [(Hints::Keyboard, "Backspace"), (Hints::Xbox, "B"), (Hints::PlayStation, "Circle")] {
+        let (size, said) = texts(Some(hints));
+        assert_eq!(size.0, plain.0, "the panel keeps its width");
+        assert!(size.1 > plain.1);
+        assert_eq!(said[4..], ["Input resumes when preparation finishes.", key, "hold to skip"]);
+    }
 }
 
 #[test]
@@ -159,7 +177,7 @@ fn the_notices_say_it_shortly() {
         let (label, value) = notice.words();
         format!("{label}|{value}")
     };
-    assert_eq!(said(Notice::Pipelines { done: 754, total: 2038, known: 78 }), "Preparing pipelines|754 / 2038");
+    assert_eq!(said(Notice::Pipelines { done: 754, total: 2038, known: 78, waits: None }), "Preparing pipelines|754 / 2038");
     assert_eq!(said(Notice::Loading { seconds: 3 }), "Loading|3 s");
     assert_eq!(said(Notice::Recording { seconds: 102 }), "Recording frames|1:42");
     assert_eq!(said(Notice::Saved("a.csv".into())), "Frame log saved|a.csv");

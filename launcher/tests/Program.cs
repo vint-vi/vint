@@ -68,6 +68,7 @@ namespace Vint.Launcher.Tests
             {
                 try
                 {
+                    if (Part("inventory")) await VerifyInventory();
                     if (Part("ui")) await VerifyUi();
                     if (Part("mods")) await VerifyMods();
                     if (Part("core"))

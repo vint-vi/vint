@@ -49,10 +49,28 @@ Compute units vary across GPU generations. The survey guides the settings, and t
 See the [selection method](docs/engineering/virage.md#choosing-the-graphics-profile),
 [run details and limitations](docs/engineering/virage.md#direct-results) and [earlier renderer results](docs/engineering/virage.md#standard-renderer-results).
 
-### Recommended starting point
+## Known Issues
 
-Start with the defaults: **Smooth** pacing and the **60 FPS cap**. The cap counts generated frames, so 2×
-frame generation gives 30 real frames per second. Try Smooth+ if you prefer to play without one.
+- Potential failure to start on 8GB GPUs
+- Large performance delta between city & elsewhere (confidently CPU-bound)
+- Occasional & infrequent texture and geometry pop-in
+- FSR Frame Generation drops frames, fix should be out soon and add ~3% more presented frames
+
+## Recommended Configuration
+
+I recommend starting with the **Direct** storage mode, as this should give the best performance-to-storage ratio, in my testing the difference between this and **Full** is ~2 FPS.
+
+The **PS5 Pro** graphical preset will give you the best visuals-to-vram ratio at the moment, I recommend starting here, and lowering to **Xbox Series X**, then **Series S**, in that order, if performance suffers.
+
+I would strongly consider using at-most **FSR Ultra Quality**, **Native AA** will look the best, but it is honestly negligible between that and **Ultra Quality**, so you may as well take the free performance.
+
+## Currently Untested Features
+
+Since VINT has, and still is, largely been a personal project, some things are untested. Absolutely feel free to try these features, and contact me on Fluxer `vint#4754` if you encounter issues.
+
+- VISE ASI plugins
+- 8GB VRAM GPUs, or lower
+- Selective storage mode
 
 ## Playing a packaged build
 

@@ -55,6 +55,7 @@ See the [selection method](docs/engineering/virage.md#choosing-the-graphics-prof
 - Large performance delta between city & elsewhere (confidently CPU-bound)
 - Occasional & infrequent texture and geometry pop-in
 - FSR Frame Generation drops frames, fix should be out soon and add ~3% more presented frames
+- VISE ASI plugins may prevent the game from starting
 
 ## Recommended Configuration
 
